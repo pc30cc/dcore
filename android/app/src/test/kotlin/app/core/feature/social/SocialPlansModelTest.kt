@@ -81,6 +81,14 @@ class SocialPlansModelTest {
         var askAnswer: (Id) -> PlanRequestResult = { PlanRequestResult() }
         var postAnswer: ((NewPlanBody) -> SocialPlan)? = null
         var listFailure: Exception? = null
+        var decideFailure: Exception? = null
+        var next: String? = null
+
+        /** Who asked to come to this account's plan. */
+        var asks = listOf(
+            PlanRequest(SocialCard("a", "A"), status = PlanRequestStatus.Accepted, createdAt = now.minusSeconds(600)),
+            PlanRequest(SocialCard("b", "B"), message = "Hi", status = PlanRequestStatus.Pending, createdAt = now.minusSeconds(60)),
+        )
 
         override suspend fun socialPlans(purpose: Int?, cursor: String?, limit: Int): SocialPlansPage {
             listCalls += purpose
@@ -89,7 +97,8 @@ class SocialPlansModelTest {
                 buildingReads--
                 return SocialPlansPage(building = true)
             }
-            return SocialPlansPage(plans = listOf(plan("1"), plan("2", status = PlanStatus.Full, going = 3)))
+            if (cursor != null) return SocialPlansPage(plans = listOf(plan("2"), plan("3")))
+            return SocialPlansPage(plans = listOf(plan("1"), plan("2", status = PlanStatus.Full, going = 3)), nextCursor = next)
         }
 
         override suspend fun myPlans(): MyPlans = MyPlans(hosting = listOf(plan("9", mine = true)))
@@ -112,15 +121,11 @@ class SocialPlansModelTest {
             withdrawn += id
         }
 
-        override suspend fun planRequests(id: Id): PlanRequests = PlanRequests(
-            listOf(
-                PlanRequest(SocialCard("a", "A"), status = PlanRequestStatus.Accepted, createdAt = now.minusSeconds(600)),
-                PlanRequest(SocialCard("b", "B"), message = "Hi", status = PlanRequestStatus.Pending, createdAt = now.minusSeconds(60)),
-            ),
-        )
+        override suspend fun planRequests(id: Id): PlanRequests = PlanRequests(asks)
 
         override suspend fun decidePlanRequest(id: Id, user: PublicUid, accept: Boolean): SocialWaveResult {
             decided += Triple(id, user, accept)
+            decideFailure?.let { throw it }
             return if (accept) SocialWaveResult(SocialWaveChat("c1")) else SocialWaveResult()
         }
     }
@@ -154,6 +159,90 @@ class SocialPlansModelTest {
         model.refresh()
         advanceUntilIdle()
         assertEquals(LoadStatus.Ready, model.state.value.status)
+    }
+
+    @Test
+    fun readAgainInVainThePlansStayAndThePageSaysWhy() = runTest(dispatcher) {
+        val api = Api().apply { next = "2" }
+        val model = SocialPlansModel(api, clock)
+        model.choosePurpose(null)
+        advanceUntilIdle()
+        api.listFailure = ApiError.Network(IOException("offline"))
+        model.refresh(keep = true)
+        assertTrue(model.state.value.refreshing)
+        advanceUntilIdle()
+        assertFalse(model.state.value.refreshing)
+        assertEquals(LoadStatus.Ready, model.state.value.status)
+        assertEquals(listOf("1", "2"), model.state.value.plans.map { it.id })
+        assertEquals(SocialNotice.Offline, model.state.value.notice)
+
+        // The next page the same: offered again, and no plan stands twice.
+        model.more()
+        advanceUntilIdle()
+        assertTrue(model.state.value.moreFailed)
+        api.listFailure = null
+        model.more()
+        advanceUntilIdle()
+        assertEquals(listOf("1", "2", "3"), model.state.value.plans.map { it.id })
+        assertFalse(model.state.value.moreFailed)
+    }
+
+    @Test
+    fun aModeThatEndedIsHandedOverAndNotSaidToHaveGoneWrong() = runTest(dispatcher) {
+        val api = Api()
+        val model = SocialPlansModel(api, clock)
+        model.choosePurpose(null)
+        advanceUntilIdle()
+        api.listFailure = ApiError.Http(409, Problem.of(409, ProblemCodes.SOCIAL_DISABLED))
+        model.refresh(keep = true)
+        advanceUntilIdle()
+        assertEquals(ModeEnd.Closed, model.state.value.ended)
+        assertNull(model.state.value.notice)
+        model.endSeen()
+        assertNull(model.state.value.ended)
+
+        api.askAnswer = { throw ApiError.Http(409, Problem.of(409, ProblemCodes.SOCIAL_OFF)) }
+        model.ask(model.state.value.plans.first(), "")
+        advanceUntilIdle()
+        assertEquals(ModeEnd.Off, model.state.value.ended)
+        assertNull(model.state.value.notice)
+    }
+
+    @Test
+    fun anAnswerThatCameTooLateReadsEverythingAgain() = runTest(dispatcher) {
+        val api = Api().apply { decideFailure = ApiError.Http(409, Problem.of(409, ProblemCodes.CONFLICT)) }
+        val model = SocialPlansModel(api, clock)
+        model.choosePurpose(null)
+        model.loadMine()
+        advanceUntilIdle()
+        val mine = model.state.value.mine!!.hosting.single()
+        model.openRequests(mine)
+        advanceUntilIdle()
+        val reads = api.listCalls.size
+        model.decide(mine, "b", accept = true)
+        advanceUntilIdle()
+        assertEquals(SocialNotice.PlanChanged, model.state.value.notice)
+        assertTrue(model.state.value.deciding.isEmpty())
+        assertEquals(reads + 1, api.listCalls.size)
+        assertEquals(LoadStatus.Ready, model.state.value.requests?.status)
+    }
+
+    /** Whoever asked may have changed their mind before the host answers: the server knows no such ask then. */
+    @Test
+    fun anAskTakenBackMeanwhileIsSaidAndGone() = runTest(dispatcher) {
+        val api = Api().apply { decideFailure = ApiError.Http(404, Problem.of(404, ProblemCodes.NOT_FOUND)) }
+        val model = SocialPlansModel(api, clock)
+        model.loadMine()
+        advanceUntilIdle()
+        val mine = model.state.value.mine!!.hosting.single()
+        model.openRequests(mine)
+        advanceUntilIdle()
+        api.asks = api.asks.filter { it.status == PlanRequestStatus.Accepted }
+        model.decide(mine, "b", accept = true)
+        advanceUntilIdle()
+        assertEquals(SocialNotice.PlanChanged, model.state.value.notice)
+        assertTrue(model.state.value.deciding.isEmpty())
+        assertEquals(listOf("a"), model.state.value.requests?.requests?.map { it.user.id })
     }
 
     @Test
@@ -363,7 +452,25 @@ class SocialPlansModelTest {
         val model = SocialPlansModel(Api(), clock)
         model.choosePurpose(null)
         advanceUntilIdle()
-        model.removeHost("h1")
+        model.removePerson("h1")
         assertEquals(listOf("2"), model.state.value.plans.map { it.id })
+    }
+
+    @Test
+    fun aBlockedGuestsAskLeavesThePlan() = runTest(dispatcher) {
+        val model = SocialPlansModel(Api(), clock)
+        model.loadMine()
+        advanceUntilIdle()
+        model.openRequests(model.state.value.mine!!.hosting.single())
+        advanceUntilIdle()
+
+        model.removePerson("b")
+        assertEquals(listOf("a"), model.state.value.requests?.requests?.map { it.user.id })
+        assertEquals(0, model.state.value.mine!!.hosting.single().pending)
+
+        // Who was already coming does not change how many still ask.
+        model.removePerson("a")
+        assertTrue(model.state.value.requests!!.requests.isEmpty())
+        assertEquals(0, model.state.value.mine!!.hosting.single().pending)
     }
 }

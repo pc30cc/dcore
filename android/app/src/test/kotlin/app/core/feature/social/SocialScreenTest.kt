@@ -1,0 +1,344 @@
+package app.core.feature.social
+
+import android.os.Looper
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.core.common.Clock
+import app.core.media.LocalRemoteImages
+import app.core.model.Catalog
+import app.core.model.MyPlans
+import app.core.model.PlanRequest
+import app.core.model.PlanRequestStatus
+import app.core.model.PlanStatus
+import app.core.model.Problem
+import app.core.model.ProblemCodes
+import app.core.model.SocialConfig
+import app.core.model.SocialMap
+import app.core.model.SocialMapCell
+import app.core.model.SocialMapTiles
+import app.core.model.SocialWaveResult
+import app.core.net.ApiError
+import app.core.ui.theme.AppTheme
+import app.core.ui.theme.Templates
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.IOException
+import java.time.Duration
+import java.time.Instant
+
+/**
+ * The mode's page: which view it opens with, that it asks for nothing it
+ * does not show, where it was left, where its map opens, a wave from the
+ * touch to its answer, and the panel closing the mode while somebody is on
+ * it.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(qualifiers = "en-w411dp-h891dp")
+class SocialScreenTest {
+
+    @get:Rule val compose = createComposeRule()
+
+    private val api = FakeSocialApi()
+    private var social by mutableStateOf(openMode)
+    private var left = 0
+
+    private fun open(start: SocialStart = SocialStart.Home) {
+        val model = SocialModel(api).also { it.load() }
+        val plansModel = SocialPlansModel(api, Clock.System)
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(LocalRemoteImages provides false) {
+                    val state by model.state.collectAsState()
+                    val plans by plansModel.state.collectAsState()
+                    SocialScreen(state, social, Catalog(), model, onBack = { left++ }, onReport = { _, _ -> }, onBlock = {}, plans, plansModel, start)
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun view(label: String) = compose.onNode(hasText(label) and isSelectable())
+
+    /** The hand on somebody's tile: once waved it is a part of what the tile says, and nothing to touch. */
+    private fun hand(id: String) = compose.onNodeWithTag(WAVE_TAG_PREFIX + id, useUnmergedTree = true)
+
+    private fun waitForWords(text: String) = compose.waitUntil(5_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+
+    // MARK: - What it opens with
+
+    @Test
+    fun itOpensWithThePlansAndReadsNothingElse() {
+        open()
+        view("Plans").assertIsSelected()
+        assertEquals(setOf("plans", "mine"), api.read.toSet())
+        // People are asked for once somebody looks at them.
+        view("People").performClick()
+        compose.waitForIdle()
+        hand("a").assertExists()
+        assertEquals(1, api.read.count { it == "people" })
+    }
+
+    @Test
+    fun whatThePlansAreNarrowedToHoldsForThePeopleOnceTheyAreLookedAt() {
+        open()
+        api.read.clear()
+        view("Coffee").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("plans"), api.read)
+        view("People").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("plans", "people"), api.read)
+        assertEquals(4, api.narrowed)
+    }
+
+    @Test
+    fun whatALinkOrAPushOpensComesFirst() {
+        open(SocialStart.Waves)
+        view("Waves").assertIsSelected()
+        assertEquals(listOf("waves"), api.read)
+    }
+
+    @Test
+    fun withoutPlansThereIsNoTraceOfThem() {
+        social = openMode.copy(plans = false)
+        open(SocialStart.Plans)
+        view("Plans").assertDoesNotExist()
+        view("Map").assertDoesNotExist()
+        view("People").assertIsSelected()
+        assertEquals(listOf("people"), api.read)
+    }
+
+    @Test
+    fun behindItsSettingsItStaysWhereItWasLeft() {
+        open()
+        view("People").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Your Social settings").performClick()
+        compose.waitForIdle()
+        view("People").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        view("People").assertIsSelected()
+        assertEquals(0, left)
+    }
+
+    // MARK: - The map
+
+    private val city = SocialMap(cells = listOf(SocialMapCell("few", 36.3, 59.6, 2), SocialMapCell("many", 35.7, 51.4, 40)))
+
+    private fun openTheMap() {
+        social = openMode.copy(map = SocialMapTiles("https://tiles.example.com/{z}/{x}/{y}.png", "© Map"))
+        open()
+        view("Map").performClick()
+        theMapSettles()
+    }
+
+    /** Its counts are asked for once it has been still for a moment. */
+    private fun theMapSettles() {
+        compose.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun withoutAnAreaOfTheirOwnTheMapOpensWhereMostPeopleAre() {
+        api.map = city
+        openTheMap()
+        compose.onNodeWithTag(BUBBLE_TAG_PREFIX + "many").assertIsDisplayed()
+        compose.onNodeWithTag(BUBBLE_TAG_PREFIX + "few").assertDoesNotExist()
+        // Those who are there, in a sheet over the map.
+        compose.onNodeWithTag(BUBBLE_TAG_PREFIX + "many").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasTestTag(ROW_TAG_PREFIX + "a") and hasAnyAncestor(isDialog())).assertExists()
+    }
+
+    @Test
+    fun aMapWithNobodyOnItSaysSoInsteadOfWaiting() {
+        openTheMap()
+        compose.onNodeWithText("Nobody around here yet").assertExists()
+        compose.onNode(hasText("See who’s nearby") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        view("People").assertIsSelected()
+        // Looked at again it asks again, and somebody has come since.
+        api.map = city
+        view("Map").performClick()
+        theMapSettles()
+        compose.onNodeWithTag(BUBBLE_TAG_PREFIX + "many").assertIsDisplayed()
+    }
+
+    // MARK: - A wave
+
+    @Test
+    fun aWaveGoesOnceHoweverOftenTheHandIsTouched() {
+        val answer = CompletableDeferred<SocialWaveResult>()
+        api.waiting = answer
+        open(SocialStart.People)
+        hand("a").assertHasClickAction().performClick()
+        // Still on its way: it already looks waved at, and a second touch neither waves nor opens who is under it.
+        compose.waitForIdle()
+        hand("a").assertHasNoClickAction().performClick()
+        compose.waitForIdle()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        assertEquals(listOf("a"), api.waved)
+
+        answer.complete(SocialWaveResult())
+        waitForWords("Wave sent. If they wave back, you can chat.")
+        hand("a").assertHasNoClickAction()
+        hand("b").assertHasClickAction()
+        assertEquals(listOf("a"), api.waved)
+    }
+
+    @Test
+    fun whenTheDaysWavesAreUsedUpTheHandIsGivenBack() {
+        api.waves = { throw ApiError.Http(429, Problem.of(429, ProblemCodes.QUOTA_EXCEEDED, "feature" to "social_waves")) }
+        open(SocialStart.People)
+        hand("a").performClick()
+        compose.waitForIdle()
+        hand("a").assertHasClickAction()
+    }
+
+    @Test
+    fun withNoConnectionTheHandIsGivenBackAndItSaysSo() {
+        api.waves = { throw ApiError.Network(IOException("offline")) }
+        open(SocialStart.People)
+        hand("a").performClick()
+        waitForWords("You’re offline.")
+        hand("a").assertHasClickAction()
+    }
+
+    @Test
+    fun aHiddenWaveIsGoneAtOnceWithoutAWord() {
+        open(SocialStart.Waves)
+        compose.onNodeWithTag(HIDE_TAG_PREFIX + "w").performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1_000)
+        hand("w").assertDoesNotExist()
+        assertEquals(listOf("w"), api.hidden)
+        compose.onNodeWithText("No waves yet").assertExists()
+    }
+
+    // MARK: - A plan's sheet
+
+    /** Its one button is what there is to press again: what went wrong is said over it, not on it. */
+    @Test
+    fun whatAPlansSheetSaysLeavesItsButtonFree() {
+        api.offers = listOf(socialPlan("1"))
+        api.asks = { throw ApiError.Network(IOException("offline")) }
+        open()
+        compose.onNodeWithTag(PLAN_ROW_TAG + "1").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag(PLAN_ASK_TAG).performClick()
+        waitForWords("You’re offline.")
+        compose.waitForIdle()
+        val said = compose.onNode(hasText("You’re offline.") and hasAnyAncestor(isDialog())).fetchSemanticsNode().boundsInWindow
+        val button = compose.onNodeWithTag(PLAN_ASK_TAG).assertIsEnabled().fetchSemanticsNode().boundsInWindow
+        assertTrue("$said over $button", said.bottom <= button.top)
+    }
+
+    // MARK: - A plan of one's own
+
+    private fun hosts(status: PlanStatus) {
+        api.mine = MyPlans(hosting = listOf(socialPlan("9").copy(mine = true, pending = 1, status = status)))
+        api.guests = listOf(
+            PlanRequest(socialCard("g", "Nima"), message = "I have a car", status = PlanRequestStatus.Pending, createdAt = Instant.now()),
+            PlanRequest(socialCard("k", "Kian"), status = PlanRequestStatus.Accepted, createdAt = Instant.now()),
+        )
+    }
+
+    private fun openOwnPlan() {
+        compose.onNodeWithTag(PLANS_MINE_TAG).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag(PLAN_MINE_ROW_TAG + "9").performClick()
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun aPlanThatIsCalledOffWaitsForNoAnswerAnyMore() {
+        hosts(PlanStatus.Cancelled)
+        open()
+        compose.onNode(hasText("1 person wants to come"), useUnmergedTree = true).assertDoesNotExist()
+        openOwnPlan()
+        compose.onNodeWithText("Your plan").assertExists()
+        // Who wanted to come is still there, with nothing to say to it.
+        compose.onNodeWithTag(PLAN_REQUEST_TAG + "g").assertExists()
+        compose.onNodeWithTag(PLAN_ACCEPT_TAG + "g").assertDoesNotExist()
+        compose.onNodeWithTag(PLAN_DECLINE_TAG + "g").assertDoesNotExist()
+        compose.onNodeWithText("Was going to come").assertExists()
+        compose.onNodeWithTag(PLAN_CANCEL_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun callingAPlanOffTakesItsSheetAwayAndSaysSo() {
+        hosts(PlanStatus.Open)
+        open()
+        compose.onNode(hasText("1 person wants to come"), useUnmergedTree = true).assertExists()
+        openOwnPlan()
+        compose.onNodeWithTag(PLAN_ACCEPT_TAG + "g").assertIsEnabled()
+        compose.onNodeWithTag(PLAN_CANCEL_TAG).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNode(hasText("Call off the plan") and hasClickAction() and !hasTestTag(PLAN_CANCEL_TAG)).performClick()
+        waitForWords("The plan is off.")
+        compose.waitForIdle()
+        assertEquals(listOf("9"), api.calledOff)
+        compose.onNodeWithTag(PLAN_HOST_SHEET_TAG).assertDoesNotExist()
+        compose.onNode(hasText("1 person wants to come"), useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    // MARK: - Closed in the middle
+
+    @Test
+    fun closedByThePanelItSaysSoAndNothingOfItIsLeft() {
+        open(SocialStart.People)
+        compose.onNodeWithTag(ROW_TAG_PREFIX + "a").performClick()
+        compose.waitForIdle()
+        compose.onNode(isDialog()).assertExists()
+        api.read.clear()
+
+        social = SocialConfig()
+        compose.waitForIdle()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        hand("a").assertDoesNotExist()
+        view("People").assertDoesNotExist()
+        compose.onNode(hasText("Back") and hasClickAction()).performClick()
+        assertEquals(1, left)
+        assertEquals(emptyList<String>(), api.read)
+    }
+
+    @Test
+    fun turnedOffOnAnotherPhoneItIsTheDoorAgain() {
+        open(SocialStart.People)
+        api.waves = { throw ApiError.Http(409, Problem.of(409, ProblemCodes.SOCIAL_OFF)) }
+        hand("a").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Good company is close by").assertExists()
+        // Said by the page that comes, not as something that went wrong.
+        compose.onNodeWithText("Something went wrong. Try again.").assertDoesNotExist()
+    }
+}

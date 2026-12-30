@@ -138,6 +138,7 @@ import app.core.feature.social.PLAN_MESSAGE_TAG as SOCIAL_PLAN_MESSAGE
 import app.core.feature.social.PLAN_MINE_ROW_TAG as SOCIAL_PLAN_MINE_ROW
 import app.core.feature.social.PLAN_NEW_SHEET_TAG as SOCIAL_PLAN_NEW_SHEET
 import app.core.feature.social.PLAN_NEW_TAG as SOCIAL_PLAN_NEW
+import app.core.feature.social.PLAN_NEXT_TAG as SOCIAL_PLAN_NEXT
 import app.core.feature.social.PLAN_POST_TAG as SOCIAL_PLAN_POST
 import app.core.feature.social.PLAN_REQUEST_TAG as SOCIAL_PLAN_REQUEST
 import app.core.feature.social.PLAN_ROW_TAG as SOCIAL_PLAN_ROW
@@ -1859,9 +1860,11 @@ class ScreenTourTest {
             compose.onNodeWithText(if (fa) "قهوه" else "Coffee").performScrollTo().performClick()
             val line = hasSetTextAction() and hasContentDescription(str(R.string.social_line_label))
             compose.onNode(line).performScrollTo().performTextInput(if (fa) "جمعه‌ها کوه و یه قهوه بعدش" else "Friday hikes, then coffee")
-            compose.onNodeWithText(str(R.string.social_start)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithText(str(R.string.social_start)).performSemanticsAction(SemanticsActions.OnClick)
 
-            // The map: counts per cell, never a person.
+            // It opens with the plans. The map: counts per cell, never a person.
+            waitFor(hasText(str(R.string.social_view_map)), timeoutMs = 20_000)
+            compose.onNodeWithText(str(R.string.social_view_map)).performSemanticsAction(SemanticsActions.OnClick)
             waitFor(hasTestTag(SOCIAL_MAP), timeoutMs = 20_000)
             val firstCell = SampleSocial.cells.first().id
             // The map asks for its cells once it has settled (a delay on the main looper, whose clock the test drives).
@@ -1905,7 +1908,7 @@ class ScreenTourTest {
                 .performScrollTo()
                 .performTextInput(if (fa) "منم میام، کفش کوه دارم." else "I’d love to come, I have boots.")
             captureWithSheet("social-plan")
-            compose.onNodeWithTag(SOCIAL_PLAN_ASK).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithTag(SOCIAL_PLAN_ASK).performSemanticsAction(SemanticsActions.OnClick)
             pump(10_000) { server.planAsks[hike.id] == PlanRequestStatus.Pending }
             waitFor(hasText(str(R.string.social_plan_asked)), timeoutMs = 10_000)
             dismissSheet()
@@ -1920,7 +1923,12 @@ class ScreenTourTest {
                 .performScrollTo()
                 .performTextInput(if (fa) "دوچرخه‌سواری صبح جمعه" else "Friday morning bike ride")
             captureWithSheet("social-plan-new")
-            compose.onNodeWithTag(SOCIAL_PLAN_POST).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            // When, then the finished ticket: both as they are offered.
+            repeat(2) {
+                compose.onNodeWithTag(SOCIAL_PLAN_NEXT).performSemanticsAction(SemanticsActions.OnClick)
+                compose.waitForIdle()
+            }
+            compose.onNodeWithTag(SOCIAL_PLAN_POST).performSemanticsAction(SemanticsActions.OnClick)
             waitFor(hasText(str(R.string.social_plan_posted)), timeoutMs = 10_000)
             val posted = runBlocking { server.myPlans() }.hosting.single()
             val asker = SampleData.people.first().id

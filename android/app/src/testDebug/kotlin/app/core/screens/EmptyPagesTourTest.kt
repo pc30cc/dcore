@@ -200,7 +200,7 @@ class EmptyPagesTourTest {
             pushed("views", R.drawable.empty_views, bar = "likes_views", title = "likes_views_empty", action = "likes_empty_action"),
         ) + listOf(
             social("plans", R.string.social_plans_empty, SocialStart.Plans),
-            social("social", R.string.social_empty, SocialStart.Home),
+            social("social", R.string.social_empty, SocialStart.People),
             social("waves", R.string.social_waves_empty, SocialStart.Waves),
             Page("empty-offline", str(R.string.state_offline_title), again, Kind.Plain) { SupportScreen(SupportListState(failed = true, offline = true), emptyList(), support) },
             Page("empty-failed", str(R.string.state_failed_title), again, Kind.Plain) { SupportScreen(SupportListState(failed = true), emptyList(), support) },
