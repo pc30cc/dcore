@@ -35,19 +35,35 @@ import app.core.LocalAppGraph
 import app.core.R
 import app.core.appGraph
 import app.core.brand.AppBrand
+import app.core.feature.onboarding.OnboardingRoute
+import app.core.feature.onboarding.SignUpGuest
 import app.core.feature.settings.SettingsLinks
 import app.core.feature.settings.SettingsRoute
 import app.core.i18n.LocalAppName
 import app.core.media.startPictureProvider
+import app.core.model.AccountStatus
 import app.core.model.Config as AppConfig
+import app.core.model.ConsentVersions
+import app.core.model.DeviceInfo
+import app.core.model.Gender
+import app.core.model.Intention
+import app.core.model.LocationSource
+import app.core.model.LocationUpdate
+import app.core.model.OnboardingCodes
+import app.core.model.OtpStartRequest
+import app.core.model.PhotoMime
+import app.core.model.PreferencesPatch
+import app.core.model.ProfilePatch
 import app.core.net.Backend
 import app.core.net.SampleApi
+import app.core.net.SampleData
 import app.core.push.OpenTarget
 import app.core.screens.TourPhotos
 import app.core.ui.nav.AppNavHost
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
 import java.io.File
+import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -129,6 +145,29 @@ class InviteRouteTest {
         sample.setInvites(open)
         app.appGraph.config.refresh()
     }
+
+    /** Somebody new who has answered everything but the last page of sign-up. */
+    private suspend fun newcomer() {
+        val challenge = sample.startOtp(OtpStartRequest("+989127654321", "fa"))
+        sample.verifyOtp(challenge.challengeId, SampleData.CODE, DeviceInfo("Test", "16", "1.0", "fa"))
+        sample.setBasics(LocalDate.of(1998, 4, 3), Gender.Man, ConsentVersions(terms = 1, privacy = 1))
+        sample.updatePreferences(PreferencesPatch(interestedIn = listOf(Gender.Woman)))
+        repeat(2) { position ->
+            val ticket = sample.startPhotoUpload(position, PhotoMime.Webp, 1_024)
+            sample.put(ticket.upload, ByteArray(1_024), "image/webp") {}
+            sample.completePhotoUpload(ticket.photoId)
+        }
+        sample.updateLocation(LocationUpdate(source = LocationSource.City, cityId = 112931))
+        sample.updateProfile(ProfilePatch(displayName = "آرش", intention = Intention.Serious, onboardingStep = OnboardingCodes.GUIDELINES))
+    }
+
+    /** Sign-up itself, with the question where the app has it: after the last page, while invites are open. */
+    @Composable
+    private fun SignUp(config: AppConfig) = OnboardingRoute(
+        guests = if (config.referral.enabled) listOf(SignUpGuest("invite", before = null) { done -> InviteCodeStep(done) }) else emptyList(),
+    )
+
+    private fun status() = runBlocking { sample.me().value.status }
 
     @Test
     fun fromHomeTheTicketGoesOutWithItsWords() {
@@ -234,6 +273,48 @@ class InviteRouteTest {
         press(R.string.invite_code_skip)
         assertEquals("a second touch counts for nothing", 1, left)
         assertNull(sample.referralClaimed)
+    }
+
+    @Test
+    fun inSignUpItselfTheQuestionComesLastAndHoldsNobodyUp() {
+        open(before = { newcomer() }) { SignUp(it) }
+        waitFor(R.string.onboarding_rules_agree)
+        assertFalse(there(R.string.invite_code_label))
+        press(R.string.onboarding_rules_agree)
+        waitFor(R.string.invite_code_label)
+        assertEquals("sign-up waits for the answer", AccountStatus.Onboarding, status())
+        press(R.string.invite_code_skip)
+        waitFor(R.string.onboarding_done_go)
+        assertEquals(AccountStatus.Active, status())
+        assertNull(sample.referralClaimed)
+    }
+
+    @Test
+    fun inSignUpItselfTheCodeOfALinkIsSaved() {
+        open(before = {
+            referrals.keep("P3VZ6CEA")
+            newcomer()
+        }) { SignUp(it) }
+        waitFor(R.string.onboarding_rules_agree)
+        assertEquals("not before it is asked for", emptyList<String>(), asked())
+        press(R.string.onboarding_rules_agree)
+        waitFor(R.string.invite_claimed)
+        assertEquals("P3VZ6CEA", sample.referralClaimed)
+        press(R.string.onboarding_continue)
+        waitFor(R.string.onboarding_done_go)
+        assertEquals(AccountStatus.Active, status())
+        assertNull(runBlocking { app.appGraph.referrals.pending() })
+    }
+
+    @Test
+    fun closedWhileTheQuestionIsInFrontSignUpGoesOn() {
+        open(before = { newcomer() }) { SignUp(it) }
+        waitFor(R.string.onboarding_rules_agree)
+        press(R.string.onboarding_rules_agree)
+        waitFor(R.string.invite_code_label)
+        set(open = false)
+        waitFor(R.string.onboarding_done_go)
+        assertEquals(AccountStatus.Active, status())
     }
 
     @Test

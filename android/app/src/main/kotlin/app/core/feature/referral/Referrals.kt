@@ -43,9 +43,10 @@ sealed interface ClaimOutcome {
 /**
  * Invite codes on their way to the server: one from an invite link or the
  * store's install referrer is kept on the phone (a plain value, never sent
- * anywhere else) until the account exists and has finished sign-up, then
- * claimed once; a code the server refuses for good is forgotten, one that
- * did not reach it is tried again at the next chance.
+ * anywhere else) until there is an account to claim it for, which the last
+ * question of sign-up does, or the app once sign-up is finished; a code the
+ * server refuses for good is forgotten, one that did not reach it is tried
+ * again at the next chance.
  */
 class Referrals(
     private val api: ServerApi,
