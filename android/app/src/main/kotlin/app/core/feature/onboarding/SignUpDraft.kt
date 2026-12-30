@@ -5,6 +5,8 @@ import app.core.model.Id
 import app.core.model.Intention
 import app.core.model.Wire
 import app.core.storage.SecretStore
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 
 /**
@@ -37,22 +39,33 @@ data class SignUpDraft(
  * system took the app away, or the person put it off until tomorrow) loses
  * nothing. It holds a name, a birth date and answers: it is sealed like a
  * credential, belongs to one account, and is gone once sign-up is finished or
- * left.
+ * left, or the session has ended any other way.
  */
 class SignUpDrafts(private val store: SecretStore) {
+    /** One at a time: a write that is under way ends before its draft is forgotten. */
+    private val turn = Mutex()
+
+    /** Who is signing up; nobody once it was forgotten, so that a page on its way out does not write it again. */
+    private var whose: Id? = null
 
     /** What [account] left here, or null; a draft of somebody else is thrown away. */
-    suspend fun of(account: Id): SignUpDraft? {
+    suspend fun of(account: Id): SignUpDraft? = turn.withLock {
+        whose = account
         val raw = store.readSecret(KEY) ?: return null
         val draft = runCatching { Wire.json.decodeFromString(SignUpDraft.serializer(), raw) }.getOrNull()
         if (draft?.account == account) return draft
-        forget()
+        store.writeSecret(KEY, null)
         return null
     }
 
-    suspend fun keep(draft: SignUpDraft) = store.writeSecret(KEY, Wire.json.encodeToString(SignUpDraft.serializer(), draft))
+    suspend fun keep(draft: SignUpDraft) = turn.withLock {
+        if (draft.account == whose) store.writeSecret(KEY, Wire.json.encodeToString(SignUpDraft.serializer(), draft))
+    }
 
-    suspend fun forget() = store.writeSecret(KEY, null)
+    suspend fun forget() = turn.withLock {
+        whose = null
+        store.writeSecret(KEY, null)
+    }
 
     private companion object {
         const val KEY = "signup.draft"

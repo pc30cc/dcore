@@ -141,6 +141,7 @@ class OnboardingViewModelTest {
             photoCache = LocalPhotoCache(folder.newFolder()),
             notificationsAskable = { askable },
             zone = { ZoneOffset.UTC },
+            io = dispatcher,
         )
         models += model
         runCurrent()
@@ -543,6 +544,7 @@ class OnboardingViewModelTest {
             photoCache = LocalPhotoCache(folder.newFolder()),
             notificationsAskable = { false },
             zone = { ZoneOffset.UTC },
+            io = dispatcher,
             // The fresh copy: the panel made smoking required after this phone read the catalogue.
             refreshConfig = {
                 refreshed++

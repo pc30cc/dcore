@@ -26,6 +26,7 @@ import app.core.feature.poem.PoemBook
 import app.core.feature.referral.Referrals
 import app.core.feature.legal.LegalAcceptance
 import app.core.feature.likes.LikesFeed
+import app.core.feature.onboarding.SignUpDrafts
 import app.core.feature.settings.OffersConsent
 import app.core.i18n.AppLocales
 import app.core.media.BlobTransport
@@ -101,6 +102,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Everything the app holds once, for the life of the process (plain
@@ -265,8 +267,16 @@ class AppGraph(private val app: Application) {
                 referrals.clear()
                 safetyCheckIns.clear()
             })
+            // On its own, so that nothing failing above keeps them here: what was typed in sign-up, and the pictures sent from this phone.
+            gate.onSignOut(after = {
+                signUpDrafts.forget()
+                withContext(Dispatchers.IO) { photoCache.clear() }
+            })
         }
     }
+
+    /** What somebody has typed in sign-up and not sent yet (feature/onboarding). */
+    val signUpDrafts: SignUpDrafts by lazy { SignUpDrafts(secureStore) }
 
     /** The privacy notice and terms accepted on this install, before an account exists. */
     val legal: LegalAcceptance by lazy { LegalAcceptance(secureStore, clock) }

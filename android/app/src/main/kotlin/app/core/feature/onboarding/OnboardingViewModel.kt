@@ -38,8 +38,10 @@ import app.core.ui.components.keepTyped
 import java.time.LocalDate
 import java.time.Period
 import java.time.ZoneId
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -156,6 +158,8 @@ class OnboardingViewModel(
     private val refreshConfig: suspend () -> Unit = {},
     /** The steps from other parts of the app that are on ([guestsAre] tells of a change). */
     private var guests: List<GuestStop> = emptyList(),
+    /** Where the pictures' copies on this phone are read and removed. */
+    io: CoroutineContext = Dispatchers.IO,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(OnboardingUiState())
@@ -169,6 +173,7 @@ class OnboardingViewModel(
         diag = diag,
         onProfile = ::profileChanged,
         onChanged = { changedHere() },
+        io = io,
     )
 
     private var me: Me? = null
@@ -391,7 +396,7 @@ class OnboardingViewModel(
         val drafted = combine(state, photos.state) { s, _ -> me?.takeIf { !s.loading }?.let { draftOf(s, it) } to (s.done != null) }
         drafted.distinctUntilChanged().collectLatest { (draft, done) ->
             if (done) {
-                runCatchingUnlessCancelled { drafts.forget() }
+                forgetEverything()
             } else if (draft != null) {
                 delay(DRAFT_WAIT_MS)
                 runCatchingUnlessCancelled { drafts.keep(draft) }
@@ -409,7 +414,13 @@ class OnboardingViewModel(
     /** Sign-up is over for this account: nothing of it stays here, also when the screen (and this model) goes at once. */
     private suspend fun forgetDraft() {
         keeper.cancel()
-        withContext(NonCancellable) { runCatchingUnlessCancelled { drafts.forget() } }
+        withContext(NonCancellable) { forgetEverything() }
+    }
+
+    /** What was typed, and the copies of pictures that were still to be sent. */
+    private suspend fun forgetEverything() {
+        runCatchingUnlessCancelled { drafts.forget() }
+        photos.forgetCopies()
     }
 
     // MARK: - Steps from other parts of the app

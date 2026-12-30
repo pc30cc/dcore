@@ -12,13 +12,16 @@ import app.core.model.ProblemCodes
 import app.core.net.ApiError
 import app.core.net.ServerApi
 import java.io.File
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 /** Why a photo did not go up. */
@@ -101,6 +104,7 @@ class PhotosController(
     private val onProfile: (OwnProfile) -> Unit,
     /** After an upload or a delete: the account changed, read it again. */
     private val onChanged: () -> Unit,
+    private val io: CoroutineContext = Dispatchers.IO,
 ) {
     private val _state = MutableStateFlow(PhotosState())
     val state: StateFlow<PhotosState> = _state.asStateFlow()
@@ -108,7 +112,8 @@ class PhotosController(
     private class Pending(
         val key: String,
         var position: Int,
-        val bytes: ByteArray,
+        /** Null while they have to be read from the copy first ([carryOn]). */
+        var bytes: ByteArray?,
         val progress: PhotoUploader.Progress = PhotoUploader.Progress(),
         var job: Job? = null,
         var tile: PhotoTile,
@@ -132,21 +137,25 @@ class PhotosController(
     /**
      * Sends the pictures an earlier run of the app was still sending, from the
      * copies it kept: not one the server has after all (only its answer was
-     * lost), nor one whose copy is gone.
+     * lost), nor one the grid has no place for any more (another phone filled
+     * it), nor one whose copy is gone.
      */
     fun carryOn(left: List<WaitingPhoto>) {
         for ((key, position, photoId) in left) {
-            if (server.any { it.id == photoId }) cache.removeTemp(key)
-            val bytes = cache.temp(key)?.let { runCatching { it.readBytes() }.getOrNull() } ?: continue
-            if (key in pending || _state.value.free <= 0) continue
+            if (key in pending) continue
+            if (_state.value.free <= 0 || server.any { it.id == photoId }) cache.removeTemp(key)
+            val copy = cache.temp(key) ?: continue
             // A new picture never takes the name (and so the copy) of one of these.
             localCounter = maxOf(localCounter, key.filter(Char::isDigit).toIntOrNull() ?: 0)
-            val entry = Pending(key, position, bytes, tile = PhotoTile.Uploading(key, position, 0f, cache.temp(key)))
+            val entry = Pending(key, position, bytes = null, tile = PhotoTile.Uploading(key, position, 0f, copy))
             pending[key] = entry
             start(entry)
             publish()
         }
     }
+
+    /** Sign-up is over: nothing is left for [carryOn]. A picture still on its way goes on from memory. */
+    suspend fun forgetCopies() = withContext(io) { cache.clearTemps() }
 
     /** A prepared photo (cropped, compressed) to upload; refused when the grid is full. */
     fun add(bytes: ByteArray): Boolean {
@@ -229,15 +238,23 @@ class PhotosController(
 
     private fun start(entry: Pending) {
         entry.job = scope.launch {
+            val bytes = entry.bytes ?: withContext(io) { runCatching { cache.temp(entry.key)?.readBytes() }.getOrNull() }
+            if (bytes == null) {
+                // The system cleared the cache just now: there is nothing left to send.
+                pending.remove(entry.key)
+                publish()
+                return@launch
+            }
+            entry.bytes = bytes
             val others = PhotoGrid.freePositions(server.map { it.position } + pending.values.filter { it !== entry }.map { it.position }, _state.value.max)
                 .filter { it != entry.position }
             runCatchingUnlessCancelled {
-                uploader.upload(entry.bytes, entry.position, others, entry.progress) { sent ->
+                uploader.upload(bytes, entry.position, others, entry.progress) { sent ->
                     entry.tile = PhotoTile.Uploading(entry.key, entry.position, sent, previewOf(entry))
                     publish()
                 }
             }.onSuccess { processing ->
-                cache.save(processing.id, entry.bytes)
+                cache.save(processing.id, bytes)
                 cache.removeTemp(entry.key)
                 pending.remove(entry.key)
                 // Shown at once as processing; the next read of the account brings its real state.
@@ -281,5 +298,9 @@ internal fun LocalPhotoCache.temp(key: String): File? = file(tempId(key))
 
 internal fun LocalPhotoCache.removeTemp(key: String) = remove(tempId(key))
 
+internal fun LocalPhotoCache.clearTemps() = clear { it.startsWith(TEMP) }
+
 // Local keys are "l:<n>"; temp files live beside the photos under a name no server id can have (ids never start with 0).
-private fun tempId(key: String): Id = "0" + key.filter(Char::isDigit)
+private fun tempId(key: String): Id = TEMP + key.filter(Char::isDigit)
+
+private const val TEMP = "0"

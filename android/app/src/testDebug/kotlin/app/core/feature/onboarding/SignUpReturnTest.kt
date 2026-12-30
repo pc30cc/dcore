@@ -17,8 +17,12 @@ import app.core.model.LegalVersions
 import app.core.model.Me
 import app.core.model.OnboardingCodes
 import app.core.model.OtpStartRequest
+import app.core.model.OwnPhoto
 import app.core.model.OwnProfile
+import app.core.model.PhotoMime
 import app.core.model.PhotoProcessing
+import app.core.model.PhotoStatus
+import app.core.model.PhotoUploadTicket
 import app.core.model.ProfilePatch
 import app.core.net.ApiError
 import app.core.net.Fetched
@@ -28,8 +32,10 @@ import app.core.net.ServerApi
 import app.core.storage.MemorySecretStore
 import app.core.store.ExternalSignIn
 import app.core.store.SmsCodeReceiver
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
@@ -52,6 +58,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Leaving sign-up in the middle and coming back: the app is closed (the model
@@ -79,8 +86,12 @@ class SignUpReturnTest {
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, scope.backgroundScope, Diag.Silent)
         val legal = LegalAcceptance(MemorySecretStore(), clock)
         val store = MemorySecretStore()
+        var drafts = SignUpDrafts(store)
         val pictures = LocalPhotoCache(folder.newFolder())
         var askable = false
+
+        /** Where the files are read: the test's own time, unless it holds them back. */
+        var files: CoroutineDispatcher = dispatcher
 
         init {
             runBlocking {
@@ -108,13 +119,14 @@ class SignUpReturnTest {
         models.forEach { it.viewModelScope.cancel() }
         val model = OnboardingViewModel(
             api = api, gate = phone.gate, legal = phone.legal, clock = clock, diag = Diag.Silent,
-            drafts = SignUpDrafts(phone.store),
+            drafts = SignUpDrafts(phone.store).also { phone.drafts = it },
             config = { config },
             uploader = PhotoUploader(api, phone.api, clock, Diag.Silent),
             photoCache = phone.pictures,
             notificationsAskable = { phone.askable },
             zone = { ZoneOffset.UTC },
             guests = guests,
+            io = phone.files,
         )
         models += model
         runCurrent()
@@ -274,6 +286,39 @@ class SignUpReturnTest {
     }
 
     @Test
+    fun `the pictures left here are read off the main thread, and stand in the grid meanwhile`() = signUp { phone ->
+        var model = open(phone)
+        reachPhotos(model)
+        repeat(2) { model.photos.add(bytes()) }
+        runCurrent()
+        val left = model.photos.waiting().map { it.key }
+        // The next run's storage is slow: its reads wait here.
+        val reads = ArrayDeque<Runnable>()
+        phone.files = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                reads += block
+            }
+        }
+        model = closeAndOpen(phone)
+        assertEquals("both wait to be read", 2, reads.size)
+        assertEquals("and are in the grid", left, model.photos.state.value.tiles.map { it.key })
+        assertTrue(model.photos.state.value.uploading)
+        // Closed once more before a single byte was read: they are still remembered.
+        advance(400)
+        model.keepNow()
+        runCurrent()
+        assertTrue(phone.draft().orEmpty().let { draft -> left.all { it in draft } })
+        // One of the copies is gone by the time it is its turn (the phone needed the room): the other one is sent.
+        phone.pictures.removeTemp(left.first())
+        while (reads.isNotEmpty()) reads.removeFirst().run()
+        runCurrent()
+        while (reads.isNotEmpty()) reads.removeFirst().run()
+        advance(3_000)
+        assertEquals(1, model.photos.state.value.uploaded.size)
+        assertEquals(1, model.photos.state.value.tiles.size)
+    }
+
+    @Test
     fun `a picture that arrived though its answer was lost is not sent twice`() = signUp { phone ->
         val cut = object : ServerApi by phone.api {
             override suspend fun completePhotoUpload(photoId: Id): PhotoProcessing {
@@ -318,6 +363,72 @@ class SignUpReturnTest {
         model.keepNow()
         advance(1_000)
         assertNull(phone.draft())
+    }
+
+    @Test
+    fun `once the app has forgotten it, a page on its way out does not write it again`() = signUp { phone ->
+        val model = open(phone)
+        model.nameChanged("Sara")
+        advance(400)
+        assertNotNull(phone.draft())
+        // The session ended on the server: the app forgets what was typed, while the page still melts away.
+        phone.drafts.forget()
+        model.nameChanged("Sarah")
+        advance(400)
+        model.keepNow()
+        advance(1_000)
+        assertNull(phone.draft())
+        // Signed in again, it is kept as before.
+        open(phone).nameChanged("Sara")
+        advance(400)
+        assertNotNull(phone.draft())
+    }
+
+    @Test
+    fun `a picture that never got up leaves no copy once sign-up is finished`() = signUp { phone ->
+        val api = object : ServerApi by phone.api {
+            var refuse = false
+            override suspend fun startPhotoUpload(position: Int, mime: PhotoMime, bytes: Long): PhotoUploadTicket =
+                if (refuse) throw ApiError.Network(IOException("no network")) else phone.api.startPhotoUpload(position, mime, bytes)
+        }
+        val model = open(phone, api = api)
+        reachPhotos(model)
+        repeat(2) { model.photos.add(bytes()) }
+        advance(2_000)
+        api.refuse = true
+        model.photos.add(bytes())
+        advance(30_000)
+        val failed = model.photos.state.value.tiles.filterIsInstance<PhotoTile.Failed>().single()
+        assertNotNull("its copy is what a second try sends", phone.pictures.temp(failed.key))
+        model.submitPhotos()
+        runCurrent()
+        reachTheEnd(model)
+        model.acceptGuidelines()
+        runCurrent()
+        assertEquals(AccountStatus.Active, model.now().done?.status)
+        assertNull(phone.pictures.temp(failed.key))
+    }
+
+    @Test
+    fun `a picture left here for which the grid has no place any more leaves no copy`() = signUp { phone ->
+        var model = open(phone)
+        reachPhotos(model)
+        model.photos.add(bytes())
+        runCurrent()
+        val key = model.photos.waiting().single().key
+        model.keepNow()
+        runCurrent()
+        models.last().viewModelScope.cancel()
+        // Another phone filled the grid meanwhile.
+        val full = object : ServerApi by phone.api {
+            override suspend fun me(): Fetched<Me> = phone.api.me().let { read ->
+                val profile = checkNotNull(read.value.profile)
+                read.copy(value = read.value.copy(profile = profile.copy(photos = List(9) { OwnPhoto("${700 + it}", it, PhotoStatus.Approved) })))
+            }
+        }
+        model = open(phone, api = full)
+        assertEquals(9, model.photos.state.value.tiles.size)
+        assertNull(phone.pictures.temp(key))
     }
 
     @Test
@@ -367,6 +478,11 @@ class SignUpReturnTest {
         advance(2_000)
         model.submitPhotos()
         runCurrent()
+        reachTheEnd(model)
+    }
+
+    /** From the answers on, with nothing said that may be left out. */
+    private fun TestScope.reachTheEnd(model: OnboardingViewModel) {
         model.submitPrompts(skip = true)
         runCurrent()
         model.submitFields(skip = true)
