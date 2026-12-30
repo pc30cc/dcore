@@ -26,4 +26,9 @@
     <string name="template_neon">تیره</string>
     <string name="template_white">سفید</string>
     <string name="template_system">هماهنگ با حالت تیره‌ی گوشی</string>
+    <!-- A page that could not be read: no connection, or a failure of ours. A title and one human line. -->
+    <string name="state_offline_title">اینترنت نداری</string>
+    <string name="state_offline_body">اینترنتت رو چک کن؛ ما همین‌جاییم.</string>
+    <string name="state_failed_title">یه جای کار گیر کرد</string>
+    <string name="state_failed_body">تقصیر تو نیست. یه بار دیگه امتحان کن.</string>
 </resources>
