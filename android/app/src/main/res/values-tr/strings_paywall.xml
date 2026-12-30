@@ -2,15 +2,42 @@
 <resources>
     <string name="paywall_close">Kapat</string>
     <string name="paywall_choose">Bir plan seç</string>
+    <string name="paywall_choose_line">Daha az bekle, daha çok tanış.</string>
     <plurals name="paywall_likes">
         <item quantity="one">%1$s kişi seni beğendi</item>
         <item quantity="other">%1$s kişi seni beğendi</item>
     </plurals>
-    <plurals name="paywall_likes_who">
-        <item quantity="one">%1$s kişi</item>
-        <item quantity="other">%1$s kişi</item>
-    </plurals>
+    <string name="paywall_likes_line">Birini beğen, hemen eşleşin.</string>
+    <string name="paywall_who_likes">Seni kim beğendi?</string>
+    <string name="paywall_who_likes_line">Senden hoşlananlara bir bak.</string>
     <string name="paywall_out_of_likes">Bugünlük beğenilerin bitti</string>
+    <string name="paywall_out_of_likes_line">Bir planla beğenmeye devam et.</string>
+    <string name="paywall_out_of_superlikes">Süper beğenin kalmadı</string>
+    <string name="paywall_out_of_superlikes_line">Bir planla daha fazlası senin.</string>
+    <string name="paywall_rewind">Yanlışlıkla mı geçtin?</string>
+    <string name="paywall_rewind_line">Son geçtiğin kartı geri getir.</string>
+    <string name="paywall_boosts">Daha çok görün</string>
+    <string name="paywall_boosts_line">Boost ile yarım saat boyunca seni daha çok kişi görür.</string>
+    <string name="paywall_messages">Eşleşmeyi bekleme</string>
+    <string name="paywall_messages_line">Ne diyeceksen şimdi söyle.</string>
+    <string name="paywall_receipts">Mesajını okudu mu?</string>
+    <string name="paywall_receipts_line">Artık tahmin etmene gerek yok.</string>
+    <string name="paywall_incognito">Görünmeden gez</string>
+    <string name="paywall_incognito_line">Seni yalnızca beğendiklerin görür.</string>
+    <string name="paywall_filters">Daha isabetli ara</string>
+    <string name="paywall_filters_line">Zevkine daha yakın kişileri bul.</string>
+    <string name="paywall_travel">Başka bir şehre bak</string>
+    <string name="paywall_travel_line">Varmadan oradakilerle tanış.</string>
+    <string name="paywall_views">Profiline kim baktı?</string>
+    <string name="paywall_views_line">Belki biri aradığın kişidir.</string>
+    <string name="paywall_second_look">İkinci bir şans</string>
+    <string name="paywall_second_look_line">Belki birini erken geçtin.</string>
+    <string name="paywall_photos">Bir fotoğraf gönder</string>
+    <string name="paywall_photos_line">Bazen bir fotoğraf daha iyi anlatır.</string>
+    <string name="paywall_voice">Sesini duysun</string>
+    <string name="paywall_voice_line">Birkaç saniye ses, on mesajdan sıcaktır.</string>
+    <string name="paywall_gifs">GIF ile cevap ver</string>
+    <string name="paywall_gifs_line">Bazı şeyleri GIF daha iyi anlatır.</string>
     <plurals name="paywall_months">
         <item quantity="one">%1$s ay</item>
         <item quantity="other">%1$s ay</item>
@@ -21,6 +48,10 @@
     </plurals>
     <string name="paywall_save">%1$s tasarruf</string>
     <string name="paywall_currency">Toman</string>
+    <string name="paywall_unit_month">%1$s / ay</string>
+    <string name="paywall_month">ay başına</string>
+    <string name="paywall_total">Toplam</string>
+    <string name="paywall_pick">Önerimiz</string>
     <string name="paywall_cta">%1$s ile devam et</string>
     <string name="paywall_renew_week">Her hafta yenilenir. %1$s üzerinden iptal et.</string>
     <string name="paywall_renew_month">Her ay yenilenir. %1$s üzerinden iptal et.</string>
@@ -40,8 +71,14 @@
     <string name="paywall_restoring">Satın alımların kontrol ediliyor…</string>
     <string name="paywall_step_pending">Ödemen onay bekliyor.</string>
     <string name="paywall_step_queued">Ödeme alındı. İnternete bağlanınca onaylayacağız.</string>
-    <string name="paywall_done_plan">%1$s etkin.</string>
+    <string name="paywall_done_plan">%1$s etkin</string>
     <string name="paywall_done_action">Devam et</string>
+    <string name="paywall_use_discover">Keşfet’e dön</string>
+    <string name="paywall_use_chat">Sohbete dön</string>
+    <string name="paywall_use_switch">Dön ve aç</string>
+    <string name="paywall_use_second_look">Bir daha bak</string>
+    <string name="paywall_use_start">Hadi başlayalım</string>
+    <string name="paywall_later">Sonra</string>
     <string name="paywall_fail_store_missing">%1$s bu telefonda yüklü değil.</string>
     <string name="paywall_fail_not_ready">%1$s uygulamasına giriş yap ya da güncelle, sonra tekrar dene.</string>
     <string name="paywall_fail_not_supported">%1$s bunu burada satamıyor.</string>
@@ -93,13 +130,19 @@
     <string name="paywall_benefit_chat_photos">Sohbette fotoğraf gönder</string>
     <string name="paywall_benefit_chat_voice">Sesli mesaj gönder</string>
     <string name="paywall_benefit_chat_gifs">GIF gönder</string>
-    <string name="packs_tab_superlike">Süper beğeniler</string>
-    <string name="packs_tab_boost">Boostlar</string>
+    <string name="packs_tab_superlike">Süper beğeni</string>
+    <string name="packs_tab_boost">Boost</string>
     <string name="packs_tab_spotlight">Öne çıkma</string>
     <string name="packs_title_superlike">Daha fazla süper beğeni</string>
     <string name="packs_title_boost">Daha fazla boost</string>
     <string name="packs_title_spotlight">Daha fazla öne çıkma</string>
     <string name="packs_title_dm">Daha fazla mesaj</string>
+    <string name="packs_line_superlike">Ondan çok hoşlandığını göster.</string>
+    <string name="packs_line_boost">Yarım saat boyunca seni daha çok kişi görür.</string>
+    <string name="packs_line_spotlight">Yarım saat boyunca ilk sen gösterilirsin.</string>
+    <string name="packs_line_dm">Eşleşmeyi beklemeden sohbeti başlat.</string>
+    <string name="packs_each">Tanesi %1$s</string>
+    <string name="packs_best">En avantajlı</string>
     <plurals name="packs_balance">
         <item quantity="one">%1$s tane var</item>
         <item quantity="other">%1$s tane var</item>
@@ -109,6 +152,7 @@
     <string name="packs_terms">Tek seferlik ödeme, yenileme yok.</string>
     <string name="packs_none">Şu an satın alınacak bir şey yok.</string>
     <string name="packs_done">%1$s eklendi.</string>
+    <string name="packs_done_any">Satın aldıkların eklendi.</string>
     <string name="packs_buy_a11y">%1$s, %2$s</string>
     <plurals name="packs_quantity_superlike">
         <item quantity="one">%1$s süper beğeni</item>
@@ -138,4 +182,16 @@
     <string name="update_available_action">Güncelle</string>
     <string name="update_downloaded">Güncelleme indirildi.</string>
     <string name="update_downloaded_action">Yeniden başlat</string>
+
+    <!-- The boost's sheet. %1$s: the minutes it lasts (boost_line, boost_spotlight_line), the time of day it ends (boost_until), the time left as minutes and seconds (boost_left). -->
+    <string name="boost_kind_boost">Boost</string>
+    <string name="boost_kind_spotlight">Öne çıkma</string>
+    <string name="boost_title">Görünme zamanı</string>
+    <string name="boost_line">%1$s dakika boyunca çevrendeki daha çok kişi seni görür.</string>
+    <string name="boost_spotlight_line">%1$s dakika boyunca çevrendekilere ilk sen gösterilirsin.</string>
+    <string name="boost_start">Başlat</string>
+    <string name="boost_running">Boost açık</string>
+    <string name="boost_running_spotlight">Öne çıkma açık</string>
+    <string name="boost_until">Seni daha çok kişi görüyor. Bitiş: %1$s.</string>
+    <string name="boost_left">%1$s kaldı</string>
 </resources>

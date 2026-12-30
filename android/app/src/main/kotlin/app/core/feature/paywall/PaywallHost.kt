@@ -21,10 +21,13 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.AppGraph
 import app.core.LocalAppGraph
+import app.core.R
 import app.core.brand.AppBrand
 import app.core.billing.PurchaseStep
 import app.core.model.Config
+import app.core.push.OpenTarget
 import app.core.ui.components.AppBottomSheet
+import app.core.ui.components.DialogMotion
 
 /**
  * Provides [LocalPaywall] to [content] and draws what it opens: the paywall
@@ -101,8 +104,7 @@ private fun OpenPaywall(graph: AppGraph, request: PaywallRequest, config: Config
                 onDismissRequest = { if (dismissable) dismiss() },
                 properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
             ) {
-                // The dialog's own window: its bar icons follow the template, whatever the activity started in.
-                app.core.ui.theme.DialogBarIcons()
+                DialogMotion(R.style.Motion_Paywall)
                 PaywallScreen(
                     state = state,
                     entry = request.entry,
@@ -111,6 +113,15 @@ private fun OpenPaywall(graph: AppGraph, request: PaywallRequest, config: Config
                     links = links,
                     actions = actions,
                     likes = request.likes,
+                    // The paywall has closed by now; the tab opens under it.
+                    go = { goal ->
+                        graph.push.links.open(
+                            when (goal) {
+                                PaywallGoal.Likes -> OpenTarget.Likes
+                                PaywallGoal.Discover -> OpenTarget.InApp(DISCOVER)
+                            },
+                        )
+                    },
                 )
             }
             is PaywallRequest.Packs -> {
@@ -122,3 +133,6 @@ private fun OpenPaywall(graph: AppGraph, request: PaywallRequest, config: Config
         }
     }
 }
+
+/** The people not seen yet, as an in-app path. */
+private const val DISCOVER = "/discover"

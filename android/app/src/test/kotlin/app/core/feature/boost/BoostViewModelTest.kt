@@ -14,7 +14,9 @@ import app.core.model.WalletItem
 import app.core.net.ApiError
 import app.core.net.Fetched
 import app.core.sync.EntitlementRepository
+import java.io.IOException
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -24,7 +26,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -63,6 +67,37 @@ class BoostViewModelTest {
         assertNull(vm.state.value.ask)
         assertEquals(listOf(BoostKind.Boost), sent)
         assertEquals(BoostNews.Started(end, BoostKind.Boost), vm.state.value.news)
+    }
+
+    @Test
+    fun theSheetStaysWhileItStartsThenShowsItsClockAndGoesWithIt() = runTest(dispatcher) {
+        val repo = EntitlementRepository(fetch = { Fetched(Entitlements(wallet = Wallet(boost = 1)), changed = true) })
+        val gate = CompletableDeferred<BoostStarted>()
+        val vm = BoostViewModel(repo, { gate.await() }, PaywallLauncher { opened += it }, { now })
+        vm.ask()
+        advanceUntilIdle()
+        vm.start(BoostKind.Boost)
+        advanceUntilIdle()
+        assertEquals(BoostUiState(ask = BoostAsk.Confirm, starting = BoostKind.Boost), vm.state.value)
+        assertTrue(vm.state.value.sheet)
+        gate.complete(BoostStarted(end, BoostKind.Boost))
+        advanceUntilIdle()
+        assertEquals(BoostUiState(news = BoostNews.Started(end, BoostKind.Boost), launched = true), vm.state.value)
+        assertTrue(vm.state.value.sheet)
+        vm.dismiss()
+        assertEquals(BoostUiState(), vm.state.value)
+    }
+
+    @Test
+    fun aStartThatCannotBeSentTakesTheSheetDownAndSaysSo() = runTest(dispatcher) {
+        val vm = model(Entitlements(wallet = Wallet(boost = 1)))
+        answer = { throw ApiError.Network(IOException("offline")) }
+        vm.ask()
+        advanceUntilIdle()
+        vm.start(BoostKind.Boost)
+        advanceUntilIdle()
+        assertEquals(BoostUiState(news = BoostNews.Offline), vm.state.value)
+        assertFalse(vm.state.value.sheet)
     }
 
     @Test

@@ -10,7 +10,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
@@ -20,8 +22,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.feature.card.rememberNumbers
-import app.core.feature.card.rememberTimeOfDay
-import app.core.feature.deck.BoostChoiceSheet
 import app.core.feature.deck.boostMinutesLeft
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallLauncher
@@ -35,7 +35,6 @@ import app.core.model.Quota
 import app.core.model.WalletItem
 import app.core.net.ApiError
 import app.core.sync.EntitlementRepository
-import app.core.ui.components.AppDialog
 import app.core.ui.components.AppSnackbar
 import app.core.ui.components.LocalTabBarSpace
 import app.core.ui.components.snackbarBottomPadding
@@ -68,7 +67,17 @@ sealed interface BoostNews {
     data object Offline : BoostNews
 }
 
-data class BoostUiState(val ask: BoostAsk? = null, val news: BoostNews? = null)
+data class BoostUiState(
+    val ask: BoostAsk? = null,
+    val news: BoostNews? = null,
+    /** On its way to the server: the sheet stays up, its button at work. */
+    val starting: BoostKind? = null,
+    /** [news] is of the one started just now, not of one that was running when it was asked about. */
+    val launched: Boolean = false,
+) {
+    /** There is something for the sheet to show: the question, the start, or the time left. */
+    val sheet: Boolean get() = ask != null || starting != null || news is BoostNews.Started
+}
 
 /**
  * Starting a boost from the likes and the profile. One is asked about before
@@ -103,12 +112,17 @@ class BoostViewModel(
 
     private fun Entitlements.nothingToStart() = boostsLeft() == 0 && wallet.spotlight == 0 && boostEndsAt?.isAfter(now()) != true
 
-    fun start(kind: BoostKind) {
-        dismiss()
-        work { run(kind) }
+    fun start(kind: BoostKind) = work {
+        _state.update { it.copy(starting = kind) }
+        try {
+            run(kind)
+        } finally {
+            _state.update { it.copy(ask = null, starting = null) }
+        }
     }
 
-    fun dismiss() = _state.update { it.copy(ask = null) }
+    /** The sheet has gone: its question and its clock with it. */
+    fun dismiss() = _state.update { it.copy(ask = null, launched = false, news = it.news.takeUnless { news -> news is BoostNews.Started }) }
 
     fun newsShown() = _state.update { it.copy(news = null) }
 
@@ -129,7 +143,7 @@ class BoostViewModel(
         } catch (e: ApiError) {
             val spent = e is ApiError.Http && e.code == ProblemCodes.QUOTA_EXCEEDED
             when {
-                spent && (e as ApiError.Http).problem.canBuy == true -> {
+                spent && e.problem.canBuy == true -> {
                     paywall.packs(if (kind == BoostKind.Spotlight) WalletItem.Spotlight else WalletItem.Boost, PaywallEntry.BOOSTS)
                     null
                 }
@@ -141,7 +155,7 @@ class BoostViewModel(
                 else -> BoostNews.None(kind)
             }
         }
-        if (news != null) _state.update { it.copy(news = news) }
+        if (news != null) _state.update { it.copy(news = news, launched = news is BoostNews.Started) }
     }
 }
 
@@ -155,21 +169,20 @@ class BoostButton(val minutesLeft: Int?, val spotlight: Boolean, val ask: () -> 
     }
 }
 
-/** [content] with a boost to start from it: its question, its sheet and what came of it. */
+/** [content] with a boost to start from it: its sheet ([BoostSheet]), and a word where none could be started. */
 @Composable
 fun BoostHost(modifier: Modifier = Modifier, content: @Composable BoxScope.(BoostButton) -> Unit) {
     val graph = LocalAppGraph.current
     val vm: BoostViewModel = viewModel { BoostViewModel(graph.entitlements, graph.api::boost, graph.paywall) }
     val state by vm.state.collectAsStateWithLifecycle()
     val entitlements by graph.entitlements.entitlements.collectAsStateWithLifecycle()
-    val time = rememberTimeOfDay()
     val snackbar = remember { SnackbarHostState() }
     val news = state.news
     val text = when (news) {
-        is BoostNews.Started -> brandString(if (news.kind == BoostKind.Spotlight) R.string.deck_spotlight_started else R.string.deck_boost_started, time(news.at))
         is BoostNews.None -> brandString(if (news.kind == BoostKind.Spotlight) R.string.deck_spotlight_none else R.string.deck_boost_none)
         BoostNews.Offline -> brandString(R.string.error_offline)
-        null -> null
+        // The sheet says it.
+        is BoostNews.Started, null -> null
     }
     LaunchedEffect(news) {
         if (text != null) {
@@ -188,17 +201,13 @@ fun BoostHost(modifier: Modifier = Modifier, content: @Composable BoxScope.(Boos
             AppSnackbar(it.visuals.message)
         }
     }
-    when (state.ask) {
-        BoostAsk.Confirm -> AppDialog(
-            title = brandString(R.string.deck_boost),
-            body = brandString(R.string.deck_boost_choice_boost_line),
-            confirm = brandString(R.string.ui_boost),
-            onConfirm = { vm.start(BoostKind.Boost) },
-            dismiss = brandString(R.string.action_cancel),
-            onDismiss = vm::dismiss,
-            destructive = false,
-        )
-        BoostAsk.Choice -> BoostChoiceSheet(entitlements?.wallet?.spotlight ?: 0, rememberNumbers(), vm::start, vm::dismiss)
-        null -> Unit
+    // Kept until it has gone down, also when there is nothing left to say.
+    var up by remember { mutableStateOf(false) }
+    LaunchedEffect(state.sheet) { if (state.sheet) up = true }
+    if (up || state.sheet) {
+        BoostSheet(state, entitlements, vm::start) {
+            up = false
+            vm.dismiss()
+        }
     }
 }
