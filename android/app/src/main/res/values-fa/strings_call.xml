@@ -28,11 +28,11 @@
     <string name="call_end_missed_video">تماس تصویری بی‌پاسخ</string>
     <string name="call_end_answered_elsewhere">روی یه دستگاه دیگه جواب دادی</string>
     <string name="call_end_caller_busy">الان یه تماس دیگه داری</string>
-    <string name="call_end_not_allowed">اول هر دو باید تماس رو مجاز کنین</string>
+    <string name="call_end_not_allowed">اول باید هر دوتون اجازه‌ی تماس بدین</string>
     <string name="call_end_calls_off">تماس فعلاً در دسترس نیست</string>
     <string name="call_end_needs_plan">تماس تو اشتراکت نیست</string>
     <string name="call_end_unavailable">این تماس ممکن نیست</string>
-    <string name="call_end_limit">خطوط شلوغه. کمی بعد دوباره امتحان کن.</string>
+    <string name="call_end_limit">خط‌ها شلوغه؛ یه کم دیگه دوباره امتحان کن.</string>
     <string name="call_end_rate_limited">تماس‌ها زیاد بود. یه دقیقه‌ی دیگه امتحان کن.</string>
     <string name="call_end_offline">اینترنت قطعه</string>
     <string name="call_end_no_microphone">برای تماس، میکروفون لازمه</string>

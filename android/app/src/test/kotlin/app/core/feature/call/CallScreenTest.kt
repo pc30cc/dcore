@@ -570,19 +570,23 @@ class CallScreenTest {
         val words = mapOf(
             CallEnd.NOT_ALLOWED to "You both need to allow calls first",
             CallEnd.CALLER_BUSY to "You're already on a call",
+            CallEnd.CALLS_OFF to "Calls aren't available right now",
+            CallEnd.UNAVAILABLE to "This call can't be made",
+            CallEnd.LIMIT_REACHED to "Calls are busy right now. Try again in a moment.",
+            CallEnd.RATE_LIMITED to "Too many calls. Try again in a minute.",
             CallEnd.OFFLINE to "You're offline",
             CallEnd.ANSWERED_ELSEWHERE to "Answered on another device",
+            CallEnd.DECLINED_ELSEWHERE to "Declined on another device",
+            CallEnd.CANCELLED to "Call cancelled",
             CallEnd.CONNECTION_LOST to "Call dropped",
         )
-        var current = words.keys.first()
-        compose.setContent {
-            AppTheme(template = Templates.of(Templates.WHITE)) {
-                CompositionLocalProvider(LocalRemoteImages provides false) {
-                    CallScreen(state(CallPhase.Ended(current)), actions)
-                }
-            }
+        var end by mutableStateOf(words.keys.first())
+        compose.setContent { Screen(state(CallPhase.Ended(end))) }
+        for ((each, said) in words) {
+            end = each
+            compose.waitForIdle()
+            status().assertTextEquals(said)
         }
-        status().assertTextEquals(words.getValue(current))
     }
 
     @Test
