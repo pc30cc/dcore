@@ -7,7 +7,7 @@ import { listOf } from './format';
 import { ApiError } from './http';
 import { conflictText, videoConflictText } from './problemText';
 import { reviewKeys } from './profileReviews';
-import { queryClient, queryKeys } from './queries';
+import { changePages, queryClient, queryKeys } from './queries';
 import { showToast } from './toast';
 import { motionBehavior } from './useSelectedInView';
 import type { WordPart } from './words';
@@ -102,22 +102,20 @@ export function lookAt(card: Element | null, key: string): void {
 /** «All is well»: every part but the face check, which is a press of its own. */
 export const acceptance = (parts: readonly AdminReviewPart[]): AdminReviewDecision[] => parts.flatMap(({ kind, id }) => (kind === 'face' ? [] : [{ kind, id, decision: 'approve' as const }]));
 
-/** Takes decided parts out of the people read, and whoever has nothing left waiting. */
+/** Takes decided parts out of the people read, and whoever has nothing left waiting. Somebody who came with two pages stays as they were read last. */
 export function dropParts(uid: string, keys: ReadonlySet<string>): void {
-  queryClient.setQueryData<{ pages: AdminReviewPeople[]; pageParams: unknown[] }>(peopleKey, (data) => {
-    if (!data) return data;
-    let left = 0;
-    const pages = data.pages.map((page) => ({
+  changePages<AdminReviewPeople>(peopleKey, (pages) => {
+    const read = pages.flatMap((page) => page.items).findLast((item) => item.user.id === uid);
+    if (!read) return pages;
+    const parts = read.parts.filter((part) => !keys.has(partKey(uid, part)));
+    return pages.map((page) => ({
       ...page,
       items: page.items.flatMap((item): AdminReviewItem[] => {
         if (item.user.id !== uid) return [item];
-        const parts = item.parts.filter((part) => !keys.has(partKey(uid, part)));
-        if (parts.length > 0) return [{ ...item, parts }];
-        left++;
-        return [];
+        return item === read && parts.length > 0 ? [{ ...item, parts }] : [];
       }),
+      waiting: Math.max(0, page.waiting - (parts.length > 0 ? 0 : 1)),
     }));
-    return { ...data, pages: pages.map((page) => ({ ...page, waiting: Math.max(0, page.waiting - left) })) };
   });
 }
 

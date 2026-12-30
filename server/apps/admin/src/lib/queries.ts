@@ -285,12 +285,30 @@ export function useAuditAdmins(enabled = true) {
   });
 }
 
+/**
+ * Changes the pages of a cached list. A page that is on its way joins the
+ * list as it was when it was asked for: the change is made again once it is
+ * there, or what was just decided would be back.
+ */
+export function changePages<P>(queryKey: readonly unknown[], change: (pages: P[]) => P[]): void {
+  const apply = () => void queryClient.setQueryData<{ pages: P[]; pageParams: unknown[] }>(queryKey, (data) => data && { ...data, pages: change(data.pages) });
+  const cache = queryClient.getQueryCache();
+  const query = cache.find({ queryKey });
+  const coming = query !== undefined && query.state.fetchStatus !== 'idle';
+  apply();
+  if (!coming) return;
+  const stop = cache.subscribe((event) => {
+    if (event.query !== query || (event.type !== 'removed' && query.state.fetchStatus !== 'idle')) return;
+    stop();
+    if (event.type !== 'removed') apply();
+  });
+}
+
 /** Drops one item from a cached paged list (a decided photo, text or appeal leaves its queue), and from the count of those waiting. */
 export function dropFromPages<T>(queryKey: readonly unknown[], keep: (item: T) => boolean): void {
-  queryClient.setQueryData<{ pages: (Page<T> & { waiting?: number })[]; pageParams: unknown[] }>(queryKey, (data) => {
-    if (!data) return data;
-    const left = data.pages.reduce((sum, page) => sum + page.items.filter((item) => !keep(item)).length, 0);
-    return { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.filter(keep), ...(page.waiting === undefined ? {} : { waiting: Math.max(0, page.waiting - left) }) })) };
+  changePages<Page<T> & { waiting?: number }>(queryKey, (pages) => {
+    const left = pages.reduce((sum, page) => sum + page.items.filter((item) => !keep(item)).length, 0);
+    return pages.map((page) => ({ ...page, items: page.items.filter(keep), ...(page.waiting === undefined ? {} : { waiting: Math.max(0, page.waiting - left) }) }));
   });
 }
 

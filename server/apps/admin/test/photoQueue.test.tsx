@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sendDecisions } from '../src/lib/decisions';
 import { todayDay } from '../src/lib/format';
 import { approvedDayOf, photoReasons, videoReasons } from '../src/lib/moderation';
+import { queryClient, queryKeys } from '../src/lib/queries';
 import { configList, configSaved, v } from './appFixtures';
 import { look, pictures, stubLooking } from './looking';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Call, type Handler } from './panel';
@@ -115,6 +116,24 @@ describe('the photo queue', () => {
     expect(within(pane()).getByText('Person 3')).toBeTruthy();
     await leave();
     expect(posts(api)).toHaveLength(1);
+  });
+
+  it('takes a decided photo out for good, though the next page was on its way when it was sent', async () => {
+    let more: (answer: unknown) => void = () => undefined;
+    const api = queueApi({
+      'GET /v1/admin/moderation/photos': ({ query }) => (query['cursor'] ? new Promise((resolve) => (more = resolve)) : page([photo('12', 2), photo('13', 3)], 'more')),
+    });
+    renderPanel('/moderation/photos', api);
+    await screen.findByText('Photo 1 of 2+', LIVE);
+    await see();
+    key('KeyA', 'a');
+    await leave();
+    expect(posts(api)).toHaveLength(1);
+    await act(async () => more(page([photo('14', 4)])));
+    expect(await screen.findByText(/Photo 1 of 2$/, LIVE)).toBeTruthy();
+    // The page is joined to the list as it was when it was asked for: the decided photo is not in it again.
+    const held = queryClient.getQueryData<{ pages: { items: { id: string }[] }[] }>(queryKeys.photoQueue);
+    expect(held?.pages.flatMap((it) => it.items.map((item) => item.id))).toEqual(['13', '14']);
   });
 
   it('rejects with R and one press on a reason, by its digit too', async () => {

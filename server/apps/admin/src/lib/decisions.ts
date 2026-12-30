@@ -25,7 +25,11 @@ import { showToast } from './toast';
 export const UNDO_MS = 10_000;
 /** A decision whose clock stood still (a finger on «Undo») has at least this long left after it. */
 const LEAST_MS = 1_500;
-/** What was sent stays out of every list this long: a read that left before it was written would bring it back. */
+/**
+ * What was sent stays out of every list this long: a read that left before
+ * it was written would bring it back. Then it is over by itself: somebody
+ * who sends a profile or words again has the same key, and waits again.
+ */
 const SETTLED_MS = 120_000;
 
 export interface Decision {
@@ -61,12 +65,15 @@ const timers = new Map<number, number>();
 const listeners = new Set<() => void>();
 let next = 1;
 let held = false;
+let over: number | undefined;
 
 function change(list: readonly WaitingDecision[]): void {
   decisions = list;
   const now = Date.now();
   for (const [key, until] of settled) if (until <= now) settled.delete(key);
   covered = new Set([...list.flatMap((decision) => decision.covers), ...settled.keys()]);
+  window.clearTimeout(over);
+  over = settled.size > 0 ? window.setTimeout(() => change(decisions), Math.min(...settled.values()) - now) : undefined;
   for (const listener of listeners) listener();
 }
 

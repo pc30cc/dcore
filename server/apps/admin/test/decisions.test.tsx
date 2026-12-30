@@ -103,6 +103,19 @@ describe('the ten seconds after a press', () => {
     expect(second).toHaveBeenCalledTimes(1);
   });
 
+  it('hides what was sent only while an older read may still bring it: whoever comes again later is in the lists', async () => {
+    const now = watch();
+    // A new profile sent back: the same person's next one has the same key.
+    press({ covers: ['profile:u'] });
+    await flush(10_100);
+    expect(now.current).toEqual({ covered: ['profile:u'], waiting: [] });
+    await flush(119_000);
+    expect(now.current.covered).toEqual(['profile:u']);
+    // Nobody presses anything meanwhile: it is over by itself.
+    await flush(2_000);
+    expect(now.current.covered).toEqual([]);
+  });
+
   it('gives back what is to be judged again after all', async () => {
     const now = watch();
     press({ covers: ['photo:1', 'text:u'], send: () => Promise.resolve(['text:u']) });
