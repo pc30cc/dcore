@@ -66,13 +66,19 @@ describe('the text queue', () => {
 
   it('marks the words that were caught, and says why they are', async () => {
     const caught = { ...textItem(1, { about: { text: 'Find me on insta, rarely here', state: 'checking' } }), caught: { about: [[11, 16]] as [number, number][] } };
-    renderPanel('/moderation/texts', queueApi({}, [caught]));
-    await screen.findByText('Person 1 of 1', LIVE);
+    const twice = { ...textItem(2, { about: { text: 'insta or telegram', state: 'checking' } }), caught: { about: [[0, 5], [9, 17]] as [number, number][] } };
+    renderPanel('/moderation/texts', queueApi({}, [caught, twice]));
+    await screen.findByText('Person 1 of 2', LIVE);
     const marks = [...pane().querySelectorAll('mark')];
     expect(marks.map((mark) => mark.textContent)).toEqual(['insta']);
     expect(texts()[0]!.textContent).toContain('Find me on insta, rarely here');
-    expect(within(texts()[0]!).getByText('The marked word is on the banned list.')).toBeTruthy();
-    expect(within(texts()[1]!).queryByText('The marked word is on the banned list.')).toBeNull();
+    expect(within(texts()[0]!).getByText('What is marked is on the banned list.')).toBeTruthy();
+    expect(within(texts()[1]!).queryByText('What is marked is on the banned list.')).toBeNull();
+    // Each of several in one text, under the same sentence.
+    key('KeyJ', 'j');
+    await screen.findByText('Person 2 of 2', LIVE);
+    expect([...pane().querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['insta', 'telegram']);
+    expect(within(texts()[0]!).getAllByText('What is marked is on the banned list.')).toHaveLength(1);
   });
 
   it('accepts all that wait with A once each was read to its end, with the version read', async () => {

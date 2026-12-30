@@ -810,7 +810,7 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'texts.part.prompt': 'پرسش {n}',
   'texts.part.opener': 'سؤال شروع',
   'texts.and': ' و ',
-  'texts.caught': 'واژه‌ی نشان‌شده در فهرست ممنوع‌هاست.',
+  'texts.caught': 'آنچه نشان شده، در فهرست ممنوع‌هاست.',
   'texts.focused': 'نوشته‌های در حال بررسی',
   'texts.done': 'نوشته‌ای در انتظار نیست',
   'texts.judged': '{count} نوشته‌ی دیگرش که پیش‌تر دیده شده',

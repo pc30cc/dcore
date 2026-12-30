@@ -814,7 +814,7 @@ export const en = {
   'texts.part.prompt': 'Prompt {n}',
   'texts.part.opener': 'Opening question',
   'texts.and': ' and ',
-  'texts.caught': 'The marked word is on the banned list.',
+  'texts.caught': 'What is marked is on the banned list.',
   'texts.focused': 'Texts under review',
   'texts.done': 'No text is waiting',
   'texts.judged': '{count, plural, one {# other text} other {# other texts}} looked at before',

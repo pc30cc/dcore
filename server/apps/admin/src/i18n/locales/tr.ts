@@ -811,7 +811,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'texts.part.prompt': 'Soru {n}',
   'texts.part.opener': 'Açılış sorusu',
   'texts.and': ' ve ',
-  'texts.caught': 'İşaretli sözcük yasaklı listesinde.',
+  'texts.caught': 'İşaretlenen kısım yasaklı listesinde.',
   'texts.focused': 'İncelenen metinler',
   'texts.done': 'Bekleyen metin yok',
   'texts.judged': 'Daha önce bakılan {count} metni',
