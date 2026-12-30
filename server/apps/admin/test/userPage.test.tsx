@@ -395,11 +395,12 @@ describe('the user page: what stands on record', () => {
   });
 
   it('opens a complaint on its own page, and says who made it', async () => {
-    const report = { id: '801', reason: 'harassment', status: 'open', filedAt: new Date(Date.now() - 26 * 3_600_000).toISOString(), reporter: { id: 'leooooooooooo', name: 'Leo Brandt', status: 'active' }, reported: { id: SARA, name: 'Sara Ahmadi', status: 'active' } };
+    const report = { id: '801', reason: 'harassment', status: 'open', filedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(), reporter: { id: 'leooooooooooo', name: 'Leo Brandt', status: 'active' }, reported: { id: SARA, name: 'Sara Ahmadi', status: 'active' } };
     renderPanel(`/users/${SARA}?tab=reports`, pageApi({ [`${PERSON}/reports`]: () => ({ items: [report], nextCursor: null }) }));
     const row = await screen.findByRole('link', { name: /Harassment/ });
     expect(row.getAttribute('href')).toBe('/moderation/reports/801');
-    expect(row.textContent).toContain('By Leo Brandt · Yesterday');
+    // Told in hours at any time of the day: «yesterday» would hang on when Tehran's midnight was.
+    expect(row.textContent).toContain('By Leo Brandt · 3 hours ago');
   });
 
   it('keeps what is there when the next page does not come, and says that it did not', async () => {
