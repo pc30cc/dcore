@@ -438,8 +438,8 @@ export const adminSupportRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/users/:id/tickets',
     {
       preHandler: write,
-      // The request with its first message, the audit row.
-      config: { pgBudget: 2 },
+      // The person's row held (two helpers at once take turns), the request with its first message, the audit row.
+      config: { pgBudget: 3 },
       schema: { tags, summary: 'Write to a person first: a support request that begins with the team', params: userParams, body: adminTicketStartSchema, response: { 200: adminTicketStartResultSchema, 201: adminTicketStartResultSchema } },
     },
     async (request, reply) => {

@@ -443,12 +443,15 @@ export type AdminTicketStartOutcome =
   | { outcome: 'replay' | 'written'; ticket: AdminTicketRow; messageId: string };
 
 /**
- * A request the team begins, with its first message, in one statement:
- * waiting for the person, unread by them, held by the admin who wrote. One
- * talk at a time (support_tickets_user_open_idx); a client id used for the
- * person before answers that request.
+ * A request the team begins, with its first message: waiting for the
+ * person, unread by them, held by the admin who wrote. One talk at a time
+ * (support_tickets_user_open_idx); a client id used for the person before
+ * answers that request. Two helpers who write to the same person at once
+ * take turns on their row, held by a statement of its own: the later one
+ * then sees the request the first opened.
  */
-export const adminTicketStart = defineQuery({ name: 'adminSupport.start', statements: 1 }, async (db, input: AdminTicketStartInput): Promise<AdminTicketStartOutcome> => {
+export const adminTicketStart = defineQuery({ name: 'adminSupport.start', statements: 2 }, async (db, input: AdminTicketStartInput): Promise<AdminTicketStartOutcome> => {
+  await maybeOne(db, sql`SELECT 1 AS held FROM users u WHERE u.id = ${input.userId}::bigint FOR NO KEY UPDATE`);
   const row = await one<Record<string, unknown>>(
     db,
     sql`WITH u AS (SELECT x.* FROM users x WHERE x.id = ${input.userId}::bigint),

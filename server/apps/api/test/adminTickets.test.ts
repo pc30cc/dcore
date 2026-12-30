@@ -158,7 +158,7 @@ describe.skipIf(!hasInfrastructure)('admin: support requests', () => {
     const queued = jobs.jobs.length;
     const clientId = randomUUID();
     const res = await as(writer, 'POST', url, { body: 'Your photo is a little dark.', clientId });
-    expect([res.statusCode, statements(res)], res.body).toEqual([201, 2]);
+    expect([res.statusCode, statements(res)], res.body).toEqual([201, 3]);
     const { ticket, sideEffects } = adminTicketStartResultSchema.parse(res.json());
     expect(ticket).toMatchObject({ status: 'answered', category: 'other', subject: 'پیام پشتیبانی', locale: 'fa', lastFrom: 'staff', preview: 'Your photo is a little dark.', assignee: { id: String(writer.account.id) } });
     expect([ticket.dueAt, ticket.waitingSince, sideEffects]).toEqual([undefined, undefined, 'done']);
@@ -186,6 +186,20 @@ describe.skipIf(!hasInfrastructure)('admin: support requests', () => {
     await db.sql.query(`UPDATE support_tickets SET status = 3, closed_at = now(), closed_reason = 1, due_at = NULL WHERE id = $1`, [ticket.id]);
     expect((await as(writer, 'POST', url, { body: 'And one more thing.', clientId: randomUUID() })).statusCode).toBe(201);
     expect((await row<{ n: number }>(db, 'SELECT count(*)::int AS n FROM support_tickets WHERE user_id = $1', [user.id])).n).toBe(2);
+  });
+
+  it('opens one request when two helpers write to the same person at the same moment, and tells the later one', async () => {
+    const helpers = [await adminAs(h, 'support'), await adminAs(h, 'support')];
+    const people = await Promise.all(Array.from({ length: 6 }, () => seedUser(h)));
+    const answers = await Promise.all(
+      people.map((person) => Promise.all(helpers.map((helper, i) => as(helper, 'POST', `/v1/admin/users/${person.publicUid}/tickets`, { body: `Hello from ${i}`, clientId: randomUUID() })))),
+    );
+    for (const pair of answers) {
+      expect(pair.map((res) => res.statusCode).sort()).toEqual([201, 409]);
+      expect(code(pair.find((res) => res.statusCode === 409)!).reason).toBe('ticket_open');
+    }
+    const { n } = await row<{ n: number }>(db, 'SELECT count(*)::int AS n FROM support_tickets WHERE user_id = ANY($1::bigint[])', [people.map((person) => person.id)]);
+    expect(n).toBe(people.length);
   });
 
   it('writes to nobody who is gone or leaving, nor for an admin without the right, and only to so many in an hour', async () => {
