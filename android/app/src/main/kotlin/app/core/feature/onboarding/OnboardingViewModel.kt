@@ -249,10 +249,12 @@ class OnboardingViewModel(
             do {
                 readAgain = false
                 val read = runCatchingUnlessCancelled { api.me() }
-                val adoptAsFirst = first
-                read.onSuccess { fetched -> if (adoptAsFirst || fetched.changed || me == null) adopt(fetched.value, initial = adoptAsFirst, takeDraft(fetched.value)) }
+                val opening = first
+                // The first answer there is starts the plan, also when the opening read found no network and a resume brings it.
+                val adoptAsFirst = opening || me == null
+                read.onSuccess { fetched -> if (adoptAsFirst || fetched.changed) adopt(fetched.value, initial = adoptAsFirst, takeDraft(fetched.value)) }
                     .onFailure { e ->
-                        if (adoptAsFirst) {
+                        if (opening) {
                             _state.update { it.copy(loading = false, loadError = if (e is ApiError.Network) StepError.Offline else StepError.Failed) }
                         } else if (!quiet) {
                             diag.info(AREA, "refresh failed: ${e.javaClass.simpleName}")

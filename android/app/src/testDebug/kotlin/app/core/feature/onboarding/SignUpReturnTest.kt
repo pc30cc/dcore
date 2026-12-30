@@ -239,6 +239,43 @@ class SignUpReturnTest {
     }
 
     @Test
+    fun `opened without a network and come back to, sign-up shows what the account holds and does not take it for emptied`() = signUp { phone ->
+        var model = open(phone)
+        reachPhotos(model)
+        repeat(2) { model.photos.add(bytes()) }
+        advance(2_000)
+        model.submitPhotos()
+        runCurrent()
+        model.promptAdded(1)
+        model.promptAnswered(1, "Hiking at dawn")
+        model.submitPrompts()
+        runCurrent()
+        model.fieldChanged(1, FieldAnswer(number = 170))
+        model.submitFields()
+        advance(400)
+        assertEquals(OnboardingStep.Location, model.now().step)
+
+        val api = object : ServerApi by phone.api {
+            var cut = true
+            override suspend fun me(): Fetched<Me> = if (cut) throw ApiError.Network(IOException("no network")) else phone.api.me()
+        }
+        model = open(phone, api = api)
+        assertEquals(StepError.Offline, model.now().loadError)
+        // The person switches the network on in the phone's settings and comes back: nobody has tapped "try again".
+        api.cut = false
+        model.refresh(quiet = true)
+        runCurrent()
+        assertNull(model.now().loadError)
+        assertEquals(OnboardingStep.Location, model.now().step)
+        val held = setOf(Gender.Man) to (listOf(PromptAnswer(1, "Hiking at dawn")) to mapOf(1 to FieldAnswer(number = 170)))
+        assertEquals(held, model.now().interestedIn to (model.now().prompts to model.now().fields))
+        // Nor is it remembered here as answers the person took back.
+        advance(400)
+        model = closeAndOpen(phone)
+        assertEquals(held, model.now().interestedIn to (model.now().prompts to model.now().fields))
+    }
+
+    @Test
     fun `an answer being changed is found as it was left, at the step it was left at`() = signUp { phone ->
         var model = open(phone)
         model.nameChanged("Sara")
