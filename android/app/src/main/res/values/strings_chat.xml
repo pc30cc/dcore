@@ -231,7 +231,6 @@
     <!-- Date safety: the chat menu's sheet, the safety page, the check-in notification. -->
     <string name="chat_date_safety">Date safety</string>
     <string name="safety_title">Safety</string>
-    <string name="safety_emergency_intro">If you’re in danger, call now. Tapping a number opens your phone’s dialer.</string>
     <string name="safety_emergency">Emergency numbers</string>
     <string name="safety_kind_emergency">Emergency</string>
     <string name="safety_kind_police">Police</string>

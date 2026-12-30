@@ -226,7 +226,6 @@
     <!-- Date safety: the chat menu's sheet, the safety page, the check-in notification. -->
     <string name="chat_date_safety">ایمنی قرار</string>
     <string name="safety_title">ایمنی</string>
-    <string name="safety_emergency_intro">اگه در خطری، همین حالا زنگ بزن. با زدن روی هر شماره، شماره‌گیر گوشی باز می‌شه.</string>
     <string name="safety_emergency">شماره‌های اضطراری</string>
     <string name="safety_kind_emergency">اضطراری</string>
     <string name="safety_kind_police">پلیس</string>
