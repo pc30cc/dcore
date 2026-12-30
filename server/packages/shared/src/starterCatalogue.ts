@@ -6,7 +6,7 @@ import type { AdminFieldCreate } from './api/adminContent.js';
  * so the route runs it through the same rules as a field typed in by hand,
  * and the prompts with their kind. Option ids are 1..n in the order listed,
  * as the panel numbers a new field's options. Every text is written in fa,
- * en and tr, short enough for a chip.
+ * en and tr, short enough for a chip; the Persian speaks as the app does.
  */
 
 /** A text in the three languages the starter list is written in. */
@@ -126,10 +126,10 @@ export const STARTER_FIELDS: readonly StarterField[] = [
     kind: 'single',
     labels: texts('برنامه\u200cی خانواده', 'Family plans', 'Aile planı'),
     options: options(
-      ['بچه می\u200cخواهم', 'Want kids', 'Çocuk istiyorum'],
-      ['بچه نمی\u200cخواهم', 'Don’t want kids', 'Çocuk istemiyorum'],
-      ['پذیرا هستم', 'Open to kids', 'Olabilir'],
-      ['مطمئن نیستم', 'Not sure', 'Emin değilim'],
+      ['بچه می\u200cخوام', 'Want kids', 'Çocuk istiyorum'],
+      ['بچه نمی\u200cخوام', 'Don’t want kids', 'Çocuk istemiyorum'],
+      ['بدم نمیاد', 'Open to kids', 'Olabilir'],
+      ['هنوز نمی\u200cدونم', 'Not sure', 'Emin değilim'],
     ),
     filterable: true,
     premiumFilter: true,
@@ -142,7 +142,6 @@ export const STARTER_FIELDS: readonly StarterField[] = [
       ['می\u200cمونم', 'Staying', 'Kalıyorum'],
       ['تو فکرشم', 'Thinking about it', 'Düşünüyorum'],
       ['دارم می\u200cرم', 'On my way', 'Gidiyorum'],
-      ['خارج از ایرانم', 'Already abroad', 'Yurt dışındayım'],
     ),
     filterable: true,
     premiumFilter: true,
@@ -294,21 +293,21 @@ export const STARTER_FIELDS: readonly StarterField[] = [
 /** The starter prompts, in their order; added only to a prompt catalogue that holds none. */
 export const STARTER_PROMPTS: readonly StarterPrompt[] = [
   { kind: 'text', texts: texts('بهترین سفر من…', 'My best trip…', 'En güzel seyahatim…') },
-  { kind: 'text', texts: texts('یک روز خوب برای من یعنی…', 'A good day for me is…', 'Benim için güzel bir gün…') },
-  { kind: 'text', texts: texts('در یک رابطه دنبال این هستم…', 'In a relationship I’m looking for…', 'Bir ilişkide aradığım şey…') },
-  { kind: 'text', texts: texts('ساده\u200cترین چیزی که خوشحالم می\u200cکند…', 'The simplest thing that makes me happy…', 'Beni mutlu eden en basit şey…') },
+  { kind: 'text', texts: texts('یه روز خوب برای من یعنی…', 'A good day for me is…', 'Benim için güzel bir gün…') },
+  { kind: 'text', texts: texts('توی یه رابطه دنبال اینم که…', 'In a relationship I’m looking for…', 'Bir ilişkide aradığım şey…') },
+  { kind: 'text', texts: texts('ساده\u200cترین چیزی که خوشحالم می\u200cکنه…', 'The simplest thing that makes me happy…', 'Beni mutlu eden en basit şey…') },
   { kind: 'text', texts: texts('آخر هفته\u200cی ایده\u200cآل من…', 'My ideal weekend…', 'İdeal hafta sonum…') },
   { kind: 'text', texts: texts('اولین قرار ایده\u200cآل من…', 'My ideal first date…', 'İdeal ilk buluşmam…') },
-  { kind: 'text', texts: texts('غذایی که هیچ\u200cوقت از آن خسته نمی\u200cشوم…', 'A food I never get tired of…', 'Asla bıkmadığım yemek…') },
-  { kind: 'text', texts: texts('کتاب یا فیلمی که رویم اثر گذاشت…', 'A book or film that stayed with me…', 'Beni etkileyen bir kitap ya da film…') },
-  { kind: 'text', texts: texts('چیزی که درباره\u200cی من نمی\u200cدانی…', 'Something you don’t know about me…', 'Hakkımda bilmediğin bir şey…') },
+  { kind: 'text', texts: texts('غذایی که هیچ\u200cوقت ازش خسته نمی\u200cشم…', 'A food I never get tired of…', 'Asla bıkmadığım yemek…') },
+  { kind: 'text', texts: texts('کتاب یا فیلمی که روم اثر گذاشت…', 'A book or film that stayed with me…', 'Beni etkileyen bir kitap ya da film…') },
+  { kind: 'text', texts: texts('چیزی که درباره\u200cی من نمی\u200cدونی…', 'Something you don’t know about me…', 'Hakkımda bilmediğin bir şey…') },
   { kind: 'text', texts: texts('عادت عجیب من…', 'My strangest habit…', 'En tuhaf alışkanlığım…') },
   { kind: 'text', texts: texts('بزرگ\u200cترین آرزوی من…', 'My biggest dream…', 'En büyük hayalim…') },
-  { kind: 'text', texts: texts('با هم کنار می\u200cآییم اگر…', 'We’ll get along if…', 'Anlaşırız, eğer…') },
+  { kind: 'text', texts: texts('با هم کنار میایم اگه…', 'We’ll get along if…', 'Anlaşırız, eğer…') },
   { kind: 'text', texts: texts('مهارتی که دوست دارم یاد بگیرم…', 'A skill I’d love to learn…', 'Öğrenmek istediğim bir beceri…') },
-  { kind: 'text', texts: texts('بهترین توصیه\u200cای که شنیده\u200cام…', 'The best advice I’ve had…', 'Aldığım en iyi tavsiye…') },
-  { kind: 'text', texts: texts('چیزی که در دوستانم دوست دارم…', 'What I love in my friends…', 'Arkadaşlarımda sevdiğim şey…') },
-  { kind: 'voice', texts: texts('یک سلام با صدای خودم', 'A hello in my own voice', 'Kendi sesimle bir merhaba') },
+  { kind: 'text', texts: texts('بهترین توصیه\u200cای که شنیدم…', 'The best advice I’ve had…', 'Aldığım en iyi tavsiye…') },
+  { kind: 'text', texts: texts('چیزی که توی دوستام دوست دارم…', 'What I love in my friends…', 'Arkadaşlarımda sevdiğim şey…') },
+  { kind: 'voice', texts: texts('یه سلام با صدای خودم', 'A hello in my own voice', 'Kendi sesimle bir merhaba') },
   { kind: 'voice', texts: texts('داستانی که دوست دارم تعریف کنم…', 'A story I love to tell…', 'Anlatmayı sevdiğim bir hikâye…') },
-  { kind: 'voice', texts: texts('ترانه\u200cای که همیشه با آن می\u200cخوانم…', 'A song I always sing along to…', 'Hep eşlik ettiğim şarkı…') },
+  { kind: 'voice', texts: texts('آهنگی که همیشه باهاش می\u200cخونم…', 'A song I always sing along to…', 'Hep eşlik ettiğim şarkı…') },
 ];
