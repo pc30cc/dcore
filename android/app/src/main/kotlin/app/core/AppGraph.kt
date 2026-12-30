@@ -291,9 +291,10 @@ class AppGraph(private val app: Application) {
                 openingQuestions.clear()
                 quietMatches.clear()
             })
-            // On its own, so that nothing failing above keeps them here: whom somebody hides from, what was typed in sign-up, and the pictures sent from this phone.
+            // Whom somebody hides from, on its own, so that nothing failing above keeps it here, and what is below goes even where this fails.
+            gate.onSignOut(after = { hiddenPeople.clear() })
+            // And so do what was typed in sign-up and the pictures sent from this phone.
             gate.onSignOut(after = {
-                hiddenPeople.clear()
                 signUpDrafts.forget()
                 withContext(Dispatchers.IO) { photoCache.clear() }
             })
