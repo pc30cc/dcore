@@ -26,6 +26,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { apiRequest } from './api';
 import type { CsvCell } from './csv';
 import { formatNumber, formatTime } from './format';
+import { onlyCountry } from './market';
 
 /**
  * The dashboard's and the statistics page's reads (`GET /v1/admin/stats/*`)
@@ -126,7 +127,8 @@ export function useStatsFunnel(range: StatsRange) {
 }
 
 export type PlaceKind = AdminStatsPlaces['kind'];
-export const placeKinds: readonly PlaceKind[] = ['city', 'country'];
+/** What the places card can count by: cities, and countries where the app is for several. */
+export const placeKinds: readonly PlaceKind[] = onlyCountry === null ? ['city', 'country'] : ['city'];
 
 /** The newest day's places (the range does not apply: they are the last 7 days' active profiles). */
 export function useStatsPlaces(kind: PlaceKind) {

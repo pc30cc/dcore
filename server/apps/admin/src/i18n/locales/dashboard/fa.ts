@@ -220,6 +220,7 @@ export const fa = {
   'stats.places.country.col': 'کشور',
   'stats.places.city': 'شهر {code}',
   'stats.places.col.place': 'مکان',
+  'stats.places.col.province': 'استان',
   'stats.places.col.code': 'کد',
   'stats.places.women': 'زن',
   'stats.places.men': 'مرد',

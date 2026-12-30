@@ -186,8 +186,8 @@ export function places(call: Call): AdminStatsPlaces {
     kind: 'city',
     windowDays: 7,
     places: [
-      { code: '112931', country: 'IR', names: { en: 'Tehran', fa: 'تهران', tr: 'Tahran' }, at: { lat: 35.69, lng: 51.42 }, women: 812, men: 1043, nonBinary: 18, total: 1873 },
-      { code: '124665', country: 'IR', names: { en: 'Mashhad', fa: 'مشهد', tr: 'Meşhed' }, at: { lat: 36.3, lng: 59.61 }, women: 233, men: 311, nonBinary: null, total: 544 },
+      { code: '112931', country: 'IR', names: { en: 'Tehran', fa: 'تهران', tr: 'Tahran' }, province: 8, at: { lat: 35.69, lng: 51.42 }, women: 812, men: 1043, nonBinary: 18, total: 1873 },
+      { code: '124665', country: 'IR', names: { en: 'Mashhad', fa: 'مشهد', tr: 'Meşhed' }, province: 11, at: { lat: 36.3, lng: 59.61 }, women: 233, men: 311, nonBinary: null, total: 544 },
     ],
     other: { women: 236, men: 318, nonBinary: null, total: 554 },
   };

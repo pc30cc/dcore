@@ -221,6 +221,7 @@ export const en = {
   'stats.places.country.col': 'Country',
   'stats.places.city': 'City {code}',
   'stats.places.col.place': 'Place',
+  'stats.places.col.province': 'Province',
   'stats.places.col.code': 'Code',
   'stats.places.women': 'Women',
   'stats.places.men': 'Men',

@@ -1,7 +1,7 @@
 ---
 import { accountDeletionErrorId, type AccountDeletionFormError, type Locale } from '@app/shared';
 import RichText from './RichText.astro';
-import { deletion } from '../content/deletion';
+import { deletionStrings } from '../lib/deletionStrings';
 
 interface Props {
   locale: Locale;
@@ -15,7 +15,7 @@ interface Props {
  * fragment's target, so the right one shows without any script.
  */
 const { locale, codes } = Astro.props;
-const strings = deletion[locale];
+const strings = deletionStrings(locale);
 ---
 <div class="errors">
   {codes.map((code) => (

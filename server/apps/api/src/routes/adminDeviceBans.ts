@@ -1,5 +1,6 @@
 import { adminBanFromUser, adminBanPhone, adminDeleteDeviceBan, adminDeviceBanList, adminPhoneBans, type AdminDeviceBanRow, type CreatedBan } from '@app/db';
 import {
+  onlyCountryOf,
   PENALTY_MAX_DAYS,
   adminDeviceBanCreateSchema,
   adminDeviceBanDeleteSchema,
@@ -99,8 +100,8 @@ function banAudit(app: FastifyInstance, row: AdminDeviceBanRow, extra: Record<st
 export const PHONE_LOOKUP_LIMIT = 'admin_ban_search';
 export const PHONE_LOOKUPS_PER_HOUR = ADMIN_PHONE_LOOKUPS_PER_HOUR;
 
-function e164Of(phone: string): string {
-  const e164 = normalizePhone(phone);
+function e164Of(app: FastifyInstance, phone: string): string {
+  const e164 = normalizePhone(phone, onlyCountryOf(app.brand));
   if (e164 === null) throw fieldInvalid('/phone', 'phone_invalid', 'Not a phone number.');
   return e164;
 }
@@ -135,7 +136,7 @@ export const adminDeviceBanRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request, reply) => {
       await takeAdminLimit(app, request, PHONE_LOOKUP_LIMIT, PHONE_LOOKUPS_PER_HOUR);
       // The number is personal data: in the body only, never logged.
-      const e164 = e164Of(request.body.phone);
+      const e164 = e164Of(app, request.body.phone);
       const hashes = app.secrets.hasher.hashAll(hashDomains.phone, e164).map((h) => h.hash);
       const rows = await adminPhoneBans(app.pg, hashes);
       reply.header('cache-control', 'no-store');
@@ -178,7 +179,7 @@ export const adminDeviceBanRoutes: FastifyPluginAsyncZod = async (app) => {
           return outcome.bans;
         });
       } else {
-        const e164 = e164Of(body.phone);
+        const e164 = e164Of(app, body.phone);
         const hash = app.secrets.hasher.hash(hashDomains.phone, e164).hash;
         bans = await adminWrite(app, request, async (tx, trail) => {
           const created = await adminBanPhone(tx, { hash, expiresAt, reason: body.reason, adminId });

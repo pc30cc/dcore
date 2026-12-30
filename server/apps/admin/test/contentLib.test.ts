@@ -29,6 +29,7 @@ describe('the field form', () => {
     expect(settleField({ ...number, heightFilter: true, filterable: true }).filterable).toBe(true);
     expect(settleField({ ...fieldFormOf(null), required: true, sensitive: true }).required).toBe(false);
     expect(settleField({ ...fieldFormOf(null), kind: 'country', required: true }).required).toBe(false);
+    expect(settleField({ ...fieldFormOf(null), kind: 'place', required: true }).required).toBe(false);
   });
 
   it('reads whole numbers typed in any digits, a minus sign included', () => {

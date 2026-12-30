@@ -8,6 +8,7 @@ import {
   accountDeletionStartBody,
   deletionScheduledSchema,
   isLocale,
+  onlyCountryOf,
   otpPrefixCap,
   publicDeletionChallengeSchema,
   smsProvidersFor,
@@ -177,7 +178,7 @@ export const publicDeletionRoutes: FastifyPluginAsyncZod = async (app) => {
 
   async function start(request: FastifyRequest): Promise<PublicDeletionChallenge> {
     const body = parsed(accountDeletionStartBody, request, 'phone_invalid');
-    const e164 = normalizePhone(body.phone);
+    const e164 = normalizePhone(body.phone, onlyCountryOf(app.brand));
     if (e164 === null) throw new HttpProblem('phone_invalid');
     const settings = app.authSettings.get();
     // Which providers serve the number depends on the number alone, never on an account.
@@ -280,7 +281,7 @@ export const publicDeletionRoutes: FastifyPluginAsyncZod = async (app) => {
         // Not a token this route issues: no request, as an expired one (after the IP's count below).
         token = ISSUED_TOKEN.test(body.requestToken) ? body.requestToken : null;
       } else {
-        const e164 = normalizePhone(body.phone);
+        const e164 = normalizePhone(body.phone, onlyCountryOf(app.brand));
         byPhone = e164 === null ? null : otp.phoneKeyHash(e164);
         token = byPhone === null ? null : await app.redis.get(app.keys.deletionRequestByPhone(byPhone));
       }

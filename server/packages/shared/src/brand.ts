@@ -1,5 +1,8 @@
 import { z } from 'zod';
+import { storeIds, type StoreId } from './brandBasics.js';
 import { localeSchema } from './locale.js';
+
+export * from './brandBasics.js';
 
 /**
  * The shape of `brands/<id>/brand.json`. No brand name, colour or domain is
@@ -39,10 +42,6 @@ const storageProcessor = z.strictObject({
     .refine((holds) => new Set(holds).size === holds.length, 'lists a value more than once'),
 });
 export type StorageProcessor = z.infer<typeof storageProcessor>;
-
-/** The two stores the Android app ships in. */
-export const storeIds = ['play', 'bazaar'] as const;
-export type StoreId = (typeof storeIds)[number];
 
 /** An Android application id, as Gradle accepts it. */
 const applicationId = z

@@ -9,6 +9,7 @@ import { sitePages } from '../src/content/pages';
 import type { ContentSection } from '../src/content/types';
 import { ui } from '../src/content/ui';
 import { processorTexts } from '../src/content/processors';
+import { deletionStrings } from '../src/lib/deletionStrings';
 import { bodyBlocks, brandValues, documentSlugs, listBlocks, listItems, paragraphs, processorItems } from '../src/lib/i18n';
 import { periodNames } from '../src/lib/periods';
 import { segments } from '../src/lib/richText';
@@ -48,6 +49,19 @@ describe('site content', () => {
         expect(page.content[locale].title.trim(), `${slug}/${locale}`).not.toBe('');
         expect(sectionShape(page.content[locale].sections), `${slug}/${locale}`).toEqual(sectionShape(page.content.en.sections));
       }
+    }
+  });
+
+  it('asks for a number as people write it in Iran where the app is for Iran alone', () => {
+    const country = /country|کشور|ülke/i;
+    for (const locale of locales) {
+      expect(strings(deletionStrings(locale, null)).filter((text) => country.test(text)), locale).toHaveLength(2);
+      expect(strings(deletionStrings(locale, 'TR')), locale).toEqual(strings(deletion[locale]));
+      const home = deletionStrings(locale, 'IR');
+      expect([home.phoneHint, home.errors.phone_invalid].filter((text) => country.test(text)), locale).toEqual([]);
+      expect(home.phoneHint, locale).toMatch(/0912|۰۹۱۲/);
+      expect(home.errors.phone_invalid, locale).toMatch(/0912|۰۹۱۲/);
+      expect(home.title, locale).toBe(deletion[locale].title);
     }
   });
 

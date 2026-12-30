@@ -203,6 +203,8 @@ export const adminStatsPlacesSchema = z.object({
       country: countrySchema,
       /** City names (cities only, when the city table knows the id). */
       names: z.object({ en: z.string(), fa: z.string(), tr: z.string() }).optional(),
+      /** The province a city of Iran is in, by its id (`provinces`). */
+      province: z.number().int().positive().optional(),
       /** The city's centre in the city table, rounded to 2 decimals (cities only, when the table knows the id): public data, never a person's position. */
       at: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
       women: cellSchema,

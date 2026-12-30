@@ -7,8 +7,8 @@ import LegalNotice from '../../../components/LegalNotice.astro';
 import RichText from '../../../components/RichText.astro';
 import Sections from '../../../components/Sections.astro';
 import Subscriptions from '../../../components/Subscriptions.astro';
-import { deletion } from '../../../content/deletion';
 import { brand } from '../../../lib/brand';
+import { deletionStrings } from '../../../lib/deletionStrings';
 import { fill } from '../../../lib/i18n';
 import { settings } from '../../../lib/settings';
 
@@ -21,7 +21,7 @@ export const getStaticPaths = (() => brand.locales.map((locale) => ({ params: { 
  * only one the site loads, and only here, when a web client id is set.
  */
 const locale = Astro.params.locale as Locale;
-const strings = deletion[locale];
+const strings = deletionStrings(locale);
 const startAction = `${settings.apiOrigin}${accountDeletionRoutes.start}`;
 const googleAction = `${settings.apiOrigin}${accountDeletionRoutes.google}`;
 const clientId = settings.googleWebClientId;

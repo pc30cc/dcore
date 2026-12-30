@@ -3,8 +3,8 @@ import type { GetStaticPaths } from 'astro';
 import { accountDeletionPagePath, accountDeletionRoutes, type Locale } from '@app/shared';
 import Base from '../../../layouts/Base.astro';
 import DeletionErrors from '../../../components/DeletionErrors.astro';
-import { deletion } from '../../../content/deletion';
 import { brand } from '../../../lib/brand';
+import { deletionStrings } from '../../../lib/deletionStrings';
 import { fill } from '../../../lib/i18n';
 import { settings } from '../../../lib/settings';
 
@@ -16,7 +16,7 @@ export const getStaticPaths = (() => brand.locales.map((locale) => ({ params: { 
  * finds the pending request by it.
  */
 const locale = Astro.params.locale as Locale;
-const strings = deletion[locale];
+const strings = deletionStrings(locale);
 const confirmAction = `${settings.apiOrigin}${accountDeletionRoutes.confirm}`;
 ---
 <Base locale={locale} page="delete-account/verify" title={strings.verifyTitle} description={strings.verifyDescription} formAction={[settings.apiOrigin]} noindex>

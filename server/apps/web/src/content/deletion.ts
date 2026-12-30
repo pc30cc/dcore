@@ -9,6 +9,8 @@ export interface DeletionStrings {
   phoneBody: string;
   phoneLabel: string;
   phoneHint: string;
+  /** The same hint where the app is for Iran alone: a number as it is written there. */
+  phoneHintIran: string;
   sendCode: string;
   googleTitle: string;
   googleBody: string;
@@ -31,6 +33,8 @@ export interface DeletionStrings {
   doneSupport: string;
   errorTitle: string;
   errors: Readonly<Record<AccountDeletionFormError, string>>;
+  /** `phone_invalid` where the app is for Iran alone. */
+  phoneInvalidIran: string;
   subscriptionsTitle: string;
   subscriptionsBody: string;
   subscriptionsLink: Readonly<Record<StoreId, string>>;
@@ -48,6 +52,7 @@ export const deletion: Localized<DeletionStrings> = {
       'Enter the number you signed up with. If an account uses it, we send a code to it by text message, so nobody but you can delete your account.',
     phoneLabel: 'Phone number',
     phoneHint: 'With the country code, for example +44 7700 900123.',
+    phoneHintIran: 'For example 0912 345 6789.',
     sendCode: 'Send the code',
     googleTitle: 'Signed in with Google?',
     googleBody: 'If your account uses Google sign-in and no phone number, confirm with your Google account instead.',
@@ -85,6 +90,7 @@ export const deletion: Localized<DeletionStrings> = {
       maintenance: 'The service is under maintenance. Please try again later.',
       error: 'Something went wrong. Please try again, or write to {supportEmail}.',
     },
+    phoneInvalidIran: 'That does not look like a mobile number. It has eleven digits and starts with 09, for example 0912 345 6789.',
     subscriptionsTitle: 'Subscriptions',
     subscriptionsBody: 'Deleting your account does not cancel a store subscription. Cancel it in the store you bought it from:',
     subscriptionsLink: {
@@ -134,6 +140,7 @@ export const deletion: Localized<DeletionStrings> = {
     phoneLabel: 'شماره‌ی موبایل',
     // U+2066/U+2069 keep the number left to right inside the Persian sentence.
     phoneHint: 'همراه با کد کشور، مثلاً \u2066+98 912 345 6789\u2069.',
+    phoneHintIran: 'مثلاً \u2066۰۹۱۲ ۳۴۵ ۶۷۸۹\u2069.',
     sendCode: 'ارسال کد',
     googleTitle: 'با Google وارد شده‌اید؟',
     googleBody: 'اگر حساب شما با Google وارد می‌شود و شماره‌ی موبایل ندارد، به‌جای آن با حساب Google خود تأیید کنید.',
@@ -170,6 +177,7 @@ export const deletion: Localized<DeletionStrings> = {
       maintenance: 'سرویس در حال نگه‌داری است. لطفاً بعداً دوباره تلاش کنید.',
       error: 'مشکلی پیش آمد. لطفاً دوباره تلاش کنید یا به {supportEmail} بنویسید.',
     },
+    phoneInvalidIran: 'این شماره‌ی موبایل درست به نظر نمی‌رسد. شماره یازده رقم است و با ۰۹ شروع می‌شود، مثلاً \u2066۰۹۱۲ ۳۴۵ ۶۷۸۹\u2069.',
     subscriptionsTitle: 'اشتراک‌ها',
     subscriptionsBody: 'حذف حساب، اشتراک فروشگاه را لغو نمی‌کند. آن را در فروشگاهی که از آن خریده‌اید لغو کنید:',
     subscriptionsLink: {
@@ -218,6 +226,7 @@ export const deletion: Localized<DeletionStrings> = {
       'Kayıt olduğun numarayı gir. Bu numarayı kullanan bir hesap varsa ona SMS ile bir kod göndeririz; böylece hesabını senden başka kimse silemez.',
     phoneLabel: 'Telefon numarası',
     phoneHint: 'Ülke koduyla, örneğin +90 532 123 45 67.',
+    phoneHintIran: 'Örneğin 0912 345 6789.',
     sendCode: 'Kodu gönder',
     googleTitle: 'Google ile mi giriş yaptın?',
     googleBody: 'Hesabın telefon numarası olmadan Google ile giriş yapıyorsa, onun yerine Google hesabınla onayla.',
@@ -254,6 +263,7 @@ export const deletion: Localized<DeletionStrings> = {
       maintenance: 'Hizmet bakımda. Lütfen daha sonra yeniden dene.',
       error: 'Bir şeyler ters gitti. Lütfen yeniden dene ya da {supportEmail} adresine yaz.',
     },
+    phoneInvalidIran: 'Bu bir cep telefonu numarasına benzemiyor. Numara on bir hanelidir ve 09 ile başlar, örneğin 0912 345 6789.',
     subscriptionsTitle: 'Abonelikler',
     subscriptionsBody: 'Hesabını silmek mağaza aboneliğini iptal etmez. Aboneliği satın aldığın mağazadan iptal et:',
     subscriptionsLink: {

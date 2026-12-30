@@ -26,6 +26,8 @@ const brand = {
   fonts: publicBrand.fonts,
   defaultLocale: publicBrand.defaultLocale,
   locales: publicBrand.locales,
+  // The countries the app is for; absent: every country.
+  ...(publicBrand.countries === undefined ? {} : { countries: publicBrand.countries }),
   // Which stores, not how each is set up there: the panel only asks which there are.
   stores: Object.fromEntries(Object.keys(publicBrand.stores).map((id) => [id, {}])),
 };
