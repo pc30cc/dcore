@@ -94,6 +94,7 @@
     <string name="invite_code_late">Kod için geç kaldık; yalnızca ilk günlerde olur.</string>
     <string name="invite_code_taken">Daha önce bir kod girdin; o yeter.</string>
     <string name="invite_code_wait">Art arda çok denedin. Biraz sonra yeniden dene.</string>
+    <string name="invite_code_closed">Davetler şu anda kapalı.</string>
     <string name="invite_code_later">Saklıyoruz, biraz sonra kendimiz kaydederiz.</string>
     <string name="invite_claimed">Kod kaydedildi</string>
     <string name="invite_claimed_photo">Fotoğrafın onaylanınca %1$s kazanırsın.</string>

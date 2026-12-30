@@ -94,6 +94,7 @@
     <string name="invite_code_late">It’s too late for a code: it only works in the first days.</string>
     <string name="invite_code_taken">You’ve already entered a code. That one is enough.</string>
     <string name="invite_code_wait">That was a lot of tries. Try again a bit later.</string>
+    <string name="invite_code_closed">Invites are closed right now.</string>
     <string name="invite_code_later">We’ll keep it and save it ourselves a bit later.</string>
     <string name="invite_claimed">Code saved</string>
     <string name="invite_claimed_photo">Once your photo is approved, you get %1$s.</string>

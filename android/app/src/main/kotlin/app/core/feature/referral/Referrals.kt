@@ -36,6 +36,9 @@ sealed interface ClaimOutcome {
     /** Too many tries in a short time. */
     data object TooFast : Later
 
+    /** Invites are closed for now: the server knows no code at all then, a right one no more than a wrong one. */
+    data object Closed : Later
+
     /** The server is in trouble. */
     data object Trouble : Later
 }
@@ -89,7 +92,8 @@ class Referrals(
      * [ifUnknown] where the server cannot be asked.
      */
     suspend fun mayClaim(ifUnknown: Boolean = false): Boolean {
-        known.value?.let { return it.claimUntil != null }
+        // Read while invites were closed it says nothing for the day they are open again.
+        known.value?.takeIf { it.enabled }?.let { return it.claimUntil != null }
         if (lock.withLock { store.read(CLAIM_OVER) } != null) return false
         val info = runCatchingUnlessCancelled { info() }.getOrNull() ?: return ifUnknown
         return info.claimUntil != null
@@ -160,7 +164,8 @@ class Referrals(
     suspend fun claim(code: String): ClaimOutcome {
         val normalized = ReferralCodes.normalize(code) ?: return ClaimOutcome.Refused(CODE_UNKNOWN)
         val asked = account
-        val outcome = outcomeOf(runCatchingUnlessCancelled { api.claimReferral(normalized) }.exceptionOrNull())
+        val answer = outcomeOf(runCatchingUnlessCancelled { api.claimReferral(normalized) }.exceptionOrNull())
+        val outcome = if (answer == ClaimOutcome.Refused(CODE_UNKNOWN) && closed()) ClaimOutcome.Closed else answer
         val over = outcome.endsClaims()
         lock.withLock {
             if (account !== asked) return@withLock
@@ -173,6 +178,9 @@ class Referrals(
         }
         return outcome
     }
+
+    /** Whether a code is unknown only because invites were closed, which this phone may not have heard of yet. */
+    private suspend fun closed(): Boolean = runCatchingUnlessCancelled { info() }.getOrNull()?.enabled == false
 
     private fun outcomeOf(failure: Throwable?): ClaimOutcome = when {
         failure == null -> ClaimOutcome.Claimed

@@ -330,4 +330,26 @@ class CodeModelTest {
         assertEquals(0, left)
         assertTrue(model.state.value.saved)
     }
+
+    @Test
+    fun whileInvitesAreClosedACodeIsNotCalledWrong() = test { model ->
+        api.info = { ReferralInfo(enabled = false) }
+        api.claim = refused(404, Referrals.CODE_UNKNOWN)
+        model.paste("H4WJ8NRB")
+        model.send(keeps = true)
+        runCurrent()
+        assertFalse(model.state.value.problem == CodeProblem.Unknown)
+        assertTrue(model.state.value.kept)
+        assertEquals("H4WJ8NRB", referrals.pending())
+    }
+
+    @Test
+    fun aCodeOnItsWayOutlivesWhoeverDoesNotWaitForIt() = test { model ->
+        api.claim = { awaitCancellation() }
+        model.paste("H4WJ8NRB")
+        model.send(keeps = true)
+        runCurrent()
+        assertTrue(model.state.value.sending)
+        assertEquals("H4WJ8NRB", referrals.pending())
+    }
 }

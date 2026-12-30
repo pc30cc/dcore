@@ -266,4 +266,22 @@ class ReferralsTest {
         inviteOnly.readInstallReferrer()
         assertNull(inviteOnly.campaign.value)
     }
+
+    @Test
+    fun aCodeGivenWhileInvitesAreClosedIsNotAWrongOne() = runTest {
+        val api = ClaimApi()
+        val referrals = Referrals(api, MemorySecretStore(), InstallReferrer.None, Diag.Silent)
+        // Closed on the server a moment ago, which this phone has not heard: every code is unknown then.
+        api.info = { ReferralInfo(enabled = false) }
+        api.answer = { throw refused(404, Referrals.CODE_UNKNOWN) }
+        referrals.keep("H4WJ8NRB")
+        assertTrue(referrals.claimPending() is ClaimOutcome.Later)
+        assertEquals("H4WJ8NRB", referrals.pending())
+
+        // Open again, it is given, and until then the field for one comes back by itself.
+        api.info = { ReferralInfo(enabled = true, claimUntil = until) }
+        assertTrue(referrals.mayClaim())
+        api.answer = {}
+        assertEquals(ClaimOutcome.Claimed, referrals.claimPending())
+    }
 }

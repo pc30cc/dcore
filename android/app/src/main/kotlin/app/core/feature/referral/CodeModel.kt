@@ -27,6 +27,7 @@ internal enum class CodeProblem(@StringRes val words: Int, val lies: Lies) {
     Late(R.string.invite_code_late, Lies.InTheCode),
     Taken(R.string.invite_code_taken, Lies.InTheCode),
     TooFast(R.string.invite_code_wait, Lies.Elsewhere),
+    Closed(R.string.invite_code_closed, Lies.Elsewhere),
     Offline(R.string.error_offline, Lies.Elsewhere),
     Trouble(R.string.error_generic, Lies.Elsewhere),
     ;
@@ -39,6 +40,7 @@ internal enum class CodeProblem(@StringRes val words: Int, val lies: Lies) {
             ClaimOutcome.Claimed -> null
             ClaimOutcome.Offline -> Offline
             ClaimOutcome.TooFast -> TooFast
+            ClaimOutcome.Closed -> Closed
             ClaimOutcome.Trouble -> Trouble
             is ClaimOutcome.Refused -> when (outcome.code) {
                 Referrals.SELF -> Own
@@ -111,8 +113,9 @@ internal class CodeModel(private val referrals: Referrals, private val saved: Sa
     fun open() = _state.update { if (it.sending) it else it.copy(problem = null, refusals = 0, saved = false, over = false, kept = false, code = if (it.saved) "" else it.code) }
 
     /**
-     * Gives the code to the server. What does not get through waits on the
-     * phone where it [keeps], for the app to send when it can. The answer to
+     * Gives the code to the server. Where it [keeps], the code waits on the
+     * phone until it got through, for the app to send when it can: also when
+     * nobody stays for the answer. The answer to
      * one that did says what it brings; where nobody asked for that yet, as
      * with a link's code, which is sent at once, it is asked for along the
      * way and waited for a moment.
@@ -123,9 +126,9 @@ internal class CodeModel(private val referrals: Referrals, private val saved: Sa
         _state.update { it.copy(sending = true, problem = null, kept = false) }
         viewModelScope.launch {
             val brings = if (referrals.known.value == null) launch { runCatchingUnlessCancelled { referrals.info() } } else null
+            if (keeps) referrals.keep(state.code)
             val outcome = referrals.claim(state.code)
             val later = keeps && outcome is ClaimOutcome.Later
-            if (later) referrals.keep(state.code)
             if (outcome == ClaimOutcome.Claimed) withTimeoutOrNull(BRINGS_MS) { brings?.join() }
             answered(outcome, later)
         }

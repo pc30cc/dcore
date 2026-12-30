@@ -94,6 +94,7 @@
     <string name="invite_code_late">وقت ثبت کد گذشته؛ فقط روزهای اول می‌شه.</string>
     <string name="invite_code_taken">قبلاً یه کد ثبت کردی؛ همون کافیه.</string>
     <string name="invite_code_wait">چند بار پشت هم زدی. یه کم بعد دوباره امتحان کن.</string>
+    <string name="invite_code_closed">دعوت فعلاً بسته‌ست.</string>
     <string name="invite_code_later">نگهش می‌داریم و بعداً خودمون ثبتش می‌کنیم.</string>
     <string name="invite_claimed">کد ثبت شد</string>
     <string name="invite_claimed_photo">عکست که تأیید بشه، %1$s می‌گیری.</string>
