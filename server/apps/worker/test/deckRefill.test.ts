@@ -457,6 +457,25 @@ describe.skipIf(!hasDatabase || !hasRedis)(`the deck refill on ${PEOPLE} generat
     }
   });
 
+  it('lifts a verified person only while the face check is on: a badge nobody can earn or see counts for nothing', async () => {
+    // Far from the generated cities and from the other tests' people.
+    const HOME = homeCell({ lat: 36.732, lng: 46.171 });
+    const viewer = await person({ cell: HOME, gender: 2, interestedIn: 2, radiusKm: 30 });
+    const [verified, plain] = [await person({ cell: HOME, verified: true }), await person({ cell: HOME })];
+    const lifted = async () => {
+      const out = await refillDeck(freshContext(), { userId: viewer, store: 2 }, { preview: { weights: { ...DEFAULT_WEIGHTS, verif: 3 }, top: 30 } });
+      if (out.outcome !== 'preview') throw new Error(`not a preview: ${out.outcome}`);
+      return [verified, plain].map((id) => out.proposed!.find((e) => e.userId === id)!.parts.verif);
+    };
+    expect(await lifted()).toEqual([3, 0]);
+    await faceCheck(false);
+    try {
+      expect(await lifted()).toEqual([0, 0]);
+    } finally {
+      await faceCheck(true);
+    }
+  });
+
   it('puts super likers first, then priority likers, injects likers and boosted people whatever their place, and marks the cards', async () => {
     const viewer = await person({ cell: ISTANBUL, gender: 2, interestedIn: 2, radiusKm: 30 });
     const near = homeCell({ lat: 41.02, lng: 28.99 });

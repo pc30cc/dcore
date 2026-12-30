@@ -102,7 +102,7 @@ export interface DeckSettings {
   viewOnceDays: number;
   /** Quiet-turn reminders (`chat.nudge`): the switch and the hours a turn waits. */
   nudge: AppConfig['chat.nudge'];
-  /** The face check (`profile.face_check`): while it is off no clip is prepared. */
+  /** The face check (`profile.face_check`): while it is off no clip is prepared and the badge counts for nothing in the deck. */
   faceCheck: AppConfig['profile.face_check'];
   /** The like rates' prior weight (`deck.quality_prior`): decisions that count as much as everyone's average. */
   qualityPrior: number;

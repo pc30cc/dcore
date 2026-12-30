@@ -583,7 +583,8 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
       distanceKm: row.distanceM === null ? null : row.distanceM / 1_000,
       idleDays: idleDays(row.activeOn, today),
       completeness: row.completeness,
-      verified: (row.flags & 1) !== 0,
+      // While the check is off nobody can earn the badge and the app draws none: it lifts nobody either.
+      verified: settings.faceCheck.enabled && (row.flags & 1) !== 0,
       newcomer: now - idTime(row.userId).getTime() < NEWCOMER_MS,
       liker: likers.has(row.userId),
       giving: row.giving,
