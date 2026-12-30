@@ -86,8 +86,9 @@
     <string name="social_plan_pending_body">%1$s که جواب بده، خبرت می‌کنیم.</string>
     <string name="social_plan_withdraw">نظرم عوض شد</string>
     <string name="social_plan_accepted_body">جای قرار رو توی گفتگو با %1$s هماهنگ کنین.</string>
-    <string name="social_plan_declined_body">این بار جا نشد. برنامه‌های دیگه‌ای هم هست.</string>
+    <string name="social_plan_declined_body">این بار جور نشد. برنامه‌های دیگه‌ای هم هست.</string>
     <string name="social_plan_full_body">این برنامه پر شده.</string>
+    <string name="social_plans_closed">برنامه‌ها فعلاً بسته‌ست.</string>
     <string name="social_plan_gone">این برنامه دیگه نیست.</string>
     <string name="social_plan_changed">این برنامه همین الان عوض شد. یه نگاه دیگه بنداز.</string>
     <string name="social_plan_asks_used_up">برای امروز بسه. فردا دوباره می‌تونی بگی «منم میام».</string>

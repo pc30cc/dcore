@@ -59,7 +59,7 @@ data class PeopleState(
 enum class SocialNotice {
     /** [LineContact]: refused for contact details; [LineRejected]: refused by the text check. */
     LineRejected, LineContact, Closed, Offline, WavesUsedUp, Failed, Waved, PersonGone, Reported, ReportedAndBlocked, Blocked,
-    PlanPosted, PlanTime, PlansUsedUp, PlanCity, PlanCancelled, PlanAsked, PlanFull, PlanGone, PlanChanged, PlanAsksUsedUp,
+    PlanPosted, PlanTime, PlansUsedUp, PlanCity, PlanCancelled, PlanAsked, PlanFull, PlanGone, PlanChanged, PlanAsksUsedUp, PlansClosed,
 }
 
 data class SocialUiState(
@@ -69,6 +69,8 @@ data class SocialUiState(
     /** It failed for want of a connection. */
     val profileOffline: Boolean = false,
     val saving: Boolean = false,
+    /** The profile written last was taken: its settings close ([SocialModel.savedSeen]). */
+    val saved: Boolean = false,
     /** The mode was closed by the panel while this screen was open. */
     val closed: Boolean = false,
     val purpose: Int? = null,
@@ -133,11 +135,11 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
             line = line.trim().take(SocialLimits.LINE_MAX).takeIf { it.isNotEmpty() },
             onMap = onMap,
         )
-        _state.update { it.copy(saving = true) }
+        _state.update { it.copy(saving = true, saved = false) }
         viewModelScope.launch {
             val saved = runCatchingUnlessCancelled { send(body) }
             saved.onSuccess { profile ->
-                _state.update { it.copy(saving = false, profile = profile, map = if (profile.on && profile.onMap == it.profile?.onMap) it.map else null) }
+                _state.update { it.copy(saving = false, saved = true, profile = profile, map = if (profile.on && profile.onMap == it.profile?.onMap) it.map else null) }
                 if (profile.on) refreshPeople()
             }
             saved.onFailure { failure ->
@@ -182,7 +184,7 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
     }
 
     /** Reads the people nearby from the first; the ones shown stay until then when [keep]. */
-    fun refreshPeople(keep: Boolean = false) {
+    fun refreshPeople(keep: Boolean = false, says: SocialNotice? = null) {
         peopleJob?.cancel()
         val before = _state.value.people
         val stays = keep && before.cards.isNotEmpty()
@@ -191,7 +193,7 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
             val page = firstPage(cell = null)
             _state.update { now ->
                 // Not read again: the people that were there stay, and the page says why.
-                if (stays && page.status != LoadStatus.Ready) now.copy(people = now.people.copy(refreshing = false), notice = if (now.over) null else page.status.notice()) else now.copy(people = page)
+                if (stays && page.status != LoadStatus.Ready) now.copy(people = now.people.copy(refreshing = false), notice = if (now.over) null else page.status.notice()) else now.copy(people = page, notice = says?.takeIf { page.status == LoadStatus.Ready } ?: now.notice)
             }
         }
     }
@@ -318,6 +320,9 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
         return copy(people = people.left(), cellPeople = cellPeople?.left(), waves = waves.left())
     }
 
+    /** The settings closed over what was saved. */
+    fun savedSeen() = _state.update { it.copy(saved = false) }
+
     fun noticeShown() = _state.update { it.copy(notice = null) }
 
     /** The meeting was seen ([SocialUiState.met]): their chat may open. */
@@ -325,6 +330,13 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
 
     /** Another part of the page learned that the mode is not there any more. */
     fun modeEnded(end: ModeEnd) = _state.update { it.ended(end) }
+
+    /**
+     * The plans were refused as closed. The panel closes them alone too, with
+     * the same answer: the people, read now, tell the two apart, and only
+     * where they are still there is it said of the plans.
+     */
+    fun plansClosed() = refreshPeople(keep = true, says = SocialNotice.PlansClosed)
 
     private fun SocialUiState.ended(end: ModeEnd?): SocialUiState = when (end) {
         ModeEnd.Off -> copy(profile = profile?.copy(on = false))

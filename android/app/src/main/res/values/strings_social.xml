@@ -86,8 +86,9 @@
     <string name="social_plan_pending_body">You’ll hear as soon as %1$s answers.</string>
     <string name="social_plan_withdraw">I changed my mind</string>
     <string name="social_plan_accepted_body">Agree where to meet in your chat with %1$s.</string>
-    <string name="social_plan_declined_body">No place this time. There are other plans.</string>
+    <string name="social_plan_declined_body">It didn’t work out this time. There are other plans.</string>
     <string name="social_plan_full_body">This plan is full.</string>
+    <string name="social_plans_closed">Plans are closed right now.</string>
     <string name="social_plan_gone">This plan isn’t there any more.</string>
     <string name="social_plan_changed">This plan has just changed. Have another look.</string>
     <string name="social_plan_asks_used_up">That’s it for today. More tomorrow.</string>

@@ -13,16 +13,20 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.common.Clock
 import app.core.controls.ControlsHere
@@ -74,10 +78,15 @@ class SocialScreenTest {
     private var social by mutableStateOf(openMode)
     private var left = 0
 
+    /** The phone made the page anew (its look or its letters changed) while the models lived on. */
+    private val page = StateRestorationTester(compose)
+    private lateinit var model: SocialModel
+    private lateinit var plansModel: SocialPlansModel
+
     private fun open(start: SocialStart = SocialStart.Home, controls: String = "{}") {
-        val model = SocialModel(api).also { it.load() }
-        val plansModel = SocialPlansModel(api, Clock.System)
-        compose.setContent {
+        model = SocialModel(api).also { it.load() }
+        plansModel = SocialPlansModel(api, Clock.System)
+        page.setContent {
             AppTheme(template = Templates.of(Templates.WHITE)) {
                 CompositionLocalProvider(
                     LocalRemoteImages provides false,
@@ -355,5 +364,112 @@ class SocialScreenTest {
         compose.onNodeWithText("Good company is close by").assertExists()
         // Said by the page that comes, not as something that went wrong.
         compose.onNodeWithText("Something went wrong. Try again.").assertDoesNotExist()
+    }
+
+    private val refusedByThePanel = ApiError.Http(409, Problem.of(409, ProblemCodes.SOCIAL_DISABLED))
+
+    /** The panel has a switch for the plans alone, and the server answers for both with one code. */
+    @Test
+    fun thePlansClosedAloneLeaveThePeople() {
+        api.plansFail = refusedByThePanel
+        open()
+        waitForWords("Plans are closed right now.")
+        view("People").assertIsSelected()
+        view("Plans").assertDoesNotExist()
+        hand("a").assertExists()
+        compose.onNodeWithText("Social isn’t open right now.").assertDoesNotExist()
+    }
+
+    @Test
+    fun closedAltogetherItIsNotSaidOfThePlansAlone() {
+        api.plansFail = refusedByThePanel
+        api.peopleFail = refusedByThePanel
+        open()
+        compose.onNodeWithText("Social isn’t open right now.").assertExists()
+        compose.onNodeWithText("Plans are closed right now.").assertDoesNotExist()
+    }
+
+    /** What the lists are narrowed to may be taken off the panel's list: then they are everybody's again. */
+    @Test
+    fun aPurposeThatIsNoLongerOfferedNarrowsNothing() {
+        open()
+        view("Coffee").performClick()
+        compose.waitForIdle()
+        assertEquals(4, api.narrowed)
+        social = openMode.copy(purposes = openMode.purposes.filterNot { it.id == 4 })
+        compose.waitForIdle()
+        view("All").assertIsSelected()
+        assertEquals(null, api.narrowed)
+    }
+
+    // MARK: - The page made anew while an answer is on its way
+
+    @Test
+    fun aPlanPostedWhileThePageWasMadeAnewLeavesNothingToPostAgain() {
+        api.posting = CompletableDeferred()
+        open()
+        compose.onNode(hasText("New plan") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        compose.onNode(hasText("Sport") and hasAnyAncestor(hasTestTag(PLAN_NEW_SHEET_TAG))).performClick()
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(PLAN_TITLE_TAG))).performScrollTo().performTextInput("Morning run")
+        compose.onNodeWithTag(PLAN_NEXT_TAG).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag(PLAN_NEXT_TAG).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag(PLAN_POST_TAG).performClick()
+        compose.waitForIdle()
+        assertEquals(1, api.posted.size)
+
+        page.emulateSavedInstanceStateRestore()
+        api.posting?.complete(Unit)
+        waitForWords("Your plan is up. We’ll tell you when someone wants to come.")
+        compose.waitForIdle()
+        compose.onNodeWithTag(PLAN_NEW_SHEET_TAG).assertDoesNotExist()
+        // The next one begins with a clean sheet.
+        compose.onNode(hasText("New plan") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag(PLAN_NEW_SHEET_TAG).assertExists()
+        compose.onNodeWithText("Morning run").assertDoesNotExist()
+    }
+
+    @Test
+    fun settingsSavedWhileThePageWasMadeAnewCloseAsTheyWould() {
+        api.saving = CompletableDeferred()
+        open()
+        compose.onNodeWithContentDescription("Your Social settings").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasText("Coffee") and isToggleable()).performScrollTo().performClick()
+        compose.onNode(hasText("Save") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        page.emulateSavedInstanceStateRestore()
+        api.saving?.complete(Unit)
+        compose.waitForIdle()
+        view("Plans").assertExists()
+        // And they open again.
+        compose.onNodeWithContentDescription("Your Social settings").performClick()
+        compose.waitForIdle()
+        view("Plans").assertDoesNotExist()
+    }
+
+    // MARK: - What is said
+
+    /** The people's and the plans' own word may be the same one: each is said and gone, so the next is heard. */
+    @Test
+    fun theSameWordsFromBothPartsAreBothSaid() {
+        open()
+        view("People").performClick()
+        compose.waitForIdle()
+        val offline = ApiError.Network(IOException("offline"))
+        api.offers = listOf(socialPlan("1"))
+        plansModel.refresh()
+        compose.waitForIdle()
+        api.peopleFail = offline
+        api.plansFail = offline
+        model.refreshPeople(keep = true)
+        plansModel.refresh(keep = true)
+        compose.waitUntil(20_000) {
+            compose.mainClock.advanceTimeBy(1_000)
+            model.state.value.notice == null && plansModel.state.value.notice == null
+        }
     }
 }

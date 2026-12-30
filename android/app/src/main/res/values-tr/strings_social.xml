@@ -86,8 +86,9 @@
     <string name="social_plan_pending_body">%1$s yanıtlayınca haber vereceğiz.</string>
     <string name="social_plan_withdraw">Fikrimi değiştirdim</string>
     <string name="social_plan_accepted_body">Buluşma yerini %1$s ile sohbetinizde kararlaştırın.</string>
-    <string name="social_plan_declined_body">Bu sefer yer olmadı. Başka planlar da var.</string>
+    <string name="social_plan_declined_body">Bu sefer olmadı. Başka planlar da var.</string>
     <string name="social_plan_full_body">Bu plan dolu.</string>
+    <string name="social_plans_closed">Planlar şu an kapalı.</string>
     <string name="social_plan_gone">Bu plan artık yok.</string>
     <string name="social_plan_changed">Bu plan az önce değişti. Bir daha bak.</string>
     <string name="social_plan_asks_used_up">Bugünlük bu kadar. Yarın yine.</string>

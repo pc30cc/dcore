@@ -170,12 +170,20 @@ fun SocialScreen(
         else -> SocialPage.Home
     }
     BackHandler(enabled = page == SocialPage.Settings) { editing = false }
+    LaunchedEffect(state.saved) {
+        if (!state.saved) return@LaunchedEffect
+        editing = false
+        model.savedSeen()
+    }
     // Behind the settings the mode stays where it was left; once it is off, it begins anew.
     val home = rememberSaveableStateHolder()
     LaunchedEffect(page) { if (page == SocialPage.Door || page == SocialPage.Closed) home.removeState(SocialPage.Home.name) }
-    // The plans learned first that the mode is not there any more.
+    // The plans learned first that the mode is not there any more, or they themselves are not.
     LaunchedEffect(plans.ended) {
-        plans.ended?.let(model::modeEnded) ?: return@LaunchedEffect
+        when (plans.ended ?: return@LaunchedEffect) {
+            ModeEnd.Off -> model.modeEnded(ModeEnd.Off)
+            ModeEnd.Closed -> model.plansClosed()
+        }
         plansModel?.endSeen()
     }
     CompositionLocalProvider(LocalSheetSnackbar provides said) {
@@ -197,8 +205,8 @@ fun SocialScreen(
                         editing = settings,
                         refused = state.notice?.takeIf { it in LINE_REFUSED },
                         onRefusalSeen = model::noticeShown,
-                        onSave = { purposes, line, onMap -> model.save(true, purposes, line, onMap) { saved -> if (saved) editing = false } },
-                        onTurnOff = { model.save(false, was.purposes, was.line.orEmpty(), was.onMap) { saved -> if (saved) editing = false } },
+                        onSave = { purposes, line, onMap -> model.save(true, purposes, line, onMap) },
+                        onTurnOff = { model.save(false, was.purposes, was.line.orEmpty(), was.onMap) },
                         onBack = { if (settings) editing = false else onBack() },
                         said = said,
                     )
@@ -294,7 +302,7 @@ private fun SocialHome(
     onOpenSafety: () -> Unit,
 ) {
     val still = LocalReducedMotion.current
-    val hasPlans = social.plans && plansModel != null
+    val hasPlans = social.plans && plansModel != null && !plans.closed
     val hasMap = social.map?.usable == true
     val views = remember(hasPlans, hasMap) { SocialView.entries.filter { it != SocialView.Plans || hasPlans }.filter { it != SocialView.Map || hasMap } }
     val opens = rememberControl(AppControls.SocialFirst)
@@ -310,6 +318,8 @@ private fun SocialHome(
         afterSafety?.let { plan = it }
         afterSafety = null
     }
+    // What the lists are narrowed to may have been taken off the panel's list since.
+    LaunchedEffect(state.purpose, social.purposes) { if (state.purpose != null && social.purposes.none { it.id == state.purpose }) model.choosePurpose(null) }
     ReadWhatIsShown(view, state, plans, myPlans, model, plansModel)
 
     val places = rememberPlaces(state.purpose)
@@ -669,7 +679,8 @@ private fun SocialNotices(state: SocialUiState, plans: PlansUiState, said: Snack
     val own = state.notice?.takeIf { it !in ON_THE_PAGE }
     val notice = own ?: plans.notice
     val words = notice?.let { noticeWords(it, state, plans) }
-    LaunchedEffect(notice) {
+    // Whose it is counts too: the same words from the other part are said again, and cleared there.
+    LaunchedEffect(notice, own != null) {
         if (words == null) return@LaunchedEffect
         said.showSnackbar(words)
         if (own != null) onSaid() else onPlansSaid()
@@ -697,6 +708,7 @@ private fun noticeWords(notice: SocialNotice, state: SocialUiState, plans: Plans
     SocialNotice.PlanAsked -> brandString(R.string.social_plan_asked)
     SocialNotice.PlanFull -> brandString(R.string.social_plan_full_body)
     SocialNotice.PlanGone -> brandString(R.string.social_plan_gone)
+    SocialNotice.PlansClosed -> brandString(R.string.social_plans_closed)
     SocialNotice.PlanChanged -> brandString(R.string.social_plan_changed)
     SocialNotice.PlanAsksUsedUp -> plans.asksAgain?.let { brandString(R.string.social_plan_asks_used_up_at, whenAgain(it)) } ?: brandString(R.string.social_plan_asks_used_up)
 }
