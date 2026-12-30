@@ -53,9 +53,12 @@ import { decideVideo, videoReasonRefused, videoUrlsOf } from './adminVideos.js';
  *
  * Only what waits is judged here: a part somebody decided meanwhile, even
  * the same way, or that the person changed, answers `stale`, writes nothing
- * and holds up nothing else. What can be refused is refused before the first
- * write: a reason an admin does not give (422), a face check without the
- * right to (403), an account that is deleted (404).
+ * and holds up nothing else. Two requests about one person at the same moment
+ * (an admin who leaves sends every press at once) take nothing from each
+ * other: words whose version a photo moved are still the words that were
+ * read. What can be refused is refused before the first write: a reason an
+ * admin does not give (422), a face check without the right to (403), an
+ * account that is deleted (404).
  */
 
 const userParams = z.object({ id: publicUidSchema });
@@ -209,6 +212,8 @@ function itemOf(app: FastifyInstance, cfg: ConfigSnapshot, row: ReviewPersonRow)
 
 /** The statements one decision of a kind may send: the queue's own route's budget. */
 const PART_BUDGET = { photo: { approve: 3, reject: 2 }, video: { approve: 2, reject: 2 }, face: { approve: 2, reject: 2 }, text: { approve: 2, reject: 2 }, profile: { approve: 3, reject: 3 } } as const;
+/** The same words are tried this often, once for each photo of the person that may be decided at that moment and once more. */
+const WORDS_TRIES = 10;
 /** The order of the parts; see the module comment. */
 const ORDER = ['text', 'photo', 'video', 'face', 'profile'] as const satisfies readonly AdminReviewPartKind[];
 
@@ -283,6 +288,26 @@ function staleReason(error: unknown): AdminConflictReason | null {
   if (error.code !== 'conflict') return null;
   const reason = error.init.extensions?.['reason'];
   return adminConflictReasons.find((known) => known === reason) ?? 'already_decided';
+}
+
+/** The statements a request may send, more with every part it decides. */
+function allow(request: FastifyRequest, statements: number): void {
+  if (request.pgTally?.budget !== undefined) request.pgTally.budget += statements;
+}
+
+/** One part decided, and how that ended: a part that could not be written holds up none of the others. */
+async function decidePart(app: FastifyInstance, request: FastifyRequest, publicUid: string, row: ReviewPersonRow, part: AdminReviewDecision): Promise<AdminReviewResult> {
+  const { kind, id } = part;
+  allow(request, PART_BUDGET[kind][part.decision === 'approve' ? 'approve' : 'reject']);
+  try {
+    const { sideEffects } = await judge(app, request, publicUid, row, part);
+    return { kind, id, outcome: 'done', sideEffects };
+  } catch (error) {
+    const why = staleReason(error);
+    if (why !== null) return { kind, id, outcome: 'stale', why };
+    request.log.error({ err: error, route: request.routeOptions.url, part: kind, partId: id }, 'review: a part was not decided');
+    return { kind, id, outcome: 'failed' };
+  }
 }
 
 const keyOf = (part: { kind: string; id: string }) => `${part.kind}:${part.id}`;
@@ -360,15 +385,15 @@ export const adminReviewPeopleRoutes: FastifyPluginAsyncZod = async (app) => {
             results.set(keyOf(part), { kind, id, outcome: 'stale', why: changed ? 'stale' : 'already_decided' });
             continue;
           }
-          if (request.pgTally?.budget !== undefined) request.pgTally.budget += PART_BUDGET[kind][part.decision === 'approve' ? 'approve' : 'reject'];
-          try {
-            const { sideEffects } = await judge(app, request, publicUid, row, part);
-            results.set(keyOf(part), { kind, id, outcome: 'done', sideEffects });
-          } catch (error) {
-            const why = staleReason(error);
-            if (why === null) request.log.error({ err: error, route: request.routeOptions.url, part: kind, partId: id }, 'review: a part was not decided');
-            results.set(keyOf(part), why === null ? { kind, id, outcome: 'failed' } : { kind, id, outcome: 'stale', why });
+          let result = await decidePart(app, request, publicUid, row, part);
+          // The version the words are held to moves with a photo decided at this moment, too: while they are the words that were read, they are judged after all.
+          for (let tries = 1; kind === 'text' && result.why === 'stale' && tries < WORDS_TRIES; tries += 1) {
+            allow(request, 1);
+            const now = (await reviewPeopleCards(app.pg, [userId])).get(userId);
+            if (!now || wordsId(now) !== id) break;
+            result = await decidePart(app, request, publicUid, now, part);
           }
+          results.set(keyOf(part), result);
         }
       }
       return { results: parts.map((part) => results.get(keyOf(part))!) };

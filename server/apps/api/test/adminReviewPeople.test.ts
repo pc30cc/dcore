@@ -19,6 +19,7 @@ import { json, migratedDatabase, row, seedUser, setAppConfig, statements, type S
 import { admin, adminAs, installAuditFailure, refuseAudit, startAdminHarness, type AdminHarness } from './adminSupport.js';
 import { reloadConfig, seedFaceCheck, seedPhoto, seedPrompts, seedTexts, seedVideo } from './moderationSupport.js';
 import { hasInfrastructure } from './support.js';
+import { waitUntil } from './systemSupport.js';
 
 /**
  * Judging a person once, on PostgreSQL and Valkey: everything of a person
@@ -164,7 +165,8 @@ describe.skipIf(!hasInfrastructure)('admin: judging a person once', () => {
       text: ['about', 'at', 'id', 'job', 'kind', 'prompts'],
     });
     expect(response.body).not.toContain('1995-03-20');
-    expect(response.body).not.toMatch(/52\.5|29\.6/);
+    // The place in the seeded row; a time of the answer may well hold the same digits.
+    expect(response.body.replace(/"[\d-]{10}T[\d:.]+Z"/g, '')).not.toMatch(/52\.5|29\.6/);
   });
 
   it('lists the longest waiting first, a page at a time; a deleted account and a photo being prepared are not in it', async () => {
@@ -365,6 +367,46 @@ describe.skipIf(!hasInfrastructure)('admin: judging a person once', () => {
     await decide(user, [{ kind: 'photo', id: photos[1]!, decision: 'approve' }]);
     expect(part(await cardOf(user), 'text')?.id).toBe(now.id);
     expect(outcomes(await decide(user, [{ kind: 'text', id: now.id, decision: 'approve' }]))).toEqual([['text', 'done']]);
+  });
+
+  it('takes the words as read while a photo of the same person is decided at the same moment', async () => {
+    // Leaving the page sends a refused photo and «the rest» together: the photo moves the profile's version under the words.
+    const { user, photos } = await whole('Together');
+    const words = part(await cardOf(user), 'text')!;
+    const other = await db.sql.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query(`UPDATE photos SET status = 4, reject_reason = 2 WHERE id = $1`, [photos[0]]);
+      const rest = decide(user, [
+        { kind: 'text', id: words.id, decision: 'approve' },
+        { kind: 'photo', id: photos[1]!, decision: 'approve' },
+      ]);
+      await waitUntil(async () => (await row<{ n: number }>(db, `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).n > 0);
+      await other.query('COMMIT');
+      expect(outcomes(await rest)).toEqual([['text', 'done'], ['photo', 'done']]);
+    } finally {
+      await other.query('ROLLBACK').catch(() => undefined);
+      other.release();
+    }
+    expect(await auditOf(user)).toEqual(['photo.approve', 'text.approve']);
+  });
+
+  it('writes everything of one person that is sent at once, each on its own', async () => {
+    const { user, photos, video } = await whole('Left at once', { review: true });
+    const more = [await seedPhoto(h, user.id, { position: 3 }), await seedPhoto(h, user.id, { position: 4 })];
+    const card = await cardOf(user);
+    const refused = [...photos, ...more].slice(0, 3);
+    const answers = await Promise.all([
+      ...refused.map((id) => decide(user, [{ kind: 'photo', id, decision: 'reject', reason: 'low_quality' }])),
+      decide(user, [
+        { kind: 'text', id: part(card, 'text')!.id, decision: 'approve' },
+        { kind: 'photo', id: more[1]!, decision: 'approve' },
+        { kind: 'video', id: video, decision: 'approve' },
+        { kind: 'profile', id: part(card, 'profile')!.id, decision: 'approve' },
+      ]),
+    ]);
+    for (const answer of answers) expect(outcomes(answer).every(([, outcome]) => outcome === 'done'), answer.body).toBe(true);
+    expect(await cardOf(user)).toBeUndefined();
   });
 
   it('judges nobody who left, and nothing of somebody else', async () => {
