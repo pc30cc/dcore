@@ -328,7 +328,7 @@ export const en = {
   'products.subscriptions': 'Plans',
   'products.subscriptions.about': 'What each plan costs for how many months.',
   'products.messages': 'Packs of messages',
-  'products.messages.about': 'Messages to somebody without a match. Bought once.',
+  'products.messages.about': 'Messages to somebody without a match. Bought once, and kept until they are used.',
   'products.extras': 'Super likes, boosts and spotlights',
   'products.extras.about': 'Bought once, and kept until it is used.',
   'products.none': 'Nothing of this has a price yet',

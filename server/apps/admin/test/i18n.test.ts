@@ -71,10 +71,16 @@ describe('plurals', () => {
     expect(formatMessage('{count, plural, one {# of {total}} other {# of {total} in all}}', 'en', { count: 2, total: 5 })).toBe('2 of 5 in all');
   });
 
-  it('keeps Persian and Turkish counts without plural choices (neither inflects a noun after a number)', () => {
-    for (const locale of ['fa', 'tr'] as const) {
-      const keys = Object.keys(messages[locale]) as MessageKey[];
-      expect(keys.filter((key) => pluralParts(messages[locale][key]).plurals.length > 0), locale).toEqual([]);
+  it('keeps Turkish counts without plural choices, and a Persian one is for the verb only (neither inflects a noun after a number)', () => {
+    const chosen = (locale: 'fa' | 'tr') => (Object.keys(messages[locale]) as MessageKey[]).flatMap((key) => pluralParts(messages[locale][key]).plurals.map((plural) => [key, plural.branches] as const));
+    expect(chosen('tr')).toEqual([]);
+    // «۱ نفر … دارد», «۹ نفر … دارند»: the number and its noun stand the same in both.
+    for (const [key, branches] of chosen('fa')) {
+      expect(Object.keys(branches), key).toEqual(['one', 'other']);
+      const [one, many] = [branches['one']!, branches['other']!].map((branch) => /# \p{L}+/u.exec(branch)?.[0]);
+      expect(one, key).toBeTruthy();
+      expect(one, key).toBe(many);
+      expect(branches['one'], key).not.toBe(branches['other']);
     }
     expect(translate('tr', 'roles.signOut', { count: 1 })).toContain('1 yönetici');
     expect(translate('fa', 'roles.signOut', { count: 3 })).toContain('۳');

@@ -4,7 +4,8 @@ import type { AdminPlan } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { messages } from '../src/i18n/messages';
+import { messages, type MessageKey } from '../src/i18n/messages';
+import { translate } from '../src/i18n/translate';
 import { asciiDigits } from '../src/lib/format';
 import { grantPlans } from '../src/lib/grants';
 import { changePlan, dropPlanDraft, moveInOrder, newPlanKey, planChanges, planCreateBody, planDraft, planPatchBody, planProblems, plansBefore, plansSideBySide, planSuccessorBody, rankOrder, waitsFor } from '../src/lib/plans';
@@ -659,5 +660,23 @@ describe('in Persian', () => {
     await waitFor(() => expect(sent).toEqual({ quotas: { daily_likes: 120 } }));
     // Neither a Latin digit nor a rial anywhere, but for the key in the folded technical details.
     expect(within(screen.getByRole('main')).queryByText(/[0-9]|ریال/)).toBeNull();
+  });
+
+  it('speaks of one person as of one: the verb after a number follows it', async () => {
+    const say = (key: MessageKey, count: string) => translate('fa', key, { count, name: 'پلاس', paid: 'پلاس', store: 'کافه‌بازار', date: '۶ فروردین ۱۴۰۶' });
+    expect(['۱', '۹', '۱٬۲۰۴'].map((count) => say('plans.paid', count))).toEqual(['۱ نفر پولش را داده', '۹ نفر پولش را داده‌اند', '۱٬۲۰۴ نفر پولش را داده‌اند']);
+    expect(say('plans.before.heldUntil', '۱')).toBe('۱ نفر هنوز دارد، تا ۶ فروردین ۱۴۰۶');
+    expect(say('plan.keep.who', '۱')).toBe('۱ نفر الان پلاس دارد و پولش را داده، تا ۶ فروردین ۱۴۰۶. هر چه خریده، همان می‌ماند.');
+    expect(say('plan.keep.who', '۴۱۲')).toBe('۴۱۲ نفر الان پلاس دارند و پولش را داده‌اند؛ آخری تا ۶ فروردین ۱۴۰۶. هر چه خریده‌اند، همان می‌ماند.');
+    expect(say('product.on.takesOver', '۱')).toContain('؛ ۱ نفری که آن را دارد، نگهش می‌دارد. ');
+    // No sentence about plans, prices and purchases says a number of people with a verb for many and nothing else.
+    const ours = (Object.keys(messages.fa) as MessageKey[]).filter((key) => /^(plans?|products?|shop|purchases?)\./.test(key));
+    expect(ours.length).toBeGreaterThan(200);
+    expect(ours.filter((key) => /\{(count|n)\} نفر[^.]*ند(?!\p{L})/u.test(messages.fa[key]))).toEqual([]);
+    // The page, with one who paid and one with a gift.
+    wide();
+    const few = { ...plus, holders: { people: 2, paid: 1, lastEndsAt: '2027-03-26T10:00:00.000Z' } };
+    renderPanel('/revenue/plans', catalogue([free, few, premium]), { locale: 'fa' });
+    expect(await screen.findByText('۱ نفر پولش را داده')).toBeTruthy();
   });
 });

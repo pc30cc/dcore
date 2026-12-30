@@ -325,7 +325,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'products.subscriptions': 'Planlar',
   'products.subscriptions.about': 'Her plan kaç ay için ne kadar.',
   'products.messages': 'Mesaj paketleri',
-  'products.messages.about': 'Eşleşilmeyen birine mesaj. Bir kez satın alınır.',
+  'products.messages.about': 'Eşleşilmeyen birine mesaj. Bir kez satın alınır, kullanılana kadar kalır.',
   'products.extras': 'Süper beğeni, boost ve öne çıkma',
   'products.extras.about': 'Bir kez satın alınır, kullanılana kadar kalır.',
   'products.none': 'Bunlardan hiçbirinin fiyatı yok',
