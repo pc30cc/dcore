@@ -1,13 +1,13 @@
 import { CAMPAIGN_LIMITS, campaignLanguages, type AdminCampaign, type AdminCampaignAudience, type CampaignCity, type Locale } from '@app/shared';
-import { Ban, CalendarClock, Calculator, Clock, Copy, FlaskConical, History, Hourglass, Megaphone, MessageSquareText, Moon, Save, Send, TriangleAlert, Users } from 'lucide-react';
+import { Ban, CalendarClock, Calculator, Clock, Copy, FlaskConical, History, Hourglass, Megaphone, MessageSquareText, Moon, Play, Save, Send, TriangleAlert, Users } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { DayField } from '@/components/form/DayField';
 import { Field } from '@/components/form/Field';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
-import { Alert, AlertTitle } from '@/components/ui/alert';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHead } from '@/components/ui/card';
@@ -24,6 +24,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { Worded } from '@/i18n/Worded';
 import { useWording } from '@/i18n/useWording';
 import { numberInput, useDigitsFollowLocale } from '@/lib/appConfigForm';
+import { useClosedNow } from '@/lib/brakes';
 import {
   campaignFormOf,
   campaignFormSaved,
@@ -43,6 +44,7 @@ import {
   localDayText,
   newCampaignForm,
   redigitCampaign,
+  resumeCampaign,
   scheduleCampaign,
   storeCampaign,
   updateCampaign,
@@ -119,8 +121,8 @@ function SavedCampaign({ id }: { id: string }) {
   return <CampaignEditor key={`${campaign.data.id}-${campaign.data.rev}-${campaign.data.status}`} campaign={campaign.data} />;
 }
 
-type Busy = 'save' | 'schedule' | 'cancel' | 'duplicate' | null;
-type Open = 'schedule' | 'cancel' | 'test' | null;
+type Busy = 'save' | 'schedule' | 'cancel' | 'resume' | 'duplicate' | null;
+type Open = 'schedule' | 'cancel' | 'resume' | 'test' | null;
 
 /** The language tab to show first: the first written one, else Persian. */
 function firstLanguage(form: CampaignForm): Locale {
@@ -170,7 +172,8 @@ function CampaignEditor({ campaign }: { campaign: AdminCampaign | null }) {
   function failed(error: unknown) {
     const failure = asApiError(error);
     if (failure.code === 'conflict' && campaign) {
-      showToast((t) => t(failure.reason === 'campaign_locked' ? 'campaign.error.locked' : 'campaign.conflict'), 'error', 6_000);
+      const why = failure.reason === 'campaign_locked' ? 'campaign.error.locked' : failure.reason === 'brake_closed' ? 'campaign.error.brakeClosed' : 'campaign.conflict';
+      showToast((t) => t(why), 'error', 6_000);
       void queryClient.invalidateQueries({ queryKey: campaignKeys.one(campaign.id), exact: true });
       void queryClient.invalidateQueries({ queryKey: ['campaigns'] });
       return;
@@ -258,6 +261,18 @@ function CampaignEditor({ campaign }: { campaign: AdminCampaign | null }) {
       }
     });
 
+  const resume = () =>
+    run('resume', async () => {
+      if (!campaign) return;
+      try {
+        const answer = await resumeCampaign(campaign.id, campaign.rev, locale);
+        storeCampaign(answer.campaign);
+        showToast((t) => t('campaign.resumed'));
+      } catch (error) {
+        failed(error);
+      }
+    });
+
   const duplicate = () =>
     run('duplicate', async () => {
       if (!campaign) return;
@@ -273,6 +288,10 @@ function CampaignEditor({ campaign }: { campaign: AdminCampaign | null }) {
     });
 
   const saved = campaign && !dirty ? campaign : null;
+  const waits = campaign?.status === 'scheduled' || campaign?.status === 'sending';
+  // A brake stopped it: once that is open, it goes on when somebody says so, never by itself.
+  const paused = waits && campaign.hold === 'paused';
+  const braked = useClosedNow().closed.some(({ id }) => id === 'open.campaigns' || id === 'open.pushes');
   const languages = campaign ? campaignLanguages(campaign.message) : [];
   const estimate = campaign ? queryClient.getQueryData<AdminCampaignAudience>(campaignKeys.audience(campaign.id, campaign.rev)) : undefined;
   const whenWords = whenText(form, t, locale);
@@ -295,7 +314,7 @@ function CampaignEditor({ campaign }: { campaign: AdminCampaign | null }) {
         meta={
           campaign && (
             <>
-              <CampaignStatusBadge status={campaign.status} />
+              <CampaignStatusBadge status={campaign.status} hold={waits ? campaign.hold : undefined} />
               <Badge variant="secondary">{t(`store.${campaign.audience.store}`)}</Badge>
               <span className="inline-flex items-center gap-1.5">
                 <Clock className="size-3.5 shrink-0" aria-hidden="true" />
@@ -323,10 +342,16 @@ function CampaignEditor({ campaign }: { campaign: AdminCampaign | null }) {
                   {t('campaign.test')}
                 </Button>
               )}
-              {sender && (campaign.status === 'scheduled' || campaign.status === 'sending') && (
+              {sender && waits && (
                 <Button variant="outline" className="text-destructive hover:text-destructive" onClick={() => setOpen('cancel')} disabled={busy !== null}>
                   <Ban aria-hidden="true" />
                   {t('campaign.cancel')}
+                </Button>
+              )}
+              {sender && paused && !braked && (
+                <Button onClick={() => setOpen('resume')} disabled={busy !== null}>
+                  <Play aria-hidden="true" />
+                  {t('campaign.resume')}
                 </Button>
               )}
               {sender && draft && (
@@ -342,10 +367,17 @@ function CampaignEditor({ campaign }: { campaign: AdminCampaign | null }) {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
         <div ref={formRef} className="grid min-w-0 gap-6">
-          {campaign?.status === 'scheduled' && campaign.hold && (
+          {waits && campaign.hold && (
             <Alert variant="warning">
               <Hourglass aria-hidden="true" />
-              <AlertTitle>{t(`campaign.hold.${campaign.hold}`)}</AlertTitle>
+              <AlertTitle className="line-clamp-none">{t(paused && braked ? 'campaign.hold.paused.closed' : `campaign.hold.${campaign.hold}`)}</AlertTitle>
+              {paused && braked && can(me, 'config.read') && (
+                <AlertDescription>
+                  <Link to="/control/brakes" className="font-semibold underline underline-offset-4">
+                    {t('strip.look')}
+                  </Link>
+                </AlertDescription>
+              )}
             </Alert>
           )}
           {campaign?.status === 'failed' && (
@@ -432,6 +464,15 @@ function CampaignEditor({ campaign }: { campaign: AdminCampaign | null }) {
         destructive
         busy={busy === 'cancel'}
         onConfirm={() => void cancel()}
+      />
+      <ConfirmDialog
+        open={open === 'resume'}
+        onOpenChange={(shown) => !shown && busy === null && setOpen(null)}
+        title={t('campaign.resume.title')}
+        description={t('campaign.resume.body')}
+        confirmLabel={t('campaign.resume')}
+        busy={busy === 'resume'}
+        onConfirm={() => void resume()}
       />
       {open === 'test' && campaign && <TestSendDialog campaignId={campaign.id} onClose={() => setOpen(null)} />}
     </div>

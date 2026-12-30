@@ -2,9 +2,10 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AdminCampaign } from '@app/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { audienceOf, campaignOf, drafter, growthReader, marketer, MINA, resultsOf, settingsOf, summaryOf, TESTER, VERSION, VERSION2 } from './growthFixtures';
+import { audienceOf, campaignOf, drafter, growthReader, MARKETING, marketer, MINA, resultsOf, settingsOf, summaryOf, TESTER, VERSION, VERSION2 } from './growthFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Handler } from './panel';
 import { zoneName } from '../src/lib/campaigns';
+import { live } from './statsFixtures';
 
 /**
  * `/growth/campaigns` and a campaign's page: the list by state, the sending
@@ -812,6 +813,57 @@ describe('a scheduled or sent campaign', () => {
   it('says why a scheduled campaign waits', async () => {
     renderPanel('/growth/campaigns/6', api({ 'GET /v1/admin/campaigns/6': () => ({ campaign: campaignOf('6', { status: 'scheduled', hold: 'busy' }) }) }));
     expect(await screen.findByText('Waiting: three campaigns are sending.')).toBeTruthy();
+  });
+
+  it('a brake stopped says so, and goes on only by a word, with the revision read', async () => {
+    const stopped: AdminCampaign = { ...sending, hold: 'paused' };
+    const fake = api({
+      'GET /v1/admin/campaigns/5': () => ({ campaign: stopped }),
+      'POST /v1/admin/campaigns/5/resume': () => ({ campaign: { ...sending, rev: 7 } }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/campaigns/5', fake);
+    expect(await screen.findByText('Stopped by a brake. It goes on when you say so.')).toBeTruthy();
+    expect(screen.getByText('Stopped')).toBeTruthy();
+    expect(screen.queryByText('Sending')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Let it go on' }));
+    expect(alertDialog().getByText('What is left is sent from now on. During the quiet hours nobody gets it.')).toBeTruthy();
+    expect(fake.of('POST /v1/admin/campaigns/5/resume')).toHaveLength(0);
+    await user.click(alertDialog().getByRole('button', { name: 'Let it go on' }));
+    await waitFor(() => expect(fake.of('POST /v1/admin/campaigns/5/resume').map((call) => call.body)).toEqual([{ baseRev: 6 }]));
+    expect(await screen.findByText('The campaign goes on.')).toBeTruthy();
+    expect(await screen.findByText('Sending')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Let it go on' })).toBeNull();
+  });
+
+  it('waits for the brake while that is closed: no way on, and the way there for who may read it', async () => {
+    const answers = {
+      'GET /v1/admin/campaigns/5': () => ({ campaign: { ...sending, hold: 'paused' as const } }),
+      'GET /v1/admin/stats/live': () => live({ queues: null, closed: [{ id: 'open.pushes' as const, until: null }] }),
+    };
+    const view = renderPanel('/growth/campaigns/5', api(answers));
+    const waits = (await screen.findByText('The brake is still closed. Open it first, then let the campaign go on.')).closest<HTMLElement>('[role="alert"], [data-slot="alert"]')!;
+    expect(screen.queryByRole('button', { name: 'Let it go on' })).toBeNull();
+    // Who sends the news reads no settings: the strip and the words say it, and no link leads into a refusal.
+    expect(within(waits).queryByRole('link')).toBeNull();
+    view.unmount();
+    resetPanel();
+    signInAs(adminWith([...MARKETING, 'config.read'], ['custom']));
+    renderPanel('/growth/campaigns/5', api(answers));
+    const again = (await screen.findByText('The brake is still closed. Open it first, then let the campaign go on.')).closest<HTMLElement>('[role="alert"], [data-slot="alert"]')!;
+    expect(within(again).getByRole('link', { name: 'To the brakes' }).getAttribute('href')).toBe('/control/brakes');
+  });
+
+  it('says so when the brake was closed again meanwhile', async () => {
+    const fake = api({
+      'GET /v1/admin/campaigns/5': () => ({ campaign: { ...sending, hold: 'paused' as const } }),
+      'POST /v1/admin/campaigns/5/resume': () => problem(409, 'conflict', { reason: 'brake_closed' }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/campaigns/5', fake);
+    await user.click(await screen.findByRole('button', { name: 'Let it go on' }));
+    await user.click(alertDialog().getByRole('button', { name: 'Let it go on' }));
+    expect(await screen.findByText('The brake is still closed. Open it first.')).toBeTruthy();
   });
 
   it('says when nothing is measured yet', async () => {
