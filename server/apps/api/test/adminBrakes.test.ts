@@ -5,6 +5,7 @@ import {
   adminStatsLiveSchema,
   brakeIds,
   configSchema,
+  isClosed,
   purchaseResultSchema,
   restoreResultSchema,
   sentRequestBodySchema,
@@ -19,7 +20,7 @@ import { CdnUrlSigner, FakeGoogleIdTokenVerifier, FakeObjectStorage, FakeRealtim
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthSettingsHolder } from '../src/auth/settings.js';
 import { MemoryJobProducer } from '../src/services/jobs.js';
-import { call, json, migratedDatabase, problemExt, row, rows, seedUser, setAppConfig, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { call, json, migratedDatabase, problemExt, row, rows, seedUser, setAppConfig, startHarness, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, startAdminHarness, type AdminHarness, type AdminSession } from './adminSupport.js';
 import { device, phone, post, settingsWith, signInWithPhone, type AuthHarness } from './authSupport.js';
 import { seedPhoto } from './moderationSupport.js';
@@ -200,6 +201,22 @@ describe.skipIf(!hasInfrastructure)('admin: the brakes', () => {
     const last = answers.reduce((a, b) => (BigInt(a.change!) > BigInt(b.change!) ? a : b));
     expect((await brake('open.uploads')).until).toBe(last.items.find((item) => item.id === 'open.uploads')!.until);
     expect((await brake('open.sales')).closed).toBe(true);
+  });
+
+  it('are felt by the other processes too when the one that closed it dies the moment it was saved', async () => {
+    // It looks for a new version on its own, as the worker does; nobody tells it of this one.
+    const other = await startHarness(db, { REDIS_KEY_PREFIX: h.prefix }, { accountServices: { configPollMs: 50 } });
+    const announce = vi.spyOn(h.app.cfg, 'announce').mockRejectedValue(new Error('the process died here'));
+    try {
+      expect(isClosed('open.sales', other.app.cfg.get().controls)).toBe(false);
+      expect((await close(['open.sales'], 'open')).statusCode).toBe(500);
+      expect((await brake('open.sales')).closed).toBe(true);
+      await expect.poll(() => isClosed('open.sales', other.app.cfg.get().controls), { timeout: 3_000 }).toBe(true);
+    } finally {
+      announce.mockRestore();
+      await other.app.close();
+      await other.redis.quit();
+    }
   });
 
   it('are for who may change the settings, and are no settings of the control centre', async () => {

@@ -137,6 +137,16 @@ export function endsGone(key: string, stored: Readonly<Record<string, unknown>>,
 }
 
 /**
+ * Moves the configuration's version without a word, before a save commits:
+ * should this process die before it can tell the others, they find a new one
+ * at their next look all the same, and load what was saved. Without Valkey
+ * the announcement after the commit says so.
+ */
+async function moveVersion(app: FastifyInstance): Promise<void> {
+  await app.redis.incr(app.keys.configVersion()).catch(() => undefined);
+}
+
+/**
  * Publishes `publish.writes` for the keys of `ids` (every control it may
  * write); the id it has in the history, or null when all of it was so
  * already.
@@ -224,7 +234,7 @@ export async function publishControls(app: FastifyInstance, request: FastifyRequ
     if (remove.size > 0) await configValuesDelete(tx, [...remove]);
     stopsCampaigns = writes.some(({ id, value }) => value !== null && !sameControl(value, ownValue(id)) && campaignBrakes.some((brake) => brake === id));
     return batchId;
-  });
+  }, { beforeCommit: () => moveVersion(app) });
   if (batch !== null) {
     if (stopsCampaigns) {
       // The worker does the same for what it finds closed; this is for a brake that is open again before it looks.
