@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,8 +81,8 @@ internal fun HideOfferPage(
     val pause = list.pause?.takeIf { it.until.isAfter(now) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     var good by remember { mutableStateOf<HideWord?>(null) }
-    // From the first number on, written or chosen, the page is nobody else's to see.
-    if (rows.isNotEmpty() || form.open) SecureWindow()
+    // From the first number on, written or chosen, the page is nobody else's to see; nor is whose number was not taken.
+    if (rows.isNotEmpty() || form.open || list.words.isNotEmpty()) SecureWindow()
     OnboardingPage(
         title = brandString(R.string.hide_offer_title),
         modifier = Modifier.testTag(HIDE_OFFER_TAG),
@@ -89,7 +90,7 @@ internal fun HideOfferPage(
         subtitle = brandString(R.string.hide_offer_line),
         actions = {
             if (rows.isEmpty()) {
-                PrimaryButton(brandString(R.string.hide_offer_add), { choosing = true })
+                PrimaryButton(brandString(R.string.hide_offer_add), { choosing = true }, enabled = pause == null)
                 Gap(OfferLayout.quietTop)
                 TextAction(brandString(R.string.hide_offer_later), onDone, kind = TextActionKind.Neutral)
             } else {
@@ -102,24 +103,24 @@ internal fun HideOfferPage(
         Gap(OnboardingLayout.groupTop)
         val said = when {
             pause != null -> saidOf(pause, now).line
+            // About the last number only: with the next on its way, or the row taken off again, it would not be true.
+            good?.about != list.last -> null
             good is HideWord.There -> brandString(R.string.hide_there)
-            good != null -> brandString(R.string.hide_done)
-            else -> null
+            else -> brandString(R.string.hide_done)
         }
         val last = remember { arrayOf(said) }
         if (said != null) last[0] = said
-        if (rows.isEmpty()) {
-            Promises()
-        } else {
-            // Over the list, where the last one came in: under a long one nobody would see it.
-            Unfolding(said != null) { last[0]?.let { OfferNote(it, done = pause == null) } }
-            HiddenRows(rows, steps, today)
-        }
+        // Over the list, where the last one came in: under a long one nobody would see it.
+        Unfolding(said != null) { last[0]?.let { OfferNote(it, done = pause == null) } }
+        if (rows.isEmpty()) Promises() else HiddenRows(rows, steps, today)
     }
 
     if (choosing) WaysSheet(onContacts = onContacts, onWrite = steps::write, onDismiss = { choosing = false })
     if (form.open) WriteSheet(form, pause, now, steps)
-    HideWords(list, form, off = false, now = now, steps = steps, onOff = onDone, onGood = { good = it })
+    // Switched off before anybody was added: there is nothing to say about it, and sign-up goes on.
+    val over = list.unread == HideRefusal.Off && rows.isEmpty() && list.words.isEmpty()
+    LaunchedEffect(over) { if (over) onDone() }
+    if (!over) HideWords(list, form, off = false, now = now, steps = steps, onOff = onDone, onGood = { good = it })
 }
 
 /** What somebody wants to be sure of before they add their family here: their contacts are not read, and nobody hears of it. */

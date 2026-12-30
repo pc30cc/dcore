@@ -69,8 +69,8 @@ enum class HideRefusal {
     /** It is this number that is wrong: sent once more as it stands, it would be refused once more. */
     val ofNumber: Boolean get() = this == Number || this == Own
 
-    /** It holds for every number, not only for this one. */
-    val forAll: Boolean get() = this == Full || this == Day || this == Often || this == Off
+    /** It holds for every number, and is said once for all of them. */
+    val forAll: Boolean get() = this == Full || this == Day || this == Often
 
     internal companion object {
         fun of(e: Throwable): HideRefusal = when (e) {
@@ -107,6 +107,13 @@ sealed interface HideWord {
     class Stayed(override val about: Int, val why: HideRefusal, val id: Id?) : HideWord
 }
 
+/** The same word once the server answers again: what did not happen because it was all switched off can be asked for once more. */
+private fun HideWord.onceOn(): HideWord = when {
+    this is HideWord.Refused && why == HideRefusal.Off -> HideWord.Refused(about, HideRefusal.Failed, name, phone)
+    this is HideWord.Stayed && why == HideRefusal.Off -> HideWord.Stayed(about, HideRefusal.Failed, id)
+    else -> this
+}
+
 /** Until when nothing new is taken, as the server said. */
 @Immutable
 data class HidePause(val until: Instant, val why: HideRefusal)
@@ -124,6 +131,8 @@ data class HiddenList(
     val spent: Int = 0,
     val day: LocalDate = LocalDate.EPOCH,
     val words: List<HideWord> = emptyList(),
+    /** The last thing that was asked for ([HideWord.about]). A good word about one before it is over: whom it was about may be gone again, and the next may not have come. */
+    val last: Int = 0,
 ) {
     /** All that is shown: who is coming over who is there. */
     val rows: List<HiddenPerson> get() = coming + people.orEmpty()
@@ -205,7 +214,7 @@ class HiddenPeople(
     fun hide(phone: String, name: String?): Int {
         val about = ++asked
         val person = HiddenPerson(key = "new.$about", id = null, since = clock.now(), name = called(name), tail = phone.takeLast(TAIL))
-        _list.update { it.copy(coming = listOf(person) + it.coming) }
+        _list.update { it.copy(coming = listOf(person) + it.coming, last = about) }
         write {
             remember()
             runCatchingUnlessCancelled { unhurried { patiently { api.hideContact(phone) } } }
@@ -301,7 +310,7 @@ class HiddenPeople(
                 words = list.words + HideWord.Refused(about, why, person.name, phone),
             )
         }
-        if (why == HideRefusal.Off) onSwitchedOff()
+        if (why == HideRefusal.Off) switchedOff()
         return why == HideRefusal.Offline || why == HideRefusal.Failed
     }
 
@@ -311,6 +320,7 @@ class HiddenPeople(
         fun meant(person: HiddenPerson) = id == null || person.id == id
         fun leaving(leaving: Boolean) =
             _list.update { list -> list.copy(people = list.people?.map { if (meant(it)) it.copy(leaving = leaving) else it }) }
+        _list.update { it.copy(last = about) }
         leaving(true)
         write {
             val answer = runCatchingUnlessCancelled { patiently(ask) }
@@ -321,7 +331,7 @@ class HiddenPeople(
             val why = answer.exceptionOrNull()?.let(HideRefusal::of) ?: return@write false
             leaving(false)
             _list.update { it.copy(words = it.words + HideWord.Stayed(about, why, id)) }
-            if (why == HideRefusal.Off) onSwitchedOff()
+            if (why == HideRefusal.Off) switchedOff()
             why != HideRefusal.Off && why != HideRefusal.Often
         }
         return about
@@ -333,14 +343,26 @@ class HiddenPeople(
             readAt = clock.nowMillis()
             _list.update { list ->
                 val known = list.people.orEmpty().associateBy { it.id }
-                list.copy(people = rows.map { row -> known[row.id]?.copy(since = row.createdAt) ?: HiddenPerson(row.id, row.id, row.createdAt) }, unread = null)
+                list.copy(
+                    people = rows.map { row -> known[row.id]?.copy(since = row.createdAt) ?: HiddenPerson(row.id, row.id, row.createdAt) },
+                    unread = null,
+                    words = list.words.map { it.onceOn() },
+                )
             }
             keep()
         }.onFailure { e ->
-            val why = HideRefusal.of(e)
-            _list.update { it.copy(unread = why.takeIf { why == HideRefusal.Offline || why == HideRefusal.Off } ?: HideRefusal.Failed) }
-            if (why == HideRefusal.Off) onSwitchedOff()
+            when (HideRefusal.of(e)) {
+                HideRefusal.Off -> switchedOff()
+                HideRefusal.Offline -> _list.update { it.copy(unread = HideRefusal.Offline) }
+                else -> _list.update { it.copy(unread = HideRefusal.Failed) }
+            }
         }
+    }
+
+    /** The server says so, whatever it was asked. The next way in that comes into view asks again. */
+    private fun switchedOff() {
+        _list.update { it.copy(unread = HideRefusal.Off) }
+        onSwitchedOff()
     }
 
     /** The list as this phone wrote it down, for as long as the server was not heard. */

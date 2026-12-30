@@ -78,7 +78,7 @@
     <string name="hide_often_title">امروز زیاد امتحان کردی</string>
     <string name="hide_often_body">فردا دوباره بیا.</string>
     <string name="hide_off_title">این بخش الان در دسترس نیست</string>
-    <string name="hide_off_body">کسایی که اضافه کرده بودی هنوز نمی‌بیننت.</string>
+    <string name="hide_off_body">کسایی که قبلاً اضافه کرده بودی هنوز نمی‌بیننت.</string>
     <!-- Taking somebody off the list -->
     <string name="hide_ask">دیگه از %1$s پنهان نباشی؟</string>
     <string name="hide_ask_unnamed">دیگه از این شماره پنهان نباشی؟</string>

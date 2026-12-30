@@ -12,7 +12,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -159,7 +158,7 @@ class HideTourTest : PictureTour() {
         shot("empty") { list = HiddenList(people = emptyList()) }
         shot("people") { list = HiddenList(people = few) }
         shot("coming") { list = HiddenList(people = few, coming = listOf(coming)) }
-        shot("done") { list = HiddenList(people = listOf(coming.copy(id = "5", key = "5")) + few, words = listOf(HideWord.Done(1))) }
+        shot("done") { list = HiddenList(people = listOf(coming.copy(id = "5", key = "5")) + few, words = listOf(HideWord.Done(1)), last = 1) }
         compose.mainClock.advanceTimeBy(20_000)
         compose.onNodeWithText(text(R.string.hide_know)).performScrollTo().performClick()
         compose.waitForIdle()
@@ -190,11 +189,13 @@ class HideTourTest : PictureTour() {
             list = HiddenList(people = few, words = listOf(refused(HideRefusal.Full)))
             limits = limits.copy(max = 4)
         }
+        limits = HiddenContactsConfig(enabled = true)
         for (why in listOf(HideRefusal.Own, HideRefusal.Number, HideRefusal.Offline, HideRefusal.Failed, HideRefusal.Day, HideRefusal.Off)) {
             shot("refused-${why.name.lowercase()}") { list = HiddenList(people = few, words = listOf(refused(why))) }
         }
         shot("refused-unnamed") { list = HiddenList(people = few, words = listOf(refused(HideRefusal.Offline, null))) }
         shot("stayed") { list = HiddenList(people = few, words = listOf(HideWord.Stayed(2, HideRefusal.Offline, "3"))) }
+        shot("off") { list = HiddenList(people = few, unread = HideRefusal.Off) }
     }
 
     // MARK: - A row
@@ -223,16 +224,16 @@ class HideTourTest : PictureTour() {
                 compose.waitForIdle()
             }
         }
-        compose.onNodeWithText(name).performClick()
-        menu("menu")
-        compose.onNodeWithText(text(R.string.hide_name_change)).performClick()
-        shot("name")
-        compose.onNode(hasText(text(R.string.edit_save)) and hasClickAction()).performClick()
-        compose.waitForIdle()
         compose.onNodeWithContentDescription(text(R.string.action_more)).performClick()
         menu("menu-all")
         compose.onNodeWithText(text(R.string.hide_remove_all)).performClick()
         shot("ask-all")
+        compose.onNodeWithText(text(R.string.hide_ask_all_no)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(name).performScrollTo().performClick()
+        menu("menu")
+        compose.onNodeWithText(text(R.string.hide_name_change)).performClick()
+        shot("name")
     }
 
     /** A menu is no window of its own as a dialog is: it is drawn over the picture where it stands. */
@@ -343,9 +344,10 @@ class HideTourTest : PictureTour() {
             form = HideForm(iran)
             list = HiddenList(people = emptyList(), coming = listOf(coming))
         }
-        shot("one") { list = HiddenList(people = few.take(1), words = listOf(HideWord.Done(1))) }
-        shot("four") { list = HiddenList(people = few, words = listOf(HideWord.There(2))) }
+        shot("one") { list = HiddenList(people = few.take(1), words = listOf(HideWord.Done(1)), last = 1) }
+        shot("four") { list = HiddenList(people = few, words = listOf(HideWord.There(2)), last = 2) }
         shot("day") { list = HiddenList(people = few, pause = HidePause(Instant.parse("2026-12-31T00:00:00Z"), HideRefusal.Day)) }
+        shot("day-nobody") { list = list.copy(people = emptyList()) }
         shot("after") { state = at.at(OnboardingStep.Photos, 7) }
     }
 

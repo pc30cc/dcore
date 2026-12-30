@@ -214,6 +214,8 @@ internal fun HiddenScreen(
     }
 
     if (form.open) WriteSheet(form, pause, now, steps)
+    // A good word is about the last one only: it goes once something else is asked for, and with the next already on its way it is not said at all.
+    LaunchedEffect(list.last) { said.currentSnackbarData?.dismiss() }
     HideWords(
         list = list,
         form = form,
@@ -222,10 +224,12 @@ internal fun HiddenScreen(
         steps = steps,
         onOff = onBack,
         onGood = { word ->
-            scope.launch {
-                said.currentSnackbarData?.dismiss()
-                val more = said.showSnackbar(if (word is HideWord.There) there else done, another, duration = SnackbarDuration.Long)
-                if (more == SnackbarResult.ActionPerformed) if (written) write() else contacts()
+            if (word.about == list.last) {
+                scope.launch {
+                    said.currentSnackbarData?.dismiss()
+                    val more = said.showSnackbar(if (word is HideWord.There) there else done, another, duration = SnackbarDuration.Long)
+                    if (more == SnackbarResult.ActionPerformed) if (written) write() else contacts()
+                }
             }
         },
     )
@@ -397,7 +401,8 @@ private fun People(list: HiddenList, drawn: Int, steps: HideSteps, today: LocalD
     val waiting = list.people == null && list.unread == null && rows.isEmpty()
     SkeletonSwap(loading = waiting, modifier = modifier.fillMaxWidth(), skeleton = { WaitingRows() }) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SupportLayout.cardGap)) {
-            if (list.unread != null) Unread(list.unread, steps::read)
+            // Switched off, there is nothing to try again: that is said over the page.
+            if (list.unread != null && list.unread != HideRefusal.Off) Unread(list.unread, steps::read)
             when {
                 rows.isNotEmpty() -> Column {
                     SectionLabel(brandString(R.string.hide_list), Modifier.padding(horizontal = Space.xs).padding(bottom = Space.sm), end = Numerals.format(rows.size, language))

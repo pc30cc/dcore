@@ -120,12 +120,14 @@ class HideOfferTest {
         assertTrue(secure())
         change { list = HiddenList(people = emptyList()) }
         assertFalse(secure())
+        change { list = HiddenList(people = emptyList(), words = listOf(HideWord.Refused(1, HideRefusal.Offline, "Sara", "+989120000031"))) }
+        assertTrue("whose number was not taken stands on it with a name", secure())
     }
 
     @Test
     fun withSomebodyOnTheListItShowsThemAndGoesOn() {
         show()
-        change { list = HiddenList(people = listOf(negar), words = listOf(HideWord.Done(1))) }
+        change { list = HiddenList(people = listOf(negar), words = listOf(HideWord.Done(1)), last = 1) }
         compose.onAllNodes(hasText(str(R.string.hide_done))).assertCountEquals(1)
         val said = compose.onNode(hasText(str(R.string.hide_done))).getUnclippedBoundsInRoot()
         val negarIs = compose.onNode(hasText("Negar")).getUnclippedBoundsInRoot()
@@ -137,6 +139,18 @@ class HideOfferTest {
         press(R.string.hide_contacts)
         press(R.string.onboarding_continue)
         assertEquals(listOf("told 1", "contacts", "done"), calls)
+    }
+
+    @Test
+    fun aGoodWordIsAboutTheLastNumberOnly() {
+        show()
+        change { list = HiddenList(people = listOf(negar), words = listOf(HideWord.Done(1)), last = 1) }
+        compose.onAllNodes(hasText(str(R.string.hide_done))).assertCountEquals(1)
+        change { list = HiddenList(people = listOf(negar), coming = listOf(sara), last = 2) }
+        compose.onAllNodes(hasText(str(R.string.hide_done))).assertCountEquals(0)
+        // She is not on the list: nothing here may sound as if she were.
+        change { list = HiddenList(people = listOf(negar), last = 2) }
+        compose.onAllNodes(hasText(str(R.string.hide_done))).assertCountEquals(0)
     }
 
     @Test
@@ -160,13 +174,27 @@ class HideOfferTest {
         compose.onAllNodes(hasText(str(R.string.hide_day_title), substring = true)).assertCountEquals(1)
         press(R.string.onboarding_continue)
         assertEquals(listOf("done"), calls)
+        // With nobody on the list any more the same holds, and «later» is the way on.
+        change { list = list.copy(people = emptyList()) }
+        compose.onNode(hasText(str(R.string.hide_offer_add)) and hasClickAction()).assertIsNotEnabled()
+        compose.onAllNodes(hasText(str(R.string.hide_day_title), substring = true)).assertCountEquals(1)
+        press(R.string.hide_offer_later)
+        assertEquals(listOf("done", "done"), calls)
     }
 
     @Test
     fun switchedOffMeanwhileItIsSaidOnceAndSignUpGoesOn() {
-        list = HiddenList(unread = HideRefusal.Off)
+        list = HiddenList(people = listOf(negar), unread = HideRefusal.Off)
         show()
         press(R.string.action_ok)
+        assertEquals(listOf("done"), calls)
+    }
+
+    @Test
+    fun switchedOffBeforeAnybodyWasAddedSignUpGoesOnWithoutAWord() {
+        list = HiddenList(unread = HideRefusal.Off)
+        show()
+        compose.onAllNodes(hasText(str(R.string.hide_off_title), substring = true)).assertCountEquals(0)
         assertEquals(listOf("done"), calls)
     }
 }

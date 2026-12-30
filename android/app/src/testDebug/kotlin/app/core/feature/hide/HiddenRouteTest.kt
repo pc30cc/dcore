@@ -247,6 +247,21 @@ class HiddenRouteTest {
     }
 
     @Test
+    fun switchedOffWhileANumberIsOnItsWayTheOfferStaysUntilThatWasRead() {
+        var offer: SignUpGuest? = null
+        open { offer = rememberHideOffer() }
+        waitUntil { offer != null }
+        val people = app.appGraph.hiddenPeople
+        runBlocking { api.setHiding(false) }
+        compose.runOnUiThread { people.hide("+989123456767", "داداش") }
+        waitUntil { app.appGraph.config.config.value?.hiddenContacts?.enabled == false && people.list.value.words.isNotEmpty() }
+        compose.waitForIdle()
+        assertNotNull("whoever was just added is not on the list, and that is still to be read", offer)
+        compose.runOnUiThread { people.list.value.words.forEach(people::told) }
+        waitUntil { offer == null }
+    }
+
+    @Test
     fun withoutTheListThereIsNoOffer() {
         var offer: SignUpGuest? = SignUpGuest("other", OnboardingStep.Photos) {}
         open(on = false) { offer = rememberHideOffer() }

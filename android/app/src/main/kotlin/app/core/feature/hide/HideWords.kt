@@ -3,7 +3,10 @@ package app.core.feature.hide
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import app.core.R
 import app.core.feature.card.isolate
 import app.core.i18n.Digits
@@ -22,7 +25,8 @@ import java.time.Instant
  *
  * [off]: the whole thing was switched off while somebody looked at it. That
  * is said once, with what stays true of the people on the list, and then
- * [onOff] leads away.
+ * [onOff] leads away. What they had just asked for did not happen, and is
+ * named first: nobody is to count it among «those you added».
  */
 @Composable
 internal fun HideWords(list: HiddenList, form: HideForm, off: Boolean, now: Instant, steps: HideSteps, onOff: () -> Unit, onGood: (HideWord) -> Unit) {
@@ -40,10 +44,23 @@ internal fun HideWords(list: HiddenList, form: HideForm, off: Boolean, now: Inst
             null -> Unit
         }
     }
+    val lost = list.words.filter { it.refusal == HideRefusal.Off }
+    var left by remember { mutableStateOf(false) }
     when {
-        off || list.unread == HideRefusal.Off || list.words.any { it.refusal == HideRefusal.Off } -> {
+        // Read, and on the way out: nothing more is said over the page that leaves.
+        left -> Unit
+        off || list.unread == HideRefusal.Off || lost.isNotEmpty() -> {
             val said = saidOf(HideRefusal.Off, null, now, "")
-            Notice(said.title, said.body, onRead = onOff)
+            val first = lost.firstOrNull()
+            // «Those you added before», unless there is nobody.
+            val others = said.body.takeUnless { list.people?.isEmpty() == true }
+            Notice(first?.undone() ?: said.title, if (first == null) others else listOfNotNull("${said.title}.", others).joinToString(" ")) {
+                first?.let(steps::told)
+                if (lost.size < 2) {
+                    left = true
+                    onOff()
+                }
+            }
         }
         word is HideWord.Refused -> Refused(word, list.pause, now, Digits.localize(form.country.example, screenLanguage()), steps)
         word is HideWord.Stayed -> Stayed(word, steps)
@@ -57,6 +74,13 @@ private val HideWord.refusal: HideRefusal?
         else -> null
     }
 
+/** What did not happen: whose number is not on the list, or that a row still is. */
+@Composable
+private fun HideWord.undone(): String {
+    if (this !is HideWord.Refused) return brandString(R.string.hide_stayed)
+    return name?.let { brandString(R.string.hide_refused, isolate(it)) } ?: brandString(R.string.hide_refused_unnamed)
+}
+
 /** A number that is not on the list: whose it was, why, and once more where that may help. */
 @Composable
 private fun Refused(word: HideWord.Refused, pause: HidePause?, now: Instant, example: String, steps: HideSteps) {
@@ -66,7 +90,7 @@ private fun Refused(word: HideWord.Refused, pause: HidePause?, now: Instant, exa
         return
     }
     Notice(
-        title = word.name?.let { brandString(R.string.hide_refused, isolate(it)) } ?: brandString(R.string.hide_refused_unnamed),
+        title = word.undone(),
         // Where the button says what to do, the words do not say it too.
         body = said.line.takeUnless { word.why == HideRefusal.Failed },
         onAgain = { steps.again(word) }.takeIf { word.why == HideRefusal.Offline || word.why == HideRefusal.Failed },
@@ -78,7 +102,7 @@ private fun Refused(word: HideWord.Refused, pause: HidePause?, now: Instant, exa
 @Composable
 private fun Stayed(word: HideWord.Stayed, steps: HideSteps) {
     Notice(
-        title = brandString(R.string.hide_stayed),
+        title = word.undone(),
         body = when (word.why) {
             HideRefusal.Offline -> brandString(R.string.error_offline)
             HideRefusal.Often -> brandString(R.string.hide_error_soon)

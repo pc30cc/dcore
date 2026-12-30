@@ -78,7 +78,7 @@
     <string name="hide_often_title">Bugün çok denedin</string>
     <string name="hide_often_body">Yarın yeniden gel.</string>
     <string name="hide_off_title">Bu bölüm şu an kullanılamıyor</string>
-    <string name="hide_off_body">Eklediğin kişiler seni hâlâ göremiyor.</string>
+    <string name="hide_off_body">Daha önce eklediğin kişiler seni hâlâ göremiyor.</string>
     <!-- Taking somebody off the list -->
     <string name="hide_ask">Artık %1$s kişisinden gizlenmek istemiyor musun?</string>
     <string name="hide_ask_unnamed">Artık bu numaradan gizlenmek istemiyor musun?</string>

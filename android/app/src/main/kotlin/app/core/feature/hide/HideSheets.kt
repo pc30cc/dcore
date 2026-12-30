@@ -75,11 +75,13 @@ internal fun WriteSheet(form: HideForm, pause: HidePause?, now: Instant, steps: 
             delay(Motion.LONG_MS.toLong())
             runCatching { number.requestFocus() }
         }
-        LaunchedEffect(form.refusal) { if (form.refusal != null && form.open) haptics(Touch.Refuse) }
+        // What closes the sheet is said by the page, and not here on the way out.
+        val refusal = form.refusal.takeUnless { form.done }
+        LaunchedEffect(refusal) { if (refusal != null && form.open) haptics(Touch.Refuse) }
 
         val read = HideNumbers.read(form.number, form.country, oneCountry)
         val wrong = read is HideNumber.Wrong && PhoneNumbers.national(form.number).length >= WRONG_FROM
-        val why = form.refusal ?: HideRefusal.Number.takeIf { wrong }
+        val why = refusal ?: HideRefusal.Number.takeIf { wrong }
         val said = why?.let { saidOf(it, pause, now, Digits.localize(form.country.example, language)).line }
         // What holds for every number is no mistake of this one's, and is not said as one.
         val calm = why?.forAll == true

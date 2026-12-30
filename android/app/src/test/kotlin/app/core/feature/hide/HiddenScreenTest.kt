@@ -224,7 +224,7 @@ class HiddenScreenTest {
     fun aGoodWordIsSaidOnceAndTheNextOneComesTheSameWay() {
         show()
         page(R.string.hide_write).performClick()
-        change { list = HiddenList(people = two, words = listOf(HideWord.Done(1))) }
+        change { list = HiddenList(people = two, words = listOf(HideWord.Done(1)), last = 1) }
         page(R.string.hide_done)
         assertEquals(listOf("write", "told 1"), calls)
         compose.onNode(hasText(str(R.string.hide_another)) and hasClickAction()).performClick()
@@ -232,16 +232,36 @@ class HiddenScreenTest {
         assertEquals("the way the last one came", listOf("write", "told 1", "write"), calls)
 
         page(R.string.hide_contacts).performScrollTo().performClick()
-        change { list = HiddenList(people = two, words = listOf(HideWord.There(2))) }
+        change { list = HiddenList(people = two, words = listOf(HideWord.There(2)), last = 2) }
         page(R.string.hide_there)
         compose.onNode(hasText(str(R.string.hide_another)) and hasClickAction()).performClick()
         compose.waitForIdle()
         assertEquals("contacts", calls.last())
 
-        change { list = HiddenList(people = two, words = listOf(HideWord.Done(3))) }
+        change { list = HiddenList(people = two, words = listOf(HideWord.Done(3)), last = 3) }
         page(R.string.hide_done)
         compose.mainClock.advanceTimeBy(20_000)
         count(str(R.string.hide_done), 0)
+    }
+
+    @Test
+    fun aGoodWordIsAboutTheLastNumberOnly() {
+        val sara = HiddenPerson("new.2", null, now, "Sara", "31")
+        list = HiddenList(people = two, last = 1)
+        show()
+        change { list = HiddenList(people = two, words = listOf(HideWord.Done(1)), last = 1) }
+        page(R.string.hide_done)
+        // The next one was asked for while it stood there.
+        change { list = HiddenList(people = two, coming = listOf(sara), last = 2) }
+        compose.mainClock.advanceTimeBy(1_000)
+        count(str(R.string.hide_done), 0)
+        // And here the next one was on its way before the answer came.
+        change { list = HiddenList(people = two, coming = listOf(sara.copy(key = "new.4")), words = listOf(HideWord.Done(3)), last = 4) }
+        compose.mainClock.advanceTimeBy(1_000)
+        count(str(R.string.hide_done), 0)
+        assertEquals(listOf("told 1", "told 3"), calls)
+        change { list = HiddenList(people = two, words = listOf(HideWord.Done(4)), last = 4) }
+        page(R.string.hide_done)
     }
 
     @Test
@@ -291,6 +311,37 @@ class HiddenScreenTest {
         asked(R.string.hide_off_body)
         asked(R.string.action_ok).performClick()
         assertEquals(listOf("back"), calls)
+        compose.waitForIdle()
+        compose.onAllNodes(isDialog()).assertCountEquals(0)
+    }
+
+    @Test
+    fun whoIsNotOnTheListBecauseItWasSwitchedOffIsNamedBeforeThePageIsLeft() {
+        val sara = HideWord.Refused(1, HideRefusal.Off, "Sara", "+989120000031")
+        val nameless = HideWord.Refused(2, HideRefusal.Off, null, "+989120000032")
+        list = HiddenList(people = two, unread = HideRefusal.Off, words = listOf(sara, nameless))
+        show()
+        val why = "${str(R.string.hide_off_title)}. ${str(R.string.hide_off_body)}"
+        asked(R.string.hide_refused, "\u2068Sara\u2069")
+        count(why, 1)
+        asked(R.string.action_ok).performClick()
+        assertEquals("the other one first", listOf("told 1"), calls)
+        change { list = list.copy(words = listOf(nameless)) }
+        asked(R.string.hide_refused_unnamed)
+        count(why, 1)
+        count(str(R.string.hide_unread), 0)
+        asked(R.string.action_ok).performClick()
+        assertEquals(listOf("told 1", "told 2", "back"), calls)
+        compose.waitForIdle()
+        compose.onAllNodes(isDialog()).assertCountEquals(0)
+    }
+
+    @Test
+    fun switchedOffWithNobodyOnTheListNobodyIsSpokenOf() {
+        list = HiddenList(people = emptyList(), unread = HideRefusal.Off)
+        show()
+        asked(R.string.hide_off_title)
+        compose.onAllNodes(hasText(str(R.string.hide_off_body), substring = true)).assertCountEquals(0)
     }
 
     @Test

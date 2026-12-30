@@ -78,7 +78,7 @@
     <string name="hide_often_title">You’ve tried a lot today</string>
     <string name="hide_often_body">Come back tomorrow.</string>
     <string name="hide_off_title">This isn’t available right now</string>
-    <string name="hide_off_body">The people you added still can’t see you.</string>
+    <string name="hide_off_body">The people you added before still can’t see you.</string>
     <!-- Taking somebody off the list -->
     <string name="hide_ask">Stop hiding from %1$s?</string>
     <string name="hide_ask_unnamed">Stop hiding from this number?</string>

@@ -116,6 +116,21 @@ class HiddenPeopleTest {
         assertFalse("no number in what this phone keeps", store.storedSecrets.values.any { "345" in it || "۳۴۵" in it })
     }
 
+    @Test
+    fun aGoodWordIsOverOnceSomethingElseWasAskedFor() = runTest {
+        val people = started().also { it.open() }
+        val negar = people.hide(NEGAR, "نگار")
+        advanceUntilIdle()
+        assertEquals(negar, people.now.last)
+        val gone = people.unhide(api.ids.single())
+        assertEquals("whoever it was about may be gone again", gone, people.now.last)
+        api.refuse("hide", offline())
+        val boss = people.hide(BOSS, "رئیس")
+        assertEquals(boss, people.now.last)
+        advanceUntilIdle()
+        assertTrue(people.now.words.filterIsInstance<HideWord.Done>().none { it.about == people.now.last })
+    }
+
     // MARK: - What this phone keeps
 
     @Test
@@ -289,6 +304,34 @@ class HiddenPeopleTest {
         assertEquals(3, people.now.words.size)
         people.told(people.now.words.first())
         assertEquals("the day is full for both; the own number is another matter", listOf(HideRefusal.Own), people.now.words.map { (it as HideWord.Refused).why })
+    }
+
+    @Test
+    fun whatWasLostWhileItWasSwitchedOffIsToldOfEachAndCanBeAskedForAgainOnceItIsOn() = runTest {
+        api.has(COUSIN)
+        val people = started().also { it.open() }
+        advanceUntilIdle()
+        val off = refusal(403, ProblemCodes.HIDDEN_CONTACTS_OFF)
+        api.refuse("hide", off, off)
+        api.refuse("show", off)
+        people.hide(NEGAR, "نگار")
+        people.hide(BOSS, "رئیس")
+        people.unhide(api.ids.single())
+        advanceUntilIdle()
+        assertEquals(HideRefusal.Off, people.now.unread)
+        people.told(people.now.words.first())
+        assertEquals("the boss is not on the list either", "رئیس", (people.now.words.first() as HideWord.Refused).name)
+
+        // On again: the next way in asks at once, though the list was read a moment ago.
+        people.open()
+        advanceUntilIdle()
+        assertNull(people.now.unread)
+        val (boss, cousin) = people.now.words
+        assertEquals("once more is worth it now", HideRefusal.Failed, (boss as HideWord.Refused).why)
+        assertEquals(HideRefusal.Failed, (cousin as HideWord.Stayed).why)
+        people.again(boss)
+        advanceUntilIdle()
+        assertEquals(listOf("رئیس", null), people.names)
     }
 
     @Test

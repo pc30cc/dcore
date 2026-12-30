@@ -63,9 +63,15 @@ internal fun HideEntryRow(list: HiddenList, onClick: () -> Unit) {
     )
 }
 
-/** The offer as a page of sign-up, just before the first photo; null while the list or the offer ([AppControls.HideSignUp]) is switched off. */
+/**
+ * The offer as a page of sign-up, just before the first photo; null while
+ * the list or the offer ([AppControls.HideSignUp]) is switched off. Switched
+ * off while a number is on its way, it stays until what came of it was read.
+ */
 @Composable
 fun rememberHideOffer(): SignUpGuest? {
     val offer = remember { SignUpGuest("hide", before = OnboardingStep.Photos) { done -> HideOfferStep(done) } }
-    return offer.takeIf { rememberHideOn() && rememberControl(AppControls.HideSignUp) }
+    val on = rememberHideOn() && rememberControl(AppControls.HideSignUp)
+    val list by LocalAppGraph.current.hiddenPeople.list.collectAsStateWithLifecycle()
+    return offer.takeIf { on || list.coming.isNotEmpty() || list.words.isNotEmpty() }
 }
