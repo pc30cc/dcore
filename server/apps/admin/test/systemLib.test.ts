@@ -172,6 +172,7 @@ describe('runs and tones', () => {
       'safety/moderation-sweep': ['queued'],
       'safety/requests-sweep': ['expired', 'deleted'],
       'safety/evidence-sweep': ['purged'],
+      'video/face-sweep': ['unseen', 'unsent', 'cleared', 'requeued', 'deleted'],
       'iap/checks': ['rechecks', 'actions', 'queued', 'pending', 'noIntegration', 'grants'],
       'iap/voided': ['fromMs', 'toMs', 'pages', 'entries', 'revoked', 'failed', 'complete'],
       'system/origins-publish': ['version'],

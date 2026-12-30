@@ -36,6 +36,8 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   stale: 'texts.stale',
   lifted: 'appeals.lifted',
   files_gone: 'videos.filesGone',
+  photo_changed: 'faces.photoChanged',
+  check_expired: 'faces.expired',
   account_not_editable: 'basics.error.notEditable',
   self_change: 'admins.error.self',
   last_owner: 'admins.error.lastOwner',
@@ -390,7 +392,7 @@ export function conflictText(error: ApiError, t: Translate): string | null {
   return t(CONFLICT_TEXT[error.reason as AdminConflictReason]);
 }
 
-/** A 409 of a profile video's decision: "still processing" in the video's words, the rest as {@link conflictText}. */
+/** A 409 about a profile video or a face check's clip: "still processing" in the video's words, the rest as {@link conflictText}. */
 export function videoConflictText(error: ApiError, t: Translate): string | null {
   if (error.code === 'conflict' && error.reason === 'processing') return t('videos.processing');
   return conflictText(error, t);

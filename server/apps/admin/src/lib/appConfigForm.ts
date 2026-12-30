@@ -506,6 +506,29 @@ export function profileVideoCheck(form: ProfileVideoForm): { value: AppConfig['p
   return seconds === null ? { value: null, problems } : { value: { enabled: form.enabled, maxSeconds: seconds }, problems };
 }
 
+// ─── Face check ───────────────────────────────────────────────────────────
+
+/** `profile.face_check` as typed: the switch, the days a clip nobody looked at is kept, and the super like of a yes. */
+export interface FaceCheckForm {
+  enabled: boolean;
+  keepDays: string;
+  superLike: boolean;
+}
+
+/** The days' field name in the card's problems (and the API's pointer under `/value`). */
+export const FACE_CHECK_DAYS_FIELD = 'keep_days';
+
+export function faceCheckFormOf(value: AppConfig['profile.face_check'], plain: (n: number) => string): FaceCheckForm {
+  return { enabled: value.enabled, keepDays: plain(value.keep_days), superLike: value.super_like };
+}
+
+export function faceCheckCheck(form: FaceCheckForm): { value: AppConfig['profile.face_check'] | null; problems: Problems } {
+  const problems: Record<string, Problem> = {};
+  const { min, max } = ADMIN_CONFIG_BOUNDS.faceCheckKeepDays;
+  const days = inRange(problems, FACE_CHECK_DAYS_FIELD, form.keepDays, min, max);
+  return days === null ? { value: null, problems } : { value: { enabled: form.enabled, keep_days: days, super_like: form.superLike }, problems };
+}
+
 // ─── Automatic spam detectors ─────────────────────────────────────────────
 
 /**

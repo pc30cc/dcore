@@ -6,7 +6,7 @@ import { detail, SARA } from './userFixtures';
 
 /**
  * The panel's navigation for each seeded role: the W7d pages each one sees
- * (the grants as migrations 0002, 0024, 0026, 0033 and 0062 seed them, expanded
+ * (the grants as migrations 0002, 0024, 0026, 0033, 0062 and 0082 seed them, expanded
  * as the API expands them), `/moderation`, which opens the first moderation
  * page the role may open, and the user page's tabs that depend on the role.
  */
@@ -15,7 +15,7 @@ const SEEDED_GRANTS: Readonly<Record<string, readonly string[]>> = {
   superadmin: ['*'],
   // users.chats and users.bulk are restricted (users.* does not cover them): 0033 and 0062 grant them by name.
   admin: ['users.*', 'moderation.*', 'reports.*', 'appeals.*', 'content.*', 'billing.read', 'config.*', 'campaigns.*', 'support.*', 'dashboard.read', 'audit.read', 'billing.catalog', 'users.chats', 'users.bulk', 'dashboard.revenue'],
-  moderator: ['users.read', 'moderation.*', 'reports.*', 'appeals.*', 'dashboard.read', 'users.warn', 'users.suspend', 'users.ban', 'users.shadowban', 'users.lift', 'users.revoke_sessions'],
+  moderator: ['users.read', 'moderation.*', 'reports.*', 'appeals.*', 'dashboard.read', 'users.warn', 'users.suspend', 'users.ban', 'users.shadowban', 'users.lift', 'users.revoke_sessions', 'users.verify'],
   support: ['users.read', 'support.*', 'dashboard.read'],
   finance: ['users.read', 'billing.*', 'dashboard.read', 'dashboard.revenue'],
   marketing: ['campaigns.*', 'content.read', 'dashboard.read'],
@@ -23,12 +23,12 @@ const SEEDED_GRANTS: Readonly<Record<string, readonly string[]>> = {
   analyst: ['dashboard.read', 'dashboard.revenue'],
 };
 
-const W7D = ['Users', 'Photos', 'Videos', 'Texts', 'Reports', 'Appeals', 'Legal holds', 'Banned terms', 'Device bans', 'Audit log'];
+const W7D = ['Users', 'Photos', 'Videos', 'Face checks', 'Texts', 'Reports', 'Appeals', 'Legal holds', 'Banned terms', 'Device bans', 'Audit log'];
 
 const EXPECTED: Readonly<Record<string, readonly string[]>> = {
   superadmin: W7D,
   admin: W7D,
-  moderator: ['Users', 'Photos', 'Videos', 'Texts', 'Reports', 'Appeals', 'Legal holds', 'Banned terms', 'Device bans'],
+  moderator: ['Users', 'Photos', 'Videos', 'Face checks', 'Texts', 'Reports', 'Appeals', 'Legal holds', 'Banned terms', 'Device bans'],
   support: ['Users'],
   finance: ['Users'],
   marketing: [],
@@ -57,7 +57,7 @@ function signInRole(role: string): void {
 const emptyApi = () =>
   fakeApi(
     Object.fromEntries(
-      ['/v1/admin/moderation/photos', '/v1/admin/moderation/videos', '/v1/admin/moderation/texts', '/v1/admin/reports', '/v1/admin/appeals', '/v1/admin/holds', '/v1/admin/banned-terms', '/v1/admin/device-bans', '/v1/admin/audit', '/v1/admin/users'].map(
+      ['/v1/admin/moderation/photos', '/v1/admin/moderation/videos', '/v1/admin/moderation/faces', '/v1/admin/moderation/texts', '/v1/admin/reports', '/v1/admin/appeals', '/v1/admin/holds', '/v1/admin/banned-terms', '/v1/admin/device-bans', '/v1/admin/audit', '/v1/admin/users'].map(
         (path) => [`GET ${path}`, () => ({ items: [], nextCursor: null })],
       ),
     ),

@@ -8,6 +8,7 @@ import {
   AuditPage,
   DeviceBansPage,
   EnrollPage,
+  FaceQueuePage,
   HoldsPage,
   HostsPage,
   Loading,
@@ -88,6 +89,7 @@ export const routes: RouteObject[] = withErrorElement([
         [
           ['moderation/photos', 'moderation.read', <PhotoQueuePage key="photos" />],
           ['moderation/videos', 'moderation.read', <VideoQueuePage key="videos" />],
+          ['moderation/faces', 'moderation.read', <FaceQueuePage key="faces" />],
           ['moderation/texts', 'moderation.read', <TextQueuePage key="texts" />],
           ['moderation/reports', 'reports.read', <ReportsPage key="reports" />],
           ['moderation/reports/:id', 'reports.read', <ReportPage key="report" />],

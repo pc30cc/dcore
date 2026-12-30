@@ -6,6 +6,7 @@ import {
   filingAuthority,
   legalHoldKind,
   photoRejectReason,
+  verificationRejectReason,
   type AdminPenaltyKind,
   type AdminReportSummary,
   type AdminReportView,
@@ -13,13 +14,14 @@ import {
   type PhotoRejectReason,
   type ReportResolution,
   type SpamDetector,
+  type VerificationRejectReason,
 } from '@app/shared';
 
 /**
  * The moderation pages' rules, apart from the components: the reports
  * views, a priority's tone, the resolutions of each way to close, what a
- * penalty taken from a report closes it with, the photo and video reasons
- * an admin gives, a hold kind's tone and the labels that veil a photo or a
+ * penalty taken from a report closes it with, the photo, video and face
+ * check reasons an admin gives, a hold kind's tone and the labels that veil a photo or a
  * video.
  */
 
@@ -66,6 +68,9 @@ export const photoReasons: readonly PhotoRejectReason[] = photoRejectReason.name
 
 /** The reasons an admin rejects a profile video with: neither the automatic checks' `unreadable` nor `no_face` (the API refuses both). */
 export const videoReasons: readonly PhotoRejectReason[] = photoReasons.filter((name) => name !== 'no_face');
+
+/** The reasons an admin says no to a face check with (`unreadable` is the worker's own; the API refuses it). */
+export const faceReasons: readonly VerificationRejectReason[] = verificationRejectReason.names.filter((name) => name !== 'unreadable');
 
 export const filingAuthorities = filingAuthority.names;
 export const holdKinds = legalHoldKind.names;

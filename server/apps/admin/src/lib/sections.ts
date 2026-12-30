@@ -8,6 +8,7 @@ import {
   Layers,
   Lock,
   Scale,
+  ScanFace,
   ScrollText,
   ShoppingBag,
   Smartphone,
@@ -46,6 +47,7 @@ export interface SectionGroup {
 export const moderationSections: readonly Section[] = [
   { path: 'moderation/photos', label: 'nav.photos', icon: ImageIcon, permission: 'moderation.read' },
   { path: 'moderation/videos', label: 'nav.videos', icon: Video, permission: 'moderation.read' },
+  { path: 'moderation/faces', label: 'nav.faces', icon: ScanFace, permission: 'moderation.read' },
   { path: 'moderation/texts', label: 'nav.texts', icon: Type, permission: 'moderation.read' },
   ...app.reviewSections,
   { path: 'moderation/reports', label: 'nav.reports', icon: Flag, permission: 'reports.read' },

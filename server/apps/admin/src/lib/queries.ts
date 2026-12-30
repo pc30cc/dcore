@@ -8,6 +8,7 @@ import type {
   AdminAuditAdmin,
   AdminBannedTerm,
   AdminDeviceBan,
+  AdminFaceQueue,
   AdminHold,
   AdminPasskeyList,
   AdminPlan,
@@ -74,6 +75,7 @@ export const queryKeys = {
   reasons: ['reasons'] as const,
   photoQueue: ['photoQueue'] as const,
   videoQueue: ['videoQueue'] as const,
+  faceQueue: ['faceQueue'] as const,
   textQueue: ['textQueue'] as const,
   reports: (view: AdminReportView) => ['reports', view] as const,
   report: (id: string) => ['report', id] as const,
@@ -208,6 +210,17 @@ export function useVideoQueue(enabled = true) {
   return usePages<AdminQueueVideo>(queryKeys.videoQueue, '/v1/admin/moderation/videos', 12, enabled);
 }
 
+/** Face checks waiting for a human, oldest first; each page counts everyone waiting. */
+export function useFaceQueue(enabled = true) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.faceQueue,
+    enabled,
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: AdminFaceQueue) => last.nextCursor,
+    queryFn: ({ pageParam, signal }) => apiRequest<AdminFaceQueue>(pagePath('/v1/admin/moderation/faces', pageParam, 12), { signal }),
+  });
+}
+
 /** People with a text waiting, by account. */
 export function useTextQueue(enabled = true) {
   return usePages<AdminTextItem>(queryKeys.textQueue, '/v1/admin/moderation/texts', 20, enabled);
@@ -262,6 +275,13 @@ export function useAuditAdmins(enabled = true) {
 export function dropFromPages<T>(queryKey: readonly unknown[], keep: (item: T) => boolean): void {
   queryClient.setQueryData<{ pages: Page<T>[]; pageParams: unknown[] }>(queryKey, (data) =>
     data ? { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.filter(keep) })) } : data,
+  );
+}
+
+/** Takes a face check out of the queue, and one from the count of those waiting. */
+export function dropFaceCheck(id: string): void {
+  queryClient.setQueryData<{ pages: AdminFaceQueue[]; pageParams: unknown[] }>(queryKeys.faceQueue, (data) =>
+    data ? { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.filter((item) => item.id !== id), waiting: Math.max(0, page.waiting - 1) })) } : data,
   );
 }
 
