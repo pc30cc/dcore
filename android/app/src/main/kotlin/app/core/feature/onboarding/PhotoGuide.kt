@@ -26,11 +26,12 @@ import app.core.ui.theme.AppTheme
  * The line under a photo grid (the sign-up step and the editor), after the
  * grid's own error: the guide in `--type-body-sm` `--text-2`, «بیشتر» at
  * its end, which opens [PhotoTipsSheet] (TalkBack names the sheet as what a
- * tap does). Every text is a string resource read through [brandString], so
- * the panel's overrides reach it.
+ * tap does). The sheet begins with the drawings where the page does not show
+ * them itself ([drawn]). Every text is a string resource read through
+ * [brandString], so the panel's overrides reach it.
  */
 @Composable
-internal fun PhotoGuide(modifier: Modifier = Modifier) {
+internal fun PhotoGuide(modifier: Modifier = Modifier, drawn: Boolean = false) {
     val t = AppTheme.template
     var open by rememberSaveable { mutableStateOf(false) }
     Row(
@@ -46,16 +47,17 @@ internal fun PhotoGuide(modifier: Modifier = Modifier) {
             onClickLabel = brandString(R.string.photo_guide_title),
         )
     }
-    if (open) PhotoTipsSheet(onDismiss = { open = false })
+    if (open) PhotoTipsSheet(drawings = !drawn, onDismiss = { open = false })
 }
 
-/** The guide's sheet: its title, the tips one under the other between `--line` hairlines, «باشه» to close. */
+/** The guide's sheet: its title, the [drawings] when they are wanted, the tips one under the other between `--line` hairlines, «باشه» to close. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PhotoTipsSheet(onDismiss: () -> Unit) {
+private fun PhotoTipsSheet(drawings: Boolean, onDismiss: () -> Unit) {
     val t = AppTheme.template
     AppBottomSheet(onDismissRequest = onDismiss) {
         SheetBody(title = brandString(R.string.photo_guide_title), action = brandString(R.string.action_ok), onAction = onDismiss) {
+            if (drawings) PhotoExamples(Modifier.padding(bottom = PhotoGuideLayout.tipPad))
             PHOTO_TIPS.forEachIndexed { index, tip ->
                 Text(
                     brandString(tip),

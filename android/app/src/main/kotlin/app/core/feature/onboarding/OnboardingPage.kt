@@ -231,15 +231,15 @@ internal object OnboardingLayout {
     val wheelsTop = 30.dp
     val optionsTop = 28.dp
     val gridTop = 26.dp
-    /** Between the photo grid (or its error) and the photo guide under it. */
-    val guideTop = 6.dp
+    /** Between the photo grid (or its error) and the drawings under it, and from those to the guide's line. */
+    val examplesTop = 20.dp
+    val guideTop = 8.dp
     val cardsTop = 24.dp
     val sectionsTop = 16.dp
     val rulesTop = 18.dp
     val groupTop = 28.dp
-    /** Between choice rows, photo tiles, buttons; between prompt cards. */
+    /** Between choice rows and buttons; between prompt cards. */
     val optionGap = 10.dp
-    val tileGap = 10.dp
     val cardGap = 12.dp
     val buttonGap = 10.dp
     val hairline = 1.dp

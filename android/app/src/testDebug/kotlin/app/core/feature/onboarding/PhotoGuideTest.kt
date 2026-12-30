@@ -226,11 +226,12 @@ class PhotoGuideTest {
         errorThenGuide()
     }
 
-    /** The refused photo's line, right under the grid, then the guide. */
+    /** The refused photo's line, right under the grid, then the guide; both measured with the page where the guide is in sight. */
     private fun errorThenGuide() {
-        val error = compose.onNodeWithText(REJECTED_EN).performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val guide = compose.onNodeWithTag(PhotoGuideTags.LINE).performScrollTo().fetchSemanticsNode().boundsInRoot
-        assertTrue("the error is above the guide (${error.bottom} vs ${guide.top})", error.bottom <= guide.top)
+        compose.onNodeWithText(REJECTED_EN).performScrollTo().assertIsDisplayed()
+        val guide = compose.onNodeWithTag(PhotoGuideTags.LINE).performScrollTo().fetchSemanticsNode().positionInRoot.y
+        val error = compose.onNodeWithText(REJECTED_EN).fetchSemanticsNode().let { it.positionInRoot.y + it.size.height }
+        assertTrue("the error is above the guide ($error vs $guide)", error <= guide)
         compose.onAllNodesWithText(REJECTED_EN).assertCountEquals(1)
     }
 
