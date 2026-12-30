@@ -23,7 +23,13 @@ export interface InviteTexts {
   dir: 'rtl' | 'ltr';
   title: string;
   lead: string;
+  kind: string;
   code: string;
+  copy: string;
+  copied: string;
+  noScript: string;
+  /** From the store to where the code is entered. */
+  steps: string[];
   open: string;
   missing: string;
   soon: string;
@@ -50,7 +56,12 @@ export function inviteData(config: Brand = brandConfig): InviteData {
       dir: dir(locale),
       title: fill(locale, strings.inviteTitle),
       lead: fill(locale, strings.inviteLead),
+      kind: strings.inviteKind,
       code: strings.inviteCode,
+      copy: strings.inviteCopy,
+      copied: strings.inviteCopied,
+      noScript: strings.inviteNoScript,
+      steps: strings.inviteSteps.map((step) => fill(locale, step)),
       open: strings.inviteOpen,
       missing: strings.inviteMissing,
       soon: fill(locale, strings.downloadSoon),
@@ -91,7 +102,11 @@ if(code&&android&&s.package&&!seen[s.package]){seen[s.package]=1;opens.push({id:
 return {locale:locale,texts:t,code:code,stores:stores,opens:opens};
 }`;
 
-/** The page's whole inline script: the logic, the data, and the page's elements filled from them. */
+/**
+ * The page's whole inline script: the logic, the data, and the page's
+ * elements filled from them. The code can be copied where the browser lets
+ * a page do that; it is in large letters either way.
+ */
 export function inviteScript(data: InviteData): string {
   const json = JSON.stringify(data).replace(/</g, '\\u003c');
   return `(function(){${INVITE_LOGIC}
@@ -99,9 +114,15 @@ var r=invite(${json},location.pathname,navigator.languages||[navigator.language|
 var doc=document,root=doc.documentElement,t=r.texts,i,a,li;
 function el(n){return doc.querySelector('[data-invite="'+n+'"]');}
 root.lang=r.locale;root.dir=t.dir;doc.title=t.title;
-el('title').textContent=t.title;el('lead').textContent=t.lead;el('code-label').textContent=t.code;
+el('title').textContent=t.title;el('lead').textContent=t.lead;el('kind').textContent=t.kind;el('code-label').textContent=t.code;
 el('soon').textContent=t.soon;el('missing').textContent=t.missing;
-if(r.code){el('code').textContent=r.code;el('code-box').hidden=false;}else{el('lead').hidden=true;el('missing').hidden=false;}
+var steps=el('steps');steps.textContent='';steps.hidden=!r.code||!r.stores.length;
+for(i=0;i<t.steps.length;i++){li=doc.createElement('li');li.textContent=t.steps[i];steps.appendChild(li);}
+if(r.code){el('code').textContent=r.code;el('code-box').hidden=false;}else{el('missing-box').hidden=false;}
+var copy=el('copy'),label=el('code-label'),board=navigator.clipboard;
+function said(copied){label.textContent=copied?t.copied:t.code;copy.className=copied?'copied':'';}
+copy.setAttribute('aria-label',t.copy);
+if(r.code&&board&&board.writeText){copy.hidden=false;copy.onclick=function(){board.writeText(r.code).then(function(){said(true);setTimeout(function(){said(false);},2000);},function(){copy.hidden=true;});};}
 var list=el('stores');list.textContent='';
 for(i=0;i<r.stores.length;i++){li=doc.createElement('li');a=doc.createElement('a');a.className='button store';a.href=r.stores[i].href;a.rel='noopener';a.setAttribute('data-store',r.stores[i].id);a.textContent=r.stores[i].label;li.appendChild(a);list.appendChild(li);}
 var opens=el('opens');

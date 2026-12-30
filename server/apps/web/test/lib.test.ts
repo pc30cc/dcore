@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { brandSchema, REFERRAL_CODE_PATTERN, type Brand, type PublicBrand } from '@app/shared';
 import { describe, expect, it } from 'vitest';
 import { assetLinks } from '../src/lib/assetLinks';
-import { brand, brandConfig, lightColor, lightGradient } from '../src/lib/brand';
+import { brand, brandConfig, lightColor, lightGradient, underWhite, whiteContrast } from '../src/lib/brand';
 import { contentSecurityPolicy, scriptHash } from '../src/lib/csp';
 import { INVITE_LOGIC, inviteData, type InviteData } from '../src/lib/invite';
 import { legalInForceSince, longDate } from '../src/lib/legal';
@@ -186,6 +186,15 @@ describe('brand colours on a light page', () => {
     expect(lightGradient()).toEqual({ start: '#7B2BFF', mid: '#C21FD0', end: '#E0157A' });
     expect(lightGradient({})).toEqual({ start: brand.colors.brand.light, mid: brand.colors.brand.light, end: brand.colors.brand.light });
   });
+
+  it('takes a colour down until white words on it can be read', () => {
+    expect(whiteContrast('#000000')).toBeCloseTo(21, 1);
+    expect(whiteContrast('#FFFFFF')).toBeCloseTo(1, 1);
+    // Dark enough already: only by as much as was asked for.
+    expect(underWhite('#5B2FD9')).toBe('#5b2fd9');
+    expect(underWhite('#5B2FD9', 0.5)).toBe('#2e186d');
+    for (const light of ['#FFE45C', '#7DE0C1', '#E0157A', '#FFFFFF']) expect(whiteContrast(underWhite(light)), light).toBeGreaterThanOrEqual(4.5);
+  });
 });
 
 describe('the invite page', () => {
@@ -220,6 +229,17 @@ describe('the invite page', () => {
       `intent://go.brand.test/i/K7M2Q9TX#Intent;scheme=https;package=test.app;S.browser_fallback_url=${encodeURIComponent('https://play.example/details?id=test.app&referrer=ref_K7M2Q9TX')};end`,
     ]);
     expect(invite(data, '/i/K7M2Q9TX', ['fa'], true).opens).toHaveLength(1);
+  });
+
+  it('says the same steps in every language, the app by its name', () => {
+    const { locales } = inviteData(brandConfig);
+    const steps = Object.values(locales).map((texts) => texts.steps);
+    expect(steps.length).toBeGreaterThan(1);
+    for (const one of steps) {
+      expect(one).toHaveLength(steps[0]!.length);
+      expect(one[0]).toContain(brandConfig.appName);
+      for (const step of one) expect(step).not.toContain('{');
+    }
   });
 
   it('starts the referrer with `?` on a listing without a query, and offers nothing to open without a live store', () => {

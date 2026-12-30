@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { accountDeletionRoutes, locales, textDirection, type Locale } from '@app/shared';
-import { describe, expect, inject, it } from 'vitest';
+import { describe, expect, inject, it, vi } from 'vitest';
 import { operatorTexts } from '../src/content/operator';
 import { ui } from '../src/content/ui';
 import { scriptHash } from '../src/lib/csp';
@@ -357,10 +357,12 @@ describe.each(builds)('the $name build', ({ site, appName, api, listings, live, 
     const en = runInvite(page, '/i/k7m2-q9tx/', ['en-US', 'en'], android);
     expect([en.lang, en.dir, en.title, en.code, en.lead, en.missing]).toEqual(['en', 'ltr', `You are invited to ${appName}`, 'K7M2Q9TX', true, false]);
     if (!live) {
-      expect([en.stores, en.opens, en.soon]).toEqual([[], [], true]);
+      // Nowhere to get the app yet: no steps that begin with getting it.
+      expect([en.stores, en.opens, en.steps, en.soon]).toEqual([[], [], [], true]);
       return;
     }
     expect(en.soon).toBe(false);
+    expect(en.steps).toEqual([`Get ${appName}.`, 'Sign up.', 'Enter this code at the end.']);
     const play = `${FIXTURE_PLAY_LISTING}&referrer=ref_K7M2Q9TX`;
     expect(en.stores).toEqual([
       { store: 'play', href: play, text: 'Get it on Google Play' },
@@ -390,10 +392,59 @@ describe.each(builds)('the $name build', ({ site, appName, api, listings, live, 
     // No code that can be one (a 0, a ninth character, a deeper path): the plain listings and a word that the link is incomplete.
     for (const path of ['/i/K7M2Q9T0', '/i/K7M2Q9TXA', '/i/K7M2Q9TX/more', '/i/', '/i/%E0%A4%A']) {
       const broken = runInvite(page, path, ['en'], android);
-      expect([broken.code, broken.lead, broken.missing], path).toEqual(['', false, true]);
+      expect([broken.code, broken.missing, broken.steps], path).toEqual(['', true, []]);
       expect(broken.stores.map((store) => store.href), path).toEqual(listings);
       expect(broken.opens, path).toEqual([]);
     }
+  });
+
+  it('shows the invite page as a ticket with nothing from another host, in its own Persian face, light only', () => {
+    const page = site.page(INVITE_PATH);
+    const head = first(page, (e) => e.tag === 'head')!;
+    // Its files are its own: the stylesheet, and in it the one face, both served from here.
+    const sheets = byTag(head, 'link').filter((link) => attr(link, 'rel') === 'stylesheet').map((link) => attr(link, 'href')!);
+    for (const href of sheets) expect(href).toMatch(/^\/_astro\/[\w.-]+\.css$/);
+    const css = [...byTag(page, 'style').map(textOf), ...sheets.map((href) => site.text(href))].join('\n');
+    const files = [...css.matchAll(/url\(["']?([^"')]+)["']?\)/g)].map((match) => match[1]!);
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatch(/^\/_astro\/vazirmatn-fa\.[\w-]+\.woff2$/);
+    expect(site.has(files[0]!)).toBe(true);
+    expect(css).not.toMatch(/@import|https?:/);
+    expect(css).toContain('font-display:swap');
+    for (const node of all(page, (e) => ['img', 'iframe', 'object', 'embed', 'video', 'audio', 'source'].includes(e.tag))) expect(node.tag).toBe('');
+    expect(css).not.toContain('prefers-color-scheme');
+    expect(meta(page, 'color-scheme')).toBe('light');
+    // Whoever runs no script reads where the code is, in the page's language.
+    expect(textOf(byTag(page, 'noscript')[0]!).trim()).toBe(ui[defaultLocale].inviteNoScript);
+    // A friend sent it; that they are a member is nobody's to say.
+    for (const locale of locales) expect([ui[locale].inviteTitle, ui[locale].inviteLead].join(' ')).not.toMatch(/member|joined|عضو|üye/i);
+  });
+
+  it('copies the code of the ticket where the browser has a clipboard, and says so for a moment', async () => {
+    const page = site.page(INVITE_PATH);
+    const written: string[] = [];
+    const clipboard = { writeText: (text: string) => Promise.resolve(void written.push(text)) };
+    const at = (path: string) => runInvite(page, path, ['fa'], { userAgent: '', clipboard });
+    vi.useFakeTimers();
+    try {
+      const run = at('/i/K7M2Q9TX');
+      expect([run.copy(), run.label()]).toEqual(['کپی کد', 'کد دعوت']);
+      run.press();
+      await vi.advanceTimersByTimeAsync(0);
+      expect([written, run.label()]).toEqual([['K7M2Q9TX'], 'کپی شد']);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(run.label()).toBe('کد دعوت');
+      // Refused by the browser: the button goes, the code stays to be read.
+      const refused = runInvite(page, '/i/K7M2Q9TX', ['fa'], { userAgent: '', clipboard: { writeText: () => Promise.reject(new Error('refused')) } });
+      refused.press();
+      await vi.advanceTimersByTimeAsync(0);
+      expect([refused.copy(), refused.label(), refused.code]).toEqual([undefined, 'کد دعوت', 'K7M2Q9TX']);
+    } finally {
+      vi.useRealTimers();
+    }
+    // No clipboard, or no code: no button.
+    expect(runInvite(page, '/i/K7M2Q9TX', ['fa'], '').copy()).toBeUndefined();
+    expect(at('/i/').copy()).toBeUndefined();
   });
 
   it('keeps the legal pages and the account deletion flow at their addresses', () => {

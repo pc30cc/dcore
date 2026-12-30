@@ -1,77 +1,496 @@
 ---
-import { brand, brandStyle } from '../../lib/brand';
+import { brand, brandStyle, lightGradient, underWhite } from '../../lib/brand';
 import { contentSecurityPolicy } from '../../lib/csp';
 import { inviteData, inviteScript } from '../../lib/invite';
-import '../../styles/global.css';
 
 /**
  * `/i/<code>` on the links host (the server answers every such path with this
- * file). Built in the brand's default language; the script picks the
- * visitor's, reads the code from the path and fills in the store links. The
- * app, when installed with its links verified, opens these links itself.
- * Without JavaScript the plain store links stay.
+ * file): the ticket a friend sent, light only. Built in the brand's default
+ * language; the script picks the visitor's, reads the code from the path and
+ * fills in the store links. The app, when installed with its links verified,
+ * opens these links itself. Without JavaScript the plain store links stay,
+ * and the ticket says where in the address its code is. Nothing here comes
+ * from anywhere but this site.
  */
 const data = inviteData();
 const locale = data.defaultLocale;
 const texts = data.locales[locale]!;
 const script = inviteScript(data);
 const csp = contentSecurityPolicy({ inlineScripts: [script] });
+
+// The brand's gradient, a little deeper so the white words on it are read, as the numbers of an `rgb()`: browsers that know no `color-mix()` read the page too.
+const ground = (hex: string, light: number) => {
+  const deep = underWhite(hex, light);
+  return [1, 3, 5].map((at) => Number.parseInt(deep.slice(at, at + 2), 16)).join(' ');
+};
+const { start, mid, end } = lightGradient();
+const style = [brandStyle, `--start:${ground(start, 0.92)}`, `--mid:${ground(mid, 0.84)}`, `--end:${ground(end, 0.9)}`, `--deep:${ground(start, 0.66)}`].join(';');
+
+/** A closed line that swings in and out eighteen times on its way round, as on a banknote and on the app's own ticket. */
+const WAVES = 18;
+function engraved(radius: number, turn: number): string {
+  const step = Math.PI / WAVES;
+  const point = (k: number, along: number) => {
+    const angle = k * step + turn;
+    const r = radius * (k % 2 === 0 ? 1.1 : 0.9);
+    // From an outermost or innermost point the line leaves straight along the circle.
+    const reach = along * r * step * 0.37;
+    return [r * Math.cos(angle) - reach * Math.sin(angle), r * Math.sin(angle) + reach * Math.cos(angle)].map((n) => Math.round(500 + n)).join(',');
+  };
+  const bends = Array.from({ length: 2 * WAVES }, (_, k) => `S${point(k + 1, -1)} ${point(k + 1, 0)}`).join('');
+  return `M${point(0, 0)}C${point(0, 1)} ${point(1, -1)} ${point(1, 0)}${bends.slice(bends.indexOf('S', 1))}z`;
+}
+const engraving = [300, 420, 540, 660].map((radius, ring) => engraved(radius, (ring * Math.PI) / (2 * WAVES)));
 ---
 <!doctype html>
-<html lang={locale} dir={texts.dir} style={brandStyle}>
+<html lang={locale} dir={texts.dir} style={style}>
   <head>
     <meta charset="utf-8" />
     {import.meta.env.MODE !== 'development' && <meta http-equiv="Content-Security-Policy" content={csp} />}
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="referrer" content="no-referrer" />
     <meta name="robots" content="noindex" />
     <title>{texts.title}</title>
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={brand.appName} />
+    <meta property="og:title" content={texts.title} />
+    <meta property="og:description" content={texts.lead} />
   </head>
   <body>
-    <header class="site-header">
-      <div class="container header-row">
-        <span class="wordmark">{brand.appName}</span>
-      </div>
-    </header>
-    <main id="main" class="container">
-      <section class="hero">
-        <h1 data-invite="title">{texts.title}</h1>
-        <p class="lead" data-invite="lead">{texts.lead}</p>
-        <p class="lead" data-invite="missing" hidden></p>
-        <p class="invite-code" data-invite="code-box" hidden>
-          <span data-invite="code-label">{texts.code}</span>
-          <strong dir="ltr" data-invite="code"></strong>
-        </p>
-        <ul class="stores" data-invite="stores">
-          {texts.stores.map((store) => (
-            <li>
-              <a class="button store" href={store.listingUrl} data-store={store.id} rel="noopener">{store.button}</a>
-            </li>
-          ))}
-        </ul>
-        <p class="muted" data-invite="soon" hidden={texts.stores.length > 0}>{texts.soon}</p>
-        <div data-invite="opens-box" hidden>
-          <ul class="stores" data-invite="opens"></ul>
+    <main id="main">
+      <section class="ticket">
+        <div class="paper">
+          <svg class="engraving" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            {engraving.map((line) => <path d={line}></path>)}
+          </svg>
+          <div class="head">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+              <path fill="currentColor" d="M12,20.2c0,0 -7.6,-4.4 -9.3,-9.3C1.5,7.4 3.8,4.3 7.2,4.3c2,0 3.5,1.1 4.8,2.9c1.3,-1.8 2.8,-2.9 4.8,-2.9c3.4,0 5.7,3.1 4.5,6.6c-1.7,4.9 -9.3,9.3 -9.3,9.3z"></path>
+            </svg>
+            <span class="name">{brand.appName}</span>
+            <span class="kind" data-invite="kind">{texts.kind}</span>
+          </div>
+          <h1 data-invite="title">{texts.title}</h1>
+          <p class="lead" data-invite="lead">{texts.lead}</p>
+          <div class="stub" data-invite="code-box" hidden>
+            <p>
+              <span class="label" data-invite="code-label" aria-live="polite">{texts.code}</span>
+              <strong dir="ltr" data-invite="code"></strong>
+            </p>
+            <button type="button" data-invite="copy" hidden>
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <path class="sheets" d="M10,8.5h8.5a1.5,1.5 0 0,1 1.5,1.5v8.5a1.5,1.5 0 0,1 -1.5,1.5H10a1.5,1.5 0 0,1 -1.5,-1.5V10A1.5,1.5 0 0,1 10,8.5zM15.5,5.5a1.5,1.5 0 0,0 -1.5,-1.5H5.5A1.5,1.5 0 0,0 4,5.5V14a1.5,1.5 0 0,0 1.5,1.5"></path>
+                <path class="check" d="M5,12.6l4.6,4.4L19,7.6"></path>
+              </svg>
+            </button>
+          </div>
+          <div class="stub" data-invite="missing-box" hidden>
+            <p data-invite="missing"></p>
+          </div>
+          <noscript>
+            <div class="stub"><p>{texts.noScript}</p></div>
+          </noscript>
         </div>
       </section>
+      <ul class="stores" data-invite="stores">
+        {texts.stores.map((store) => (
+          <li>
+            <a class="button store" href={store.listingUrl} data-store={store.id} rel="noopener">{store.button}</a>
+          </li>
+        ))}
+      </ul>
+      <p class="soon" data-invite="soon" hidden={texts.stores.length > 0}>{texts.soon}</p>
+      <div data-invite="opens-box" hidden>
+        <ul class="opens" data-invite="opens"></ul>
+      </div>
+      <ol class="steps" data-invite="steps" hidden={texts.stores.length === 0}>
+        {texts.steps.map((step) => <li>{step}</li>)}
+      </ol>
     </main>
     <script is:inline set:html={script}></script>
   </body>
 </html>
 
-<style>
-  .invite-code {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.5rem;
+<style is:global>
+  /* The page's own Persian face, Vazirmatn (SIL Open Font License 1.1), for a visitor whose phone has not got the brand's. */
+  @font-face {
+    font-family: "Vazirmatn";
+    src: url("../../assets/fonts/vazirmatn-fa.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+060C, U+061B, U+061F, U+0621-063A, U+0640-0648, U+064A-0655, U+066A-066C, U+0670, U+067E, U+0686, U+0698, U+06A9, U+06AF, U+06C0, U+06CC, U+06F0-06F9, U+200C;
   }
-  .invite-code[hidden] {
+
+  :root {
+    color-scheme: light;
+    --ink: #17131f;
+    --muted: #574f66;
+    --line: #e9e4f2;
+    --font: var(--font-latin), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  html[lang="fa"] {
+    --font: var(--font-persian), "Vazirmatn", Tahoma, ui-sans-serif, system-ui, sans-serif;
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  html {
+    background: #ffffff;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    background:
+      radial-gradient(44rem 26rem at 100% -6rem, rgb(var(--start) / 0.12), rgb(var(--start) / 0) 72%),
+      radial-gradient(38rem 26rem at 0% -8rem, rgb(var(--end) / 0.1), rgb(var(--end) / 0) 72%),
+      #ffffff;
+    color: var(--ink);
+    font-family: var(--font);
+    font-size: 1.0625rem;
+    line-height: 1.8;
+    overflow-wrap: break-word;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  main {
+    width: 100%;
+    max-width: 27rem;
+    margin: auto;
+    padding: 24px 16px 40px;
+  }
+
+  p,
+  ul,
+  ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* The shadow is cast by the ticket as it is cut, notches and all. */
+  .ticket {
+    filter: drop-shadow(0 18px 26px rgb(var(--start) / 0.26));
+  }
+
+  .paper {
+    --stub: 7.25rem;
+    --notch: 12px;
+    --half: calc(100% - 7px);
+    --bite: radial-gradient(circle at 50% 100%, transparent 4px, #000 4.5px);
+    position: relative;
+    overflow: hidden;
+    padding: 20px 22px calc(var(--stub) + 28px);
+    border-radius: 26px;
+    color: #ffffff;
+    background:
+      radial-gradient(circle at 4% 102%, rgb(var(--end)), rgb(var(--end) / 0.34) 44%, rgb(var(--end) / 0) 78%),
+      radial-gradient(circle at 2% 0%, rgb(var(--mid) / 0.94), rgb(var(--mid) / 0.3) 46%, rgb(var(--mid) / 0) 76%),
+      radial-gradient(circle at 96% 10%, rgb(var(--start)), rgb(var(--start) / 0) 74%),
+      rgb(var(--deep));
+    /* Two halves, each with its notch where the stub begins; under both a torn edge, whole again at the round corners. */
+    -webkit-mask:
+      radial-gradient(circle at 0 calc(100% - var(--stub)), transparent var(--notch), #000 calc(var(--notch) + 0.5px)) left top / 51% var(--half) no-repeat,
+      radial-gradient(circle at 100% calc(100% - var(--stub)), transparent var(--notch), #000 calc(var(--notch) + 0.5px)) right top / 51% var(--half) no-repeat,
+      linear-gradient(#000, #000) left bottom / 28px 7.5px no-repeat,
+      linear-gradient(#000, #000) right bottom / 28px 7.5px no-repeat,
+      var(--bite) left bottom / 14px 7.5px round no-repeat;
+    mask:
+      radial-gradient(circle at 0 calc(100% - var(--stub)), transparent var(--notch), #000 calc(var(--notch) + 0.5px)) left top / 51% var(--half) no-repeat,
+      radial-gradient(circle at 100% calc(100% - var(--stub)), transparent var(--notch), #000 calc(var(--notch) + 0.5px)) right top / 51% var(--half) no-repeat,
+      linear-gradient(#000, #000) left bottom / 28px 7.5px no-repeat,
+      linear-gradient(#000, #000) right bottom / 28px 7.5px no-repeat,
+      var(--bite) left bottom / 14px 7.5px round no-repeat;
+  }
+
+  .engraving {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: calc(100% - var(--stub));
+    overflow: visible;
+    fill: none;
+    stroke: #ffffff;
+    stroke-width: 2.2;
+    opacity: 0.16;
+  }
+
+  /* What is written stands over the engraving. */
+  .head,
+  h1,
+  .lead {
+    position: relative;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    line-height: 1.5;
+  }
+
+  .head svg {
+    flex: none;
+  }
+
+  .name {
+    flex: 1;
+    font-weight: 700;
+  }
+
+  .kind {
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  h1 {
+    margin: 30px 0 0;
+    font-size: 1.875rem;
+    font-size: clamp(1.75rem, 8.2vw, 2.25rem);
+    font-weight: 800;
+    line-height: 1.45;
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  .lead {
+    margin-top: 4px;
+    text-align: center;
+  }
+
+  .stub {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    height: calc(var(--stub) + 7px);
+    padding: 0 22px 10px;
+  }
+
+  /* Where it tears off. */
+  .stub::before {
+    content: "";
+    position: absolute;
+    top: -2px;
+    right: 22px;
+    left: 22px;
+    height: 4px;
+    background: radial-gradient(circle at 50% 50%, rgb(255 255 255 / 0.75) 1.5px, transparent 2px) 50% 50% / 10px 4px repeat-x;
+  }
+
+  .label {
+    display: block;
+    font-size: 0.875rem;
+    line-height: 1.6;
+  }
+
+  .stub p {
+    min-width: 0;
+  }
+
+  /* As large as the ticket has room for, beside the button that copies it. */
+  .stub strong {
+    display: block;
+    font-family: var(--font-latin), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 1.75rem;
+    font-size: min(2.25rem, 9vw);
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+    -webkit-user-select: all;
+    user-select: all;
+  }
+
+  .stub > p:only-child {
+    font-size: 0.9375rem;
+    line-height: 1.7;
+  }
+
+  .stub button {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgb(255 255 255 / 0.2);
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .stub button path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .stub button .check {
+    stroke-width: 2.4;
+  }
+
+  .stub button:not(.copied) .check,
+  .stub button.copied .sheets {
     display: none;
   }
-  .invite-code strong {
-    font-size: 1.5rem;
-    letter-spacing: 0.15em;
+
+  .stores {
+    margin-top: 28px;
+  }
+
+  .stores:empty {
+    display: none;
+  }
+
+  .button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 56px;
+    padding: 8px 24px;
+    border-radius: 999px;
+    background: var(--ink);
+    color: #ffffff;
+    font-weight: 700;
+    line-height: 1.5;
+    text-align: center;
+    text-decoration: none;
+  }
+
+  /* One button; another store, where there is one, and the app that is there already are words under it. */
+  .stores li + li .button,
+  .opens .button {
+    min-height: 48px;
+    background: none;
+    color: rgb(var(--deep));
+    font-weight: 600;
+  }
+
+  .opens {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 20px;
+  }
+
+  .opens .button {
+    padding: 0 4px;
+    font-size: 0.9375rem;
+  }
+
+  .soon {
+    margin-top: 28px;
+    color: var(--muted);
+    text-align: center;
+  }
+
+  .steps {
+    counter-reset: step;
+    display: grid;
+    gap: 10px;
+    margin-top: 24px;
+    padding: 18px 20px;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    background: rgb(255 255 255 / 0.7);
+  }
+
+  .steps li {
+    counter-increment: step;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--muted);
+  }
+
+  .steps li::before {
+    content: counter(step);
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: rgb(var(--start) / 0.1);
+    color: rgb(var(--deep));
+    font-size: 0.9375rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  html[lang="fa"] .steps li::before {
+    content: counter(step, persian);
+  }
+
+  a:focus-visible,
+  button:focus-visible {
+    outline: 3px solid rgb(var(--start));
+    outline-offset: 3px;
+  }
+
+  .stub button:focus-visible {
+    outline-color: #ffffff;
+    outline-offset: 2px;
+  }
+
+  /* It comes in with a small swing, and a light runs over it once. */
+  @media (prefers-reduced-motion: no-preference) {
+    .ticket {
+      animation: arrive 900ms cubic-bezier(0.2, 1.35, 0.4, 1) both;
+    }
+
+    .paper::after {
+      content: "";
+      position: absolute;
+      top: -20%;
+      right: 0;
+      bottom: -20%;
+      left: 0;
+      background: linear-gradient(105deg, rgb(255 255 255 / 0) 30%, rgb(255 255 255 / 0.34) 50%, rgb(255 255 255 / 0) 70%);
+      transform: translateX(-110%);
+      animation: shine 1200ms 700ms cubic-bezier(0.2, 0, 0, 1) both;
+      pointer-events: none;
+    }
+  }
+
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateY(26px) rotate(-4deg);
+    }
+  }
+
+  @keyframes shine {
+    from {
+      transform: translateX(-110%);
+    }
+
+    to {
+      transform: translateX(110%);
+    }
   }
 </style>

@@ -48,6 +48,23 @@ export function lightColor(colors: Readonly<Record<string, unknown>>, role: stri
   return typeof light === 'string' && HEX_COLOR.test(light) ? light : fallback;
 }
 
+/** WCAG's contrast of white words on a #RRGGBB colour. */
+export function whiteContrast(hex: string): number {
+  const channel = (at: number) => {
+    const c = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 1.05 / (0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5) + 0.05);
+}
+
+/** `light` of a #RRGGBB colour, and less still until white words on it can be read (4.5 to 1). */
+export function underWhite(hex: string, light = 1): string {
+  const at = (share: number) => `#${[1, 3, 5].map((i) => Math.round(Number.parseInt(hex.slice(i, i + 2), 16) * share).toString(16).padStart(2, '0')).join('')}`;
+  let share = light;
+  while (whiteContrast(at(share)) < 4.5) share -= 0.02;
+  return at(share);
+}
+
 /** The three stops of the brand's gradient on a light page; each one the brand colour when brand.json names none. */
 export function lightGradient(colors: Readonly<Record<string, unknown>> = brandConfig.colors): { start: string; mid: string; end: string } {
   const accent = lightColor(colors, 'brand', brand.colors.brand.light);
