@@ -11,8 +11,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import app.core.common.runCatchingUnlessCancelled
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -30,24 +32,36 @@ class PickedNumber(val number: String, val name: String?) {
 internal class PickContact : ActivityResultContract<Unit, Uri?>() {
     override fun createIntent(context: Context, input: Unit): Intent = Intent(Intent.ACTION_PICK, Phone.CONTENT_URI)
 
-    /** Null when the person came back without choosing. */
-    override fun parseResult(resultCode: Int, intent: Intent?): Uri? = intent?.data.takeIf { resultCode == Activity.RESULT_OK }
+    /** Null when the person came back without choosing; a row nobody can read where something was chosen and did not arrive. */
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? = if (resultCode == Activity.RESULT_OK) intent?.data ?: Uri.EMPTY else null
 }
 
-/** What opens the contacts: [onPicked] hears what was chosen, [onMissing] that this phone has nothing to choose from. */
+/**
+ * What opens the contacts: [onPicked] hears what was chosen, [onMissing] that
+ * this phone has nothing to choose from. They take a moment to come up, and a
+ * second press in it does not open them twice.
+ */
 @Composable
 internal fun rememberContactPick(onPicked: (Uri) -> Unit, onMissing: () -> Unit): () -> Unit {
     val picked by rememberUpdatedState(onPicked)
     val missing by rememberUpdatedState(onMissing)
-    val contacts = rememberLauncherForActivityResult(PickContact()) { uri -> if (uri != null) picked(uri) }
+    var away by remember { mutableStateOf(false) }
+    val contacts = rememberLauncherForActivityResult(PickContact()) { uri ->
+        away = false
+        if (uri != null) picked(uri)
+    }
     return remember(contacts) {
-        {
+        fun() {
+            if (away) return
+            away = true
             try {
                 contacts.launch(Unit)
             } catch (_: ActivityNotFoundException) {
+                away = false
                 missing()
             } catch (_: SecurityException) {
                 // A contacts app that guards its door: the number can still be written.
+                away = false
                 missing()
             }
         }

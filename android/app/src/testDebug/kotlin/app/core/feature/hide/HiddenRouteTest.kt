@@ -46,14 +46,24 @@ import app.core.brand.LocalMarket
 import app.core.brand.Market
 import app.core.controls.ControlsHere
 import app.core.controls.LocalControls
+import app.core.feature.onboarding.OnboardingRoute
 import app.core.feature.onboarding.OnboardingStep
 import app.core.feature.onboarding.SignUpGuest
 import app.core.feature.settings.PrivacySheet
 import app.core.i18n.LocalAppName
 import app.core.model.Controls
+import app.core.model.DeviceInfo
+import app.core.model.Gender
+import app.core.model.Intention
+import app.core.model.LegalVersions
+import app.core.model.OnboardingCodes
+import app.core.model.OtpStartRequest
+import app.core.model.PreferencesPatch
+import app.core.model.ProfilePatch
 import app.core.model.Settings
 import app.core.net.Backend
 import app.core.net.SampleApi
+import app.core.net.SampleData
 import app.core.ui.LocalIoDispatcher
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
@@ -74,6 +84,7 @@ import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.Duration
+import java.time.LocalDate
 
 /**
  * The list on the app's own graph and the sample server: the row among the
@@ -97,11 +108,21 @@ class HiddenRouteTest {
         val rows = ArrayDeque<Uri?>()
         var missing = false
 
+        /** They stand open over the app until [answer]. */
+        var open = false
+        private var waiting = ArrayDeque<Int>()
+
         override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
             asked += contract.createIntent(app, input)
             if (missing) throw ActivityNotFoundException()
+            waiting += requestCode
+            if (!open) answer()
+        }
+
+        /** The next row is chosen; [NOTHING] is chosen, and yet nothing comes of it; null, the person came back without choosing. */
+        fun answer() {
             val row = rows.removeFirst()
-            dispatchResult(requestCode, if (row == null) Activity.RESULT_CANCELED else Activity.RESULT_OK, row?.let { Intent().setData(it) })
+            dispatchResult(waiting.removeFirst(), if (row == null) Activity.RESULT_CANCELED else Activity.RESULT_OK, row?.let { Intent().setData(it.takeIf { it != NOTHING }) })
         }
     }
 
@@ -201,6 +222,41 @@ class HiddenRouteTest {
     }
 
     @Test
+    fun aContactThatWasChosenAndDidNotArriveLeadsToWritingTheNumberToo() {
+        contacts.rows += NOTHING
+        open { HiddenRoute(onBack = {}) }
+        press(R.string.hide_contacts)
+        waitFor(str(R.string.hide_error_contact))
+    }
+
+    @Test
+    fun twoQuickPressesOpenTheContactsOnce() {
+        contacts.open = true
+        contacts.rows += listOf(row(0), null, row(1))
+        open { HiddenRoute(onBack = {}) }
+        val way = compose.onNode(hasText(str(R.string.hide_contacts)) and hasClickAction()).performScrollTo()
+        way.performClick()
+        way.performClick()
+        assertEquals("the second ones would still stand there once a contact was chosen in the first", 1, contacts.asked.size)
+        // Back from them, chosen or not, they open again.
+        compose.runOnUiThread { contacts.answer() }
+        waitFor("داداش")
+        press(R.string.hide_contacts)
+        compose.runOnUiThread { contacts.answer() }
+        press(R.string.hide_contacts)
+        compose.runOnUiThread { contacts.answer() }
+        waitFor("خاله")
+        assertEquals(3, contacts.asked.size)
+    }
+
+    @Test
+    fun switchedOffThePageAsksForNothingEitherAndSaysSo() {
+        open(on = false) { HiddenRoute(onBack = {}) }
+        waitFor(str(R.string.hide_off_title))
+        assertEquals(emptyList<String>(), api.requestLog.filter { it.startsWith("me.hidden") })
+    }
+
+    @Test
     fun theAppAsksForNoPermissionToReadContacts() {
         val asked = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
         assertFalse(Manifest.permission.READ_CONTACTS in asked)
@@ -269,7 +325,68 @@ class HiddenRouteTest {
         assertNotNull(app.appGraph.config.config.value)
     }
 
+    // MARK: - In sign-up itself
+
+    /** Somebody new who has answered everything before the photos, in sign-up with the offer in it. */
+    private fun signUp() = open(before = {
+        runBlocking {
+            legal.accept(LegalVersions())
+            val code = api.startOtp(OtpStartRequest("+989127654321", "fa"))
+            api.verifyOtp(code.challengeId, SampleData.CODE, DeviceInfo("Test", "16", "1.0", "fa"))
+            api.updateProfile(ProfilePatch(displayName = "آرش"))
+            api.setBasics(LocalDate.of(1998, 4, 3), Gender.Man, legal.accepted()!!)
+            api.updatePreferences(PreferencesPatch(interestedIn = listOf(Gender.Woman)))
+            api.updateProfile(ProfilePatch(intention = Intention.Serious, onboardingStep = OnboardingCodes.PHOTOS))
+        }
+    }) { OnboardingRoute(guests = listOfNotNull(rememberHideOffer())) }
+
+    /** Sign-up's buttons are docked: there is nothing to scroll to. */
+    private fun tap(@StringRes id: Int) {
+        compose.onNode(hasText(str(id)) and hasClickAction()).performClick()
+        compose.waitForIdle()
+    }
+
+    private fun atThePhotos() {
+        waitFor(str(R.string.onboarding_photos_title))
+        compose.onAllNodes(hasText(str(R.string.hide_offer_title))).assertCountEquals(0)
+    }
+
+    @Test
+    fun inSignUpOneIsAddedAndTheWayGoesOnToThePhotos() {
+        contacts.rows += row(0)
+        signUp()
+        waitFor(str(R.string.hide_offer_title))
+        tap(R.string.hide_offer_add)
+        tap(R.string.hide_contacts)
+        waitFor("داداش")
+        waitFor(str(R.string.hide_done))
+        tap(R.string.onboarding_continue)
+        atThePhotos()
+        assertEquals(1, api.requestLog.count { it == "me.hidden.add" })
+    }
+
+    @Test
+    fun inSignUpLaterGoesOnToThePhotosToo() {
+        signUp()
+        waitFor(str(R.string.hide_offer_title))
+        tap(R.string.hide_offer_later)
+        atThePhotos()
+        assertEquals(0, api.requestLog.count { it == "me.hidden.add" })
+    }
+
+    @Test
+    fun inSignUpSwitchedOffInFrontOfThePersonTheWayGoesOn() {
+        signUp()
+        waitFor(str(R.string.hide_offer_title))
+        runBlocking {
+            api.setHiding(false)
+            app.appGraph.config.refresh()
+        }
+        atThePhotos()
+    }
+
     private companion object {
         val PEOPLE = listOf("0912 345 6767" to "داداش", "+98 935 111 2212" to "خاله")
+        val NOTHING: Uri = Uri.EMPTY
     }
 }
