@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -33,9 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUp
@@ -60,6 +60,7 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.outerShadow
 import app.core.i18n.brandString
 import app.core.ui.theme.LocalReducedMotion
+import app.core.ui.theme.Motion
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -78,20 +79,18 @@ data class SelfViewCorner(val left: Boolean, val top: Boolean) {
     }
 
     companion object {
-        /** Bottom right, above the buttons: out of the name's way. */
-        val DEFAULT = SelfViewCorner(left = false, top = false)
-
         /** The corner whose quarter of [area] the point lies in. */
         fun nearest(x: Float, y: Float, areaWidth: Float, areaTop: Float, areaBottom: Float): SelfViewCorner =
             SelfViewCorner(left = x < areaWidth / 2f, top = y < (areaTop + areaBottom) / 2f)
     }
 }
 
-/** How wide the small picture is, in dp; it is always 3:4. */
+/** How wide the small picture is, in dp, and how high for its width: 108 × 152 as it opens. */
 object SelfViewSize {
     const val MIN = 64f
-    const val DEFAULT = 104f
+    const val DEFAULT = 108f
     const val MAX = 176f
+    const val RATIO = 152f / 108f
 
     /** The double-tap steps: small, as it opens, large, and round again. */
     private val STEPS = listOf(76f, DEFAULT, 150f)
@@ -144,6 +143,9 @@ internal class SelfViewPlacement(context: Context) {
  * - **Pinch** to make it smaller or larger, down to a thumbnail.
  * - **Double-tap** steps it small → normal → large.
  *
+ * The other lens ([lens]) turns the card over, as one turns a photo in the
+ * hand.
+ *
  * The corner and the size are the card's, not the picture's: a swap keeps
  * both. It keeps between [areaTop] and [areaBottom] (pixels from the top of
  * the call screen) — below the name and the timer, above the buttons — and
@@ -161,6 +163,8 @@ fun SelfView(
     swapped: Boolean,
     onSwap: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Which lens the card's picture comes from: the card turns over when it changes. Null while it is not this phone's own. */
+    lens: Boolean? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val context = LocalContext.current
@@ -176,7 +180,7 @@ fun SelfView(
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val margin = with(density) { 12.dp.toPx() }
+        val margin = with(density) { MARGIN.toPx() }
         val areaWidth = constraints.maxWidth.toFloat()
         // Left and right as the glass has them, whatever the language.
         val safe = WindowInsets.safeDrawing
@@ -213,7 +217,8 @@ fun SelfView(
         val measures by rememberUpdatedState(geometry)
 
         val t = AppTheme.template
-        val shape = RoundedCornerShape(t.radii.lg)
+        val shape = RoundedCornerShape(t.radii.xl)
+        val turn = rememberTurn(lens)
         val label = if (swapped) brandString(R.string.call_self_theirs, peerName) else brandString(R.string.call_self_yours)
         val state = if (swapped) brandString(R.string.call_self_you_large) else brandString(R.string.call_self_they_large, peerName)
         val swapLabel = brandString(R.string.call_self_swap)
@@ -228,7 +233,11 @@ fun SelfView(
                 // against the finger.
                 .align(AbsoluteAlignment.TopLeft)
                 .absoluteOffset { IntOffset(position.value.x.roundToInt(), position.value.y.roundToInt()) }
-                .size(shownDp.dp, (shownDp * 4f / 3f).dp)
+                .size(shownDp.dp, (shownDp * SelfViewSize.RATIO).dp)
+                .graphicsLayer {
+                    rotationY = turn()
+                    cameraDistance = CARD_FROM_EYE
+                }
                 .outerShadow(shape, t.shadows.floatShadow)
                 .clip(shape)
                 // Dark until a picture's first frame: a renderer made fresh
@@ -321,7 +330,7 @@ fun SelfView(
                                         widthDp = SelfViewSize.clamp(before * zoom)
                                         // Grows and shrinks about its middle, not its corner.
                                         val grown = (g.shownWidth(widthDp) - before) * g.density
-                                        at -= Offset(grown / 2f, grown * 2f / 3f)
+                                        at -= Offset(grown / 2f, grown * SelfViewSize.RATIO / 2f)
                                     }
                                     travelled += pan
                                     at = measures.clamp(at + pan, widthDp)
@@ -337,7 +346,7 @@ fun SelfView(
                             val v = velocity.calculateVelocity()
                             val g = measures
                             val w = g.shownWidth(widthDp) * g.density
-                            val aimed = at + Offset(w / 2f, w * 2f / 3f) + Offset(v.x, v.y) * 0.2f
+                            val aimed = at + Offset(w / 2f, w * SelfViewSize.RATIO / 2f) + Offset(v.x, v.y) * 0.2f
                             val next = SelfViewCorner.nearest(aimed.x, aimed.y, g.areaWidth, g.top, g.bottom)
                             placement.corner = next
                             placement.width = widthDp
@@ -376,6 +385,35 @@ fun SelfView(
 }
 
 /**
+ * How far the card is turned about its upright axis, read as it is drawn: a
+ * half turn each time [lens] changes from one to the other, edge on when the
+ * new lens's picture takes over. Never when the reader asked for less motion.
+ */
+@Composable
+private fun rememberTurn(lens: Boolean?): () -> Float {
+    val way = remember { Animatable(1f) }
+    val before = remember { arrayOf(lens) }
+    val reduced = LocalReducedMotion.current
+    LaunchedEffect(lens) {
+        val turned = lens != null && before[0] != null && lens != before[0]
+        before[0] = lens
+        if (!turned || reduced) return@LaunchedEffect
+        way.snapTo(0f)
+        way.animateTo(1f, tween(Motion.EMPHASIZED_MS, easing = Motion.Standard))
+    }
+    return { if (way.value < 0.5f) way.value * 180f else (way.value - 1f) * 180f }
+}
+
+/** What the card keeps clear around itself. */
+private val MARGIN = 12.dp
+
+/** How much of a page the card takes from its band's top, as it opens. */
+internal val SelfViewRoom = MARGIN + (SelfViewSize.DEFAULT * SelfViewSize.RATIO).dp
+
+/** How far the eye is from the turning card: near enough to see it turn, too far to see it bend. */
+private const val CARD_FROM_EYE = 14f
+
+/**
  * The call screen's measures, in pixels from its top left: the band the card
  * keeps to between [top] and [bottom], [left] and [right], and the whole
  * screen it may be dragged across.
@@ -395,7 +433,7 @@ internal data class SelfViewGeometry(
      * the band is lower than that card would be — never under [SelfViewSize.MIN].
      */
     fun shownWidth(widthDp: Float): Float {
-        val fits = (bottom - top) * 3f / 4f / density
+        val fits = (bottom - top) / SelfViewSize.RATIO / density
         return minOf(widthDp, maxOf(SelfViewSize.MIN, fits))
     }
 
@@ -418,7 +456,7 @@ internal data class SelfViewGeometry(
      */
     fun target(corner: SelfViewCorner, widthDp: Float): Offset {
         val w = shownWidth(widthDp) * density
-        val h = w * 4f / 3f
+        val h = w * SelfViewSize.RATIO
         val x = if (corner.left) left else right - w
         val y = if (corner.top) minOf(top, bottom - h) else bottom - h
         return Offset(x.coerceAtLeast(0f), y.coerceAtLeast(0f))
@@ -427,7 +465,7 @@ internal data class SelfViewGeometry(
     /** Kept on the screen while it is dragged; the corners are for letting go. */
     fun clamp(p: Offset, widthDp: Float): Offset {
         val w = shownWidth(widthDp) * density
-        val h = w * 4f / 3f
+        val h = w * SelfViewSize.RATIO
         return Offset(
             x = p.x.coerceIn(0f, maxOf(0f, areaWidth - w)),
             y = p.y.coerceIn(0f, maxOf(0f, areaHeight - h)),
