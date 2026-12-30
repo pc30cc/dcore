@@ -75,16 +75,11 @@ const submits: Readonly<Record<ActionKind, MessageKey>> = {
 export function ActionDialog({
   kind,
   user,
-  reportId,
-  initialReason,
   onClose,
   onDone,
 }: {
   kind: ActionKind;
   user: AdminUserDetail;
-  reportId?: string;
-  /** The reason chosen to begin with (a report's own reason): its message is pre-filled at once. */
-  initialReason?: ModerationReason | undefined;
   onClose: () => void;
   onDone: (result: ActionResult) => void;
 }) {
@@ -99,7 +94,7 @@ export function ActionDialog({
         {kind === 'lift' ? (
           <LiftForm user={user} onClose={onClose} onDone={onDone} />
         ) : (
-          <PenaltyFields kind={kind} user={user} reportId={reportId} initialReason={initialReason} onClose={onClose} onDone={onDone} />
+          <PenaltyFields kind={kind} user={user} onClose={onClose} onDone={onDone} />
         )}
       </DialogContent>
     </Dialog>
@@ -109,15 +104,11 @@ export function ActionDialog({
 function PenaltyFields({
   kind,
   user,
-  reportId,
-  initialReason,
   onClose,
   onDone,
 }: {
   kind: AdminPenaltyKind;
   user: AdminUserDetail;
-  reportId?: string | undefined;
-  initialReason?: ModerationReason | undefined;
   onClose: () => void;
   onDone: (result: ActionResult) => void;
 }) {
@@ -126,7 +117,7 @@ function PenaltyFields({
   const reasons = useReasons(kind !== 'shadowban');
   const language = personLocale(user.locale);
   const [form, setForm] = useState<PenaltyForm>({
-    reason: initialReason ?? '',
+    reason: '',
     message: '',
     until: kind === 'suspend' ? '' : 'permanent',
     date: '',
@@ -193,7 +184,7 @@ function PenaltyFields({
     if (Object.keys(found).length > 0) return;
     setBusy(true);
     try {
-      const body = penaltyBody(kind, current, now, reportId);
+      const body = penaltyBody(kind, current, now);
       const result = await apiRequest<ActionResult>(`/v1/admin/users/${user.id}/${kind}`, { method: 'POST', body });
       if (offerDeviceBan && alsoDevices) await banDevices(result.action.id, typeof body.endsAt === 'string' ? body.endsAt : undefined);
       onDone(result);
@@ -202,7 +193,6 @@ function PenaltyFields({
       const code = failure.errors[0]?.code;
       if (code === 'ends_in_past') setProblems({ [endField(form)]: 'action.error.untilPast' });
       else if (code === 'ends_too_far') setProblems({ [endField(form)]: 'action.error.untilFar' });
-      else if (code === 'unknown_report' || code === 'not_this_user') showToast((t) => t('action.error.report'), 'error', 6_000);
       else showToast((t, lang) => problemText(failure, t, lang), 'error', 6_000);
     } finally {
       setBusy(false);

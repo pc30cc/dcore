@@ -8,7 +8,6 @@ import {
   type AdminPenaltyKind,
   type AdminReasons,
   type AdminReportSummary,
-  type LegalHoldKind,
   type Locale,
   type PhotoRejectReason,
   type ReportResolution,
@@ -100,13 +99,6 @@ export const appealMessages: Readonly<Record<AppealDecision, Readonly<Record<Loc
 
 export const filingAuthorities = filingAuthority.names;
 export const holdKinds = legalHoldKind.names;
-
-/** A hold kind's badge, the same on every page: child safety red, a threat amber, an authority's request gray. */
-export const holdKindTone: Readonly<Record<LegalHoldKind, 'destructive' | 'warning' | 'secondary'>> = {
-  child_safety: 'destructive',
-  threat: 'warning',
-  authority: 'secondary',
-};
 
 /** The automatic labels whose photos are veiled until an admin chooses to look (and that mark a thumbnail). */
 export const SENSITIVE_FLAGS: ReadonlySet<string> = new Set(['nudity', 'possible_minor']);
