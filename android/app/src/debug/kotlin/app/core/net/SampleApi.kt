@@ -610,9 +610,8 @@ class SampleApi(
         val zeynep = SampleData.person("gzeynep4hq2wv")!!
         requests += RequestBox.Inbox to MessageRequest(nextId(), sender(zeynep), "Merhaba! Profilindeki harita koleksiyonu çok ilginç.", RequestStatus.Pending, at(90))
 
-        moderation += ModerationAction(
-            nextId(), ModerationKind.Warning, "Please keep messages respectful.", startsAt = t0.minus(Duration.ofDays(40)),
-        )
+        val reason = if (language() == "fa") "چند نفر از لحن پیام‌هات ناراحت شدن. لطفاً محترمانه حرف بزن." else "Please keep messages respectful."
+        moderation += ModerationAction(nextId(), ModerationKind.Warning, reason, startsAt = t0.minus(Duration.ofDays(40)))
 
         seedSupport(::at)
         refillDeck()
