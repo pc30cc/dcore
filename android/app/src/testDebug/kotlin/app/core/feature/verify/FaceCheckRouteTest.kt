@@ -46,12 +46,15 @@ import app.core.feature.auth.Root
 import app.core.i18n.LocalAppName
 import app.core.model.Config as AppConfig
 import app.core.model.Controls
+import app.core.model.FieldEdit
+import app.core.model.ProfilePatch
 import app.core.model.PushData
 import app.core.model.Verification
 import app.core.model.VerificationRefusal
 import app.core.model.VerificationStatus
 import app.core.net.Backend
 import app.core.net.SampleApi
+import app.core.net.SampleData
 import app.core.push.OpenTarget
 import app.core.push.PushChannels
 import app.core.screens.TourPhotos
@@ -120,6 +123,8 @@ class FaceCheckRouteTest {
         shadowOf(app.getSystemService(ActivityManager::class.java)).setMemoryInfo(ActivityManager.MemoryInfo().apply { totalMem = 8L shl 30 })
         app.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags("fa")
         val graph = app.appGraph
+        // The phone's store outlives a test: what the one before left there is not this one's.
+        runBlocking { FaceMarks(graph.secureStore).clear() }
         graph.before()
         graph.config.start()
         TourPhotos.install(app)
@@ -319,6 +324,38 @@ class FaceCheckRouteTest {
         assertTrue(there(R.string.tab_home))
         assertFalse(there(R.string.verify_title))
         assertEquals("and nothing is asked", asked, api.requestLog.count { it.startsWith("me.verification") })
+    }
+
+    @Test
+    fun aSwitchThatOnlyTheServerKnowsOfYetIsHeardOfAtOnce() {
+        open { AppNavHost(it) }
+        val links = app.appGraph.push.links
+        compose.waitUntil(30_000) { there(R.string.tab_home) }
+        compose.runOnUiThread { links.open(OpenTarget.Profile) }
+        waitFor(R.string.verify_badge_get)
+        runBlocking { api.setFaceCheck(false) }
+        compose.runOnUiThread { links.open(OpenTarget.FaceCheck) }
+        waitFor(R.string.verify_other_line)
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        // The refusal made the phone read again what is on: the badge's empty place goes too.
+        compose.waitUntil(20_000) { !there(R.string.verify_other_line) && there(R.string.tab_home) && !there(R.string.verify_badge_get) }
+    }
+
+    @Test
+    fun sentAwayFromHomeItIsRememberedOnThePhone() {
+        // A page that says all there is to say: the face check is the next thing to do.
+        val full: AppGraph.() -> Unit = {
+            val fields = SampleData.config("bazaar", "fa", 1).catalog.fields.filterNot { it.sensitive }
+            runBlocking { this@FaceCheckRouteTest.api.updateProfile(ProfilePatch(fields = fields.map { FieldEdit(it.id, option = it.options.firstOrNull()?.id, number = it.min) })) }
+        }
+        open(before = full) { AppNavHost(it) }
+        compose.waitUntil(30_000) { there(R.string.tab_home) }
+        compose.runOnUiThread { app.appGraph.push.links.open(OpenTarget.Profile) }
+        waitFor(R.string.verify_home_line)
+        compose.onNodeWithContentDescription(str(R.string.verify_home_later)).performClick()
+        compose.waitUntil(10_000) { !there(R.string.verify_home_line) }
+        until { app.appGraph.faceCheck.kept.value?.putOff(app.appGraph.clock.nowMillis(), days = 1) == true }
+        assertEquals("and it costs nothing", 0, api.requestLog.count { it == "me.verification.start" })
     }
 
     /** What the control center says. */
