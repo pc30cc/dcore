@@ -117,4 +117,7 @@
     <string name="phone_guide_samsung">سامسونگ</string>
     <string name="phone_guide_samsung_limits">«محدودیت استفاده در پس‌زمینه» رو باز کن.</string>
     <string name="phone_guide_samsung_awake">این اپ رو به «برنامه‌های همیشه بیدار» اضافه کن.</string>
+
+    <!-- Under the rules and the privacy policy: what a crash report holds. -->
+    <string name="crash_privacy">اگه اپ یهو بسته بشه، نسخه‌ی اپ، مدل گوشی و جای خطا به دستمون می‌رسه تا درستش کنیم. نه اسمت همراهشه، نه شماره‌ت، نه چیزی که نوشتی.</string>
 </resources>

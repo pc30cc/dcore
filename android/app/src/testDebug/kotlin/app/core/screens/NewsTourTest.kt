@@ -25,6 +25,7 @@ import app.core.LocalAppGraph
 import app.core.R
 import app.core.feature.settings.AlwaysSheet
 import app.core.feature.settings.BatterySheet
+import app.core.feature.settings.LegalSheet
 import app.core.feature.settings.NewsAlone
 import app.core.feature.settings.NewsHow
 import app.core.feature.settings.NewsWay
@@ -46,7 +47,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** What Settings says of news on this phone, state by state, with everything it leads to. */
+/** What Settings says of news on this phone, state by state, with everything it leads to; and what is said of crashes under the rules. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w411dp-h891dp-xhdpi")
@@ -83,6 +84,7 @@ class NewsTourTest : PictureTour() {
             "always" to { AlwaysSheet({}, {}) },
             "battery" to { BatterySheet({}, {}) },
             *PhoneMaker.entries.map { maker -> "guide-${maker.name.lowercase()}" to @Composable { PhoneGuideSheet(maker, maker.calls(), {}, {}) } }.toTypedArray(),
+            "legal" to { LegalSheet("https://app.example/terms", "https://app.example/privacy", "https://app.example/rules", {}, {}, {}, crashReports = true) },
         )
     }
 

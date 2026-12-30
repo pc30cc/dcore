@@ -512,6 +512,7 @@ private fun SettingsPage(links: SettingsLinks, snackbar: SnackbarHostState) {
                 onDismiss = close,
                 onOpen = { url -> runCatching { uri.openUri(url) } },
                 onLicences = { sheet = SettingsSheet.Licences },
+                crashReports = config?.crashReports?.enabled == true,
             )
         }
         SettingsSheet.Licences -> LicencesSheet(onDismiss = close)

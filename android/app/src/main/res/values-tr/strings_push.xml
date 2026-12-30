@@ -117,4 +117,7 @@
     <string name="phone_guide_samsung">Samsung</string>
     <string name="phone_guide_samsung_limits">“Arka plan kullanım limitleri”ni aç.</string>
     <string name="phone_guide_samsung_awake">Bu uygulamayı “Asla uyumayan uygulamalar”a ekle.</string>
+
+    <!-- Under the rules and the privacy policy: what a crash report holds. -->
+    <string name="crash_privacy">Uygulama aniden kapanırsa sürümü, telefonunun modeli ve hatanın yeri bize ulaşır ki düzeltebilelim. Ne adın, ne numaran, ne de yazdıkların.</string>
 </resources>

@@ -122,4 +122,7 @@
     <string name="phone_guide_samsung">Samsung</string>
     <string name="phone_guide_samsung_limits">Open “Background usage limits”.</string>
     <string name="phone_guide_samsung_awake">Add this app to “Never sleeping apps”.</string>
+
+    <!-- Under the rules and the privacy policy: what a crash report holds. -->
+    <string name="crash_privacy">If the app closes unexpectedly, we receive its version, your phone’s model and where it went wrong, so we can fix it. Not your name, not your number, and nothing you’ve written.</string>
 </resources>

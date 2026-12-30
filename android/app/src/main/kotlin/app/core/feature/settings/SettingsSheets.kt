@@ -572,7 +572,7 @@ internal fun HelpSheet(
     }
 }
 
-/** «قوانین و حریم خصوصی»: the terms of use, the privacy policy, our rules (each on the website) and the open-source licences. */
+/** «قوانین و حریم خصوصی»: the terms of use, the privacy policy, our rules (each on the website) and the open-source licences; under them, while crash reports are kept ([crashReports]), what one holds. */
 @Composable
 internal fun LegalSheet(
     termsUrl: String,
@@ -581,6 +581,7 @@ internal fun LegalSheet(
     onDismiss: () -> Unit,
     onOpen: (String) -> Unit,
     onLicences: () -> Unit,
+    crashReports: Boolean = false,
 ) {
     val tints = AppTheme.template.tints
     val links = listOf(
@@ -602,6 +603,7 @@ internal fun LegalSheet(
                 minHeight = SettingsLayout.row,
                 onClick = { close(onLicences) },
             )
+            if (crashReports) HelperLine(brandString(R.string.crash_privacy), Modifier.padding(top = Space.md))
         }
     }
 }
