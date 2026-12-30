@@ -4,7 +4,7 @@ import { chatKeys, countPendingLikes, pushId } from '@app/shared/server';
 import { DelayedError, type Job } from 'bullmq';
 import { z } from 'zod';
 import { deliverPush, noWay, pushWaysOf, reachable, type PushDevice } from '../push/deliver.js';
-import { deckSettingsOf } from '../deck/settings.js';
+import { deckSettingsOf, isBraked } from '../deck/settings.js';
 import {
   likeText,
   matchText,
@@ -57,6 +57,8 @@ import type { JobContext, QueueDefinition } from './types.js';
  *   phone that has the push in its list needs no FCM in the end: the job is
  *   done, however long Google was away.
  * - A dead token is cleared on its device row (`deliverPush`).
+ * - While the brake on every push is closed only what somebody waits for goes
+ *   ({@link alwaysGoes}); the rest is left out, not sent later.
  */
 
 export const PUSH_QUEUE = 'push';
@@ -109,7 +111,7 @@ export type PushJob = z.infer<typeof pushJobSchema>;
 /** What a job keeps of its own progress: the devices FCM already took, and the ones whose own list holds the push. */
 const progressSchema = z.object({ sent: z.array(ID).max(256).optional(), put: z.array(ID).max(256).optional() });
 
-export type PushSkipReason = 'no_sender' | 'no_account' | 'switched_off' | 'no_devices' | 'nothing_pending' | 'viewing' | 'read' | 'unsent' | 'ended';
+export type PushSkipReason = 'no_sender' | 'no_account' | 'switched_off' | 'no_devices' | 'nothing_pending' | 'viewing' | 'read' | 'unsent' | 'ended' | 'paused';
 
 export type PushResult =
   | { outcome: 'sent'; devices: number; failed: number; cleared: number }
@@ -142,6 +144,29 @@ const FLAG = {
 } as const;
 const NUDGE_FLAG = { turn: notifyFlags.code('messages'), match: notifyFlags.code('matches') } as const;
 const PREVIEWS = notifyFlags.code('previews');
+
+/**
+ * What goes while the brake on every push is closed: what somebody wrote to
+ * the person, and what happened to their account, their money, their report
+ * or a plan of theirs. The calls ring from a queue of their own.
+ */
+function alwaysGoes(data: PushJob): boolean {
+  switch (data.type) {
+    case 'message':
+    case 'request':
+    case 'support':
+    case 'referral_reward':
+    case 'report_outcome':
+    case 'verification':
+      return true;
+    case 'social':
+      return data.kind === 'plan_cancelled';
+    case 'like':
+    case 'match':
+    case 'nudge':
+      return false;
+  }
+}
 
 export class PushRetryError extends Error {
   constructor(failed: number) {
@@ -230,6 +255,7 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
   const putBefore = new Set(progress.success ? (progress.data.put ?? []) : []);
   const ways = await pushWaysOf(context);
   if (noWay(ways)) return { outcome: 'skipped', reason: 'no_sender' };
+  if (!alwaysGoes(data) && isBraked(await deckSettingsOf(services, context.redis, log).get(), 'open.pushes')) return { outcome: 'skipped', reason: 'paused' };
 
   let total = 0;
   if (data.type === 'like') {

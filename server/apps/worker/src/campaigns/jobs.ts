@@ -5,11 +5,14 @@ import {
   CAMPAIGN_COUNTERS_TTL_SECONDS,
   CAMPAIGN_WORK_TTL_SECONDS,
   afterQuiet,
+  campaignBrakes,
   campaignOpenKey,
   campaignOpenSig,
   countersOf,
   jobId,
+  keepCampaign,
   localDayKey,
+  pauseCampaigns,
   popDueRecipients,
   pushId,
   returnedOf,
@@ -20,7 +23,7 @@ import {
   type CampaignCounters,
 } from '@app/shared/server';
 import { addJob } from '../deck/enqueue.js';
-import { deckSettingsOf } from '../deck/settings.js';
+import { deckSettingsOf, isBraked } from '../deck/settings.js';
 import { takeLease } from '../lease.js';
 import { deliverPush, noWay, pushWaysOf, reachable, type PushDevice } from '../push/deliver.js';
 import { pushLocale } from '../push/texts.js';
@@ -58,6 +61,12 @@ import { cityZones } from './zones.js';
  *   given back, and the job is retried.
  * - `send` and `prepare` that find the campaign cancelled set its cancel
  *   marker (the API's own may have failed), so the tick clears it.
+ * - While a brake on campaigns is closed nothing starts, and a campaign on
+ *   its way stops before its next batch or chunk. Each is marked `paused` in
+ *   `cmp:hold` and stays so when the brake opens again: only its page lets it
+ *   go on (or cancels it). It counts from that moment then (`cmp:resumed`):
+ *   the wait makes nobody late, and whoever's quiet hours have begun since
+ *   gets it after them.
  * - `results` (24, 48 and 72 h after the end, then 73 h for the final
  *   figures): the sample against `la:<day>`; the final run keeps the counts
  *   in the row (one statement). "Came back" stays unmeasured while no
@@ -83,6 +92,8 @@ const SWEEP_LEASE_MS = 50 * 60_000;
 const LATE_LOCAL_MS = 3_600_000;
 /** How long a walk waits while kv-core is above the memory share. */
 const MEMORY_WAIT_MS = 5 * 60_000;
+/** How often a campaign that a brake stopped is looked at. */
+const PAUSED_LOOK_MS = 60_000;
 /** The campaign id a test push carries: the app opens its destination and never reports it. */
 export const TEST_PUSH_CAMPAIGN_ID = '0';
 const CANCELLED = campaignStatus.code('cancelled');
@@ -169,6 +180,23 @@ async function markCancelled(context: JobContext, id: string): Promise<void> {
   await context.redis.multi().set(k.campaignCancelled(id), '1', 'EX', CAMPAIGN_WORK_TTL_SECONDS).zadd(k.campaignDue(), 0, id).exec();
 }
 
+/**
+ * Whether a brake holds the campaign: one that is closed now, or one that was
+ * closed since it began. The second reads the mark the first left, which goes
+ * only when somebody lets the campaign go on.
+ */
+async function heldByBrake(context: JobContext, id: string): Promise<boolean> {
+  const { redis, services, log } = context;
+  if (!isBraked(await deckSettingsOf(services, redis, log).get(), ...campaignBrakes)) return (await redis.hget(services.keys.campaignHold(), id)) === 'paused';
+  await pauseCampaigns(redis, services.keys, [id]);
+  return true;
+}
+
+/** The moment a campaign that a brake had stopped was let go on; 0: it never stood still. */
+async function resumedAtOf(context: JobContext, id: string): Promise<number> {
+  return Number(await context.redis.hget(context.services.keys.campaignResumed(), id)) || 0;
+}
+
 /** A batch taken off the queue whose checks failed before any push: back on the queue at its due times, its caps given back. */
 async function putBack(context: JobContext, id: string, batch: readonly [string, number][], capKeys: readonly string[]): Promise<void> {
   const k = context.services.keys;
@@ -189,6 +217,7 @@ async function wrapUp(context: JobContext, id: string): Promise<void> {
     .srem(k.campaignRunning(), id)
     .zrem(k.campaignDue(), id)
     .hdel(k.campaignHold(), id)
+    .hdel(k.campaignResumed(), id)
     .del(k.campaignQueue(id), k.campaignCursor(id), k.campaignPrepared(id))
     .exec();
   for (const [i, delayMs] of RESULT_DELAYS_MS.entries()) {
@@ -204,7 +233,9 @@ export async function campaignTick(context: JobContext, nowMs: number = Date.now
   out.leased = true;
   const due = await redis.zrangebyscore(k.campaignDue(), '-inf', nowMs, 'LIMIT', 0, 20);
   if (due.length === 0) return out;
-  const settings = (await deckSettingsOf(services, redis, context.log).get()).campaigns;
+  const now = await deckSettingsOf(services, redis, context.log).get();
+  const settings = now.campaigns;
+  const braked = isBraked(now, ...campaignBrakes);
   for (const id of due) {
     const r = await redis
       .multi()
@@ -213,6 +244,7 @@ export async function campaignTick(context: JobContext, nowMs: number = Date.now
       .exists(k.campaignPrepared(id))
       .zcard(k.campaignQueue(id))
       .zrange(k.campaignQueue(id), '0', '0', 'WITHSCORES')
+      .hget(k.campaignHold(), id)
       .exec();
     const cancelled = Number(r?.[0]?.[1]) === 1;
     const started = Number(r?.[1]?.[1]) === 1;
@@ -225,8 +257,16 @@ export async function campaignTick(context: JobContext, nowMs: number = Date.now
         await campaignStats(services.pg, id, statsOf(f.counters, f.opened, false));
         await wrapUp(context, id);
       } else {
-        await redis.multi().zrem(k.campaignDue(), id).hdel(k.campaignHold(), id).exec();
+        await redis.multi().zrem(k.campaignDue(), id).hdel(k.campaignHold(), id).hdel(k.campaignResumed(), id).exec();
       }
+      continue;
+    }
+    const sentAll = started && prepared && queued === 0;
+    if (!sentAll && (braked || r?.[5]?.[1] === 'paused')) {
+      if (braked) await pauseCampaigns(redis, k, [id]);
+      await keepCampaign(redis, k, id);
+      await redis.zadd(k.campaignDue(), nowMs + PAUSED_LOOK_MS, id);
+      out.held += 1;
       continue;
     }
     if (!started) {
@@ -246,6 +286,8 @@ export async function campaignTick(context: JobContext, nowMs: number = Date.now
         await redis.multi().hset(k.campaignHold(), id, hold).zadd(k.campaignDue(), retryAt, id).exec();
         continue;
       }
+      // Before the start, so that a brake closed meanwhile leaves its mark on it.
+      await redis.hdel(k.campaignHold(), id);
       const row = await campaignStart(services.pg, id);
       if (!row) {
         await redis.multi().zrem(k.campaignDue(), id).hdel(k.campaignHold(), id).exec();
@@ -258,7 +300,6 @@ export async function campaignTick(context: JobContext, nowMs: number = Date.now
         .sadd(k.campaignRunning(), id)
         .incr(k.campaignStarts(day))
         .expire(k.campaignStarts(day), 2 * 86_400)
-        .hdel(k.campaignHold(), id)
         .zadd(k.campaignDue(), String(nowMs + 60_000), id)
         .exec();
       await addJob(redis, config.queuePrefix, 'campaigns', 'prepare', jobId('prepare', id, 0), { campaignId: id, n: 0 }, { attempts: 5, backoffMs: 60_000 });
@@ -266,7 +307,7 @@ export async function campaignTick(context: JobContext, nowMs: number = Date.now
       continue;
     }
     const nextDue = next === undefined ? null : Number(next);
-    if (prepared && queued === 0) {
+    if (sentAll) {
       const f = await figures(context, id);
       await campaignFinish(services.pg, id, 4, statsOf(f.counters, f.opened, false));
       await wrapUp(context, id);
@@ -302,8 +343,14 @@ export async function campaignPrepare(context: JobContext, data: { campaignId: s
   const quiet = quietOf((await deckSettingsOf(services, redis, context.log).get()).campaigns);
   const message = row.message as Message;
   const zones = cityZones();
+  const resumedAt = await resumedAtOf(context, id);
   for (let i = 0; i < CHUNKS_PER_RUN; i += 1) {
     if ((await redis.exists(k.campaignCancelled(id))) === 1) return { outcome: 'cancelled', chunks: i };
+    if (await heldByBrake(context, id)) {
+      // The walk stands where it is and looks again, until the campaign is let go on or cancelled.
+      await addJob(redis, config.queuePrefix, 'campaigns', 'prepare', jobId('prepare', id, data.n + 1), { campaignId: id, n: data.n + 1 }, { delayMs: PAUSED_LOOK_MS, attempts: 5, backoffMs: 60_000 });
+      return { outcome: 'paused', chunks: i };
+    }
     if (await memoryTight(context)) {
       context.log.warn({ campaignId: id }, 'campaign: kv-core is above its memory share; the walk waits');
       await addJob(redis, config.queuePrefix, 'campaigns', 'prepare', jobId('prepare', id, data.n + 1), { campaignId: id, n: data.n + 1 }, { delayMs: MEMORY_WAIT_MS, attempts: 5, backoffMs: 60_000 });
@@ -323,7 +370,7 @@ export async function campaignPrepare(context: JobContext, data: { campaignId: s
         counts.noText! += 1;
         continue;
       }
-      const due = dueOf(row, zones.zoneOf(person.c, person.co), nowMs, quiet);
+      const due = dueOf(row, zones.zoneOf(person.c, person.co), nowMs, quiet) ?? (resumedAt || null);
       if (due === null) {
         counts.late! += 1;
         continue;
@@ -373,6 +420,8 @@ export async function campaignSend(context: JobContext, data: { campaignId: stri
   }
   const trackedSample = options.trackedSample ?? CAMPAIGN_LIMITS.trackedSample;
   const settings = (await deckSettingsOf(services, redis, context.log).get()).campaigns;
+  const resumedAt = await resumedAtOf(context, id);
+  const quietHours = quietOf(settings);
   const running = Math.max(1, await redis.scard(k.campaignRunning()));
   let budget = Math.max(1, Math.floor(settings.rate_per_minute / 2 / running));
   const started = clock();
@@ -385,6 +434,7 @@ export async function campaignSend(context: JobContext, data: { campaignId: stri
   const totals: Record<string, number> = { popped: 0 };
   while (budget > 0 && clock() - started < SEND_RUN_MS) {
     if ((await redis.exists(k.campaignCancelled(id))) === 1) break;
+    if (await heldByBrake(context, id)) break;
     const now = clock();
     const batch = await popDueRecipients(redis, k, id, now, Math.min(SEND_BATCH, budget));
     if (batch.length === 0) break;
@@ -394,18 +444,26 @@ export async function campaignSend(context: JobContext, data: { campaignId: stri
     const add = (name: CampaignCounter, n: number) => {
       if (n > 0) c[name] = (c[name] ?? 0) + n;
     };
-    const dueById = new Map(batch);
+    const dueById = new Map(batch.map(([uid, due]) => [uid, Math.max(due, resumedAt)]));
     // Nobody has been pushed until the deliveries below: a failure here puts the batch back (never sent twice, never lost).
     let capKeys: string[] = [];
     let go: Awaited<ReturnType<typeof campaignTargets>>;
     try {
-      const fresh = batch.filter(([, due]) => due + ttlMs > now).map(([uid]) => uid);
+      const fresh = [...dueById].filter(([, due]) => due + ttlMs > now).map(([uid]) => uid);
       add('late', batch.length - fresh.length);
       // The home cities again: someone who moved since the walk is skipped.
-      const targets = (await campaignTargets(services.pg, fresh, store, false, args.cities))
+      const found = (await campaignTargets(services.pg, fresh, store, false, args.cities))
         .map((t) => ({ ...t, d: t.d.filter((d) => reachable(ways, d)) }))
         .filter((t) => t.d.length > 0);
-      add('skipped', fresh.length - targets.length);
+      add('skipped', fresh.length - found.length);
+      // Due while it stood still, and in their quiet hours by now: back on the queue, for the end of those.
+      const wakesAt = new Map<string, number>();
+      for (const t of found) {
+        const at = dueById.get(t.u)! <= resumedAt ? afterQuiet(now, zones.zoneOf(t.c, t.co), quietHours) : now;
+        if (at > now) wakesAt.set(t.u, at);
+      }
+      if (wakesAt.size > 0) await redis.zadd(k.campaignQueue(id), ...[...wakesAt].flatMap(([uid, at]) => [at, uid]));
+      const targets = found.filter((t) => !wakesAt.has(t.u));
       const people = targets.map((t) => ({ userId: t.u, day: localDayKey(now, zones.zoneOf(t.c, t.co)) }));
       const allowed = await takeDailyCaps(redis, k, people, row.dailyCap);
       capKeys = people.filter((_, i) => allowed[i]).map((p) => k.campaignPersonDay(p.userId, p.day));
@@ -538,6 +596,8 @@ export async function campaignSweep(context: JobContext, nowMs: number = Date.no
   if (!(await takeLease(redis, k.jobLease('campaign-sweep'), SWEEP_LEASE_MS, config.workerId))) return out;
   out.leased = true;
   const rows = await campaignsDue(services.pg, nowMs + DAY_MS);
+  const holds = await redis.hgetall(k.campaignHold());
+  const paused = Object.keys(holds).filter((id) => holds[id] === 'paused');
   const sending = new Set<string>();
   for (const row of rows) {
     if (row.status === 2) {
@@ -551,7 +611,8 @@ export async function campaignSweep(context: JobContext, nowMs: number = Date.no
       out.failed += 1;
       continue;
     }
-    sending.add(row.id);
+    // One that a brake stopped is looked at, and is none of the running ones.
+    if (!paused.includes(row.id)) sending.add(row.id);
     await redis.zadd(k.campaignDue(), 'NX', nowMs, row.id);
   }
   const listed = await redis.smembers(k.campaignRunning());
@@ -562,10 +623,13 @@ export async function campaignSweep(context: JobContext, nowMs: number = Date.no
   // Listed as running, cancelled in PostgreSQL (the cancel's Valkey step failed) and waiting for a person due
   // later: the marker now (status read again, so a start racing this sweep is never touched), and the tick's
   // cancelled path clears its queue and queues its results.
-  for (const id of listed) {
-    if (sending.has(id)) continue;
+  const standing = new Set(rows.map((row) => row.id));
+  for (const id of new Set([...listed, ...paused])) {
+    if (standing.has(id)) continue;
     const row = await campaignRead(services.pg, id);
     if (row?.status === CANCELLED && (await redis.exists(k.campaignCancelled(id))) === 0) await markCancelled(context, id);
+    // A brake closed in the moment it ended: nothing is left to let go on.
+    else if (paused.includes(id)) await redis.hdel(k.campaignHold(), id);
   }
   out.running = sending.size;
   return out;

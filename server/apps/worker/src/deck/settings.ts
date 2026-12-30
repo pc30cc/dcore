@@ -3,16 +3,23 @@ import {
   DECK_TRIAL_FLAG,
   DECK_WEIGHT_DEFAULTS,
   FREE_PLAN_KEY,
+  brakeIds,
+  closedBrakes,
   deckFilterOf,
   deckWeightsOf,
   fieldType,
   locales,
   overrideFits,
   parseAppConfig,
+  readControls,
+  rowsAt,
   templateFits,
   TEXT_MAX,
   type AppConfig,
+  type BrakeId,
+  type ClosedBrake,
   type CollectionFieldView,
+  type ControlId,
   type DeckFilter,
   type Locale,
 } from '@app/shared';
@@ -31,6 +38,10 @@ import type { WorkerServices } from '../services.js';
  * when `cfg:v` moved (one GET, looked at no more than every 5 seconds, by
  * the next job that needs it), so a plan edited in the panel reaches the
  * deck within seconds. A failed reload keeps the last good settings.
+ *
+ * A switch that goes back by itself (a brake closed for three hours) is
+ * judged by this process's clock whenever a job asks, not only when
+ * something was saved (`controlEnds.ts`).
  */
 
 export const SETTINGS_CHECK_MS = 5_000;
@@ -110,10 +121,25 @@ export interface DeckSettings {
   crashReports: AppConfig['crash.reports'];
   /** News without Google (`news.settings`): whether phones ask for their pushes, and whether a quiet connection tells them. */
   news: AppConfig['news.settings'];
+  /** The brakes that are closed (`isBraked`). */
+  closed: readonly ClosedBrake[];
+  /** The switches whose time is over while their rows still say otherwise (`ops/ends.ts` tidies them). */
+  over: readonly ControlId[];
+  /** When the next one goes back by itself, epoch ms; null: none does. */
+  nextEndMs: number | null;
 }
 
-export function settingsFrom(rows: Awaited<ReturnType<typeof configSnapshot>>, version: number): DeckSettings {
-  const { config } = parseAppConfig(Object.entries(rows.appConfig).map(([key, value]) => ({ key, value })));
+type Snapshot = Awaited<ReturnType<typeof configSnapshot>>;
+
+/** Whether one of `ids` is closed. */
+export function isBraked(settings: Pick<DeckSettings, 'closed'>, ...ids: readonly BrakeId[]): boolean {
+  return settings.closed.some(({ id }) => ids.includes(id));
+}
+
+/** The settings of a snapshot as they count at `nowMs`. */
+export function settingsFrom(rows: Snapshot, version: number, nowMs: number = Date.now()): DeckSettings {
+  const now = rowsAt(rows.appConfig, nowMs);
+  const { config } = parseAppConfig(Object.entries(now.rows).map(([key, value]) => ({ key, value })));
   const weights: DeckWeights = deckWeightsOf(config['deck.weights']);
   const trial = config['deck.weights_trial'];
   const trialFlag = rows.flags.find((f) => f.key === DECK_TRIAL_FLAG) ?? null;
@@ -149,11 +175,14 @@ export function settingsFrom(rows: Awaited<ReturnType<typeof configSnapshot>>, v
     qualityPrior: config['deck.quality_prior'],
     crashReports: config['crash.reports'],
     news: config['news.settings'],
+    closed: closedBrakes(readControls(now.rows, brakeIds).values, now.ends),
+    over: now.over,
+    nextEndMs: now.nextEndMs,
   };
 }
 
 /** The single and multiple choice fields by key (a collection's field is one of them). */
-function choiceFieldsOf(fields: Awaited<ReturnType<typeof configSnapshot>>['fields']): Map<string, CollectionFieldView & { id: number }> {
+function choiceFieldsOf(fields: Snapshot['fields']): Map<string, CollectionFieldView & { id: number }> {
   const out = new Map<string, CollectionFieldView & { id: number }>();
   for (const f of fields) {
     const kind = fieldType.name(f.type);
@@ -173,7 +202,7 @@ function choiceFieldsOf(fields: Awaited<ReturnType<typeof configSnapshot>>['fiel
 /** The app texts a push shows (a view-once photo's words); a panel override is used when it fits, with no placeholder or specifier. */
 const PUSH_APP_TEXTS = ['chat_preview_view_once'] as const;
 
-export function pushTextsOf(rows: Pick<Awaited<ReturnType<typeof configSnapshot>>, 'strings' | 'brand'>): Map<Locale, Record<string, string>> {
+export function pushTextsOf(rows: Pick<Snapshot, 'strings' | 'brand'>): Map<Locale, Record<string, string>> {
   const merged = mergeStrings(rows.strings, rows.brand?.id);
   return new Map(
     locales.map((locale) => {
@@ -206,7 +235,7 @@ export function planHas(settings: DeckSettings, planIds: readonly number[], feat
 }
 
 export class DeckSettingsSource {
-  private current: DeckSettings | null = null;
+  private loaded: { settings: DeckSettings; rows: Snapshot } | null = null;
   private checkedAt = 0;
   private loading: Promise<DeckSettings> | null = null;
 
@@ -225,12 +254,19 @@ export class DeckSettingsSource {
    * before it.
    */
   async get(options: { fresh?: boolean } = {}): Promise<DeckSettings> {
-    if (!options.fresh && this.current && this.now() - this.checkedAt < SETTINGS_CHECK_MS) return this.current;
+    if (!options.fresh && this.loaded && this.now() - this.checkedAt < SETTINGS_CHECK_MS) return this.counting(this.loaded);
     if (options.fresh) return this.refresh();
     this.loading ??= this.refresh().finally(() => {
       this.loading = null;
     });
     return this.loading;
+  }
+
+  /** What was loaded, as it counts now: judged again once a switch went back by itself, though nothing was saved. */
+  private counting(loaded: { settings: DeckSettings; rows: Snapshot }): DeckSettings {
+    const { nextEndMs, version } = loaded.settings;
+    if (nextEndMs !== null && this.now() >= nextEndMs) loaded.settings = settingsFrom(loaded.rows, version, this.now());
+    return loaded.settings;
   }
 
   private async refresh(): Promise<DeckSettings> {
@@ -239,26 +275,27 @@ export class DeckSettingsSource {
     try {
       version = Number((await redis.get(keys.configVersion())) ?? '0') || 0;
     } catch (error) {
-      if (this.current) {
+      if (this.loaded) {
         log.warn({ err: error }, 'deck settings: config version unreadable; keeping the loaded settings');
-        return this.current;
+        return this.counting(this.loaded);
       }
       throw error;
     }
-    if (this.current?.version === version) {
+    if (this.loaded?.settings.version === version) {
       this.checkedAt = this.now();
-      return this.current;
+      return this.counting(this.loaded);
     }
     try {
-      const loaded = settingsFrom(await configSnapshot(pg), version);
+      const rows = await configSnapshot(pg);
+      const settings = settingsFrom(rows, version, this.now());
       // Two loads at once (a fresh one beside the shared one): the newer version stays.
-      if (!this.current || loaded.version >= this.current.version) this.current = loaded;
+      if (!this.loaded || version >= this.loaded.settings.version) this.loaded = { settings, rows };
       this.checkedAt = this.now();
-      return this.current;
+      return this.counting(this.loaded);
     } catch (error) {
-      if (this.current) {
+      if (this.loaded) {
         log.error({ err: error }, 'deck settings: reload failed; keeping the last good settings');
-        return this.current;
+        return this.counting(this.loaded);
       }
       throw error;
     }

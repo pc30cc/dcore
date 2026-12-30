@@ -26,16 +26,17 @@ import { MESSAGE_PUSH_SETTLE_MS, PushRetryError, callsQueue, loadConfig, pushJob
 import { FakePhotoModerator } from '../src/photos/moderation.js';
 import { firstName, pushPreview } from '../src/push/texts.js';
 import type { WorkerServices } from '../src/services.js';
+import { closedRows, openRows, writeRows } from './brakeRows.js';
 import { ensureGroupRoles, hasDatabase, loginRole, migratedDatabase, type TestDatabase } from './db.js';
-import { TEST_REDIS_URL, baseEnv, connect, hasRedis } from './support.js';
+import { TEST_REDIS_URL, baseEnv, connect, eventually, hasRedis } from './support.js';
 
 /**
  * The push sender against PostgreSQL, Valkey and the real FCM client (FCM's
  * HTTP v1 endpoint and Google's token endpoint faked in process): every
  * kind of push the worker sends, the re-checks before a message push, the
- * retry that never alerts a phone twice, dead tokens, the ring and its stop
- * in order at FCM, and a scan of every request FCM received for anything
- * that names a person.
+ * retry that never alerts a phone twice, dead tokens, the brake on every
+ * push and what goes all the same, the ring and its stop in order at FCM, and
+ * a scan of every request FCM received for anything that names a person.
  */
 
 interface StandInJob extends PushJobRun {
@@ -612,6 +613,57 @@ describe.skipIf(!hasDatabase || !hasRedis)('the push sender (PostgreSQL, Valkey,
       fcm.requests.length = 0;
       await sendPushJob(standIn({ type: 'match', userId: dan, conversationId: ids.nextId() }), context);
       expect(fcm.requests.map((r) => r.token)).toEqual(['tok-dead-live']);
+    });
+  });
+
+  describe('while the brake on every push is closed', () => {
+    it('sends no like, match, nudge or wave, costs no statement, and sends again from its minute on without a save', async () => {
+      const ava = await person();
+      const ben = await person('Ben');
+      await device(ben, 'tok-brake-ben');
+      const conv = await conversation(ava, ben);
+      const planId = ids.nextId();
+      const resting = [
+        { type: 'like', userId: ben },
+        { type: 'match', userId: ben, conversationId: conv.id },
+        { type: 'nudge', userId: ben, conversationId: conv.id, kind: 'turn' },
+        { type: 'nudge', userId: ben, conversationId: conv.id, kind: 'match' },
+        { type: 'social', userId: ben, kind: 'wave' },
+        { type: 'social', userId: ben, kind: 'plan_request', planId },
+        { type: 'social', userId: ben, kind: 'plan_accepted', planId },
+      ];
+      const until = Date.now() + 1_200;
+      await writeRows(db, context, closedRows('open.pushes', until));
+      for (const push of resting) {
+        const { result, tally } = await statementCounter.measure(() => sendPushJob(standIn(push), context));
+        expect(result, JSON.stringify(push)).toEqual({ outcome: 'skipped', reason: 'paused' });
+        expect(tally.statements).toBe(0);
+      }
+      expect(fcm.requests).toHaveLength(0);
+      await eventually(() => Date.now() > until);
+      expect(await sendPushJob(standIn({ type: 'match', userId: ben, conversationId: conv.id }), context)).toMatchObject({ outcome: 'sent', devices: 1 });
+      await writeRows(db, context, openRows('open.pushes'));
+    });
+
+    it('sends what somebody waits for: a message, a request, an answer of the team, and news of the account', async () => {
+      const ava = await person();
+      const dora = await person('Dora');
+      await device(dora, 'tok-brake-dora');
+      const conv = await conversation(ava, dora);
+      await writeRows(db, context, closedRows('open.pushes', null));
+      const waited = [
+        messagePush(dora, conv.id),
+        { type: 'request', userId: dora, requestId: ids.nextId() },
+        { type: 'support', userId: dora, ticketId: ids.nextId() },
+        { type: 'referral_reward', userId: dora },
+        { type: 'report_outcome', userId: dora, reportId: ids.nextId(), outcome: 'reviewed' },
+        { type: 'social', userId: dora, kind: 'plan_cancelled', planId: ids.nextId() },
+      ];
+      for (const push of waited) expect(await settled(standIn(push)), JSON.stringify(push)).toMatchObject({ outcome: 'sent', devices: 1 });
+      // Decided by the person's own state, not by the brake.
+      expect(await settled(standIn({ type: 'verification', userId: dora }))).not.toEqual({ outcome: 'skipped', reason: 'paused' });
+      expect(fcm.requests.length).toBeGreaterThanOrEqual(waited.length);
+      await writeRows(db, context, openRows('open.pushes'));
     });
   });
 
