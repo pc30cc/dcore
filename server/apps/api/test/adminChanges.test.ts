@@ -16,7 +16,7 @@ import {
   type ControlValue,
 } from '@app/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { migratedDatabase, row, rows, statements, type TestDatabase } from './accountSupport.js';
+import { json, migratedDatabase, row, rows, statements, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, startAdminHarness, type AdminHarness, type AdminSession } from './adminSupport.js';
 import { hasInfrastructure } from './support.js';
 
@@ -123,8 +123,8 @@ describe.skipIf(!hasInfrastructure)('admin: the history of changes and the way b
   });
 
   it('refuses a part somebody changed since, and says who and when', async () => {
-    const id = await publish({ 'tabs.first': 'likes', 'home.top': true } as never).catch(async () => publish({ 'tabs.first': 'likes', 'poem.couplet': false }));
-    const other = (await one(id)).parts.map((part) => part.id).find((part) => part !== 'tabs.first')!;
+    const other = 'poem.couplet';
+    const id = await publish({ 'tabs.first': 'likes', [other]: false });
     await publish({ 'tabs.first': 'chats' }, { by: second });
     expect((await one(id)).parts.find((part) => part.id === 'tabs.first')!.back).toBe('changed');
     const lines = async () => (await row<{ n: number }>(db, `SELECT count(*)::int AS n FROM audit_log`)).n;
@@ -236,10 +236,19 @@ describe.skipIf(!hasInfrastructure)('admin: the history of changes and the way b
 
   it('names a value that does not fit any more, and what was no control’s', async () => {
     const id = await publish({ 'chat.nudge_hours': 30 });
+    // Saved by a build that allowed more than this one does.
+    const saved = (afterHours: unknown) =>
+      db.sql.query(`UPDATE audit_log SET detail = jsonb_set(detail, '{before}', $2::jsonb) WHERE detail->>'batch' = $1`, [id, JSON.stringify({ enabled: true, afterHours })]);
+    await saved(900_000);
+    expect((await one(id)).parts[0]).toMatchObject({ before: 900_000, after: 30, back: 'gone' });
+    const refused = await undo(id, ['chat.nudge_hours']);
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(json(refused)['reason']).toBe('value_gone');
+    expect(await value('chat.nudge_hours')).toBe(30);
+    // What was never a value of its kind counted as the app's own then, so that is what it goes back to.
+    await saved('thirty');
+    expect((await one(id)).parts[0]).toMatchObject({ before: ownValue('chat.nudge_hours'), after: 30, back: 'yes' });
     await publish({ 'chat.nudge_hours': null });
-    await db.sql.query(`UPDATE audit_log SET detail = jsonb_set(detail, '{before}', '900000') WHERE detail->>'batch' = $1`, [id]);
-    // What is stored there no longer reads as this control's: it was the app's own, which it is.
-    expect((await one(id)).parts[0]).toMatchObject({ after: 30 });
     expect((await undo('123456789', ['tabs.first'])).statusCode).toBe(404);
     expect((await undo(id, ['tabs.first'])).statusCode).toBe(422);
     expect((await undo(id, ['tabs.first', 'tabs.first'])).statusCode).toBe(400);

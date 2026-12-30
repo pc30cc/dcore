@@ -2,6 +2,7 @@ import { adminChange, adminChangesSince, type ChangeRow, type ChangesRead } from
 import {
   controlIds,
   controlKey,
+  controlOf,
   controlProblem,
   ownValue,
   readControls,
@@ -16,6 +17,7 @@ import {
   type ChangeWay,
   type ControlId,
   type ControlState,
+  type ControlValue,
 } from '@app/shared';
 import { HttpProblem } from '../lib/problem.js';
 import { controlPermission, controlRowKeys, type ControlWrite, type ControlsNow } from './controlWrites.js';
@@ -120,6 +122,26 @@ function wayBack(id: ControlId, before: ControlState, after: ControlState, curre
   return 'yes';
 }
 
+/**
+ * What a row held for a control where that does not fit any more: a bound
+ * that moved, a choice that went. Undefined for what never was a value of
+ * its kind: the app's own counted then.
+ */
+function outgrown(id: ControlId, row: unknown): ControlValue | undefined {
+  const { kind, setting } = controlOf(id);
+  const value: unknown = setting?.at === undefined ? row : (row as Record<string, unknown> | null)?.[setting.at];
+  switch (kind) {
+    case 'number':
+      return typeof value === 'number' ? value : undefined;
+    case 'choice':
+      return typeof value === 'string' ? value : undefined;
+    case 'sentences':
+      return Array.isArray(value) && value.every((item): item is string => typeof item === 'string') ? value : undefined;
+    default:
+      return undefined;
+  }
+}
+
 /** The controls a row moved. */
 function movedIn(row: ChangeRow): { id: ControlId; before: ControlState; after: ControlState }[] {
   const { key } = row;
@@ -135,7 +157,7 @@ function movedIn(row: ChangeRow): { id: ControlId; before: ControlState; after: 
       const moved = row.ends?.[id];
       return {
         id,
-        before: { value: was.values[id], ...(moved?.before !== undefined && { until: moved.before }) },
+        before: { value: (was.refused.includes(id) ? outgrown(id, row.before) : undefined) ?? was.values[id], ...(moved?.before !== undefined && { until: moved.before }) },
         after: { value: is.values[id], ...(moved?.after !== undefined && { until: moved.after }) },
       };
     });
