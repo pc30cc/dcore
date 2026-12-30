@@ -2,10 +2,8 @@ package app.core.feature.onboarding
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,12 +29,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -64,9 +59,6 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Scheme
 import app.core.ui.theme.Space
-import kotlin.math.PI
-import kotlin.math.sin
-import kotlin.random.Random
 
 /**
  * Sign-up's own look (owner, 2026-12-28), over the app's template: rounder
@@ -250,38 +242,3 @@ internal object SignUpLook {
     val radio = 26.dp
     val radioCheck = 15.dp
 }
-
-/** Paper falling once over the finished sign-up. Nothing with reduced motion. */
-@Composable
-internal fun Confetti(modifier: Modifier = Modifier) {
-    if (LocalReducedMotion.current) return
-    val pieces = remember { Random(7).let { r -> List(PIECES) { Piece(r.nextFloat(), r.nextFloat(), r.nextFloat(), r.nextFloat()) } } }
-    val fall = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { fall.animateTo(1f, tween(FALL_MS, easing = LinearEasing)) }
-    Canvas(modifier.fillMaxSize().clearAndSetSemantics {}) {
-        if (fall.value >= 1f) return@Canvas
-        pieces.forEachIndexed { index, p ->
-            // Each starts in its own turn during the first third and is through the page by the end.
-            val at = ((fall.value - p.delay * 0.35f) / (0.45f + p.speed * 0.2f)).coerceIn(0f, 1f)
-            if (at <= 0f || at >= 1f) return@forEachIndexed
-            val w = (7 + p.size * 6).dp.toPx()
-            val x = size.width * p.x + sin((at * 2 + p.delay) * 2 * PI).toFloat() * 18.dp.toPx()
-            val y = -w + (size.height + 2 * w) * at
-            rotate(at * 720f * (if (index % 2 == 0) 1 else -1), Offset(x, y)) {
-                val color = CONFETTI[index % CONFETTI.size]
-                val fade = ((1f - at) * 4f).coerceAtMost(1f)
-                if (index % 3 == 0) {
-                    drawCircle(color, w / 2.6f, Offset(x, y), alpha = fade)
-                } else {
-                    drawRect(color, Offset(x - w / 2, y - w / 4), Size(w, w / 2), alpha = fade)
-                }
-            }
-        }
-    }
-}
-
-private class Piece(val x: Float, val delay: Float, val speed: Float, val size: Float)
-
-private val CONFETTI = listOf(Color(0xFFFF6B5E), Color(0xFFF5B83D), Color(0xFFFFC9B3), Color(0xFF8B6CF0))
-private const val PIECES = 90
-private const val FALL_MS = 4_200

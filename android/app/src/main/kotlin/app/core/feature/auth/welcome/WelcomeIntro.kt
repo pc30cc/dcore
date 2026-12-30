@@ -445,7 +445,7 @@ private fun Answer(icon: ImageVector, text: String, chosen: Boolean) {
         Modifier
             .floating(CircleShape)
             .clip(CircleShape)
-            .drawBehind { drawRect(t.paints.likeFill, alpha = on) }
+            .drawBehind { drawRect(t.paints.moneyFill, alpha = on) }
             .padding(horizontal = 18.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),

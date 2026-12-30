@@ -215,7 +215,7 @@ private const val CHECKBOX_CHECK = 16f / 24f
 fun AppRadio(selected: Boolean, modifier: Modifier = Modifier, size: Dp = 24.dp) {
     val t = AppTheme.template
     if (selected) {
-        Box(modifier.size(size).background(t.paints.primaryFill, CircleShape), contentAlignment = Alignment.Center) {
+        Box(modifier.size(size).background(t.paints.switchOn, CircleShape), contentAlignment = Alignment.Center) {
             Icon(AppIcons.CheckHeavy, contentDescription = null, tint = t.colors.onPrimary, modifier = Modifier.size(size * RADIO_CHECK))
         }
     } else {
@@ -229,7 +229,7 @@ fun AppCheckbox(checked: Boolean, modifier: Modifier = Modifier, size: Dp = 24.d
     val t = AppTheme.template
     val shape = RoundedCornerShape(t.radii.check)
     if (checked) {
-        Box(modifier.size(size).background(t.paints.primaryFill, shape), contentAlignment = Alignment.Center) {
+        Box(modifier.size(size).background(t.paints.switchOn, shape), contentAlignment = Alignment.Center) {
             Icon(AppIcons.CheckHeavy, contentDescription = null, tint = t.colors.onPrimary, modifier = Modifier.size(size * CHECKBOX_CHECK))
         }
     } else {

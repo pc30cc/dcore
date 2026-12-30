@@ -47,7 +47,7 @@ class TemplateTokensTest {
             File(outDir, "${template.id}.json").writeText(JsonObject(tokens).toString())
             File(outDir, "${template.id}-material3.json").writeText(JsonObject(scheme(templateColorScheme(template))).toString())
         }
-        // The contract's 222 tokens: the id, the seven switches and every value.
+        // The contract's 227 tokens: the id, the six switches and every value.
         assertEquals(mapOf("neon" to CONTRACT_SIZE, "white" to CONTRACT_SIZE), counts)
     }
 
@@ -115,8 +115,16 @@ class TemplateTokensTest {
         )) assertNotEquals("white $name follows the brand", pair.second, pair.first)
         // The like button takes the brand's light gradient.
         assertEquals(Color(0xFF0B7A4B), white.paints.likeFill.stop(0))
-        // White's ink controls stay ink.
+        // White's main button stays ink; what is chosen, switched on or paid for takes the brand.
         assertEquals(plain.paints.primaryFill, white.paints.primaryFill)
+        for ((name, pair) in mapOf(
+            "primary-ring" to (white.paints.primaryRing.stop(0) to plain.paints.primaryRing.stop(0)),
+            "switch-on" to (white.paints.switchOn.stop(0) to plain.paints.switchOn.stop(0)),
+            "slider-fill" to (white.paints.sliderFill.stop(0) to plain.paints.sliderFill.stop(0)),
+            "tab-active-color" to (white.colors.tabActiveColor to plain.colors.tabActiveColor),
+            "money-fill" to (white.paints.moneyFill.stop(0) to plain.paints.moneyFill.stop(0)),
+            "tint-violet" to (white.tints.violet.ink to plain.tints.violet.ink),
+        )) assertNotEquals("white $name follows the brand", pair.second, pair.first)
     }
 
     @Test
@@ -134,7 +142,6 @@ class TemplateTokensTest {
         out["themename"] = JsonPrimitive(t.id)
         out["switchtemplate"] = JsonPrimitive(t.switches.template)
         out["switchscheme"] = JsonPrimitive(t.switches.scheme.name.lowercase())
-        out["switchtabbar"] = JsonPrimitive(t.switches.tabBar.name.lowercase())
         out["switchdeck"] = JsonPrimitive(t.switches.deck.name.lowercase())
         out["switchhero"] = JsonPrimitive(t.switches.hero.name.lowercase())
         out["switchglass"] = JsonPrimitive(if (t.switches.glass) "on" else "off")
@@ -177,6 +184,13 @@ class TemplateTokensTest {
                 put("blur", f.blur.value)
                 put("saturate", f.saturate)
                 put("brightness", f.brightness)
+            }
+        }
+        fields(t.tints) { name, raw ->
+            val tint = raw as Tint
+            out["tint" + key(name)] = buildJsonObject {
+                put("fill", color(tint.fill))
+                put("ink", color(tint.ink))
             }
         }
         return out
@@ -266,6 +280,6 @@ class TemplateTokensTest {
     }
 
     private companion object {
-        const val CONTRACT_SIZE = 222
+        const val CONTRACT_SIZE = 227
     }
 }

@@ -39,6 +39,8 @@ import app.core.i18n.screenLanguage
 import app.core.media.PhotoImage
 import app.core.model.Photo
 import app.core.ui.components.PhotoScrimBottom
+import app.core.ui.components.Celebration
+import app.core.ui.components.CelebrationKind
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.StoryProgress
 import app.core.ui.components.TextAction
@@ -133,7 +135,7 @@ internal fun DoneStep(state: OnboardingUiState, model: OnboardingViewModel, onLe
                 }
             }
         }
-        Confetti()
+        Celebration(CelebrationKind.Fall, Modifier.fillMaxSize(), hearts = false)
     }
 }
 

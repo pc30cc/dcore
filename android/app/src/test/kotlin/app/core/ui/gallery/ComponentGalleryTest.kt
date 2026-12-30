@@ -40,7 +40,7 @@ import java.util.Locale
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w1240dp-h2800dp-xhdpi")
+@Config(qualifiers = "w1240dp-h3500dp-xhdpi")
 class ComponentGalleryTest {
 
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()

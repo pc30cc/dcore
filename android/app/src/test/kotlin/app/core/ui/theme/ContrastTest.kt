@@ -82,8 +82,9 @@ class ContrastTest {
         for (stop in p.tagFill.colors) pair("$theme on-tag/tag-fill", c.onTag, stop)
         pair("$theme accent/primary-tint over surface-1", c.primary, c.primaryTint.compositeOver(c.surface1))
         pair("$theme accent/primary-tint over the page", c.primary, c.primaryTint.compositeOver(c.bg))
-        // The like fill carries icons and button labels: its ink on each stop.
-        for (stop in p.likeFill.colors) pair("$theme on-like/like-fill", c.onLike, stop)
+        // The like fill carries the heart alone (an icon); what is paid for carries words: their ink on each stop.
+        for (stop in p.likeFill.colors) pair("$theme on-like/like-fill", c.onLike, stop, Contrast.AA_LARGE)
+        for (stop in p.moneyFill.colors) pair("$theme on-primary/money-fill", c.onPrimary, stop)
         // Display text in the accent (24 sp and up: 3:1).
         for (stop in p.accentText.colors) pair("$theme accent text/background", stop, s.background, Contrast.AA_LARGE)
         // Marks and outlines (non-text, 3:1); the verified badge's check is an icon (3:1 at every stop of its fill).
@@ -162,7 +163,7 @@ class ContrastTest {
         assertEquals(Color(0xFF7B2BFF), dark.primaryContainer)
         assertEquals(Color(0xFF0A090E), dark.background)
         // Light: ink leads every control, the accent is tertiary.
-        assertEquals(Color(0xFF111114), light.primary)
+        assertEquals(Color(0xFF1B1626), light.primary)
         assertEquals(Color(0xFF5B2FD9), light.tertiary)
         assertEquals(Color(0xFFFFFFFF), light.background)
         assertEquals(Color(0xFF5B2FD9), Templates.White.colors.like)

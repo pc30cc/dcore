@@ -1,14 +1,14 @@
 package app.core.ui.components
 
-import app.core.i18n.brandString
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -19,13 +19,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,9 +38,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -49,37 +59,47 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.core.R
+import app.core.i18n.brandString
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.LocalBlur
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
+import app.core.ui.theme.ShadowLayer
 import app.core.ui.theme.insetShadow
 import app.core.ui.theme.outerShadow
-import androidx.compose.runtime.getValue
+import app.core.ui.theme.representative
 
-/** A press scale (0.97 in 90 ms, spring back), or nothing with reduced motion. */
+/** A press scale (0.97 in 90 ms, spring back), or nothing with reduced motion. Read it in the layer (`graphicsLayer`), so a press composes nothing. */
 @Composable
-internal fun pressScale(pressed: Boolean, to: Float = 0.97f): Float {
+internal fun pressScale(pressed: Boolean, to: Float = 0.97f): State<Float> {
     val reduced = LocalReducedMotion.current
-    val target = if (pressed && !reduced) to else 1f
-    val scale by animateFloatAsState(
-        targetValue = target,
+    return animateFloatAsState(
+        targetValue = if (pressed && !reduced) to else 1f,
         animationSpec = if (pressed) tween(Motion.INSTANT_MS, easing = Motion.Standard) else Motion.buttonRelease(),
         label = "press",
     )
-    return scale
 }
 
 /** The button corner of the template (`--r-button`: a pill, or a rounded rectangle). */
 @Composable
 internal fun buttonShape(): Shape = RoundedCornerShape(AppTheme.template.radii.button)
 
+/** What a main button is for: moving on, or something that is paid for. */
+enum class ButtonTone {
+    /** `--primary-fill`: the gradient in neon, ink in white. */
+    Main,
+
+    /** `--money-fill`, with a glow of its own under it and a light that crosses it now and then. */
+    Money,
+}
+
 /**
- * The one primary button: `--primary-fill` (the gradient in neon, ink in
- * white) with `--on-primary`, `--btn-highlight` and no glow, a label and
- * no icon. One per screen. Loading keeps its width and shows a spinner;
- * disabled is `--surface-3` with `--text-3`. [small] is the 48 dp form that
- * hugs its label («ویرایش پروفایل»); [medium] the 48 dp form with the full
- * label (`.btn.md`: a request's «قبول»).
+ * The one primary button, in its [tone], with `--on-primary` and
+ * `--btn-highlight`. One per screen. Loading keeps its width and shows a
+ * spinner; disabled is `--surface-3` with `--text-3`. [small] is the 48 dp
+ * form that hugs its label («ویرایش پروفایل»); [medium] the 48 dp form with
+ * the full label (`.btn.md`: a request's «قبول»). [icon] stands before the
+ * label of a [ButtonTone.Money] button (the crown, the lock) and of nothing else.
  */
 @Composable
 fun PrimaryButton(
@@ -91,13 +111,16 @@ fun PrimaryButton(
     small: Boolean = false,
     fullWidth: Boolean = !small,
     medium: Boolean = false,
+    tone: ButtonTone = ButtonTone.Main,
+    icon: ImageVector? = null,
 ) {
     val t = AppTheme.template
     val shape = buttonShape()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val active = enabled && !loading
-    val scale = pressScale(pressed && active)
+    val scale by pressScale(pressed && active)
+    val paid = tone == ButtonTone.Money
     val loadingLabel = brandString(R.string.ui_loading)
     val content = if (enabled) t.colors.onPrimary else t.colors.text3
     Box(
@@ -108,10 +131,14 @@ fun PrimaryButton(
                 scaleX = scale
                 scaleY = scale
             }
+            .then(if (paid && enabled) Modifier.outerShadow(shape, moneyGlow(t.paints.moneyFill.representative)) else Modifier)
             .clip(shape)
             .then(
                 if (enabled) {
-                    Modifier.background(t.paints.primaryFill, shape).insetShadow(shape, t.shadows.btnHighlight)
+                    Modifier
+                        .background(if (paid) t.paints.moneyFill else t.paints.primaryFill, shape)
+                        .then(if (paid && !loading) Modifier.passingLight() else Modifier)
+                        .insetShadow(shape, t.shadows.btnHighlight)
                 } else {
                     Modifier.background(t.colors.surface3, shape)
                 },
@@ -122,12 +149,63 @@ fun PrimaryButton(
             .padding(horizontal = if (small) 18.dp else 24.dp),
         contentAlignment = Alignment.Center,
     ) {
-        ButtonLabel(text, if (small) t.type.labelSm else t.type.label, content, Modifier.alpha(if (loading) 0f else 1f))
+        Row(
+            Modifier.alpha(if (loading) 0f else 1f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
+            ButtonLabel(text, if (small) t.type.labelSm else t.type.label, content, Modifier.weight(1f, fill = false))
+        }
         if (loading) {
             CircularProgressIndicator(color = t.colors.onPrimary, trackColor = t.colors.onPrimary.copy(alpha = 0.3f), strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
         }
     }
 }
+
+/** The coloured light a paid button throws on the page. */
+private fun moneyGlow(color: Color) = listOf(ShadowLayer(0.dp, 10.dp, 24.dp, (-6).dp, color.copy(alpha = 0.42f)))
+
+/**
+ * A soft band of light that crosses this element every few seconds, over its
+ * ground and under its content. Nothing with reduced motion or on a phone
+ * too weak to blur.
+ */
+@Composable
+internal fun Modifier.passingLight(every: Int = LIGHT_EVERY_MS, first: Int = LIGHT_FIRST_MS, strength: Float = 0.3f): Modifier {
+    if (LocalReducedMotion.current || !LocalBlur.current) return this
+    val at = rememberInfiniteTransition(label = "light").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            keyframes {
+                durationMillis = every
+                0f at first
+                1f at first + LIGHT_CROSSING_MS using Motion.Standard
+                1f at every
+            },
+        ),
+        label = "crossing",
+    )
+    return drawWithCache {
+        val band = size.height * 1.1f + 40.dp.toPx()
+        val brush = Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0f),
+            0.5f to Color.White.copy(alpha = strength),
+            1f to Color.White.copy(alpha = 0f),
+            start = Offset.Zero,
+            end = Offset(band, band * 0.36f),
+        )
+        onDrawBehind {
+            val x = -band + (size.width + 2 * band) * at.value
+            if (x > -band && x < size.width + band) translate(x, 0f) { drawRect(brush, size = Size(band, size.height)) }
+        }
+    }
+}
+
+private const val LIGHT_EVERY_MS = 4_600
+private const val LIGHT_FIRST_MS = 900
+private const val LIGHT_CROSSING_MS = 1_000
 
 /**
  * The secondary button: no fill, a 1.5 dp `--line-strong` edge, the text
@@ -153,7 +231,7 @@ fun SecondaryButton(
     val shape = buttonShape()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale = pressScale(pressed && enabled)
+    val scale by pressScale(pressed && enabled)
     val color = if (destructive) t.colors.error else t.colors.text
     Box(
         modifier = modifier
@@ -271,7 +349,7 @@ fun AppIconButton(
     }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale = pressScale(pressed && enabled, 0.94f)
+    val scale by pressScale(pressed && enabled, 0.94f)
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
@@ -343,7 +421,7 @@ fun CallButton(
     val c = t.colors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale = pressScale(pressed && enabled, 0.94f)
+    val scale by pressScale(pressed && enabled, 0.94f)
     val inner = Modifier.size(size)
     val iconSize = if (size >= 68.dp) 28.dp else 24.dp
     Box(
@@ -383,7 +461,3 @@ fun CallButton(
 }
 
 private const val DISABLED_ALPHA = 0.4f
-
-/** The deck like button's shadow (`--glow-like`): the only glow a template draws. */
-@Composable
-internal fun Modifier.likeGlow(shape: Shape): Modifier = outerShadow(shape, AppTheme.template.shadows.glowLike)

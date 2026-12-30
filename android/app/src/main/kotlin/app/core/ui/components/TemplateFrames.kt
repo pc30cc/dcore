@@ -35,11 +35,11 @@ fun Modifier.choiceFrame(
     }
 }
 
-/** A card or list group: `--surface-1` with `--card-shadow` (a hairline inside the edge). */
+/** A card or list group: `--surface-1` with `--card-shadow` (a hairline inside the edge, and in the light template a soft lift under it). */
 @Composable
 fun Modifier.templateCard(shape: Shape): Modifier {
     val t = AppTheme.template
-    return background(t.colors.surface1, shape).insetShadow(shape, t.shadows.cardShadow)
+    return outerShadow(shape, t.shadows.cardShadow).background(t.colors.surface1, shape).insetShadow(shape, t.shadows.cardShadow)
 }
 
 /** A raised layer (dialog, snackbar): `--raised-shadow` under it. */

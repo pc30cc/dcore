@@ -47,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -120,7 +119,6 @@ import app.core.ui.components.ChipRow
 import app.core.ui.components.ChoiceChip
 import app.core.ui.components.ChoiceKind
 import app.core.ui.components.EmptyState
-import app.core.ui.components.LocalTabBarSpace
 import app.core.ui.components.Pill
 import app.core.ui.components.PillKind
 import app.core.ui.components.PrimaryButton
@@ -132,7 +130,6 @@ import app.core.ui.components.snackbarBottomPadding
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
-import app.core.ui.theme.TabBarStyle
 import app.core.ui.theme.photoFilter
 import java.io.File
 
@@ -454,7 +451,6 @@ fun LikesScreen(
                                     sheets.report(card, reason = reason.wire)
                                 },
                             )
-                            ListFade(Modifier.align(Alignment.BottomCenter))
                         }
                     }
                 }
@@ -765,24 +761,6 @@ private fun LikesGrid(
             }
         }
     }
-}
-
-/**
- * Under a floating tab bar the grid fades into the page behind it (neon's
- * `.listfade`: the bar's room plus 40 dp, the page colour from 46 %). A
- * docked bar is opaque and takes its own room: nothing.
- */
-@Composable
-private fun ListFade(modifier: Modifier) {
-    val t = AppTheme.template
-    if (t.switches.tabBar != TabBarStyle.Floating) return
-    val bar = LocalTabBarSpace.current ?: return
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(bar + LikesLayout.fadeAbove)
-            .background(Brush.verticalGradient(0f to Color.Transparent, LikesLayout.fadeStop to t.colors.bg, 1f to t.colors.bg)),
-    )
 }
 
 /**
@@ -1097,6 +1075,4 @@ private object LikesLayout {
 
     /** The button 24 dp under the grid. */
     val buttonTop = 24.dp
-    val fadeAbove = 40.dp
-    const val fadeStop = 0.46f
 }

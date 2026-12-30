@@ -567,7 +567,7 @@ private fun Store(entitlements: Entitlements?, planNames: Map<String, String>, b
             Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(t.paints.likeFill)
+                .background(t.paints.moneyFill)
                 .clickable(role = Role.Button, onClick = actions.onPlan)
                 .heightIn(min = HomeLayout.planCard)
                 .padding(Space.lgx)

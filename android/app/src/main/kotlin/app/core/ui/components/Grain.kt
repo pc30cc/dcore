@@ -14,14 +14,13 @@ import app.core.ui.theme.AppTheme
 import kotlin.random.Random
 
 /**
- * Film grain over what is drawn (`--grain-opacity`: neon's welcome and done
- * screens; nothing where the template's opacity is 0): white specks of
+ * Film grain over what is drawn ([opacity], by default `--grain-opacity`:
+ * neon's welcome and done screens; nothing where it is 0): white specks of
  * random strength, one per dp, tiled every [GRAIN_TILE] dp and laid over
  * the content with the overlay blend.
  */
 @Composable
-fun Modifier.filmGrain(): Modifier {
-    val opacity = AppTheme.template.grainOpacity
+fun Modifier.filmGrain(opacity: Float = AppTheme.template.grainOpacity): Modifier {
     if (opacity <= 0f) return this
     val density = LocalDensity.current.density
     return drawWithCache {

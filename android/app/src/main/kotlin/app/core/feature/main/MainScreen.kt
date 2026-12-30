@@ -3,9 +3,10 @@ package app.core.feature.main
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawn
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -20,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -46,6 +48,7 @@ import app.core.sync.firstTalks
 import app.core.ui.components.AppTabBar
 import app.core.ui.components.LocalBottomBarRoom
 import app.core.ui.components.LocalOverTabs
+import app.core.ui.components.LocalTabAgain
 import app.core.ui.components.LocalTabBarSpace
 import app.core.ui.components.OverTabs
 import app.core.ui.components.PagePhotoBox
@@ -57,11 +60,12 @@ import app.core.ui.components.tabTopInsets
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.BarIcons
-import app.core.ui.theme.DeckStyle
+import app.core.ui.theme.LocalReducedMotion
+import app.core.ui.theme.Motion
 import app.core.ui.theme.SystemBarsOverride
-import app.core.ui.theme.TabBarStyle
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -82,11 +86,10 @@ enum class MainTab(@StringRes val label: Int, val icon: ImageVector, val selecte
  * ([AppTabBar]). Back from any tab but Home goes to Home first (from
  * Explore to the deck before that), then leaves the app, as people expect of a bottom bar.
  *
- * A floating bar (neon) lies over the tab: the deck's photo runs under it
- * (the bar then blurs the photo), lists keep [app.core.ui.components.listBottomPadding]
- * free and the deck reads [LocalTabBarSpace]. A docked bar (white) lies
- * over the tab too: clear over the deck's photo, frosted glass over the
- * other tabs. Every tab but the deck starts under the
+ * The bar floats over the tab, and every tab runs under it to the bottom of
+ * the window: over the deck its glass bends the photo, over the others the
+ * page itself. Lists keep [app.core.ui.components.listBottomPadding] free and
+ * the deck reads [LocalTabBarSpace]. Every tab but the deck starts under the
  * status bar; the deck places its own header.
  *
  * Home is one's own profile, its news and the store (feature/home); Discover
@@ -125,6 +128,8 @@ fun MainRoute(
     var fromHome by rememberSaveable { mutableStateOf(false) }
     // The Likes tab starts over (its own list, not the views) when it is asked for again.
     var likesAsked by rememberSaveable { mutableIntStateOf(0) }
+    // The tab in front was chosen again: its page goes back to its top.
+    val again = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     // Home and Settings keep where they were scrolled to while another tab is in front.
     val kept = rememberSaveableStateHolder()
     BackHandler(enabled = tab != MainTab.HOME) {
@@ -154,18 +159,14 @@ fun MainRoute(
 
     val t = AppTheme.template
     val graph = LocalAppGraph.current
-    val floating = t.switches.tabBar == TabBarStyle.Floating
     val density = LocalDensity.current
     var barHeight by remember { mutableStateOf(0.dp) }
     var deckPhoto by remember { mutableStateOf(false) }
     val backdrop = rememberGlassBackdrop()
-    // The tab in front runs to the bottom of the window, under the bar. The deck of a full-bleed template always
-    // does, whatever it shows at the moment: its card must have its size from the first frame it is drawn in.
-    val under = floating || !deck || t.switches.deck == DeckStyle.Bleed
-    // What the docked bar's glass blurs on the other tabs: the page itself.
+    // What the bar's glass bends on the other tabs: the page itself. The tab in front always runs to the bottom of
+    // the window, under the bar: the deck's card must have its size from the first frame it is drawn in.
     val pages = rememberGlassBackdrop()
-    val page = !floating && !deck
-    if (!floating && !t.dark) SystemBarsOverride(BarIcons(lightStatus = false, lightNavigation = false, ownNavigationGround = true))
+    if (!t.dark) SystemBarsOverride(BarIcons(lightStatus = false, lightNavigation = false, ownNavigationGround = true))
 
     // A plain dot on Chats while anything is unread (the count is said, not drawn).
     val unread by remember(graph) {
@@ -206,10 +207,11 @@ fun MainRoute(
     PagePhotoBox(Modifier.fillMaxSize()) {
         CompositionLocalProvider(
             LocalOverTabs provides over,
-            LocalTabBarSpace provides if (under) barHeight else 0.dp,
+            LocalTabBarSpace provides barHeight,
+            LocalTabAgain provides again,
             LocalMatchMessages provides messages,
         ) {
-            Box(covered.then(if (under) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(bottom = barHeight)).then(if (page) Modifier.glassSource(pages) else Modifier)) {
+            Box(covered.fillMaxSize().then(if (deck) Modifier else Modifier.glassSource(pages)).comingIn(tab)) {
                 // A start that lands on another tab (a notification's) counts as drawn there; the deck reports itself.
                 if (!deck) ReportDrawn()
                 when (tab) {
@@ -275,6 +277,7 @@ fun MainRoute(
             selected = tab.ordinal,
             onSelect = {
                 val next = MainTab.entries[it]
+                if (next == tab) again.tryEmit(Unit)
                 // Discover again, from Explore: back to the deck.
                 if (next == tab && next == MainTab.DISCOVER) exploring = false
                 viewsFirst = false
@@ -286,11 +289,26 @@ fun MainRoute(
                 .align(Alignment.BottomCenter)
                 .onSizeChanged { barHeight = with(density) { it.height.toDp() } },
             overPhoto = deck && deckPhoto,
-            backdrop = if (page) pages else backdrop,
+            backdrop = if (deck) backdrop else pages,
         )
         over.content?.invoke()
     }
 }
+
+/** A tab's page comes in softly when it is chosen, at its full size from the start, so nothing on it jumps. The first one is simply there. */
+@Composable
+private fun Modifier.comingIn(tab: MainTab): Modifier {
+    if (LocalReducedMotion.current) return this
+    val started = remember { booleanArrayOf(false) }
+    val shown = remember(tab) { Animatable(if (started[0]) COMING_FROM else 1f) }
+    LaunchedEffect(shown) {
+        started[0] = true
+        shown.animateTo(1f, tween(Motion.SHORT_MS, easing = Motion.Standard))
+    }
+    return graphicsLayer { alpha = shown.value }
+}
+
+private const val COMING_FROM = 0.3f
 
 /**
  * The Likes tab's count (`--badge-fill`): «۱۲», «۹۹+» past [LIKES_BADGE_MAX]

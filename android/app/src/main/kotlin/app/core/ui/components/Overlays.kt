@@ -1,6 +1,8 @@
 package app.core.ui.components
 
-import app.core.i18n.brandString
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,10 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
@@ -30,27 +32,37 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import app.core.R
-import app.core.ui.theme.Space
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.core.R
+import app.core.i18n.brandString
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.LocalReducedMotion
+import app.core.ui.theme.Motion
+import app.core.ui.theme.Space
 import app.core.ui.theme.insetShadow
 import app.core.ui.theme.outerShadow
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** The sheet's 36 × 4 grabber (`--line-strong`). */
@@ -142,13 +154,22 @@ fun Modifier.sheetSurface(): Modifier {
 }
 
 /**
+ * Closes the sheet or dialog this is in with its own motion, then does what
+ * it is given. Take a choice through it (`close { onPick(it) }`), never by
+ * dropping the sheet from the page: that makes it vanish in one frame. What
+ * it is given runs after the sheet's own `onDismissRequest`. Outside a sheet
+ * it acts at once.
+ */
+val LocalSheetClose = staticCompositionLocalOf<(after: () -> Unit) -> Unit> { { it() } }
+
+/**
  * A modal bottom sheet in the template's look: `--r-sheet` top corners,
  * `--surface-sheet`, `--sheet-shadow` (outside the sheet and its inset
  * layer inside), the grabber, the `--scrim` behind; drag down to close.
  * The grabber is drawn with the content, under the inset layer, and closes
  * the sheet from TalkBack (its dismiss action). While [dismissible] is
  * false (a save on its way) nothing closes it: not a drag, Back, the scrim
- * or the grabber.
+ * or the grabber. What is in it closes it through [LocalSheetClose].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -163,6 +184,15 @@ fun AppBottomSheet(
     val shape = RoundedCornerShape(topStart = t.radii.sheet, topEnd = t.radii.sheet)
     val scope = rememberCoroutineScope()
     val close = brandString(R.string.action_close)
+    val dismissed by rememberUpdatedState(onDismissRequest)
+    val leave: (() -> Unit) -> Unit = remember(sheetState, scope) {
+        { after ->
+            scope.launch { sheetState.hide() }.invokeOnCompletion {
+                dismissed()
+                after()
+            }
+        }
+    }
     // The sheet's own position (it rides an inner layout of the sheet): the shadow follows it.
     val at = { IntOffset(0, runCatching { sheetState.requireOffset() }.getOrDefault(0f).roundToInt()) }
     ModalBottomSheet(
@@ -195,7 +225,7 @@ fun AppBottomSheet(
                         }
                     },
             )
-            content()
+            CompositionLocalProvider(LocalSheetClose provides leave) { content() }
         }
     }
 }
@@ -251,7 +281,8 @@ fun DialogCard(
 /**
  * [DialogCard] in a window of its own, 32 dp from the sides of a phone and
  * at most 360 dp wide (the platform's own dialog width would leave it
- * nearly touching the edges).
+ * nearly touching the edges). It grows into place, and a choice takes it
+ * away before it acts.
  */
 @Composable
 fun AppDialog(
@@ -263,12 +294,44 @@ fun AppDialog(
     onDismiss: () -> Unit,
     destructive: Boolean = true,
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = DIALOG_MARGIN), contentAlignment = Alignment.Center) {
-            DialogCard(title, body, confirm, onConfirm, dismiss, onDismiss, destructive = destructive)
+    val reduced = LocalReducedMotion.current
+    val shown = remember { Animatable(0f) }
+    var leaving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { shown.animateTo(1f, if (reduced) tween(Motion.REDUCED_MS) else spring(dampingRatio = 0.82f, stiffness = 520f)) }
+    // One choice: a second tap while it goes does nothing.
+    fun leave(after: () -> Unit) {
+        if (leaving) return
+        leaving = true
+        scope.launch {
+            shown.animateTo(0f, tween(DIALOG_OUT_MS, easing = Motion.Standard))
+            after()
+            // A caller that keeps the dialog up (an action that failed) shows it again.
+            leaving = false
+            shown.snapTo(1f)
+        }
+    }
+    Dialog(onDismissRequest = { leave(onDismiss) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = DIALOG_MARGIN)
+                .graphicsLayer {
+                    alpha = shown.value.coerceIn(0f, 1f)
+                    if (!reduced) {
+                        val s = 0.92f + 0.08f * shown.value
+                        scaleX = s
+                        scaleY = s
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            DialogCard(title, body, confirm, { leave(onConfirm) }, dismiss, { leave(onDismiss) }, destructive = destructive)
         }
     }
 }
+
+private const val DIALOG_OUT_MS = 110
 
 private val DIALOG_MAX_WIDTH = 360.dp
 private val DIALOG_MARGIN = 32.dp

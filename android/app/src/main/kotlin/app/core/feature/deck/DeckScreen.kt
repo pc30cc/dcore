@@ -110,7 +110,6 @@ import app.core.ui.theme.BarIcons
 import app.core.ui.theme.DeckActionTokens
 import app.core.ui.theme.DeckStyle
 import app.core.ui.theme.SystemBarsOverride
-import app.core.ui.theme.TabBarStyle
 import app.core.ui.theme.Space
 import java.time.Instant
 import java.io.File
@@ -325,8 +324,8 @@ fun DeckScreen(
     val drawn = rememberUpdatedState(deckHasContent(state))
     ReportDrawnWhen { drawn.value }
 
-    // A docked bar turns clear only over a photo; its white tabs would be lost on the placeholder.
-    val behind = bleed && deckUp && (t.switches.tabBar == TabBarStyle.Floating || cards.isNotEmpty())
+    // The bar turns clear only over a photo: its white tabs would be lost on a light placeholder.
+    val behind = bleed && deckUp && (t.dark || cards.isNotEmpty())
     val report by rememberUpdatedState(onPhotoBehindBar)
     LaunchedEffect(behind) { report(behind) }
 
