@@ -81,8 +81,18 @@ const ITEM = /<item\s+quantity="([a-z]+)"\s*>([\s\S]*?)<\/item>/g;
 /** The name of a counted sentence's own words for one (`paywall_likes__one`); the sentence itself (`paywall_likes`) is for every other number. */
 export const ONE = '__one';
 
+/** The file without its comments; one that is never closed is a broken file. */
+function withoutComments(xml) {
+  const [first, ...rest] = xml.split('<!--');
+  return first + rest.map((part) => {
+    const end = part.indexOf('-->');
+    if (end < 0) throw new Error('a comment is never closed');
+    return part.slice(end + 3);
+  }).join('');
+}
+
 function readStrings(file) {
-  const xml = readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  const xml = withoutComments(readFileSync(file, 'utf8'));
   const out = new Map();
   for (const match of xml.matchAll(STRING)) {
     const [, name, attributes, raw] = match;
@@ -100,7 +110,7 @@ function readStrings(file) {
  * sentence the panel does not know, so it is refused here.
  */
 function readPlurals(file) {
-  const xml = readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  const xml = withoutComments(readFileSync(file, 'utf8'));
   const out = new Map();
   for (const match of xml.matchAll(PLURALS)) {
     const [, name, attributes, raw] = match;

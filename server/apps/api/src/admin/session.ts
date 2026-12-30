@@ -88,7 +88,7 @@ const LOGIN_REFUSED = 'E-mail or password not valid (an account is also locked f
 const MFA_REFUSED = 'The sign-in expired; start again with the e-mail and password.';
 
 const REFRESH = /^ar1\.([1-9][0-9]{0,18})\.([A-Za-z0-9_-]{43})$/;
-const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const EMAIL = /^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$/;
 
 export function sha256(value: string): Buffer {
   return createHash('sha256').update(value).digest();

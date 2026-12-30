@@ -1,6 +1,6 @@
 import { importPKCS8, SignJWT, type CryptoKey } from 'jose';
 import type { PushPayload } from '../../push.js';
-import { bodySnippet, defaultFetch, fetchWithTimeout, isRetryableStatus, type Fetch } from './http.js';
+import { bodySnippet, defaultFetch, fetchWithTimeout, isRetryableStatus, withoutEndSlashes, type Fetch } from './http.js';
 
 /**
  * Firebase Cloud Messaging, HTTP v1, for Android devices of both store
@@ -138,7 +138,7 @@ export class FcmSender implements PushSender {
     this.account = options.account;
     this.fetch = options.fetch ?? defaultFetch;
     this.tokenUrl = options.tokenUrl ?? TOKEN_URL;
-    this.apiBase = (options.apiBase ?? 'https://fcm.googleapis.com').replace(/\/+$/, '');
+    this.apiBase = withoutEndSlashes(options.apiBase ?? 'https://fcm.googleapis.com');
     this.timeoutMs = options.timeoutMs ?? 5_000;
     this.now = options.now ?? Date.now;
   }

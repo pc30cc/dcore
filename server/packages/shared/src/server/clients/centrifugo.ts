@@ -1,5 +1,5 @@
 import { ephemeralEventTypes, type RealtimeEnvelope } from '../../realtime.js';
-import { bodySnippet, defaultFetch, fetchWithTimeout, isRetryableStatus, ProviderError, type Fetch } from './http.js';
+import { bodySnippet, defaultFetch, fetchWithTimeout, isRetryableStatus, ProviderError, withoutEndSlashes, type Fetch } from './http.js';
 
 /**
  * Publishing to Centrifugo v6 through its per-method HTTP API (`/api/publish`,
@@ -40,7 +40,7 @@ export class CentrifugoPublisher implements RealtimePublisher {
   private readonly timeoutMs: number;
 
   constructor(options: CentrifugoOptions) {
-    this.base = options.apiUrl.replace(/\/+$/, '');
+    this.base = withoutEndSlashes(options.apiUrl);
     this.apiKey = options.apiKey;
     this.fetch = options.fetch ?? defaultFetch;
     this.timeoutMs = options.timeoutMs ?? 3_000;
@@ -146,7 +146,7 @@ export class FakeRealtimePublisher implements RealtimePublisher {
  * `ProviderError` when Centrifugo cannot be asked.
  */
 export async function centrifugoOnlineUsers(options: CentrifugoOptions): Promise<number> {
-  const base = options.apiUrl.replace(/\/+$/, '');
+  const base = withoutEndSlashes(options.apiUrl);
   let response: Response;
   try {
     response = await fetchWithTimeout(

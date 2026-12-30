@@ -30,10 +30,15 @@ export function successorProductIds(ids: Iterable<string>, from: string, to: str
   const used = new Set(taken);
   const out = new Map<string, string>();
   const number = /\d+$/.exec(to)?.[0] ?? '2';
-  const part = new RegExp(`(^|[._])${spelled(from)}(?=$|[._])`);
+  /** The id with its first part that spells the old plan spelling the new one; null where none does. */
+  const respelled = (id: string) => {
+    const parts = id.split(/([._])/);
+    const at = parts.indexOf(spelled(from));
+    return at < 0 ? null : parts.with(at, spelled(to)).join('');
+  };
   for (const id of ids) {
     if (out.has(id)) continue;
-    const base = (part.test(id) ? id.replace(part, `$1${spelled(to)}`) : `${id}.${number}`).slice(0, 94);
+    const base = (respelled(id) ?? `${id}.${number}`).slice(0, 94);
     let next = base;
     for (let n = 2; used.has(next); n += 1) next = `${base}.${n}`;
     used.add(next);
