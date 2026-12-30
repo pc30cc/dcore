@@ -62,7 +62,7 @@ export function HoldsPage() {
               onChange={(next) => setParams(next === 'active' ? {} : { state: next }, { replace: true })}
               className="max-sm:w-full"
             />
-            <Button gradient onClick={() => setAdding(true)} className="max-sm:h-11 max-sm:w-full">
+            <Button gradient onClick={() => setAdding(true)} className="max-sm:mt-2 max-sm:h-11 max-sm:w-full">
               <Plus aria-hidden="true" />
               {t('holds.new')}
             </Button>

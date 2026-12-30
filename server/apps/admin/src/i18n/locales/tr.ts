@@ -1446,7 +1446,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'holds.openPerson': 'Sayfasını gör',
   'holds.end': 'Bitir',
   'holds.end.title': 'Bu saklama bitsin mi?',
-  'holds.end.what': 'Bundan sonra diğerleri gibi silinir: sildikleri ya da silecekleri geri gelmez.',
+  'holds.end.what': 'Başka bir saklama yoksa bundan sonra diğerleri gibi silinir: sildikleri ya da silecekleri geri gelmez.',
   'holds.end.why': 'Neden bitiyor?',
   'holds.endedToast': 'Saklama bitti.',
   'holds.because.child_safety': 'bir çocuk söz konusu',

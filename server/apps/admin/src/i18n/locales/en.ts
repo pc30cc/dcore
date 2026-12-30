@@ -1449,7 +1449,7 @@ export const en = {
   'holds.openPerson': 'See their page',
   'holds.end': 'End it',
   'holds.end.title': 'End this hold?',
-  'holds.end.what': 'From now on it is erased like everything else: what they have deleted, or delete later, does not come back.',
+  'holds.end.what': 'Unless something else keeps it, it is erased like everything else from now on: what they have deleted, or delete later, does not come back.',
   'holds.end.why': 'Why does it end?',
   'holds.endedToast': 'The hold has ended.',
   'holds.because.child_safety': 'a child is involved',

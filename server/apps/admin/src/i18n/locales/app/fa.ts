@@ -427,7 +427,7 @@ export const fa = {
   'profiles.yes.effect': 'با «وارد شود» دیگران او را می‌بینند',
   'profiles.photosWait': '{count} عکس هنوز تأیید نشده و به دیگران نشان داده نمی‌شود.',
   'profiles.language': 'زبان او {language}',
-  'profiles.sendBack.title': 'پروفایل {name} هنوز وارد نشود',
+  'profiles.sendBack.title': '{name} هنوز وارد نشود',
   'profiles.sendBack.how': 'چه شود',
   'profiles.sendBack.ready': 'جمله‌های آماده',
   'profiles.signedUp': '{date} ثبت‌نام کرده',

@@ -427,7 +427,7 @@ export const tr = {
   'profiles.yes.effect': '“Girsin” derseniz herkes onu görür',
   'profiles.photosWait': 'Henüz onaylanmayan {count} fotoğraf başkalarına gösterilmez.',
   'profiles.language': 'dili {language}',
-  'profiles.sendBack.title': '{name} profili henüz girmesin',
+  'profiles.sendBack.title': '{name} henüz girmesin',
   'profiles.sendBack.how': 'Ne olsun',
   'profiles.sendBack.ready': 'Hazır cümleler',
   'profiles.signedUp': '{date} tarihinde kaydoldu',
