@@ -1,7 +1,9 @@
 package app.core.feature.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,11 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,13 +42,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -58,8 +57,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -71,8 +68,6 @@ import app.core.feature.card.rememberNumbers
 import app.core.i18n.brandString
 import app.core.realtime.RealtimeHealth
 import app.core.ui.components.AppIconButton
-import app.core.ui.components.ChoiceChip
-import app.core.ui.components.ChoiceKind
 import app.core.ui.components.GlassBackdrop
 import app.core.ui.components.GlassBox
 import app.core.ui.components.GlassStyle
@@ -83,6 +78,8 @@ import app.core.ui.theme.LocalBlur
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
+import app.core.ui.theme.Touch
+import app.core.ui.theme.rememberHaptics
 
 /** The glass of a bar across the page's top: the page's own colour, with what passes under it glowing through. */
 @Composable
@@ -166,10 +163,14 @@ internal fun ChatsTop(
                     .semantics { heading() },
             )
             Spacer(Modifier.weight(1f))
-            ConnectionChip(health, offline, Modifier.graphicsLayer { translationY = lerp(TopLayout.titleTop.toPx() / 2, -TopLayout.titleTop.toPx() / 4, collapse.value) }.padding(horizontal = Space.sm))
-            AnimatedVisibility(searchGone, enter = fadeIn(tween(Motion.SHORT_MS)) + scaleIn(tween(Motion.SHORT_MS), 0.8f), exit = fadeOut(tween(Motion.INSTANT_MS)) + scaleOut(tween(Motion.INSTANT_MS), 0.8f)) {
-                AppIconButton(AppIcons.Search, brandString(R.string.chats_search), onSearch, Modifier.padding(top = (TopLayout.bar - Space.minTouch) / 2).align(Alignment.Top))
-            }
+            // On the title's own line, large and small.
+            ConnectionChip(health, offline, Modifier.graphicsLayer { translationY = TopLayout.titleTop.toPx() / 2 * lerp(1f, -1f, collapse.value) }.padding(horizontal = Space.sm))
+            AnimatedVisibility(
+                searchGone,
+                Modifier.align(Alignment.Top).padding(top = (TopLayout.bar - Space.minTouch) / 2),
+                enter = fadeIn(tween(Motion.SHORT_MS)) + scaleIn(tween(Motion.SHORT_MS), 0.8f),
+                exit = fadeOut(tween(Motion.INSTANT_MS)) + scaleOut(tween(Motion.INSTANT_MS), 0.8f),
+            ) { AppIconButton(AppIcons.Search, brandString(R.string.chats_search), onSearch) }
         }
     }
 }
@@ -221,47 +222,25 @@ internal fun SearchCapsule(
 ) {
     val t = AppTheme.template
     val focus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
     val hint = brandString(R.string.chats_search)
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Box(Modifier.fillMaxWidth().height(room + TopLayout.searchHeader)) {
-        Row(
-            Modifier
-                .layout { measurable, constraints ->
-                    // Read here, so the way up lays out and draws, and recomposes nothing.
-                    val p = open.value.coerceIn(0f, 1f)
-                    val side = Space.gutter.roundToPx()
-                    val end = lerp(Space.gutter, TopLayout.closeRoom, p).roundToPx()
-                    val width = (constraints.maxWidth - side - end).coerceAtLeast(0)
-                    val placed = measurable.measure(constraints.copy(minWidth = width, maxWidth = width, minHeight = 0))
-                    val y = lerp(rest(), (room + (TopLayout.searchHeader - TopLayout.search) / 2).toPx(), p)
-                    layout(constraints.maxWidth, constraints.maxHeight) { placed.placeRelative(side, y.toInt()) }
-                }
-                .heightIn(min = TopLayout.search)
-                .clip(CircleShape)
-                .background(t.colors.surface2)
-                .padding(horizontal = TopLayout.searchPad),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(TopLayout.searchGap),
-        ) {
-            Icon(AppIcons.Search, contentDescription = null, tint = t.colors.text2, modifier = Modifier.size(TopLayout.searchIcon))
-            BasicTextField(
-                value = query,
-                onValueChange = onQuery,
-                singleLine = true,
-                textStyle = t.type.body.copy(color = t.colors.text, textDirection = TextDirection.Content),
-                cursorBrush = SolidColor(t.colors.primary),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = hint },
-                decorationBox = { field ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (query.isEmpty()) Text(hint, style = t.type.body, color = t.colors.text3, maxLines = 1)
-                        field()
-                    }
-                },
-            )
-        }
+        SoftSearch(
+            query,
+            onQuery,
+            hint,
+            Modifier.layout { measurable, constraints ->
+                // Read here, so the way up lays out and draws, and recomposes nothing.
+                val p = open.value.coerceIn(0f, 1f)
+                val side = Space.gutter.roundToPx()
+                val end = lerp(Space.gutter, TopLayout.closeRoom, p).roundToPx()
+                val width = (constraints.maxWidth - side - end).coerceAtLeast(0)
+                val placed = measurable.measure(constraints.copy(minWidth = width, maxWidth = width, minHeight = 0))
+                val y = lerp(rest(), (room + (TopLayout.searchHeader - TopLayout.search) / 2).toPx(), p)
+                layout(constraints.maxWidth, constraints.maxHeight) { placed.placeRelative(side, y.toInt()) }
+            },
+            input = Modifier.focusRequester(focus),
+        )
         AppIconButton(
             AppIcons.Close,
             brandString(R.string.action_close),
@@ -318,16 +297,39 @@ internal fun ChatFilters(chosen: ChatFilter, unread: Int, myTurn: Int, onChoose:
         horizontalArrangement = Arrangement.spacedBy(TopLayout.filterGap),
     ) {
         @Composable
-        fun filter(which: ChatFilter, words: Int, count: Int) = ChoiceChip(
-            brandString(words),
-            selected = chosen == which,
-            onClick = { onChoose(which) },
-            count = if (count > 0) badgeCount(count, FILTER_MAX, number) else null,
-            kind = ChoiceKind.Tab,
-        )
+        fun filter(which: ChatFilter, words: Int, count: Int) =
+            FilterCapsule(brandString(words), if (count > 0) badgeCount(count, FILTER_MAX, number) else null, chosen == which) { onChoose(which) }
         filter(ChatFilter.All, R.string.likes_filter_all, 0)
         filter(ChatFilter.Unread, R.string.chats_filter_unread, unread)
         if (myTurn > 0 || chosen == ChatFilter.MyTurn) filter(ChatFilter.MyTurn, R.string.chats_filter_my_turn, myTurn)
+    }
+}
+
+/** One filter: small, and quiet until it is the chosen one. */
+@Composable
+private fun FilterCapsule(label: String, count: String?, chosen: Boolean, onClick: () -> Unit) {
+    val t = AppTheme.template
+    val haptics = rememberHaptics()
+    val swap: AnimationSpec<Color> = tween(if (LocalReducedMotion.current) 0 else Motion.SHORT_MS)
+    val ground by animateColorAsState(if (chosen) t.colors.primaryTint else t.colors.surface2, swap, label = "filter")
+    val ink by animateColorAsState(if (chosen) t.colors.primary else t.colors.text2, swap, label = "filter ink")
+    Box(
+        Modifier
+            .heightIn(min = Space.minTouch)
+            .selectable(selected = chosen, interactionSource = null, indication = null, role = Role.Tab) {
+                if (!chosen) haptics(Touch.Select)
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.heightIn(min = TopLayout.filter).background(ground, CircleShape).padding(horizontal = TopLayout.filterPad),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(TopLayout.filterCount),
+        ) {
+            Text(label, style = t.type.labelSm, color = ink, maxLines = 1)
+            if (count != null) Text(count, style = t.type.labelSm, color = if (chosen) ink else t.colors.text3, maxLines = 1)
+        }
     }
 }
 
@@ -361,4 +363,9 @@ internal object TopLayout {
     val chipSide = 12.dp
     val chipPad = 5.dp
     val filterGap = 8.dp
+
+    /** A filter to see; its touch is 48 dp tall. */
+    val filter = 34.dp
+    val filterPad = 14.dp
+    val filterCount = 6.dp
 }

@@ -47,7 +47,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -57,12 +56,14 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import app.core.ui.theme.AppTheme
@@ -71,8 +72,8 @@ import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
 import app.core.ui.theme.insetShadow
 import app.core.ui.theme.outerShadow
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /**
  * What a long press picked up from its page: a row of the list, a bubble of
@@ -147,8 +148,9 @@ internal class LiftedScope internal constructor(
  * and the [actions] under it. It stays where it lay when there is room, and
  * moves (or shrinks, when it is taller than the screen lets it) only as far
  * as it must for all of it to show. Both parts line up with the side the
- * element leans to ([atRight]; null: the reading side's start). [title] is
- * what TalkBack calls it.
+ * element leans to ([atRight]; null: the reading side's start). [hangs] is
+ * what the element lets hang under its own edge. [title] is what TalkBack
+ * calls it.
  */
 @Composable
 internal fun LiftedMenu(
@@ -159,6 +161,7 @@ internal fun LiftedMenu(
     modifier: Modifier = Modifier,
     atRight: Boolean? = null,
     ground: LiftGround? = null,
+    hangs: Dp = 0.dp,
     above: (@Composable LiftedScope.() -> Unit)? = null,
 ) {
     val t = AppTheme.template
@@ -184,7 +187,7 @@ internal fun LiftedMenu(
     val top = WindowInsets.statusBars
     val bottom = WindowInsets.ime.union(WindowInsets.navigationBars)
     val scrim = t.colors.scrim
-    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val right = atRight ?: rtl
     Layout(
         content = {
@@ -211,16 +214,21 @@ internal fun LiftedMenu(
             },
     ) { measurables, constraints ->
         val gap = LiftLayout.gap.roundToPx()
+        val under = gap + hangs.roundToPx()
         val side = LiftLayout.side.roundToPx()
         val loose = Constraints(maxWidth = (constraints.maxWidth - 2 * side).coerceAtLeast(0))
         val head = measurables[0].measure(loose)
         val foot = measurables[1].measure(loose)
         val from = lift.bounds
         val thing = measurables[2].measure(Constraints.fixed(from.width.roundToInt(), from.height.roundToInt()))
+        // The edge the parts line up with: the element's own, or the ground's under it.
+        val inset = (ground?.inset ?: 0.dp).roundToPx()
+        // What is as wide as the window has no room to grow.
+        val rise = if ((thing.width - 2 * inset) * LiftLayout.RISE > constraints.maxWidth - 2 * inset) 1f else LiftLayout.RISE
         layout(constraints.maxWidth, constraints.maxHeight) {
             val origin = coordinates?.positionInWindow() ?: Offset.Zero
             val roof = top.getTop(this@Layout) + LiftLayout.edge.roundToPx() + if (head.height > 0) head.height + gap else 0
-            val floor = constraints.maxHeight - bottom.getBottom(this@Layout) - LiftLayout.edge.roundToPx() - if (foot.height > 0) foot.height + gap else 0
+            val floor = constraints.maxHeight - bottom.getBottom(this@Layout) - LiftLayout.edge.roundToPx() - if (foot.height > 0) foot.height + under else 0
             val fit = if (thing.height == 0) 1f else ((floor - roof).toFloat() / thing.height).coerceIn(LiftLayout.LEAST, 1f)
             val tall = thing.height * fit
             val x = from.left - origin.x
@@ -230,13 +238,11 @@ internal fun LiftedMenu(
             thing.placeWithLayer(x.roundToInt(), 0) {
                 val p = up.value
                 translationY = if (reduced) y else lay + (y - lay) * p
-                val s = if (reduced) fit else 1f + (fit * LiftLayout.RISE - 1f) * p
+                val s = if (reduced) fit else 1f + (fit * rise - 1f) * p
                 scaleX = s
                 scaleY = s
                 transformOrigin = pivot
             }
-            // The edge the parts line up with: the element's own, or the ground's under it.
-            val inset = (ground?.inset ?: 0.dp).roundToPx()
             fun edge(width: Int): Int =
                 (if (right) (x + thing.width).roundToInt() - inset - width else x.roundToInt() + inset).coerceIn(side, maxOf(side, constraints.maxWidth - side - width))
             val partPivot = if (right) 1f else 0f
@@ -244,7 +250,7 @@ internal fun LiftedMenu(
                 head.placeWithLayer(edge(head.width), (y - gap - head.height).roundToInt()) { alpha = up.value.coerceIn(0f, 1f) }
             }
             if (foot.height > 0) {
-                foot.placeWithLayer(edge(foot.width), (y + tall * LiftLayout.RISE + gap).roundToInt()) {
+                foot.placeWithLayer(edge(foot.width), (y + tall * rise + under).roundToInt()) {
                     val p = up.value
                     alpha = p.coerceIn(0f, 1f)
                     val s = if (reduced) 1f else 0.72f + 0.28f * p

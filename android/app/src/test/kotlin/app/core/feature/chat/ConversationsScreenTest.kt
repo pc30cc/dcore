@@ -1,20 +1,21 @@
 package app.core.feature.chat
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.feature.chat.ChatTestData.ELIF
 import app.core.feature.chat.ChatTestData.ME
@@ -30,14 +31,13 @@ import app.core.model.MessageKind
 import app.core.realtime.RealtimeHealth
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import java.time.LocalDate
 
 /** Every state of the chat list: loading, empty, new matches, conversations, offline, no push. */
 @RunWith(AndroidJUnit4::class)
@@ -446,6 +446,19 @@ class ConversationsScreenTest {
         show(ready(talking))
         compose.onNodeWithText("گفتگوها").assertExists()
         compose.onNode(hasContentDescription("Negar، تأییدشده، ۳ پیام نخونده", substring = true)).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "fa-w411dp-h891dp")
+    fun aLatinNameIsTypedBesideTheGlassInPersian() {
+        show(ready(talking))
+        compose.onNodeWithContentDescription("جستجو").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("ne")
+        val lines = mutableListOf<TextLayoutResult>()
+        compose.onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(lines) }
+        val line = lines.single()
+        assertEquals("the field is the whole line", compose.onNode(hasSetTextAction()).fetchSemanticsNode().size.width.toFloat(), line.size.width.toFloat(), 1f)
+        assertEquals("the words begin at its right end", line.size.width.toFloat(), line.getLineRight(0), 1f)
     }
 
     @Test

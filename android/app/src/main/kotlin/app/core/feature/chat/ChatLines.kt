@@ -18,12 +18,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.core.R
 import app.core.cache.ChatMapping
 import app.core.feature.card.isolate
@@ -57,7 +58,6 @@ import app.core.ui.components.skeleton
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
-import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
 import app.core.ui.theme.Touch
 import app.core.ui.theme.rememberHaptics
@@ -193,6 +193,7 @@ private fun ChatLine(
     }
     val waits = unread > 0
     val loud = waits && !muted
+    val signs = Modifier.size(with(LocalDensity.current) { LineLayout.sign.toDp() })
     Row(
         modifier
             .fillMaxWidth()
@@ -224,11 +225,11 @@ private fun ChatLine(
                             if (ticks == RowTicks.Sent) AppIcons.Check else AppIcons.CheckDouble,
                             contentDescription = null,
                             tint = if (ticks == RowTicks.Read) c.primary else c.text3,
-                            modifier = Modifier.size(LineLayout.sign),
+                            modifier = signs,
                         )
                     }
-                    if (sign != null) Icon(sign, contentDescription = null, tint = if (waits) c.text2 else c.text3, modifier = Modifier.size(LineLayout.sign))
-                    Text(
+                    if (sign != null) Icon(sign, contentDescription = null, tint = if (waits) c.text2 else c.text3, modifier = signs)
+                    WholeWords(
                         preview,
                         style = if (waits || typing) t.type.bodyStrong else t.type.body,
                         color = when {
@@ -236,11 +237,9 @@ private fun ChatLine(
                             waits -> c.text
                             else -> c.text2
                         },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (muted) Icon(AppIcons.SpeakerOff, contentDescription = null, tint = c.text3, modifier = Modifier.size(LineLayout.sign))
+                if (muted) Icon(AppIcons.SpeakerOff, contentDescription = null, tint = c.text3, modifier = signs)
                 LineEnd(unread, muted, myTurn)
             }
         }
@@ -290,11 +289,10 @@ internal fun LazyItemScope.movingRow(): Modifier =
         Modifier.animateItem(placementSpec = spring(dampingRatio = 0.8f, stiffness = 500f, visibilityThreshold = IntOffset(1, 1)))
     }
 
-/** The list before it is read: its rows' own shape, so nothing jumps when they come. */
+/** The rows before they are read, in their own shape. */
 @Composable
 internal fun ChatLinesSkeleton(modifier: Modifier = Modifier) {
-    val loading = brandString(R.string.chat_list_loading)
-    Column(modifier.fillMaxSize().clearAndSetSemantics { contentDescription = loading }) {
+    Column(modifier.fillMaxWidth()) {
         repeat(SKELETON_LINES) { index ->
             Row(
                 Modifier.fillMaxWidth().height(LineLayout.height).padding(horizontal = Space.gutter),
@@ -324,7 +322,9 @@ private object LineLayout {
     val badge = 16.dp
     val badgeGap = 5.dp
     val previewHeight = 24.dp
-    val sign = 17.dp
+
+    /** The signs before the last line, growing with its letters. */
+    val sign = 17.sp
     val signGap = 4.dp
     val turnDot = 9.dp
 

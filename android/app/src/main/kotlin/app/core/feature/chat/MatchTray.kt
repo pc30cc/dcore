@@ -1,20 +1,26 @@
 package app.core.feature.chat
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -46,9 +51,9 @@ import app.core.media.PhotoImage
 import app.core.model.Conversation
 import app.core.ui.components.Avatar
 import app.core.ui.components.AvatarFocus
-import app.core.ui.components.HeartSeal
 import app.core.ui.components.LockedPerson
 import app.core.ui.components.pressScale
+import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
 import app.core.ui.theme.Touch
@@ -109,7 +114,7 @@ private fun MatchCircle(match: Conversation, onOpen: () -> Unit, onMenu: () -> U
     }
 }
 
-/** How many like the account without it knowing who: a face that cannot be made out, the count on it, the heart at its edge. */
+/** How many like the account without it knowing who: a face that cannot be made out, and on its lower edge the heart with their number. */
 @Composable
 private fun LikesCircle(likes: LikesTotal, onClick: () -> Unit) {
     val t = AppTheme.template
@@ -122,13 +127,22 @@ private fun LikesCircle(likes: LikesTotal, onClick: () -> Unit) {
                 .padding(TrayLayout.line)
                 .drawBehind { drawCircle(t.colors.bg) }
                 .padding(TrayLayout.ring - TrayLayout.line),
-            contentAlignment = Alignment.Center,
+        ) { LockedPerson(LIKES_TONE, seed = 0, Modifier.fillMaxSize().clip(CircleShape), lock = 0.dp, shine = true) }
+        Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .offset(y = TrayLayout.countDrop)
+                .background(t.colors.bg, CircleShape)
+                .padding(TrayLayout.line)
+                .background(t.paints.likeFill, CircleShape)
+                .heightIn(min = TrayLayout.count)
+                .padding(horizontal = TrayLayout.countPad),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(TrayLayout.countGap),
         ) {
-            LockedPerson(LIKES_TONE, seed = 0, Modifier.fillMaxSize().clip(CircleShape), lock = 0.dp, shine = true)
-            Box(Modifier.fillMaxSize().drawBehind { drawCircle(LIKES_SHADE) })
-            Text(count.text, style = t.type.h3, color = Color.White, maxLines = 1)
+            Icon(AppIcons.Heart, contentDescription = null, tint = Color.White, modifier = Modifier.size(TrayLayout.countIcon))
+            Text(count.text, style = t.type.captionStrong, color = Color.White, maxLines = 1)
         }
-        HeartSeal(TrayLayout.seal, Modifier.align(Alignment.BottomEnd).drawBehind { drawCircle(t.colors.bg, radius = size.minDimension / 2 + TrayLayout.sealRing.toPx()) })
     }
 }
 
@@ -140,7 +154,7 @@ private fun Circle(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     modifier: Modifier,
-    face: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+    face: @Composable BoxScope.() -> Unit,
 ) {
     val t = AppTheme.template
     val haptics = rememberHaptics()
@@ -179,9 +193,6 @@ private fun Circle(
 /** What stands for the likes nobody has seen yet: no one's colour, the app's own violet and rose. */
 private val LIKES_TONE = Color(0xFFA26BD0)
 
-/** Under the count: the figure behind it goes back, so the digits read. */
-private val LIKES_SHADE = Brush.radialGradient(0f to Color(0x8A2B1450), 1f to Color(0x4D2B1450))
-
 private const val PRESSED = 0.94f
 
 private object TrayLayout {
@@ -199,6 +210,11 @@ private object TrayLayout {
     val between = 6.dp
     val titleGap = 10.dp
     val nameGap = 6.dp
-    val seal = 24.dp
-    val sealRing = 2.5.dp
+
+    /** The capsule with the number of likes, over the ring's lower edge. */
+    val count = 20.dp
+    val countPad = 7.dp
+    val countGap = 3.dp
+    val countIcon = 11.dp
+    val countDrop = 5.dp
 }

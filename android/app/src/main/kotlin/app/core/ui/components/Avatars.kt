@@ -54,9 +54,9 @@ import app.core.ui.theme.AppTheme
 /**
  * A person's round photo, 36 / 48 / 56 / 64 dp. [photo] draws the picture
  * (null: the person silhouette on `--surface-3`, never initials). A new
- * match has a 2.5 dp `--ring-fill` ring with a 2.5 dp gap in the page
- * colour; online, a 13 dp `--online` dot at the bottom end ringed in the
- * page colour.
+ * match has a 2.5 dp `--like-fill` ring with a 2.5 dp gap in the page
+ * colour; online, a small `--online` dot on the photo's lower end edge,
+ * ringed in the page colour.
  */
 @Composable
 fun Avatar(
@@ -92,14 +92,15 @@ fun Avatar(
             if (photo != null) photo() else PersonSilhouette(size)
         }
         if (online) {
-            val dot = if (size <= 40.dp) 10.dp else 13.dp
+            val dot = if (size <= 40.dp) 9.dp else 11.dp
+            val edge = if (size <= 40.dp) 2.dp else 2.5.dp
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = ring + gap, bottom = ring + gap)
-                    .size(dot + 6.dp)
+                    .size(dot + edge * 2)
                     .background(t.colors.bg, CircleShape)
-                    .padding(3.dp)
+                    .padding(edge)
                     .background(t.colors.online, CircleShape),
             )
         }

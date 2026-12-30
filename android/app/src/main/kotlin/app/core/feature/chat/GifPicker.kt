@@ -51,7 +51,6 @@ import app.core.model.ProblemCodes
 import app.core.net.ApiError
 import app.core.net.ServerApi
 import app.core.ui.components.AppBottomSheet
-import app.core.ui.components.AppTextField
 import app.core.ui.components.TextAction
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
@@ -175,14 +174,7 @@ internal fun GifSheet(attribution: String?, onPick: (GifItem) -> Unit, onDismiss
     LaunchedEffect(state.refusals) { if (state.refusals != refusedBefore) onNotInPlan() }
     AppBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter), verticalArrangement = Arrangement.spacedBy(GifLayout.gap)) {
-            AppTextField(
-                value = state.query,
-                onValueChange = search::query,
-                placeholder = brandString(R.string.chat_gif_search),
-                maxLength = GifLimits.QUERY_MAX,
-                clearable = true,
-                modifier = Modifier.fillMaxWidth().testTag(GIF_SEARCH_TAG),
-            )
+            SoftSearch(state.query, search::query, brandString(R.string.chat_gif_search), Modifier.fillMaxWidth().testTag(GIF_SEARCH_TAG), clearable = true)
             Box(Modifier.fillMaxWidth().height(GifLayout.grid)) {
                 when {
                     state.status == GifSearchState.Status.Loading ->
