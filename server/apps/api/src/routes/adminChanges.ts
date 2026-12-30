@@ -6,6 +6,7 @@ import {
   adminChangeUndoSchema,
   adminChangesQuerySchema,
   encodeCursor,
+  latestGoesBack,
 } from '@app/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -25,8 +26,8 @@ import { HttpProblem } from '../lib/problem.js';
  * plans, the products and the texts (one statement, by the action's index);
  * only what the controls hold is shown and can be taken back, the others are
  * named with a way to their page. A publish is taken back control by
- * control, only while each stands as that publish left it, and leaves a row
- * of its own (`undoes`), so it can be taken back too.
+ * control, only while nobody changed that one since, and leaves a row of its
+ * own (`undoes`), so it can be taken back too.
  */
 
 const cursorSchema = z.object({ before: z.string().regex(/^[1-9][0-9]{0,18}$/) });
@@ -52,7 +53,7 @@ export const adminChangeRoutes: FastifyPluginAsyncZod = async (app) => {
       const nowMs = Date.now();
       const now = standing(stored, nowMs);
       reply.header('cache-control', 'no-store');
-      return { items: groups.map((group) => changeOf(group, now, nowMs)), nextCursor: beforeId === null ? null : encodeCursor({ before: beforeId }) };
+      return { items: latestGoesBack(groups.map((group) => changeOf(group, now, nowMs))), nextCursor: beforeId === null ? null : encodeCursor({ before: beforeId }) };
     },
   );
 
@@ -60,8 +61,8 @@ export const adminChangeRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/changes/:id/undo',
     {
       preHandler: read,
-      // The publish, the change it takes back (and who changed it since, when it is refused), and the answer.
-      config: { pgBudget: CONTROL_PUBLISH_STATEMENTS + 2, rateLimit: { max: 60, timeWindow: 60_000 } },
+      // The publish, the change it takes back and what was changed since, and the answer.
+      config: { pgBudget: CONTROL_PUBLISH_STATEMENTS + 3, rateLimit: { max: 60, timeWindow: 60_000 } },
       schema: { tags, summary: 'Take a change back', params: adminChangeParamsSchema, body: adminChangeUndoSchema, response: { 200: adminChangeUndoResultSchema } },
     },
     async (request, reply) => {

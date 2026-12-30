@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ControlId } from '../controls.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { permissions, type Permission } from '../permissions.js';
 import { CONTROL_CHANGES_MAX, controlIdSchema } from './adminControls.js';
@@ -67,6 +68,20 @@ export const adminChangeSchema = z.object({
   undoes: idSchema.optional(),
 });
 export type AdminChange = z.infer<typeof adminChangeSchema>;
+
+/**
+ * Of changes read newest first, only the last one of a control can go back:
+ * one whose control was changed again since says so, also where that led to
+ * the same value.
+ */
+export function latestGoesBack(changes: readonly AdminChange[]): AdminChange[] {
+  const moved = new Set<ControlId>();
+  return changes.map((change) => {
+    const parts = change.parts.map((part): AdminChangePart => (part.back === 'yes' && moved.has(part.id) ? { ...part, back: 'changed' } : part));
+    for (const { id } of parts) moved.add(id);
+    return { ...change, parts };
+  });
+}
 
 export const adminChangesQuerySchema = pageQuerySchema;
 export const adminChangePageSchema = pageSchema(adminChangeSchema);

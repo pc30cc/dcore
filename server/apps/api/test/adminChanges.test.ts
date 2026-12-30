@@ -22,9 +22,9 @@ import { hasInfrastructure } from './support.js';
 
 /**
  * The history of the control centre (`/v1/admin/changes`) and the way back:
- * a publish is one line whatever it moved, a part goes back only while it
- * stands as that publish left it, what lies beside it stays, and taking back
- * is a publish itself.
+ * a publish is one line whatever it moved, a part goes back only while
+ * nobody changed it since, what lies beside it stays, and taking back is a
+ * publish itself.
  */
 describe.skipIf(!hasInfrastructure)('admin: the history of changes and the way back', () => {
   let db: TestDatabase;
@@ -81,7 +81,7 @@ describe.skipIf(!hasInfrastructure)('admin: the history of changes and the way b
   const undone = async (id: string, ids: readonly ControlId[], by = owner): Promise<AdminChange> => {
     const res = await undo(id, ids, by);
     expect(res.statusCode, res.body).toBe(200);
-    expect(statements(res)).toBeLessThanOrEqual(8);
+    expect(statements(res)).toBeLessThanOrEqual(9);
     return adminChangeUndoResultSchema.parse(res.json()).change;
   };
   const stored = async (key: string) => (await row<{ value: unknown }>(db, `SELECT (SELECT value FROM app_config WHERE key = '${key}') AS value`)).value;
@@ -139,6 +139,22 @@ describe.skipIf(!hasInfrastructure)('admin: the history of changes and the way b
     expect((await one(id)).parts.find((part) => part.id === other)!.back).toBe('yes');
     expect(await lines()).toBe(before);
     await undone(id, [other]);
+    await publish({ 'tabs.first': null });
+  });
+
+  it('takes back only the last change of a control, also where a later one led to the same value', async () => {
+    const id = await publish({ 'tabs.first': 'likes', 'poem.couplet': false });
+    await publish({ 'tabs.first': 'chats' });
+    const last = await publish({ 'tabs.first': 'likes' }, { by: second });
+    expect(await value('tabs.first')).toBe('likes');
+    expect(Object.fromEntries((await one(id)).parts.map((part) => [part.id, part.back]))).toEqual({ 'tabs.first': 'changed', 'poem.couplet': 'yes' });
+    const res = await undo(id, ['tabs.first']);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json()).toMatchObject({ reason: 'changed_since', changed: { control: 'tabs.first', by: await nameOf(second) } });
+    await undone(last, ['tabs.first']);
+    expect(await value('tabs.first')).toBe('chats');
+    // What it moved beside that is still its own to take back.
+    await undone(id, ['poem.couplet']);
     await publish({ 'tabs.first': null });
   });
 

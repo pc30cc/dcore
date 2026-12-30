@@ -178,33 +178,32 @@ export function oneChange(id: string, { rows, stored }: ChangesRead, nowMs: numb
   return rows.length === 0 ? null : changeOf({ id, rows, fold: null }, standing(stored, nowMs), nowMs);
 }
 
-/** 409: the part does not stand as the change left it; with who moved it last, and when. */
-async function changedSince({ tx }: ControlsNow, id: ControlId, rows: readonly ChangeRow[]): Promise<HttpProblem> {
-  const newest = rows[0]!.id;
-  const later = await adminChangesSince(tx, [controlKey(id)], newest, 50);
-  const by = later.find((row) => movedIn(row).some((moved) => moved.id === id));
-  return adminConflict('changed_since', 'This was changed since; look at what it says now.', { control: id, by: by?.admin?.displayName ?? null, at: by ? wireTime(by.atMs) : null });
-}
+/** The newest rows about a setting that are looked through for who changed a part of it. */
+const SINCE_READ = 50;
 
 /**
  * The writes that take `ids` of a publish back to what they were before it:
- * refused where one of them does not stand as that publish left it (409
- * `changed_since`, which is also what the second of two people gets), was
- * closed for a time that is over (`time_over`), or held a value that does
- * not fit any more (`value_gone`).
+ * refused where somebody changed one of them since (409 `changed_since`,
+ * with who and when; it is also what the second of two people gets), where
+ * it was closed for a time that is over (`time_over`), or held a value that
+ * does not fit any more (`value_gone`).
  */
 export async function writesBack(changeId: string, ids: readonly ControlId[], now: ControlsNow): Promise<ControlWrite[]> {
   const nowMs = Date.now();
   const { rows } = await adminChange(now.tx, changeId, controlRowKeys);
   const change = oneChange(changeId, { rows, stored: { ...now.stored } }, nowMs);
   if (!change || change.parts.length === 0) throw new HttpProblem('not_found', { detail: 'No such change of controls.' });
+  const since = await adminChangesSince(now.tx, [...new Set(ids.map(controlKey))], rows[0]!.id, SINCE_READ);
   const writes: ControlWrite[] = [];
   for (const [i, id] of ids.entries()) {
     const part = change.parts.find((candidate) => candidate.id === id);
     if (!part) throw fieldInvalid(`/ids/${i}`, 'invalid', 'That change did not move this control.');
     if (part.back === 'over') throw adminConflict('time_over', 'It was closed for a time that is over.');
     if (part.back === 'gone') throw adminConflict('value_gone', 'The value it had does not fit any more.');
-    if (part.back !== 'yes') throw await changedSince(now, id, rows);
+    const later = since.find((row) => movedIn(row).some((moved) => moved.id === id));
+    if (part.back !== 'yes' || later) {
+      throw adminConflict('changed_since', 'This was changed since; look at what it says now.', { control: id, by: later?.admin?.displayName ?? null, at: later ? wireTime(later.atMs) : null });
+    }
     writes.push({ id, value: part.before, untilMs: typeof part.untilBefore === 'string' ? Date.parse(part.untilBefore) : null });
   }
   return writes;
