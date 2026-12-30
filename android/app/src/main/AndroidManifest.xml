@@ -41,6 +41,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <!-- The proximity sensor turns the screen off at the ear on a voice call. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Two makers' own: only an app that names these may open their page of
+         apps that go on while they are closed (feature/settings/PhoneMaker).
+         They allow nothing else, and no other phone knows them. -->
+    <uses-permission android:name="com.huawei.permission.external_app_settings.USE_COMPONENT" />
+    <uses-permission android:name="oppo.permission.OPPO_COMPONENT_SAFE" />
     <!-- The media SDK's screen sharing, which the app never does: its service
          and permission are removed (below), so no store asks to justify them. -->
     <uses-permission

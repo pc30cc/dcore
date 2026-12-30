@@ -1,7 +1,9 @@
 package app.core
 
 import android.app.Application
+import android.content.Context
 import androidx.work.Configuration
+import app.core.crash.Crashes
 import app.core.push.PushChannels
 import app.core.push.PushConfig
 
@@ -18,10 +20,21 @@ import app.core.push.PushConfig
 class CoreApp : Application(), Configuration.Provider {
     val graph: AppGraph by lazy { AppGraph(this) }
 
+    /** Writes a crash down and sends it at the next start (crash/). */
+    lateinit var crashes: Crashes
+        private set
+
+    /** Before anything else of the app, its content providers included: whatever comes after this line may be what crashes. */
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        crashes = Crashes.of(this).also { it.begin() }
+    }
+
     override fun onCreate() {
         super.onCreate()
         PushConfig.initialize(this)
         PushChannels.ensure(this)
+        crashes.started()
     }
 
     override val workManagerConfiguration: Configuration

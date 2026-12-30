@@ -58,4 +58,71 @@
     <string name="push_nudge_turn_body">It’s your turn to reply.</string>
     <string name="push_nudge_match_title">Say hello</string>
     <string name="push_nudge_match_body">Your new match is waiting for a first message.</string>
+
+    <!-- A push of a kind this version does not know, on a locked screen. -->
+    <string name="push_news_title">You have news</string>
+
+    <!-- «همیشه خبرم کن»: the small notification while the app stays connected, and its channel. -->
+    <string name="push_channel_connection">Staying connected</string>
+    <string name="push_channel_connection_about">Shows that the app is staying connected for messages and calls.</string>
+    <string name="push_live_title">Listening for your news</string>
+    <string name="push_live_body">Messages and calls arrive right away.</string>
+    <string name="push_live_off">Turn off</string>
+
+    <!-- Settings → Notifications: whether news reaches this phone, and how. -->
+    <string name="news_off">Off</string>
+    <string name="news_fine">Notifications are on</string>
+    <string name="news_some_off">Some notifications are off on your phone</string>
+    <string name="news_some_off_line">Tap to turn them on.</string>
+    <string name="news_off_here">Off on your phone</string>
+    <string name="news_no_google">This phone has no Google services</string>
+    <string name="news_google_silent">Google’s notifications don’t reach this phone</string>
+    <string name="news_every_minutes">We check every %1$s minutes.</string>
+    <string name="news_every_hour">We check every hour.</string>
+    <string name="news_every_hours">We check every %1$s hours.</string>
+    <string name="news_at_once">We still tell you right away.</string>
+    <string name="news_for_now">For now we check for you every few minutes.</string>
+    <string name="news_only_open">News arrives only while the app is open.</string>
+
+    <!-- «همیشه خبرم کن» in Settings: the switch, what it costs, and the phone's battery saver. -->
+    <string name="news_always">Always tell me</string>
+    <string name="news_always_about">Messages and calls arrive right away. A small notification always stays.</string>
+    <string name="news_always_body">A quiet connection stays open, so messages and calls arrive right away, even with the app closed.</string>
+    <string name="news_always_stays">A small, silent notification always stays</string>
+    <string name="news_always_unseen">Nobody sees you “online” because of it</string>
+    <string name="news_always_battery">It uses a little more battery</string>
+    <string name="news_always_on">Turn on</string>
+    <string name="news_battery_title">One step left</string>
+    <string name="news_battery_about">Your phone may close the connection to save battery.</string>
+    <string name="news_battery_body">To save battery, your phone may close the connection. Let the app run without limits, so you don’t miss a call.</string>
+    <string name="news_battery_open">Open battery settings</string>
+
+    <!-- Phones that close apps by themselves: one short guide per maker, with the names its settings have. -->
+    <string name="phone_guide">Do notifications come late?</string>
+    <string name="phone_guide_about">A small setting on %1$s phones fixes it.</string>
+    <string name="phone_guide_title">So news arrives on time</string>
+    <string name="phone_guide_body">%1$s phones sometimes close apps you aren’t using. Set these once:</string>
+    <string name="phone_guide_open">Open phone settings</string>
+    <string name="phone_guide_lock">On the screen of open apps, lock this app so it isn’t closed with the rest.</string>
+    <string name="phone_guide_xiaomi">Xiaomi</string>
+    <string name="phone_guide_xiaomi_start">Turn on “Autostart” for this app.</string>
+    <string name="phone_guide_xiaomi_battery">Under “Battery saver”, choose “No restrictions”.</string>
+    <string name="phone_guide_huawei">Huawei</string>
+    <string name="phone_guide_honor">Honor</string>
+    <string name="phone_guide_huawei_launch">Under “App launch”, turn off automatic management for this app.</string>
+    <string name="phone_guide_huawei_all">Then leave all three switches on.</string>
+    <string name="phone_guide_oppo">Oppo</string>
+    <string name="phone_guide_realme">Realme</string>
+    <string name="phone_guide_oneplus">OnePlus</string>
+    <string name="phone_guide_oppo_start">Turn on “Auto launch” for this app.</string>
+    <string name="phone_guide_oppo_battery">Under “Battery usage”, allow it to run in the background.</string>
+    <string name="phone_guide_vivo">Vivo</string>
+    <string name="phone_guide_vivo_start">Turn on “Autostart” for this app.</string>
+    <string name="phone_guide_vivo_battery">In battery settings, allow “High background power consumption”.</string>
+    <string name="phone_guide_samsung">Samsung</string>
+    <string name="phone_guide_samsung_limits">Open “Background usage limits”.</string>
+    <string name="phone_guide_samsung_awake">Add this app to “Never sleeping apps”.</string>
+
+    <!-- Under the rules and the privacy policy: what a crash report holds. -->
+    <string name="crash_privacy">If the app closes unexpectedly, we receive its version, your phone’s model and where it went wrong, so we can fix it. Not your name, not your number, and nothing you’ve written.</string>
 </resources>

@@ -48,6 +48,17 @@ internal object PageIcons {
         )
     }
 
+    /** The phone's battery, and what is left in it. */
+    val Battery: ImageVector by lazy {
+        icon(
+            "battery",
+            "M5,7.5h11.5a2,2 0 0,1 2,2v5a2,2 0 0,1 -2,2H5a2,2 0 0,1 -2,-2v-5A2,2 0 0,1 5,7.5z",
+            "M21.4,10.8v2.4",
+            "M6.8,11v2",
+            "M10.2,11v2",
+        )
+    }
+
     val Gift: ImageVector by lazy {
         icon(
             "gift",

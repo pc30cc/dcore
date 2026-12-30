@@ -52,7 +52,6 @@ import app.core.brand.LocalMarket
 import app.core.controls.AppControls
 import app.core.controls.rememberControl
 import app.core.feature.auth.PhoneNumbers
-import app.core.feature.call.openNotificationSettings
 import app.core.feature.card.UnitChoice
 import app.core.feature.chat.listTime
 import app.core.feature.chat.rememberChatClock
@@ -121,9 +120,10 @@ private enum class SettingsSheet { Template, Language, Location, Units, HomeCity
  * the name, the number, the plan; the way to the profile), then groups of
  * rows: «قالب» (with the stored choice), «زبان» (with the language), «موقعیت»
  * (the city, or the trip's), «واحدها» (automatic, kilometres or miles),
- * «اعلان‌ها», «حریم خصوصی و ایمنی»; «حساب», «اشتراک» (with the plan), «بازیابی
- * خریدها» ([RestorePurchasesRow]) and, while one may still be given, «کد
- * دعوت داری؟» ([InviteCodeRow]); «کمک و پشتیبانی», «قوانین و حریم خصوصی»;
+ * «اعلان‌ها» («خاموش» while the phone keeps them away), «حریم خصوصی و
+ * ایمنی»; «حساب», «اشتراک» (with the plan), «بازیابی خریدها»
+ * ([RestorePurchasesRow]) and, while one may still be given, «کد دعوت داری؟»
+ * ([InviteCodeRow]); «کمک و پشتیبانی», «قوانین و حریم خصوصی»;
  * last and quiet «خروج از حساب» and «حذف حساب»; under them the brand's own
  * pages elsewhere, where the panel names any ([BrandPages]), and the version. Each
  * row has its icon on a tile of its own tint, and opens a sheet (or the
@@ -282,7 +282,8 @@ private fun SettingsPage(links: SettingsLinks, snackbar: SnackbarHostState) {
                             onClick = { sheet = SettingsSheet.Units },
                         )
                     }
-                    SettingsRow(brandString(R.string.settings_notifications), icon = AppIcons.Bell, tint = t.tints.rose, divider = true, minHeight = SettingsLayout.row, onClick = {
+                    val silent = brandString(R.string.news_off).takeIf { notificationsBlocked() }
+                    SettingsRow(brandString(R.string.settings_notifications), icon = AppIcons.Bell, tint = t.tints.rose, value = silent, divider = true, minHeight = SettingsLayout.row, onClick = {
                         model.ensureLoaded()
                         sheet = SettingsSheet.Notifications
                     })
@@ -349,8 +350,10 @@ private fun SettingsPage(links: SettingsLinks, snackbar: SnackbarHostState) {
     val updateFailed = brandString(R.string.update_check_failed)
     // Play reports the update flow's result here; the next check shows the state.
     val updateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {}
-    // Notifications switched on while the phone does not allow them (Android 13+): ask it too.
-    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    // Notifications switched on while the phone does not allow them (Android 13+): ask it too. What it answers outlives Settings.
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) graph.appScope.launch { graph.push.allowed() }
+    }
     val close = { sheet = null }
     // The phone's position for «موقعیتم رو پیدا کن»: undispatched, so the row shows the wait on this very tap; leaving
     // the screen ends the request.
@@ -410,12 +413,10 @@ private fun SettingsPage(links: SettingsLinks, snackbar: SnackbarHostState) {
                     askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
-            NotificationsSheet(
+            NotificationSettings(
                 state.notifications,
                 loaded = state.loaded,
                 onDismiss = close,
-                blocked = notificationsBlocked(),
-                onAllow = { openNotificationSettings(context) },
                 onOffers = { on ->
                     if (on) askIfBlocked()
                     model.setOffers(on)
@@ -518,6 +519,7 @@ private fun SettingsPage(links: SettingsLinks, snackbar: SnackbarHostState) {
                 onDismiss = close,
                 onOpen = { url -> runCatching { uri.openUri(url) } },
                 onLicences = { sheet = SettingsSheet.Licences },
+                crashReports = config?.crashReports?.enabled == true,
             )
         }
         SettingsSheet.Licences -> LicencesSheet(onDismiss = close)

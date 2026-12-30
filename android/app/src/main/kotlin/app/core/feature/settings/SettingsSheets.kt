@@ -44,6 +44,7 @@ import app.core.model.SettingsPatch
 import app.core.model.TravelUpdate
 import app.core.places.ReadPlacesAhead
 import app.core.places.Town
+import app.core.push.PushChannels
 import app.core.ui.components.AppBottomSheet
 import app.core.ui.components.AppTextField
 import app.core.ui.components.ChipRow
@@ -57,7 +58,6 @@ import app.core.ui.components.SettingsRow
 import app.core.ui.components.SheetBody
 import app.core.ui.components.SheetChoiceRow
 import app.core.ui.components.TemplatePicker
-import app.core.ui.components.Unfolding
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
@@ -129,8 +129,13 @@ internal fun unitsValue(choice: UnitChoice): Int = when (choice) {
  * never asks it), then whether names and message text show in a
  * notification (off: generic texts, the lock screen included). Until the
  * account's own values are read ([loaded]) the switches cannot be moved.
- * While the phone itself keeps the app's notifications away ([blocked]) the
- * sheet says so first, and [onAllow] opens the phone's own settings.
+ *
+ * Over them the truth about this phone ([NewsTruth]): it keeps the app's
+ * notifications away, all ([blocked]) or some, which their rows say too
+ * ([onAllow] opens its own settings), Google's do not reach it, or they are
+ * on. Where Google's do not, «همیشه خبرم کن» stands right under that;
+ * elsewhere it is one more choice after the others. A phone that closes apps
+ * by itself has the way to its guide last ([way]).
  */
 @Composable
 internal fun NotificationsSheet(
@@ -140,23 +145,40 @@ internal fun NotificationsSheet(
     onOffers: (Boolean) -> Unit = {},
     blocked: Boolean = false,
     onAllow: () -> Unit = {},
+    way: NewsWay = NewsWay(),
+    actions: NewsActions = NewsActions(),
     onChange: (NotificationPrefsPatch) -> Unit,
 ) {
     val p = prefs ?: NotificationPrefs()
     val tints = AppTheme.template.tints
+    val kinds = mapOf(
+        PushChannels.MATCHES to p.matches,
+        PushChannels.LIKES to p.likes,
+        PushChannels.MESSAGES to p.messages,
+        PushChannels.CALLS to p.calls,
+        PushChannels.OFFERS to p.offers,
+    )
+    // Wanted here, and turned off on the phone all the same.
+    val off = if (blocked) emptySet() else way.off.filterTo(mutableSetOf()) { kinds[it] == true }
+    val phone = if (blocked) OnThePhone.Blocked else if (off.isNotEmpty()) OnThePhone.SomeOff else OnThePhone.Shown
+    fun about(channel: String, usual: Int? = null) = if (channel in off) R.string.news_off_here else usual
+    // With the notifications off on the phone nothing could be shown: first things first.
+    val offered = way.always != null && !blocked
+    val remedy = offered && way.alone != null
     AppBottomSheet(onDismissRequest = onDismiss) {
         SheetBody(title = brandString(R.string.settings_notifications)) {
-            Unfolding(blocked) {
-                NotificationsOffNote(brandString(R.string.settings_notify_blocked_line), onAllow, Modifier.padding(top = Space.xs, bottom = SettingsLayout.noteBottom))
-            }
-            SwitchRow(R.string.settings_notify_matches, AppIcons.Sparkle, tints.violet, p.matches, loaded, first = true) { onChange(NotificationPrefsPatch(matches = it)) }
-            SwitchRow(R.string.settings_notify_likes, AppIcons.HeartLine, tints.rose, p.likes, loaded) { onChange(NotificationPrefsPatch(likes = it)) }
-            SwitchRow(R.string.settings_notify_messages, AppIcons.Chat, tints.sky, p.messages, loaded) { onChange(NotificationPrefsPatch(messages = it)) }
-            SwitchRow(R.string.settings_notify_calls, AppIcons.Phone, tints.mint, p.calls, loaded) { onChange(NotificationPrefsPatch(calls = it)) }
-            SwitchRow(R.string.settings_notifications_offers, PageIcons.Tag, tints.sand, p.offers, loaded, about = R.string.push_channel_offers_about, onChange = onOffers)
+            NewsTruth(phone, way.alone, wanted = true in kinds.values, onAllow)
+            if (remedy) AlwaysRows(way, actions, first = true)
+            SwitchRow(R.string.settings_notify_matches, AppIcons.Sparkle, tints.violet, p.matches, loaded, first = !remedy, about = about(PushChannels.MATCHES)) { onChange(NotificationPrefsPatch(matches = it)) }
+            SwitchRow(R.string.settings_notify_likes, AppIcons.HeartLine, tints.rose, p.likes, loaded, about = about(PushChannels.LIKES)) { onChange(NotificationPrefsPatch(likes = it)) }
+            SwitchRow(R.string.settings_notify_messages, AppIcons.Chat, tints.sky, p.messages, loaded, about = about(PushChannels.MESSAGES)) { onChange(NotificationPrefsPatch(messages = it)) }
+            SwitchRow(R.string.settings_notify_calls, AppIcons.Phone, tints.mint, p.calls, loaded, about = about(PushChannels.CALLS)) { onChange(NotificationPrefsPatch(calls = it)) }
+            SwitchRow(R.string.settings_notifications_offers, PageIcons.Tag, tints.sand, p.offers, loaded, about = about(PushChannels.OFFERS, R.string.push_channel_offers_about), onChange = onOffers)
             SwitchRow(R.string.settings_notify_previews, AppIcons.Eye, tints.violet, p.previews, loaded, about = R.string.settings_notify_previews_about) {
                 onChange(NotificationPrefsPatch(previews = it))
             }
+            if (offered && !remedy) AlwaysRows(way, actions, first = false)
+            if (!blocked) GuideRow(way, actions)
         }
     }
 }
@@ -560,7 +582,7 @@ internal fun HelpSheet(
     }
 }
 
-/** «قوانین و حریم خصوصی»: the terms of use, the privacy policy, our rules (each on the website) and the open-source licences. */
+/** «قوانین و حریم خصوصی»: the terms of use, the privacy policy, our rules (each on the website) and the open-source licences; under them, while crash reports are kept ([crashReports]), what one holds. */
 @Composable
 internal fun LegalSheet(
     termsUrl: String,
@@ -569,6 +591,7 @@ internal fun LegalSheet(
     onDismiss: () -> Unit,
     onOpen: (String) -> Unit,
     onLicences: () -> Unit,
+    crashReports: Boolean = false,
 ) {
     val tints = AppTheme.template.tints
     val links = listOf(
@@ -590,6 +613,7 @@ internal fun LegalSheet(
                 minHeight = SettingsLayout.row,
                 onClick = { close(onLicences) },
             )
+            if (crashReports) HelperLine(brandString(R.string.crash_privacy), Modifier.padding(top = Space.md))
         }
     }
 }

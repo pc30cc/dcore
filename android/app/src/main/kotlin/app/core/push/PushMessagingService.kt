@@ -9,12 +9,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * Where FCM hands this app its messages and its tokens.
  *
- * Notification pushes arriving while the app is in the background are drawn
- * by the system from the server's text: this class is not called for them,
- * no socket is opened and nothing is polled. Rings are data-only, so they
- * land here in every state of the app, cold included; so does every push
- * while the app is in front. Both go to [PushRouter], within FCM's time for
- * a message (the work is local, bounded here).
+ * A push that carries its words for the system is drawn by it while the app is
+ * in the background: this class is not called for that one. Everything else
+ * lands here in every state of the app, cold included: rings, every push while
+ * the app is in front, and every push at all once the server knows that this
+ * phone asks for its news itself (`push/news`), since only the app can tell
+ * that one of them came the other way already. All go to [PushRouter], within
+ * FCM's time for a message: the work is local and bounded here, no socket is
+ * opened and nothing is polled.
  */
 class PushMessagingService : FirebaseMessagingService() {
 

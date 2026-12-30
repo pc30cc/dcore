@@ -12,7 +12,36 @@
         <package android:name="com.farsitel.bazaar" />
     </queries>
 
+    <!--
+      «همیشه خبرم کن» (push/news/LiveNews): one quiet connection kept while the
+      app is closed, for phones Google's messages do not reach, only when the
+      person turns it on in Settings. It comes back when the phone is started
+      or the app updated. The last permission lets the app ask, once, right
+      after that choice, to be left out of the battery saver: the phone shows
+      the question, the person answers it. The Play build has none of this.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <application>
+        <service
+            android:name=".push.news.NewsConnectionService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps one quiet connection open so that messages and calls arrive at once on phones that push messages do not reach. It runs only after the person turns it on in the app's settings, and stops when they turn it off or sign out." />
+        </service>
+        <receiver
+            android:name=".push.news.NewsStartReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!--
           Play services' resolution screen (its "update Google Play services"
           dialogs, which open the Play Store), declared by play-services-base,

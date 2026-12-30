@@ -5,4 +5,6 @@
 -->
 <resources>
     <string name="chat_push_missing_body">New messages arrive only while the app is open.</string>
+    <string name="news_no_google">Notifications don’t reach this phone by themselves</string>
+    <string name="news_google_silent">Notifications don’t reach this phone by themselves</string>
 </resources>
