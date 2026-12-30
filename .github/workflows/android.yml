@@ -64,7 +64,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-10-15-16-i7
+          key: robolectric-images
 
       - name: Android images of Robolectric
         run: |
