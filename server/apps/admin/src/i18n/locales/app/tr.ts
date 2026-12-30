@@ -125,7 +125,7 @@ export const tr = {
   'appConfig.quickPass.ms': 'Hızlı sayılma süresi (milisaniye)',
   'appConfig.quickPass.msHint': '0 hızlı geçişleri kapatır.',
   'appConfig.faceCheck.title': 'Yüz kontrolü',
-  'appConfig.faceCheck.about': 'Kişi birkaç saniye yüzünü çeker ve ekipten biri bunu fotoğraflarıyla karşılaştırır; kendisiyse doğrulanmış rozetini alır. Kapalıyken uygulama ne kontrolü ne de "Yalnızca doğrulanmış kişiler" filtresini gösterir; verilmiş rozetler kalır.',
+  'appConfig.faceCheck.about': 'Kişi birkaç saniye yüzünü çeker ve ekipten biri bunu fotoğraflarıyla karşılaştırır; kendisiyse doğrulanmış rozetini alır. Kapalıyken uygulama kontrolü, rozetleri ve "Yalnızca doğrulanmış kişiler" filtresini göstermez. Verilmiş rozetler silinmez, açıldığında yeniden görünür.',
   'appConfig.faceCheck.switch': 'Yüz kontrolü açık',
   'appConfig.faceCheck.keepDays': 'İzlenmeyen videonun kalacağı gün',
   'appConfig.faceCheck.keepDaysHint': 'Karar verilince video hemen silinir. O zamana kadar bakılmayan video da silinir ve kişi yeniden gönderebilir.',

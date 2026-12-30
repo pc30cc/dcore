@@ -123,7 +123,7 @@ export const en = {
   'appConfig.quickPass.ms': 'Quick within (milliseconds)',
   'appConfig.quickPass.msHint': '0 turns quick passes off.',
   'appConfig.faceCheck.title': 'Face check',
-  'appConfig.faceCheck.about': 'A person films their face for a few seconds and someone of the team compares it with their photos; if it is them, they get the verified badge. While it is off, the app shows neither the check nor the "Verified people only" filter; badges already given stay.',
+  'appConfig.faceCheck.about': 'A person films their face for a few seconds and someone of the team compares it with their photos; if it is them, they get the verified badge. While it is off, the app shows neither the check, nor the badges, nor the "Verified people only" filter. Badges already given are kept and show again once it is on.',
   'appConfig.faceCheck.switch': 'Face check on',
   'appConfig.faceCheck.keepDays': 'Days a clip nobody watched is kept',
   'appConfig.faceCheck.keepDaysHint': 'A decision deletes the clip at once. One nobody looked at by then is deleted too, and the person can send another.',

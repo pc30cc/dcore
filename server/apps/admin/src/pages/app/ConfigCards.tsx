@@ -1571,10 +1571,10 @@ const faceCheckInDigitsOf = (form: FaceCheckForm, locale: Locale): FaceCheckForm
 
 /**
  * The face check: the switch, how long a clip nobody looked at stays, and
- * whether a yes brings a super like. Off, the app offers neither the check
- * nor the filter "verified people only", and its queue is closed; badges
- * already given stay, and clips that wait are still deleted in time. Fewer
- * days apply to the clips sent from then on.
+ * whether a yes brings a super like. Off, the app shows neither the check,
+ * nor the badges, nor the filter "verified people only", and its queue is
+ * closed; badges already given are kept, and clips that wait are still
+ * deleted in time. Fewer days apply to the clips sent from then on.
  */
 export function FaceCheckCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
   const { t, locale } = useI18n();
