@@ -123,7 +123,7 @@ fun PromptsStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: St
         chrome = chrome,
         title = brandString(R.string.onboarding_prompts_title),
         opening = StepOpening(brandString(R.string.onboarding_prompts_kicker), R.drawable.signup_prompts),
-        subtitle = brandString(R.string.onboarding_prompts_max, Numerals.format(max, screenLanguage())),
+        subtitle = brandString(if (passable) R.string.onboarding_prompts_max else R.string.onboarding_prompts_least, Numerals.format(max, screenLanguage())),
         onSkip = if (passable) ({ model.submitPrompts(skip = true) }) else null,
         error = stepErrorText(state.error),
         actions = {
@@ -248,7 +248,7 @@ private fun PromptCard(
             AppIcons.Quote,
             contentDescription = null,
             tint = tint.ink.copy(alpha = CardLayout.QUOTE_ALPHA),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(PromptLayout.quotePad).size(CardLayout.quote),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = PromptLayout.quoteEnd, bottom = PromptLayout.quoteBottom).size(CardLayout.quote),
         )
         Column(Modifier.fillMaxWidth().padding(CardLayout.pad)) {
             Row(Modifier.fillMaxWidth().heightIn(min = PromptLayout.mark), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PromptLayout.gap)) {
@@ -385,7 +385,10 @@ private object PromptLayout {
 
     /** The pencil's disc: the question's line is as high while it is written under, so nothing moves. */
     val mark = 36.dp
-    val quotePad = 14.dp
+
+    /** Under the pencil and clear of it, on an answer of one line too. */
+    val quoteEnd = 11.dp
+    val quoteBottom = 2.dp
     val footTop = 14.dp
 
     val question = 64.dp

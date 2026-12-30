@@ -23,6 +23,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.CoreApp
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.controls.ControlsHere
+import app.core.controls.LocalControls
 import app.core.feature.auth.ActiveChallenge
 import app.core.feature.auth.CodeError
 import app.core.feature.auth.CodePage
@@ -44,11 +46,14 @@ import app.core.feature.onboarding.SignUpStage
 import app.core.feature.onboarding.SignUpTheme
 import app.core.feature.onboarding.StepOpening
 import app.core.i18n.AppLanguage
+import app.core.model.Controls
 import app.core.model.OtpChannel
 import app.core.net.Backend
 import app.core.ui.components.PrimaryButton
 import java.time.Duration
 import kotlinx.coroutines.cancel
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -164,13 +169,14 @@ class DoorTourTest : PictureTour() {
         val sent = ActiveChallenge("c", "+989123456789", 6, OtpChannel.Sms, sentAtMillis = 0, expiresAtMillis = 300_000, resendAtMillis = 60_000)
         var otp by mutableStateOf(OtpState(country = PhoneNumbers.country("IR")!!, phoneInput = "9123456789", challenge = sent, nowMillis = 4_000))
         var success by mutableStateOf(false)
-        page { SignUpTheme { CodePage(otp, NoOtpSteps, AppLanguage.FA, success = success, opening = opening()) } }
+        page { SignUpTheme { CodePage(otp, NoOtpSteps, AppLanguage.FA, success = success, opening = opening(), onHelp = {}) } }
         write("empty")
         frames(300) { otp = otp.copy(code = "482") }
         frames(500) { otp = otp.copy(code = "") }
         // From the text message, all at once.
         frames(48, 112, 176, 240, 400) { otp = otp.copy(code = "482710", verifying = true) }
         frames(48, 96, 160, 480) { otp = otp.copy(code = "", verifying = false, codeError = CodeError.Wrong(4), lastVerified = "482710") }
+        frames(480) { otp = otp.copy(code = "482710", codeError = CodeError.Offline, lastVerified = null) }
         frames(400) { otp = otp.copy(code = "000000", codeError = null, verifying = true) }
         frames(96, 160, 224, 288, 352, 432) {
             otp = otp.copy(verifying = false)
@@ -274,6 +280,23 @@ class DoorTourTest : PictureTour() {
         compose.onNodeWithText(app.getString(R.string.onboarding_prompts_add)).performScrollTo().performClick()
         compose.waitForIdle()
         write("list")
+    }
+
+    /** The same step where the panel lets nobody pass it: it says that one answer is asked for. */
+    @Test @Config(qualifiers = "+fa") fun oneAnswerAskedLight() = oneAnswerAsked()
+    @Test @Config(qualifiers = "+fa-night") fun oneAnswerAskedDark() = oneAnswerAsked()
+
+    private fun oneAnswerAsked() {
+        part = "questions-"
+        val at = signUp()
+        val noPassing = ControlsHere(Controls(JsonObject(mapOf("signup.answers_skip" to JsonPrimitive(false)))))
+        show(emptyMap()) {
+            CompositionLocalProvider(LocalControls provides noPassing) {
+                SignUpTheme { OnboardingSteps(at.at(OnboardingStep.Prompts, 8).copy(prompts = emptyList()), at.model, emptyList(), back = {}) }
+            }
+        }
+        compose.waitForIdle()
+        write("one-asked")
     }
 
     // MARK: - The end

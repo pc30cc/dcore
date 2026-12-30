@@ -85,6 +85,7 @@
 
     <string name="onboarding_prompts_title">Birkaç soruyu yanıtla</string>
     <string name="onboarding_prompts_max">En fazla %1$s.</string>
+    <string name="onboarding_prompts_least">En az bir, en fazla %1$s.</string>
     <string name="onboarding_prompts_change">Değiştir</string>
     <string name="onboarding_prompts_add">Bir tane daha</string>
     <string name="onboarding_prompts_pick">Bir soru seç</string>

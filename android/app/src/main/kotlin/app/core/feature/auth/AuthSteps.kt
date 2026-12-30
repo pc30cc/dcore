@@ -3,6 +3,7 @@ package app.core.feature.auth
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.liveRegion
@@ -39,6 +41,7 @@ import app.core.R
 import app.core.feature.onboarding.LineLink
 import app.core.feature.onboarding.LinkedLine
 import app.core.feature.onboarding.StepOpening
+import app.core.feature.onboarding.easesHeight
 import app.core.i18n.AppLanguage
 import app.core.i18n.Digits
 import app.core.i18n.brandString
@@ -108,9 +111,11 @@ internal fun PhoneStep(state: AuthUiState, model: AuthViewModel, language: AppLa
                         }
                     },
                 )
-                state.googleError?.let {
-                    HelperLine(googleErrorText(it), Modifier.fillMaxWidth().padding(top = PhoneLayout.errorTop), error = true)
-                    if (it == GoogleError.Banned) ContactSupport(support)
+                Column(Modifier.fillMaxWidth().easesHeight()) {
+                    state.googleError?.let {
+                        HelperLine(googleErrorText(it), Modifier.fillMaxWidth().padding(top = PhoneLayout.errorTop), error = true)
+                        if (it == GoogleError.Banned) ContactSupport(support)
+                    }
                 }
             }
         },
@@ -142,8 +147,12 @@ internal fun NumberPage(
     var picking by rememberSaveable { mutableStateOf(false) }
     val home = remember { otp.country }
     val haptics = rememberHaptics()
+    // A refusal that is there when the page is made again was felt before.
+    val known = remember { arrayOf(otp.sendError) }
     LaunchedEffect(otp.sendError) {
-        if (otp.sendError != null) haptics(Touch.Refuse)
+        val news = otp.sendError != null && otp.sendError != known[0]
+        known[0] = otp.sendError
+        if (news) haptics(Touch.Refuse)
     }
     val invalidShown = otp.parsed is PhoneParse.Invalid && PhoneNumbers.national(otp.phoneInput).length >= 4
     val numberWrong = invalidShown || otp.sendError == SendError.Invalid || otp.sendError == SendError.NotAllowed
@@ -184,22 +193,25 @@ internal fun NumberPage(
             Text(lead, style = t.type.bodySm, color = t.colors.text2)
         }
         Gap(PhoneLayout.fieldTop)
-        PhoneField(
-            value = otp.phoneInput,
-            onValueChange = steps::phoneChanged,
-            dialCode = Digits.localize("+${otp.country.dialCode}", language),
-            onCountryClick = { picking = true },
-            contentDescription = brandString(R.string.auth_phone_label),
-            flag = { CountryFlag(otp.country) },
-            error = message,
-            errorFrame = numberWrong,
-            visualTransformation = PhoneVisualTransformation(otp.country, language),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { steps.sendCode() }),
-            fieldModifier = Modifier
-                .focusRequester(numberFocus)
-                .semantics { contentType = ContentType.PhoneNumberNational },
-        )
-        if (otp.sendError == SendError.Banned) ContactSupport(support)
+        // What is wrong with it makes its room smoothly: over a keyboard the whole page gives way to it.
+        Column(Modifier.fillMaxWidth().easesHeight()) {
+            PhoneField(
+                value = otp.phoneInput,
+                onValueChange = steps::phoneChanged,
+                dialCode = Digits.localize("+${otp.country.dialCode}", language),
+                onCountryClick = { picking = true },
+                contentDescription = brandString(R.string.auth_phone_label),
+                flag = { CountryFlag(otp.country) },
+                error = message,
+                errorFrame = numberWrong,
+                visualTransformation = PhoneVisualTransformation(otp.country, language),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { steps.sendCode() }),
+                fieldModifier = Modifier
+                    .focusRequester(numberFocus)
+                    .semantics { contentType = ContentType.PhoneNumberNational },
+            )
+            if (otp.sendError == SendError.Banned) ContactSupport(support)
+        }
         if (alternative != null) {
             Gap(PhoneLayout.buttonTop)
             send()
@@ -336,41 +348,45 @@ internal fun CodePage(
         val problem = codeError?.let { codeErrorText(it) } ?: otp.sendError?.let { sendErrorText(it) }
         // A text that cannot be delivered: the call is the way forward.
         val callInstead = challenge.channel != OtpChannel.Call && (otp.sendError == SendError.SmsUnavailable || (problem == null && challenge.resent))
-        when {
-            // The cells say it themselves; what was under them leaves its room, so nothing moves on the way out.
-            success -> Gap(CodeLayout.lineTop + CodeLayout.spinner)
-            otp.verifying -> Box(Modifier.fillMaxWidth().padding(top = CodeLayout.lineTop), contentAlignment = Alignment.Center) {
-                val checking = brandString(R.string.ui_loading)
-                CircularProgressIndicator(
-                    Modifier.size(CodeLayout.spinner).semantics {
-                        contentDescription = checking
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                    strokeWidth = CodeLayout.spinnerStroke,
-                    color = AppTheme.template.colors.text3,
-                )
-            }
-            problem != null -> {
-                CenteredLine(problem, Modifier.padding(top = CodeLayout.errorTop), error = true)
-                Gap(CodeLayout.actionTop)
-                if (taken) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        TextAction(brandString(R.string.phone_change_other), { steps.back() })
-                    }
-                } else if (otp.banned && support != null) {
-                    ContactSupport(support)
-                } else if (codeError == CodeError.Offline || codeError == CodeError.Failed) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        TextAction(brandString(R.string.action_try_again), steps::retryVerify)
-                    }
-                } else {
-                    NextCode(otp, steps, call = callInstead, modifier = Modifier.padding(top = CodeLayout.buttonLift))
+        // What went wrong and its button make their room smoothly; the wait, the check and a right code take the same.
+        Column(Modifier.fillMaxWidth().easesHeight()) {
+            when {
+                // The cells say it themselves; what was under them leaves its room, so nothing moves on the way out.
+                success -> SilentLine(Modifier.padding(top = CodeLayout.lineTop))
+                otp.verifying -> Box(Modifier.fillMaxWidth().padding(top = CodeLayout.lineTop), contentAlignment = Alignment.Center) {
+                    SilentLine()
+                    val checking = brandString(R.string.ui_loading)
+                    CircularProgressIndicator(
+                        Modifier.size(CodeLayout.spinner).semantics {
+                            contentDescription = checking
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                        strokeWidth = CodeLayout.spinnerStroke,
+                        color = AppTheme.template.colors.text3,
+                    )
                 }
-            }
-            otp.resendInSeconds > 0 -> CenteredLine(resendIn(otp.resendInSeconds, language), Modifier.padding(top = CodeLayout.lineTop))
-            else -> {
-                Gap(CodeLayout.lineTop - CodeLayout.buttonLift)
-                NextCode(otp, steps, call = callInstead)
+                problem != null -> {
+                    CenteredLine(problem, Modifier.padding(top = CodeLayout.errorTop), error = true)
+                    Gap(CodeLayout.actionTop)
+                    if (taken) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                            TextAction(brandString(R.string.phone_change_other), { steps.back() })
+                        }
+                    } else if (otp.banned && support != null) {
+                        ContactSupport(support)
+                    } else if (codeError == CodeError.Offline || codeError == CodeError.Failed) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                            TextAction(brandString(R.string.action_try_again), steps::retryVerify)
+                        }
+                    } else {
+                        NextCode(otp, steps, call = callInstead, modifier = Modifier.padding(top = CodeLayout.buttonLift))
+                    }
+                }
+                otp.resendInSeconds > 0 -> CenteredLine(resendIn(otp.resendInSeconds, language), Modifier.padding(top = CodeLayout.lineTop))
+                else -> {
+                    Gap(CodeLayout.lineTop - CodeLayout.buttonLift)
+                    NextCode(otp, steps, call = callInstead)
+                }
             }
         }
         // «مشکل در ورود؟»: the common questions (signing in among them), before the code has come.
@@ -416,6 +432,10 @@ private fun CenteredLine(text: String, modifier: Modifier = Modifier, error: Boo
         modifier = modifier.fillMaxWidth().then(if (error) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
     )
 }
+
+/** The room of one [CenteredLine], at any text size, with nothing in it. */
+@Composable
+private fun SilentLine(modifier: Modifier = Modifier) = CenteredLine(" ", modifier.clearAndSetSemantics {})
 
 private object CodeLayout {
     val subTop = 6.dp

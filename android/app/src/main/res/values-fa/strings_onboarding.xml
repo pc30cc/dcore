@@ -85,6 +85,7 @@
 
     <string name="onboarding_prompts_title">به چندتا سؤال جواب بده</string>
     <string name="onboarding_prompts_max">تا %1$s تا.</string>
+    <string name="onboarding_prompts_least">حداقل یکی، حداکثر %1$s تا.</string>
     <string name="onboarding_prompts_change">عوض کن</string>
     <string name="onboarding_prompts_add">یه سؤال دیگه</string>
     <string name="onboarding_prompts_pick">یه سؤال انتخاب کن</string>
@@ -97,11 +98,11 @@
     <string name="onboarding_example_day">صبح زود کوه، عصر یه چای با دوستام.</string>
     <string name="onboarding_example_looking_for">یکی که بشه باهاش ساعت‌ها حرف زد.</string>
     <string name="onboarding_example_simple">بوی خاک بعد از بارون.</string>
-    <string name="onboarding_example_weekend">یه فیلم خوب، غذای مامان و خواب بی‌زنگ.</string>
+    <string name="onboarding_example_weekend">یه فیلم خوب، غذای مامان و خوابیدن تا لنگ ظهر.</string>
     <string name="onboarding_example_first_date">قدم زدن زیر درخت‌ها، آخرش هم بستنی.</string>
     <string name="onboarding_example_food">قورمه‌سبزی؛ هفته‌ای سه بار هم کمه.</string>
     <string name="onboarding_example_book">شازده کوچولو؛ هر بار یه چیز تازه ازش می‌فهمم.</string>
-    <string name="onboarding_example_unknown">سه سال سنتور زدم و هنوز یه آهنگ بلدم.</string>
+    <string name="onboarding_example_unknown">سه سال سنتور زدم و هنوز فقط یه آهنگ بلدم.</string>
     <string name="onboarding_example_habit">آخر هر کتاب رو اول می‌خونم.</string>
     <string name="onboarding_example_dream">یه کافه‌ی کوچیک لب دریا.</string>
     <string name="onboarding_example_get_along">اهل پیاده‌روی باشی و به شوخی‌هام بخندی.</string>

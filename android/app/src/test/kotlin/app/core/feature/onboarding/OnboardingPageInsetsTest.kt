@@ -34,6 +34,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.core.R
 import app.core.feature.auth.AuthInsets
 import app.core.ui.components.AppTextField
 import app.core.ui.components.PrimaryButton
@@ -155,6 +156,39 @@ class OnboardingPageInsetsTest {
     @Test
     @Config(qualifiers = "w891dp-h411dp", fontScale = 1.3f)
     fun onAPhoneOnItsSideWithLargeTextTheFieldStaysAboveTheKeyboard() = onItsSideTheFieldStaysAboveTheKeyboard(keyboardDp = 190)
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp")
+    fun whatWentWrongMakesItsRoomWithoutALeap() {
+        var error by mutableStateOf<String?>(null)
+        compose.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        compose.setContent {
+            view = LocalView.current
+            AppTheme {
+                OnboardingPage(StepChrome(1, 10) {}, "Title", opening = StepOpening("Before it", R.drawable.signup_name), error = error, actions = { PrimaryButton("Continue", {}) }) {
+                    AppTextField("", {})
+                }
+            }
+        }
+        keyboard(px(280).roundToInt())
+        compose.mainClock.autoAdvance = false
+        val resting = field().top
+        var last = resting
+        fun moves(by: ClosedFloatingPointRange<Float>) = repeat(40) {
+            compose.mainClock.advanceTimeByFrame()
+            val now = field().top
+            assertTrue("a leap from $last to $now", now - last in by)
+            last = now
+        }
+        // Over the keyboard the page is full: the words and the field give way to the line under them.
+        error = "No network"
+        moves(-px(8)..0f)
+        assertTrue("no room was made: $resting to $last", resting - last > px(20))
+        // It is over: back as smoothly.
+        error = null
+        moves(0f..px(8))
+        assertEquals(resting, last)
+    }
 
     @Test
     fun withoutTheKeyboardTheContentEnds70dpAboveTheButton() {
