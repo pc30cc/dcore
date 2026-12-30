@@ -172,6 +172,13 @@
     <string name="request_write_to">Mesaj gönder</string>
     <string name="request_send_title">%1$s kişisine yaz</string>
     <string name="request_send_hint">Mesajını yaz</string>
+    <string name="letter_opener">Selam %1$s! %2$s</string>
+    <string name="letter_opener_like">%1$s merakın nasıl başladı?</string>
+    <string name="letter_opener_plain">Hafta sonun nasıl geçiyor?</string>
+    <plurals name="letter_left">
+        <item quantity="one">%1$s mesajın kaldı</item>
+        <item quantity="other">%1$s mesajın kaldı</item>
+    </plurals>
     <string name="request_send">Gönder</string>
     <string name="request_sent">Mesajın gönderildi</string>
     <string name="request_already">%1$s kişisine zaten yazdın.</string>

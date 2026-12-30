@@ -177,6 +177,13 @@
     <string name="request_write_to">Message them</string>
     <string name="request_send_title">Write to %1$s</string>
     <string name="request_send_hint">Write your message</string>
+    <string name="letter_opener">Hi %1$s! %2$s</string>
+    <string name="letter_opener_like">How did you get into %1$s?</string>
+    <string name="letter_opener_plain">How’s your weekend looking?</string>
+    <plurals name="letter_left">
+        <item quantity="one">%1$s message left</item>
+        <item quantity="other">%1$s messages left</item>
+    </plurals>
     <string name="request_send">Send</string>
     <string name="request_sent">Your message was sent</string>
     <string name="request_already">You’ve already written to %1$s.</string>
