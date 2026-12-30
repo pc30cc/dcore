@@ -9,17 +9,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.i18n.brandString
 import app.core.model.CatalogEntry
+import app.core.model.Id
 import app.core.ui.components.AppBottomSheet
 import app.core.ui.components.AppTextArea
 import app.core.ui.components.AppTextField
 import app.core.ui.components.ChoiceChip
 import app.core.ui.components.ChoiceKind
 import app.core.ui.components.HelperLine
+import app.core.ui.components.LocalSheetClose
 import app.core.ui.components.SheetBody
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
@@ -39,10 +42,14 @@ internal fun NewRequestSheet(
     onBody: (String) -> Unit,
     onSend: () -> Unit,
     onDismiss: () -> Unit,
+    onOpened: (Id) -> Unit,
 ) {
     val t = AppTheme.template
     val categories = supportCategories(catalog)
     AppBottomSheet(onDismissRequest = onDismiss, dismissible = !state.sending) {
+        // It is with the team: the sheet leaves, then their talk opens.
+        val close = LocalSheetClose.current
+        LaunchedEffect(state.opened) { state.opened?.let { id -> close { onOpened(id) } } }
         SheetBody(
             title = brandString(R.string.support_new),
             action = brandString(R.string.support_send),

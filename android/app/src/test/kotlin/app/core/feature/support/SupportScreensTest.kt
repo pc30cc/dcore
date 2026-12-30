@@ -149,6 +149,7 @@ class SupportScreensTest {
                     onBody = { state = state.copy(body = it) },
                     onSend = { calls += "send:${state.category}:${state.body}" },
                     onDismiss = { calls += "dismiss" },
+                    onOpened = { calls += "opened:$it" },
                 )
             }
         }
@@ -166,6 +167,12 @@ class SupportScreensTest {
         state = state.copy(error = NewRequestError.Limit)
         compose.waitForIdle()
         compose.onNodeWithText("You already have open requests. Reply there or close one.").assertExists()
+
+        // Once it is with the team the sheet leaves, then their talk opens.
+        calls.clear()
+        state = state.copy(error = null, opened = "t9")
+        compose.waitForIdle()
+        assertEquals(listOf("dismiss", "opened:t9"), calls)
     }
 
     @Test

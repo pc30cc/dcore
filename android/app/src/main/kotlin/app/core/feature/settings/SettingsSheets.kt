@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -214,11 +215,13 @@ internal fun PrivacySheet(
  * استفاده کن», the phone's position; «انتخاب شهر», a city from the list,
  * once a week), then travel: a trip under way (its city, the day it ends,
  * «پایان سفر») or «سفر به یه شهر دیگه». The rows that write wait while a
- * write is out. [until] writes the day a trip ends.
+ * write is out. [until] writes the day a trip ends. When the phone could not
+ * tell where it is ([byHand]), the list of cities takes the sheet's place.
  */
 @Composable
 internal fun LocationSheet(
     place: PlaceUi,
+    byHand: Boolean,
     until: (Instant) -> String,
     onDismiss: () -> Unit,
     onUseLocation: () -> Unit,
@@ -232,6 +235,7 @@ internal fun LocationSheet(
     val tints = AppTheme.template.tints
     AppBottomSheet(onDismissRequest = onDismiss) {
         val close = LocalSheetClose.current
+        LaunchedEffect(byHand) { if (byHand) close(onPickCity) }
         SheetBody(title = brandString(R.string.settings_location), body = brandString(R.string.onboarding_location_body)) {
             SettingsRow(
                 brandString(R.string.settings_location_home),
@@ -303,10 +307,10 @@ internal fun LocationSheet(
  * keeps one. For the home ([travel] false) the line under the title says a
  * city picked by hand changes once a week (or that the phone could not
  * tell); for a trip, its length comes first (1, 3, 7 or 14 days, a week
- * chosen), and [onPick] gets it.
+ * chosen), and [onPick] gets it. Once the city is [saved] the sheet leaves.
  */
 @Composable
-internal fun PlaceCitySheet(place: PlaceUi, travel: Boolean, onDismiss: () -> Unit, onSearch: (String) -> Unit, onPick: (City, Int) -> Unit) {
+internal fun PlaceCitySheet(place: PlaceUi, travel: Boolean, saved: Boolean, onDismiss: () -> Unit, onSearch: (String) -> Unit, onPick: (City, Int) -> Unit) {
     val t = AppTheme.template
     val language = screenLanguage()
     var days by rememberSaveable { mutableIntStateOf(TravelUpdate.DEFAULT_DAYS) }
@@ -316,6 +320,8 @@ internal fun PlaceCitySheet(place: PlaceUi, travel: Boolean, onDismiss: () -> Un
         else -> R.string.settings_location_pick_hint
     }
     AppBottomSheet(onDismissRequest = onDismiss) {
+        val close = LocalSheetClose.current
+        LaunchedEffect(saved) { if (saved) close {} }
         SheetBody(title = brandString(if (travel) R.string.settings_travel_title else R.string.onboarding_location_city_title), body = brandString(body)) {
             if (travel) {
                 Text(brandString(R.string.settings_travel_days), style = t.type.bodySm, color = t.colors.text2, modifier = Modifier.semantics { heading() })

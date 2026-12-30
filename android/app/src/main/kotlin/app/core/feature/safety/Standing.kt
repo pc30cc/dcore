@@ -62,6 +62,7 @@ import app.core.ui.components.AppTextArea
 import app.core.ui.components.EmptyState
 import app.core.ui.components.HelperLine
 import app.core.ui.components.IconTile
+import app.core.ui.components.LocalSheetClose
 import app.core.ui.components.SecondaryButton
 import app.core.ui.components.SheetBody
 import app.core.ui.components.templateCard
@@ -177,13 +178,6 @@ fun StandingScreen(
 ) {
     var appealing by rememberSaveable { mutableStateOf<String?>(null) }
     val scroll = rememberScrollState()
-    // The appeal went (or there is nothing left to appeal): its sheet closes.
-    LaunchedEffect(state.sent) {
-        if (state.sent != null) {
-            if (state.sent == appealing) appealing = null
-            onSentShown()
-        }
-    }
     ListPage(
         title = brandString(R.string.standing_title),
         loaded = state.loaded,
@@ -219,12 +213,14 @@ fun StandingScreen(
         var tried by remember(appealing) { mutableStateOf(false) }
         AppealSheet(
             sending = state.sending,
+            sent = state.sent == action.id,
             failure = state.appealFailed?.takeIf { tried },
             onDismiss = { if (!state.sending) appealing = null },
             onSend = { body ->
                 tried = true
                 onAppeal(action.id, body)
             },
+            onSent = onSentShown,
         )
     }
 }
@@ -303,11 +299,13 @@ private fun appealNews(action: ModerationAction): Pair<String, Look>? {
     }
 }
 
-/** «اعتراض»: a text up to the server's 2000 characters, sent once; the sheet stays while it is on its way. */
+/** «اعتراض»: a text up to the server's 2000 characters, sent once; the sheet stays while it is on its way and leaves once it is [sent] (or there is nothing left to appeal). */
 @Composable
-private fun AppealSheet(sending: Boolean, failure: AppealFailure?, onDismiss: () -> Unit, onSend: (String) -> Unit) {
+private fun AppealSheet(sending: Boolean, sent: Boolean, failure: AppealFailure?, onDismiss: () -> Unit, onSend: (String) -> Unit, onSent: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     AppBottomSheet(onDismissRequest = onDismiss, dismissible = !sending) {
+        val close = LocalSheetClose.current
+        LaunchedEffect(sent) { if (sent) close(onSent) }
         SheetBody(
             title = brandString(R.string.standing_appeal_title),
             action = brandString(R.string.restricted_appeal_send),

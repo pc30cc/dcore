@@ -147,13 +147,6 @@ fun SupportThreadRoute(ticketId: Id, onBack: () -> Unit, onOpenThread: (Id) -> U
     }
     var composing by rememberSaveable { mutableStateOf(false) }
     val open by rememberUpdatedState(onOpenThread)
-    LaunchedEffect(request.opened) {
-        request.opened?.let { id ->
-            composing = false
-            newRequest.openedShown()
-            open(id)
-        }
-    }
     val back by rememberUpdatedState(onBack)
     val actions = remember(model) {
         object : SupportThreadActions {
@@ -182,6 +175,10 @@ fun SupportThreadRoute(ticketId: Id, onBack: () -> Unit, onOpenThread: (Id) -> U
             onBody = newRequest::body,
             onSend = newRequest::send,
             onDismiss = { composing = false },
+            onOpened = { id ->
+                newRequest.openedShown()
+                open(id)
+            },
         )
     }
 }

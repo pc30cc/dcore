@@ -51,14 +51,14 @@ import app.core.feature.auth.PhoneNumbers
 import app.core.feature.card.UnitChoice
 import app.core.feature.chat.listTime
 import app.core.feature.chat.rememberChatClock
+import app.core.feature.home.planDateLine
+import app.core.feature.home.planValue
 import app.core.feature.onboarding.CoarseLocation
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.RestoreNotice
 import app.core.feature.paywall.isError
 import app.core.feature.paywall.message
-import app.core.feature.home.planDateLine
-import app.core.feature.home.planValue
 import app.core.i18n.AppLanguage
 import app.core.i18n.AppLocales
 import app.core.i18n.Digits
@@ -171,6 +171,9 @@ fun SettingsRoute(links: SettingsLinks) {
     val snackbar = remember { SnackbarHostState() }
     var sheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
     var confirmSignOut by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    // What the open place sheet has come to: the city is kept, or the phone cannot tell and it is picked by hand. It leaves first.
+    var placeSaved by remember { mutableStateOf(false) }
+    var pickByHand by remember { mutableStateOf(false) }
     val language = screenLanguage()
     // Notices are shown in the screen's language; a resource read once per event.
     val notices = rememberNotices()
@@ -180,8 +183,10 @@ fun SettingsRoute(links: SettingsLinks) {
                 is SettingsEvent.Notice -> snackbar.showSnackbar(notices(event.text))
                 is SettingsEvent.Open -> runCatching { uri.openUri(event.url) }
                 is SettingsEvent.NeedsPlan -> paywall.plans(event.entry)
-                SettingsEvent.PlaceSaved -> if (sheet == SettingsSheet.HomeCity || sheet == SettingsSheet.TravelCity) sheet = SettingsSheet.Location
-                SettingsEvent.PickCity -> {
+                SettingsEvent.PlaceSaved -> placeSaved = sheet == SettingsSheet.HomeCity || sheet == SettingsSheet.TravelCity
+                SettingsEvent.PickCity -> if (sheet == SettingsSheet.Location) {
+                    pickByHand = true
+                } else {
                     model.place.clearSearch()
                     sheet = SettingsSheet.HomeCity
                 }
@@ -348,7 +353,9 @@ fun SettingsRoute(links: SettingsLinks) {
             onUseLocation = {
                 if (CoarseLocation.permitted(context)) locate() else askLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
             },
+            byHand = pickByHand,
             onPickCity = {
+                pickByHand = false
                 model.place.clearSearch()
                 sheet = SettingsSheet.HomeCity
             },
@@ -367,7 +374,11 @@ fun SettingsRoute(links: SettingsLinks) {
             PlaceCitySheet(
                 place,
                 travel = travel,
-                onDismiss = { sheet = SettingsSheet.Location },
+                saved = placeSaved,
+                onDismiss = {
+                    placeSaved = false
+                    sheet = SettingsSheet.Location
+                },
                 onSearch = model.place::search,
             ) { city, days -> if (travel) model.place.startTravel(city, days) else model.place.setHome(city) }
         }
