@@ -28,6 +28,16 @@ import { cn } from '@/lib/utils';
 const MESSAGE_MAX = 500;
 
 /**
+ * On a phone the buttons stay at the foot of the sheet, at the thumb,
+ * however long the question is and while the words are typed; what stands
+ * over them passes under their edge. As wide as the sheet, and over the room
+ * it leaves at its foot.
+ */
+const FOOT =
+  'max-sm:sticky max-sm:-bottom-(--room) max-sm:z-10 max-sm:-mx-6 max-sm:-mb-(--room) max-sm:bg-popover max-sm:px-6 max-sm:pb-(--room) max-sm:[--room:calc(1.25rem+env(safe-area-inset-bottom))] ' +
+  'max-sm:before:pointer-events-none max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:bottom-full max-sm:before:h-5 max-sm:before:bg-linear-to-t max-sm:before:from-popover max-sm:before:to-transparent';
+
+/**
  * Closing one thing: for how long is chosen before the button, never after
  * it, and nothing else ends it. What it does not do, and what it leaves
  * people in, is said here, where it is decided. For one that is closed
@@ -82,6 +92,8 @@ export function BrakeDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !next && !busy && onClose()}>
       <DialogContent
+        // A column on a phone: in a grid the foot could not leave its own row.
+        className="max-sm:flex max-sm:scroll-pb-44 max-sm:flex-col max-sm:*:shrink-0"
         onCloseAutoFocus={(event) => {
           // The button that opened it may be another one now: the row's first hand takes the keyboard.
           event.preventDefault();
@@ -166,7 +178,7 @@ export function BrakeDialog({
           </Alert>
         )}
 
-        <DialogFooter className="sm:items-center">
+        <DialogFooter className={cn('sm:items-center', FOOT)}>
           <p className="flex items-center gap-2 text-[0.8125rem] leading-[1.7] text-muted-foreground sm:me-auto">
             <Zap className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span className="text-balance">{brakeSoon(t, id)}</span>
