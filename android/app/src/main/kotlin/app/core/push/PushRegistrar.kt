@@ -11,6 +11,8 @@ import app.core.storage.SecretStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import java.security.MessageDigest
 
 /**
@@ -85,7 +87,8 @@ enum class PushResult { REGISTERED, UNCHANGED, SIGNED_OUT, RETRY_LATER }
  * Play services being there does not mean that Google gives a token: where
  * its servers are out of reach none ever comes. A phone that asks for its
  * news registers without one then, or the server would put nothing by for
- * it; the token is still asked for, and registered when it comes.
+ * it; the token is still asked for, and registered when it comes. Nobody
+ * waits for Google longer than [GOOGLE_WAIT_MS], a sign-out least of all.
  *
  * Sign-out clears the token on the server while the session still exists,
  * then deletes it here, so one person's notifications cannot reach the next
@@ -128,7 +131,7 @@ class PushRegistrar(
         var tokenless = false
         val token = if (availability == PushAvailability.AVAILABLE) {
             try {
-                transport.token().also { if (state.tokenlessSince() != null) state.setTokenlessSince(null) }
+                google { transport.token() }.also { if (state.tokenlessSince() != null) state.setTokenlessSince(null) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -203,13 +206,27 @@ class PushRegistrar(
             state.setLastRegistration(null)
         }
         try {
-            transport.deleteToken()
+            google { transport.deleteToken() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            diag.warn(AREA, "sign-out: token delete failed: ${e.javaClass.simpleName}")
+            diag.warn(AREA, "sign-out: the token is not deleted yet: ${e.javaClass.simpleName}")
         }
     }
+
+    /**
+     * What Google's services answer to [ask], for as long as somebody can be
+     * kept waiting. Where Google's servers are out of reach they take half a
+     * minute to say so. What was asked of them goes on without us: a token
+     * that comes after all is told to the messaging service ([onNewToken]),
+     * and one on its way out still goes.
+     */
+    private suspend fun <T> google(ask: suspend () -> T): T {
+        val answer = withTimeoutOrNull(GOOGLE_WAIT_MS) { Answer(ask()) } ?: throw IOException("no answer")
+        return answer.value
+    }
+
+    private class Answer<T>(val value: T)
 
     private fun fingerprint(account: PublicUid, update: DeviceUpdate): String {
         val text = listOf(account, update.pushToken ?: "-", update.notificationsEnabled.toString(), update.appVersion, update.locale, update.news?.wire.orEmpty())
@@ -222,5 +239,8 @@ class PushRegistrar(
 
         /** How long an unchanged registration stands before it is sent again. */
         const val REFRESH_MS = 7L * 24 * 60 * 60 * 1000
+
+        /** How long Google's services are waited for: long enough for a token on a slow network. */
+        const val GOOGLE_WAIT_MS = 5_000L
     }
 }

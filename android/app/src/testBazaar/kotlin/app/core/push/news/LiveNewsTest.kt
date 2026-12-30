@@ -168,7 +168,7 @@ class LiveNewsTest {
     fun theButtonOnTheNotificationTurnsTheChoiceOff() {
         given()
         started()
-        service!!.withIntent(Intent(NewsConnectionService.ACTION_OFF)).startCommand(0, 2)
+        service!!.get().onStartCommand(Intent(NewsConnectionService.ACTION_OFF), 0, 2)
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse(memory.always)
         assertEquals(connection, stoppedService)

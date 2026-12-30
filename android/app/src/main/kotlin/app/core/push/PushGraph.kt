@@ -247,13 +247,16 @@ class PushGraph(
         auth.onSignOut(
             before = { registrar.beforeSignOut() },
             after = {
-                registrar.afterSignOut()
-                PushRegistrationWorker.cancel(context)
                 news.signedOut()
                 router.forget()
                 notifications.clearAll()
             },
         )
+        // On its own and last: nothing failing above keeps the token here, and nothing of the person's stays while Google is waited for.
+        auth.onSignOut(after = {
+            registrar.afterSignOut()
+            PushRegistrationWorker.cancel(context)
+        })
     }
 
     /**

@@ -6,6 +6,9 @@ import app.core.model.NewsMode
 import app.core.net.ApiError
 import app.core.storage.MemorySecretStore
 import app.core.testing.ChatApi
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -13,17 +16,29 @@ import org.junit.Test
 import java.io.IOException
 
 /** The device registration: sent only when it changes (or weekly), never without someone signed in. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PushRegistrarTest {
 
     private class Transport(var availability: PushAvailability = PushAvailability.AVAILABLE, var token: String? = "tok-1") : PushTransport {
         var deleted = 0
         var fail = false
+
+        /** Google's services have no way to its servers, and take half a minute to say so. */
+        var outOfReach = false
         override fun availability(): PushAvailability = availability
         override suspend fun token(): String? {
-            if (fail) throw IOException("no service")
+            answer()
             return if (availability == PushAvailability.AVAILABLE) token else null
         }
-        override suspend fun deleteToken() { deleted++ }
+        override suspend fun deleteToken() {
+            answer()
+            deleted++
+        }
+
+        private suspend fun answer() {
+            if (outOfReach) delay(30_000)
+            if (fail || outOfReach) throw IOException("no service")
+        }
     }
 
     private val api = ChatApi()
@@ -154,6 +169,35 @@ class PushRegistrarTest {
         assertEquals(PushResult.REGISTERED, registrar.sync("retry"))
         assertEquals("tok-1", api.devices.last().pushToken)
         assertNull(state.tokenlessSince())
+    }
+
+    /** Google's services take half a minute to say that they reach nobody: the server knows this phone long before that. */
+    @Test
+    fun aPhoneRegistersWithoutWaitingForGoogleToGiveUp() = runTest {
+        transport.outOfReach = true
+        news = NewsMode.Checks
+        assertEquals(PushResult.RETRY_LATER, registrar.bind("aaaaaaaaaaaaa", "signed in"))
+        assertEquals(PushRegistrar.GOOGLE_WAIT_MS, testScheduler.currentTime)
+        assertNull(api.devices.single().pushToken)
+        assertEquals(NewsMode.Checks, api.devices.single().news)
+        assertEquals("a token that comes after all is still wanted", 1, retries)
+    }
+
+    /** Somebody opens the app and signs out at once, while it still asks Google for a token. */
+    @Test
+    fun aSignOutDoesNotStandAndWaitForGoogle() = runTest {
+        news = NewsMode.Checks
+        registrar.bind("aaaaaaaaaaaaa", "signed in")
+        transport.outOfReach = true
+        launch { registrar.sync("foreground") }
+        delay(1_000)
+        registrar.beforeSignOut()
+        assertEquals(PushRegistrar.GOOGLE_WAIT_MS, testScheduler.currentTime)
+        assertEquals("the server puts nothing more by for them", NewsMode.None, api.devices.last().news)
+
+        registrar.afterSignOut()
+        assertEquals("a token from a better day is let go without watching it leave", 2 * PushRegistrar.GOOGLE_WAIT_MS, testScheduler.currentTime)
+        assertEquals(PushResult.SIGNED_OUT, registrar.sync("foreground"))
     }
 
     /** A token the server knows is not taken from it because Google does not answer today. */
