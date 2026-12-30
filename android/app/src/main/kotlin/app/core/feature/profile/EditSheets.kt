@@ -5,8 +5,10 @@ package app.core.feature.profile
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +30,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -37,6 +45,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.core.R
+import app.core.feature.auth.defaultCountry
 import app.core.feature.card.CardTint
 import app.core.feature.card.Distances
 import app.core.feature.card.LocalDistanceUnit
@@ -57,6 +66,7 @@ import app.core.i18n.JobTitles
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
+import app.core.i18n.searchFold
 import app.core.media.LocalProfileVoice
 import app.core.model.Catalog
 import app.core.model.FieldDef
@@ -73,6 +83,7 @@ import app.core.ui.components.HelperLine
 import app.core.ui.components.SheetBody
 import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
+import app.core.ui.components.keepTyped
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Tint
@@ -387,9 +398,19 @@ private fun FieldSheet(field: FieldDef, value: ProfileFieldValue?, saving: Boole
                     }
                 }
                 "country" -> CountryChoice(text, language) { text = it }
-                else -> AppTextField(value = text, onValueChange = { text = it }, maxLength = FIELD_TEXT_MAX, placeholder = field.label)
+                else -> LineField(text, { text = it }, FIELD_TEXT_MAX, placeholder = field.label)
             }
             SaveError(error)
+            // Everything else is emptied where it is answered; a ruler always stands at some number.
+            if (field.kind == "number" && value?.number != null && !field.required) {
+                TextAction(
+                    brandString(R.string.edit_remove),
+                    { onSave(FieldAnswer()) },
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = EditSheetLayout.actionsTop),
+                    kind = TextActionKind.Destructive,
+                    enabled = !saving,
+                )
+            }
         }
     }
 }
@@ -437,13 +458,13 @@ private fun LinkSheet(
     AppBottomSheet(onDismissRequest = onDismiss, dismissible = !saving) {
         SheetBody(title = title, action = brandString(R.string.edit_save), onAction = { onSave(text) }, actionLoading = saving) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                AppTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    maxLength = LINK_MAX,
+                LineField(
+                    text,
+                    { text = it },
+                    LINK_MAX,
                     placeholder = hint,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                     modifier = Modifier.testTag(EditTags.LINK_FIELD),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                 )
             }
             SaveError(error)
@@ -456,6 +477,19 @@ private fun LinkSheet(
 
 /** A pasted address with its query: longer than any link the server keeps, short enough to type. */
 private const val LINK_MAX = 200
+
+/** One line to write; how long it may be is said only once that is near. */
+@Composable
+private fun LineField(value: String, onValueChange: (String) -> Unit, limit: Int, placeholder: String, modifier: Modifier = Modifier, keyboardOptions: KeyboardOptions = KeyboardOptions.Default) {
+    AppTextField(
+        value = value,
+        onValueChange = { next -> onValueChange(keepTyped(next, value, limit)) },
+        maxLength = limit.takeIf { littleRoom(value.length, limit) },
+        placeholder = placeholder,
+        keyboardOptions = keyboardOptions,
+        modifier = modifier,
+    )
+}
 
 /** The job or the about text: the field, «ذخیره» (an empty one clears it). */
 @Composable
@@ -478,7 +512,7 @@ private fun TextSheet(
             if (area) {
                 AppTextArea(text, { text = it }, maxLength = maxLength, placeholder = placeholder, modifier = first)
             } else {
-                AppTextField(value = text, onValueChange = { text = it }, maxLength = maxLength, placeholder = placeholder, modifier = first)
+                LineField(text, { text = it }, maxLength, placeholder = placeholder, modifier = first)
             }
             if (suggest != null) {
                 val options = remember(text) { suggest(text).filter { it.length <= maxLength } }
@@ -517,37 +551,37 @@ private fun Suggestions(options: List<String>, onPick: (String) -> Unit) {
 /**
  * A country field's answer: a search over the countries' names (in the
  * screen's language and in English) and their codes, then the list, the
- * chosen one first with a check; a tap chooses, a second tap on it clears.
+ * answer there was first and then the country the phone is at home in. The
+ * chosen one has a check; a tap chooses, a second tap on it clears.
  */
 @Composable
 private fun CountryChoice(selected: String, language: AppLanguage, onChange: (String) -> Unit) {
     val t = AppTheme.template
+    val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
-    val all = remember(language) { Countries.sorted(language) }
-    val shown = remember(query, all, selected) {
-        val q = query.trim().lowercase()
-        val matches = if (q.isEmpty()) all else all.filter { (code, name) ->
-            name.lowercase().contains(q) || Countries.name(code, AppLanguage.EN).lowercase().contains(q) || code.equals(q, ignoreCase = true)
-        }
-        matches.sortedByDescending { it.first == selected }
-    }
+    val all = remember(language) { Countries.sorted(language).map { (code, name) -> CountryRow(code, name) } }
+    val home = remember(context, language) { defaultCountry(context, language).iso }
+    // The answer there was leads the list; a tap on another leaves every row where it is.
+    val before = rememberSaveable { selected }
+    val shown = remember(query, all, before, home) { countriesFor(query, all, listOf(before, home)) }
     AppTextField(
         value = query,
         onValueChange = { query = it },
-        placeholder = brandString(R.string.auth_country_search),
+        placeholder = brandString(R.string.edit_country_search),
         modifier = Modifier.fillMaxWidth().padding(bottom = EditSheetLayout.hintBottom),
     )
-    LazyColumn(Modifier.fillMaxWidth().heightIn(max = EditSheetLayout.countryList)) {
-        items(shown, key = { it.first }) { (code, name) ->
-            val on = code == selected
+    // As high with one country found as with all of them: the sheet stands still while the name is typed.
+    LazyColumn(Modifier.fillMaxWidth().height(EditSheetLayout.countryList).softFoot(), contentPadding = PaddingValues(bottom = EditSheetLayout.listFoot)) {
+        items(shown, key = { it.code }) { country ->
+            val on = country.code == selected
             Row(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = EditSheetLayout.countryRow)
-                    .selectable(selected = on, role = Role.RadioButton) { onChange(if (on) "" else code) },
+                    .selectable(selected = on, role = Role.RadioButton) { onChange(if (on) "" else country.code) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(name, style = t.type.body, color = t.colors.text, modifier = Modifier.weight(1f))
+                Text(country.name, style = if (on) t.type.bodyStrong else t.type.body, color = t.colors.text, modifier = Modifier.weight(1f))
                 if (on) Icon(AppIcons.Check, contentDescription = null, tint = t.colors.primary, modifier = Modifier.size(EditSheetLayout.check))
             }
         }
@@ -555,6 +589,36 @@ private fun CountryChoice(selected: String, language: AppLanguage, onChange: (St
             item { Text(brandString(R.string.auth_country_none), style = t.type.bodySm, color = t.colors.text3) }
         }
     }
+}
+
+/** A list longer than its place goes out softly at its foot, into the sheet it is on. */
+@Composable
+@ReadOnlyComposable
+private fun Modifier.softFoot(): Modifier {
+    val sheet = AppTheme.template.colors.surfaceSheet
+    return drawWithCache {
+        val high = EditSheetLayout.listFoot.toPx()
+        val from = size.height - high
+        val foot = Brush.verticalGradient(listOf(sheet.copy(alpha = 0f), sheet), startY = from, endY = size.height)
+        onDrawWithContent {
+            drawContent()
+            drawRect(foot, Offset(0f, from), Size(size.width, high))
+        }
+    }
+}
+
+/** A country in the list: its [name] here, and what a search finds it by. */
+internal class CountryRow(val code: String, val name: String) {
+    private val words by lazy(LazyThreadSafetyMode.NONE) { searchFold("$name ${Countries.name(code, AppLanguage.EN)}") }
+
+    fun named(query: String): Boolean = words.contains(query) || code.equals(query, ignoreCase = true)
+}
+
+/** The countries that [query] names, in their order after the codes that come [first]. */
+internal fun countriesFor(query: String, all: List<CountryRow>, first: List<String>): List<CountryRow> {
+    val words = searchFold(query).trim()
+    val found = if (words.isEmpty()) all else all.filter { it.named(words) }
+    return found.sortedBy { country -> first.indexOf(country.code).takeIf { it >= 0 } ?: first.size }
 }
 
 /** The sheets on the design's phone (dp). */
@@ -566,6 +630,7 @@ private object EditSheetLayout {
     val errorTop = 8.dp
     val countryList = 320.dp
     val countryRow = 48.dp
+    val listFoot = 24.dp
     val check = 20.dp
 }
 

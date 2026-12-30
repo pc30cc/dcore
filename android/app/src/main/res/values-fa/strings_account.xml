@@ -35,6 +35,7 @@
     <string name="edit_add">اضافه کن</string>
     <string name="edit_more_facts">این‌ها رو هم می‌تونی بگی</string>
     <string name="edit_answer_placeholder">جوابت رو بنویس…</string>
+    <string name="edit_country_search">اسم کشور رو بنویس</string>
     <string name="edit_count">%1$s از %2$s</string>
     <string name="edit_work">کار</string>
     <string name="edit_job_incomplete">عنوان شغلت رو کامل بنویس</string>
@@ -116,7 +117,7 @@
     <string name="edit_sensitive_withdraw_body">اطلاعات حساست از پروفایلت پاک می‌شن.</string>
     <string name="edit_sensitive_withdraw_confirm">پس بگیر</string>
     <string name="edit_link_instagram_hint">نام کاربری</string>
-    <string name="edit_link_spotify_hint">لینک یک آهنگ، هنرمند یا پلی‌لیست</string>
+    <string name="edit_link_spotify_hint">لینک یه آهنگ، هنرمند یا پلی‌لیست</string>
     <string name="edit_link_instagram_invalid">این نام کاربری Instagram نیست.</string>
     <string name="edit_link_spotify_invalid">این لینک Spotify نیست.</string>
     <string name="settings_show_age">سنم دیده بشه</string>
@@ -168,8 +169,8 @@
     <string name="edit_name_choose">یه اسم انتخاب کن</string>
     <string name="edit_not_approved">تأیید نشد: %1$s</string>
     <string name="edit_not_approved_plain">تأیید نشد. ویرایشش کن تا دوباره بررسی بشه.</string>
-    <string name="edit_text_rejected">بیو یا شغلت تأیید نشد: %1$s. ویرایشش کن تا دوباره بررسی بشه.</string>
-    <string name="edit_text_rejected_plain">بیو یا شغلت تأیید نشد. ویرایشش کن تا دوباره بررسی بشه.</string>
+    <string name="edit_text_rejected">متنت یا شغلت تأیید نشد: %1$s. ویرایشش کن تا دوباره بررسی بشه.</string>
+    <string name="edit_text_rejected_plain">متنت یا شغلت تأیید نشد. ویرایشش کن تا دوباره بررسی بشه.</string>
     <string name="edit_voice_hint">با صدای خودت جواب بده، تا ۳۰ ثانیه. بعد از بررسی روی پروفایلت نشون داده می‌شه.</string>
     <string name="edit_voice_ready">هر وقت آماده‌ای</string>
     <string name="edit_voice_recording">داره ضبط می‌شه…</string>

@@ -35,6 +35,7 @@
     <string name="edit_add">Ekle</string>
     <string name="edit_more_facts">Bunları da anlatabilirsin</string>
     <string name="edit_answer_placeholder">Cevabını yaz…</string>
+    <string name="edit_country_search">Ülkenin adını yaz</string>
     <string name="edit_count">%1$s/%2$s</string>
     <string name="edit_work">İş</string>
     <string name="edit_job_incomplete">İş unvanını eksiksiz yaz</string>
@@ -168,8 +169,8 @@
     <string name="edit_name_choose">Bir ad seç</string>
     <string name="edit_not_approved">Onaylanmadı: %1$s</string>
     <string name="edit_not_approved_plain">Onaylanmadı. Tekrar denemek için düzenle.</string>
-    <string name="edit_text_rejected">Biyografin ya da işin onaylanmadı: %1$s. Düzenlersen tekrar bakarız.</string>
-    <string name="edit_text_rejected_plain">Biyografin ya da işin onaylanmadı. Düzenlersen tekrar bakarız.</string>
+    <string name="edit_text_rejected">Metnin ya da işin onaylanmadı: %1$s. Düzenlersen tekrar bakarız.</string>
+    <string name="edit_text_rejected_plain">Metnin ya da işin onaylanmadı. Düzenlersen tekrar bakarız.</string>
     <string name="edit_voice_hint">Kendi sesinle yanıtla, en fazla 30 saniye. İncelendikten sonra profilinde görünür.</string>
     <string name="edit_voice_ready">Hazır olduğunda başla</string>
     <string name="edit_voice_recording">Kaydediliyor…</string>

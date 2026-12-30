@@ -76,11 +76,14 @@ internal fun AnswerField(question: String, value: String, onValueChange: (String
     )
 }
 
+/** Whether [length] of [max] leaves so little room that how much it is is worth saying. */
+internal fun littleRoom(length: Int, max: Int): Boolean = length >= max * AnswerLayout.NEAR
+
 /** «۱۳۸ / ۱۵۰», near the limit only; red past it (a text from under an older, longer one). */
 @Composable
 private fun RoomLeft(length: Int, max: Int, modifier: Modifier) {
     val t = AppTheme.template
-    AnimatedVisibility(length >= max * AnswerLayout.NEAR, modifier, enter = fadeIn(tween(Motion.SHORT_MS)), exit = fadeOut(tween(Motion.SHORT_MS))) {
+    AnimatedVisibility(littleRoom(length, max), modifier, enter = fadeIn(tween(Motion.SHORT_MS)), exit = fadeOut(tween(Motion.SHORT_MS))) {
         Text(Numerals.digits("$length / $max", screenLanguage()), style = t.type.caption, color = if (length > max) t.colors.error else t.colors.text2)
     }
 }
