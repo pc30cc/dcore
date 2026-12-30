@@ -3,11 +3,15 @@
 -- phone ringing for a call that is over. The call hash says where the ring
 -- is (`rp`): absent (not started), 'sending:<ms>', 'sent' (with `rung`, the
 -- devices it went to), 'stopped' (stopped before it started: it never
--- starts), 'cancelled' (stopped after it was sent).
+-- starts), 'cancelled' (stopped after it was sent). The phones that ask for
+-- their news themselves get the ring in their own list, kept in `nr` as the
+-- ring starts: whoever stops it finds them, also while FCM is still busy.
 --
 -- KEYS[1] call:<id>
 -- ARGV[1] the step: 'begin', 'done', 'stop' or 'force'
--- ARGV[2] now (ms)  ARGV[3] (done) the rung devices as JSON
+-- ARGV[2] now (ms)
+-- ARGV[3] (begin) the devices that ask for their news, (done) the rung
+--         devices, as JSON
 --
 --   begin: {'go'} when the ring may be sent now (the call still rings, with
 --          ring left, and rings somebody), else {'skip', state}
@@ -30,6 +34,7 @@ if step == 'begin' then
     return { 'skip', st }
   end
   redis.call('HSET', h, 'rp', 'sending:' .. ARGV[2])
+  if ARGV[3] ~= '[]' then redis.call('HSET', h, 'nr', ARGV[3]) end
   return { 'go' }
 end
 

@@ -29,7 +29,7 @@ const EXPECTED: Readonly<Record<string, Readonly<Record<string, readonly string[
     money: MONEY,
     news: NEWS,
     stats: STATS,
-    system: ['system/jobs', 'app/providers', 'hosts', 'system/admins', 'system/roles', 'system/audit', 'growth/flags'],
+    system: ['system/jobs', 'system/crashes', 'app/providers', 'hosts', 'system/admins', 'system/roles', 'system/audit', 'growth/flags'],
   },
   admin: {
     today: [''],

@@ -72,6 +72,7 @@ export const fa = {
   'search.page.stats': 'رشد، نمودار، درآمد، ماندگاری، آمار',
   'search.page.stats.now': 'آنلاین، الان، زنده، داشبورد',
   'search.page.system.jobs': 'سرور، پشتیبان، صف، کند، خراب، سلامت',
+  'search.page.system.crashes': 'کرش، بسته شدن ناگهانی، هنگ، باگ، خطا',
   'search.page.hosts': 'دامنه، آدرس، سرور',
   'search.page.system.admins': 'مدیر، ادمین، ناظر، دسترسی، اضافه کردن',
   'search.page.system.roles': 'اجازه‌ها، دسترسی، نقش',

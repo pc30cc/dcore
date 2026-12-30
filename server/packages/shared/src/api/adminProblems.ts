@@ -487,6 +487,8 @@ export const adminFieldCodes = [
   'not_runnable',
   /** No such queue (or job name) in this build. */
   'unknown_job',
+  /** A fault cannot be solved in a build that has reported it (a newer one only). */
+  'already_reported',
 
   // sign-in
   /** The number is a review number already (remove it first to change its code or label). */

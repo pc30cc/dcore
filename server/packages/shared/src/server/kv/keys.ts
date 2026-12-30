@@ -469,6 +469,23 @@ export function createKeys(prefix: string) {
      * the files of a purged conversation no hold names, then removes the member).
      */
     retentionPurgeMedia: () => k('ret', 'purge', 'media'),
+    /** The crash reports of one address and phone in 24 hours (`crash:src:<hash>`, kv-core, a fixed window; a keyed hash of both, so no key name holds an address). */
+    crashSource: (hash: string) => k('crash', 'src', hash),
+    /** Every crash report taken in an hour (`crash:all`, kv-core, a fixed window). */
+    crashAll: () => k('crash', 'all'),
+    /** The reports of new faults in ten minutes (`crash:new:<slot>`, kv-core hash faultId → reports, 2 hours; slot: ten-minute periods since 1970). */
+    crashNew: (slot: number) => k('crash', 'new', slot),
+    /** The pushes that wait for one phone that asks for them itself (`news:<device id>`, kv-core hash, until the last of them is of no use, three days at most; `server/news`). */
+    news: (did: string | bigint) => k('news', did),
+    /**
+     * The phone asks for that list (`news:ask:<device id>`, kv-core hash): made when it registers or asks, kept two weeks
+     * after each; without it nothing is put by.
+     */
+    newsAsk: (did: string | bigint) => k('news', 'ask', did),
+    /** A message its sender took back (`news:unsent:<message id>`, kv-core, three days): a push about it is not sent, or not handed out. */
+    newsUnsent: (messageId: string | bigint) => k('news', 'unsent', messageId),
+    /** The phones per way as the panel shows them (`news:ways`, kv-cache, ten minutes). */
+    newsWays: () => k('news', 'ways'),
   };
 }
 

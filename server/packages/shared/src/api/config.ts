@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { CRASH_REPORTS_DEFAULT } from '../crash.js';
+import { NEWS_SETTINGS_DEFAULT } from '../news.js';
 import { ANNOUNCEMENT_LIMITS, announcementPlanFilters } from '../growth.js';
 import { HIDDEN_CONTACTS_DEFAULT } from '../hiddenContacts.js';
 import { localeSchema } from '../locale.js';
@@ -243,6 +245,21 @@ export const configSchema = z.object({
   profileLinks: profileLinksSwitchSchema,
   /** The profile's short video (app_config `profile.video`); off when the document predates it. */
   profileVideo: profileVideoSwitchSchema.default({ ...PROFILE_VIDEO_DEFAULT }),
+  /**
+   * Crash reports (`POST /v1/events/crash`): while on, the app sends what it
+   * kept, at most `perDay` a day; while off it keeps and sends none. Off when
+   * the document predates them.
+   */
+  crashReports: z.object({ enabled: z.boolean(), perDay: z.number().int().positive() }).default({ enabled: false, perDay: CRASH_REPORTS_DEFAULT.per_day }),
+  /**
+   * News without Google (`GET /v1/devices/current/news`): while on, a phone
+   * may ask for its news every `checkMinutes`; `live`: it may also keep a
+   * quiet connection to be told at once (false whenever `enabled` is). Off
+   * when the document predates them.
+   */
+  news: z
+    .object({ enabled: z.boolean(), checkMinutes: z.number().int().positive(), live: z.boolean() })
+    .default({ enabled: false, checkMinutes: NEWS_SETTINGS_DEFAULT.check_minutes, live: false }),
   /** The seasons still to come, each with its days (app_config `app.seasons`); none when the document predates them. */
   seasons: configSeasonsSchema.default([]),
   /** Where the poems the app carries are shown (app_config `app.poems`); everywhere when the document predates it. */

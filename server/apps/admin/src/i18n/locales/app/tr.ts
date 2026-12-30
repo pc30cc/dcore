@@ -817,4 +817,20 @@ export const tr = {
   'jobs.summary.storage-ctl.tick.removedTargets': 'Bırakılan hedefler',
   'jobs.summary.storage-ctl.tick.shreddedTargets': 'Anahtar yok edilerek kapatılan hedefler',
   'jobs.summary.storage-ctl.tick.unlinked': 'Kişilerden ayrılan silmeler',
+
+  // News without Google, crash reports
+  'appConfig.news.title': 'Google’sız haber',
+  'appConfig.news.about': 'Google hizmetleri olmayan telefonlar, uluslararası internet kesikken de herkes, bildirim alamaz. Bu açıkken uygulama haberlerini sunucudan kendisi sorar; metinler, sessiz saatler ve sınırlar bildirimlerinkiyle aynıdır.',
+  'appConfig.news.switch': 'Haberleri sunucunun kendisinden al',
+  'appConfig.news.minutes': 'İki sorma arası (dakika)',
+  'appConfig.news.minutesHint': 'Her telefonun ne sıklıkta soracağı. Sunucu yoğunlaşırsa artırın; hepsi daha seyrek sorar.',
+  'appConfig.news.live': 'Sürekli bağlantıya izin ver',
+  'appConfig.news.liveHint': 'Uygulamada “bana hep haber ver”i açan kişi mesaj ve aramaları anında duyar. Bu kapalıyken onun telefonu da diğerleri gibi birkaç dakikada bir sorar.',
+  'appConfig.crash.title': 'Uygulama çökme raporları',
+  'appConfig.crash.about': 'Uygulama çöktüğünde ya da yanıt vermediğinde telefon; sürümü, telefon modelini, ekranı ve koddaki yolu gönderir; ad, kimlik ya da birinin yazdığı bir şey göndermez. Raporlar Çökmeler’de.',
+  'appConfig.crash.switch': 'Çökme raporlarını al',
+  'appConfig.crash.perDay': 'Bir telefondan günlük rapor',
+  'appConfig.crash.perDayHint': 'Fazlası kabul edilmez.',
+  'appConfig.crash.keepDays': 'Saklama (gün)',
+  'appConfig.crash.keepDaysHint': 'Çökmenin son raporundan itibaren.',
 } satisfies Record<keyof typeof en, string>;

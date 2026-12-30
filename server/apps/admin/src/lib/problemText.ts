@@ -320,6 +320,7 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   not_retryable: 'jobs.failed.notRetryable',
   not_runnable: 'jobs.task.notRunnable',
   unknown_job: 'jobs.error.unknownJob',
+  already_reported: 'crashes.error.alreadyReported',
   already_listed: 'reviewAccounts.error.listed',
 };
 

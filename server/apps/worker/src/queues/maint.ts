@@ -9,6 +9,7 @@ import { TRAVEL_EXPIRE_EVERY_MS, travelExpireJob } from '../deck/travelExpire.js
 import { releaseLease, takeLease } from '../lease.js';
 import { recordMovedRun } from '../ops/runs.js';
 import { deleteExpiredCallRows, settleDroppedMedia, sweepExpiringMedia } from './chatRetention.js';
+import { crashSweepJob } from './crashSweep.js';
 import { timerSweepJob } from './timerSweep.js';
 import type { JobContext, QueueDefinition } from './types.js';
 
@@ -56,6 +57,8 @@ import type { JobContext, QueueDefinition } from './types.js';
  * - `quality` (hourly): `sb:ids` rebuilt, and the like rates of discovery
  *   (`quality`, `giving`) of the people whose decision counters moved
  *   (`deck/quality.ts`).
+ * - `crash-sweep` (daily): the app's faults and their stacks past
+ *   `crash.reports.keep_days`, deleted (`crashSweep.ts`).
  */
 
 export const MAINT_QUEUE = 'maint';
@@ -337,6 +340,12 @@ export const maintQueue: QueueDefinition<{ day?: string }, unknown> = {
       repeat: { pattern: '47 4 * * *', tz: 'UTC' },
       opts: { attempts: 3, backoff: { type: 'exponential', delay: 10 * 60_000 } },
     },
+    {
+      id: 'crash-sweep',
+      name: 'crash-sweep',
+      repeat: { pattern: '7 5 * * *', tz: 'UTC' },
+      opts: { attempts: 3, backoff: { type: 'exponential', delay: 10 * 60_000 } },
+    },
   ],
   async process(job: Job<{ day?: string }>, context) {
     switch (job.name) {
@@ -360,6 +369,8 @@ export const maintQueue: QueueDefinition<{ day?: string }, unknown> = {
         return qualityJob(context);
       case 'timer-sweep':
         return timerSweepJob(context);
+      case 'crash-sweep':
+        return crashSweepJob(context);
       default:
         throw new Error(`the maint queue has no job named "${job.name}"`);
     }

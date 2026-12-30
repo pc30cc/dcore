@@ -89,6 +89,8 @@ import { deckRoutes } from './routes/deck.js';
 import { exploreRoutes } from './routes/explore.js';
 import { deletionRoutes } from './routes/deletion.js';
 import { healthRoutes } from './routes/health.js';
+import { crashRoutes } from './routes/crash.js';
+import { newsRoutes } from './routes/news.js';
 import { photoRoutes } from './routes/photos.js';
 import { profileVideoRoutes } from './routes/profileVideo.js';
 import { faceCheckRoutes } from './routes/faceCheck.js';
@@ -389,6 +391,8 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(storagePoolPlugin);
 
   await app.register(healthRoutes, { readiness });
+  await app.register(crashRoutes);
+  await app.register(newsRoutes);
   await app.register(accountRoutes);
   await app.register(deckRoutes);
   await app.register(exploreRoutes);

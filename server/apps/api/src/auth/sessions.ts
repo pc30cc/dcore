@@ -14,7 +14,7 @@ import {
   type SignInIdentity,
 } from '@app/db';
 import { accountStatus, revokeReason, wireTime, type AuthResult, type ErrorCode, type InstallCampaign, type SignedInDevice, type TokenPair } from '@app/shared';
-import { IdGeneratorUnavailableError, announceTestAccount, hashDomains, type KeyedHash } from '@app/shared/server';
+import { IdGeneratorUnavailableError, announceTestAccount, forgetNews, hashDomains, newsKeys, type KeyedHash } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { HttpProblem } from '../lib/problem.js';
 import { endRealtime } from '../realtime/end.js';
@@ -273,8 +273,9 @@ export async function signIn(
   }
 
   // The sign-in wrote the device row (version, locale, enabled again): the next device report must reach the database.
+  // What waited there from an earlier sign-in is old news.
   const deviceId = created.deviceId;
-  await app.redis.del(app.keys.device(deviceId)).catch((error: unknown) => request.log.warn({ err: error }, 'device: fingerprint not cleared'));
+  await app.redis.del(app.keys.device(deviceId), ...newsKeys(app.keys, [deviceId])).catch((error: unknown) => request.log.warn({ err: error }, 'device: fingerprint not cleared'));
   // A review account made just now: the dashboard's figures leave it out at once.
   if (isNew && subject.testAccount) {
     await announceTestAccount(app.redis, app.keys, identity.userId, true).catch((error: unknown) => request.log.warn({ err: error }, 'test account: not announced'));
@@ -452,6 +453,8 @@ export async function logout(app: FastifyInstance, request: FastifyRequest, all:
     request.log.error({ err: error }, 'logout: deny list not written');
     throw new HttpProblem('service_unavailable', { detail: 'Signed out; try again to end the access token too.', cause: error });
   }
+  // What waited for this phone goes with its session.
+  if (principal.deviceId !== undefined) await forgetNews(app.redis, app.keys, [principal.deviceId]).catch((error: unknown) => request.log.warn({ err: error }, 'logout: news not dropped'));
   // The person's connections close (all of them: a connection names its user, not its session); never fails the sign-out.
   await endRealtime(app, request.log, userId).catch((error: unknown) => request.log.error({ err: error }, 'logout: realtime end not queued'));
 }
@@ -481,8 +484,8 @@ export async function endDevice(app: FastifyInstance, request: FastifyRequest, u
   try {
     await app.denyList.revokeSession(sessionId);
     await app.refreshGrace.forget([sessionId]);
-    // Its next sign-in reports the push token again.
-    if (deviceId !== null) await app.redis.del(app.keys.device(deviceId));
+    // Its next sign-in reports the push token again; what waited there goes.
+    if (deviceId !== null) await app.redis.del(app.keys.device(deviceId), ...newsKeys(app.keys, [deviceId]));
   } catch (error) {
     request.log.error({ err: error }, 'end device: deny list not written');
     throw new HttpProblem('service_unavailable', { detail: 'Signed out there; its access token may last a few minutes more.', cause: error });

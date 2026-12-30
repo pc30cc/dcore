@@ -150,7 +150,7 @@ export const places: readonly Place[] = [
   place('money', Wallet, ['revenue/plans', 'revenue/products', 'revenue/purchases', 'revenue/grants']),
   place('news', Megaphone, ['growth/campaigns', 'growth/announcements'], 'place.news.short'),
   place('stats', ChartNoAxesColumn, ['stats', 'stats/now']),
-  place('system', ServerCog, ['system/jobs', 'app/providers', 'hosts', 'system/admins', 'system/roles', 'system/audit', 'growth/flags'], 'place.system.short'),
+  place('system', ServerCog, ['system/jobs', 'system/crashes', 'app/providers', 'hosts', 'system/admins', 'system/roles', 'system/audit', 'growth/flags'], 'place.system.short'),
 ];
 
 /** Whether the admin may open a page (the API asks again). */

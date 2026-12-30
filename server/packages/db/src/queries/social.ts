@@ -718,27 +718,35 @@ export const writeLikeNotes = defineQuery({ name: 'social.writeLikeNotes', state
   return { notes, written: rows.some((r) => r.written) };
 });
 
+/** A device a push goes to: its FCM token (null: none), its language and how it asks for its news (devices.news). */
+export interface PushTargetDevice {
+  id: string;
+  token: string | null;
+  locale: string | null;
+  news: number;
+}
+
 export interface PushTarget {
   notifyFlags: number;
   locale: string;
-  devices: { id: string; token: string; locale: string | null }[];
+  devices: PushTargetDevice[];
   /** Everyone who has hidden the person's number, when asked for (the like push: its count leaves them out); else empty. */
   hiders: string[];
 }
 
 /**
  * Where a push to a person goes: their push switches and language, and the
- * devices that may show it (a token, notifications on, a live session on
- * that device). One statement; null for an account that cannot get pushes
- * (not active or snoozed).
+ * devices that may show it (a token or a way of asking of their own,
+ * notifications on, a live session on that device). One statement; null for
+ * an account that cannot get pushes (not active or snoozed).
  */
 export const pushTargetsOf = defineQuery({ name: 'social.pushTargetsOf', statements: 1 }, async (db, userId: string, withHiders = false): Promise<PushTarget | null> => {
-  const row = await maybeOne<{ notify_flags: number; locale: string; devices: { id: string; token: string; locale: string | null }[] | null; hiders: string[] | null }>(
+  const row = await maybeOne<{ notify_flags: number; locale: string; devices: PushTargetDevice[] | null; hiders: string[] | null }>(
     db,
     sql`SELECT u.notify_flags, u.locale,
-               (SELECT jsonb_agg(jsonb_build_object('id', d.id::text, 'token', d.push_token, 'locale', d.locale) ORDER BY d.id)
+               (SELECT jsonb_agg(jsonb_build_object('id', d.id::text, 'token', d.push_token, 'locale', d.locale, 'news', d.news) ORDER BY d.id)
                   FROM devices d
-                 WHERE d.user_id = u.id AND d.push_token IS NOT NULL AND d.disabled_at IS NULL
+                 WHERE d.user_id = u.id AND (d.push_token IS NOT NULL OR d.news > 0) AND d.disabled_at IS NULL
                    -- The account's sessions (sessions_user_idx), never a scan of all of them.
                    AND EXISTS (SELECT 1 FROM sessions s
                                 WHERE s.user_id = u.id AND s.device_id = d.id AND s.revoked_at IS NULL AND s.expires_at > now())) AS devices,

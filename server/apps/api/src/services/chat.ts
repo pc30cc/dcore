@@ -61,6 +61,7 @@ import {
   messagePushDue,
   moveReceipts,
   noteSeen,
+  noteUnsent,
   nudgeDueAt,
   parseCardSource,
   parseGifMeta,
@@ -393,6 +394,8 @@ export class ChatService {
     // A taken-back recording or photo is refused to its link at once (its file goes with the body, later).
     if (withdrawn) await this.withdrawRecording(withdrawn, cfg);
     if (withdrawn) await this.withdrawViewOnce(matchId, withdrawn, body.refId!);
+    // Nobody is told of a message its sender took back: a push about it that is still to be sent, or waits for a phone to ask.
+    if (kind === KIND.unsend) await noteUnsent(app.redis, app.keys, body.refId!).catch((error: unknown) => this.log.warn({ err: error }, 'unsend: not noted for the pushes'));
     await this.waitForReplica();
     const wire = messageOf(this.renderCtx(), message, { clientId: body.clientId });
     await this.publishMessage(userId, member.peerId, member.seenByPeer, wire);

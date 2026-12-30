@@ -271,6 +271,19 @@ describe('the audit log page', () => {
     expect(screen.queryByRole('link', { name: '105424043695398946' })).toBeNull();
   });
 
+  it('links a crash said to be solved to its page, for a role that reads the system’s pages, and shows its id alone to another', async () => {
+    const solved = { 'GET /v1/admin/audit': () => page([entry('10', { action: 'crash.solve', targetType: 'app_fault', targetRef: '7', user: undefined, detail: { build: 43 } })]) };
+    signInAs(adminWith(['audit.read', 'system.read'], ['admin']));
+    const { unmount } = renderPanel('/system/audit', auditApi(solved));
+    expect((await screen.findByRole('link', { name: '7' })).getAttribute('href')).toBe('/system/crashes/7');
+    unmount();
+    signInAs(auditor);
+    renderPanel('/system/audit', auditApi(solved));
+    expect(await screen.findByText('crash.solve', { selector: 'td *' })).toBeTruthy();
+    expect(screen.getByText('7', { selector: 'td *' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '7' })).toBeNull();
+  });
+
   it('names a settings row by its key and links it to the page it is edited on', async () => {
     const rows = () =>
       page([

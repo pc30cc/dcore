@@ -312,6 +312,9 @@ export const auditActions = [
   'content.starter_load',
   /** The starter banned terms added (`{ added, skipped }`: counts only). */
   'safety.terms_starter_load',
+  /** A fault of the app said to be solved in a build (`{ build, was }`), or open again (`{ was }`). */
+  'crash.solve',
+  'crash.reopen',
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 export const auditActionSchema = z.enum(auditActions);

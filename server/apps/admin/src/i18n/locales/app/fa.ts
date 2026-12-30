@@ -817,4 +817,20 @@ export const fa = {
   'jobs.summary.storage-ctl.tick.removedTargets': 'هدف‌های کنارگذاشته',
   'jobs.summary.storage-ctl.tick.shreddedTargets': 'هدف‌های بسته‌شده با نابودی کلید',
   'jobs.summary.storage-ctl.tick.unlinked': 'حذف‌های جداشده از افراد',
+
+  // News without Google, crash reports
+  'appConfig.news.title': 'خبررسانی بدون گوگل',
+  'appConfig.news.about': 'گوشی‌های بدون سرویس‌های گوگل، و همه وقتی اینترنت بین‌الملل قطع است، اعلانی نمی‌گیرند. با این کلید، خود اپ خبرهایش را از سرور می‌پرسد؛ متن‌ها، ساعت‌های آرام و سقف‌ها همان‌هایی است که برای اعلان‌ها دارید.',
+  'appConfig.news.switch': 'گرفتن خبر از خود سرور',
+  'appConfig.news.minutes': 'فاصله‌ی دو پرسیدن (دقیقه)',
+  'appConfig.news.minutesHint': 'هر گوشی چند دقیقه یک بار بپرسد. اگر سرور شلوغ شد، بیشترش کنید تا همه آرام‌تر بپرسند.',
+  'appConfig.news.live': 'اجازه‌ی اتصال همیشگی',
+  'appConfig.news.liveHint': 'کسی که در اپ «همیشه خبرم کن» را روشن کند، پیام و تماس را همان لحظه می‌گیرد. خاموش که باشد، گوشی او هم مثل بقیه هر چند دقیقه می‌پرسد.',
+  'appConfig.crash.title': 'گزارش کرش‌های اپ',
+  'appConfig.crash.about': 'وقتی اپ کرش کند یا جواب ندهد، گوشی نسخه‌ی اپ، مدل گوشی، صفحه و مسیر کد را می‌فرستد؛ نه نام و شناسه‌ی کسی و نه چیزی که نوشته است. گزارش‌ها در «کرش‌ها» دیده می‌شوند.',
+  'appConfig.crash.switch': 'گرفتن گزارش کرش',
+  'appConfig.crash.perDay': 'گزارش هر گوشی در روز',
+  'appConfig.crash.perDayHint': 'بیشتر از این پذیرفته نمی‌شود.',
+  'appConfig.crash.keepDays': 'چند روز نگه داشته شود',
+  'appConfig.crash.keepDaysHint': 'از آخرین گزارش هر کرش.',
 } satisfies Record<keyof typeof en, string>;

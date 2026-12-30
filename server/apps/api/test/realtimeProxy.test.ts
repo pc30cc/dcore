@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { statementCounter } from '@app/db';
-import { realtimeTokenSchema, userChannel } from '@app/shared';
+import { newsChannel, newsTokenSchema, realtimeTokenSchema, userChannel } from '@app/shared';
 import { DenyList, FakeRealtimePublisher, accountJobNames, type DenyVerdict } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
 import { Redis } from 'ioredis';
@@ -8,7 +8,7 @@ import pino from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { SUBSCRIBE_PROXY_KEY_HEADER, SUBSCRIBE_PROXY_PATH, buildSubscribeProxy, type SubscribeProxy } from '../src/realtime/subscribeProxy.js';
 import { MemoryJobProducer } from '../src/services/jobs.js';
-import { call, migratedDatabase, seedUser, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { call, migratedDatabase, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, startAdminHarness, type AdminHarness } from './adminSupport.js';
 import { refreshTokenFor } from './moderationSupport.js';
 import { TEST_REDIS_URL, hasInfrastructure } from './support.js';
@@ -20,8 +20,9 @@ import { TEST_REDIS_URL, hasInfrastructure } from './support.js';
  * an admin, a suspension, a ban, a deletion (by the admin or in the app) or
  * an under-age closure is refused with disconnect 4501, while a token minted
  * after a new sign-in, or after a lift and a renewal, subscribes. A
- * shadowban changes nothing anyone can see. The check reads Valkey only (no
- * statement), fails closed and never answers `{}`.
+ * shadowban changes nothing anyone can see. A phone's quiet connection hears
+ * its person's news channel and nothing else. The check reads Valkey only
+ * (no statement), fails closed and never answers `{}`.
  */
 
 const KEY = 'proxy-test-key-0123456789abcdefghijklmnop';
@@ -31,6 +32,7 @@ const ADMIN_IP = '93.184.216.34';
 interface Meta {
   sid: string;
   ati: number;
+  bg?: true;
 }
 
 describe.skipIf(!hasInfrastructure)('the realtime subscribe check', () => {
@@ -169,6 +171,32 @@ describe.skipIf(!hasInfrastructure)('the realtime subscribe check', () => {
       expect(res.statusCode).toBe(200);
       expect(res.json(), JSON.stringify(body)).toEqual(denied);
     }
+  });
+
+  it("lets a phone's quiet connection hear its person's news and nothing else: whoever holds only that is not online", async () => {
+    const user = await seedUser(h, { name: 'Quiet' });
+    const other = await seedUser(h, { name: 'Loud' });
+    const minted = await call(h, '/v1/devices/current/news/token', { method: 'POST', token: user.token });
+    expect(minted.statusCode, minted.body).toBe(200);
+    expect(statements(minted)).toBe(0);
+    const { token, channel } = newsTokenSchema.parse(minted.json());
+    expect(channel).toBe(newsChannel(user.publicUid));
+    const claims = JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString('utf8')) as { sub: string; meta: Meta };
+    // Nothing that would pass the check by (`channels`, `subs`, `channel`), and what says that it is a quiet one.
+    expect(Object.keys(claims).sort()).toEqual(['exp', 'iat', 'meta', 'sub']);
+    expect(claims).toMatchObject({ sub: user.publicUid, meta: { sid: user.sessionId, bg: true } });
+
+    const open = (await mint(user.token)).meta;
+    expect(open).not.toHaveProperty('bg');
+    const denied = { error: { code: 403, message: 'permission denied' } };
+    const answers = async (meta: Meta, ...channels: string[]) => Promise.all(channels.map(async (on) => (await ask(request(user.publicUid, meta, on))).json<unknown>()));
+    // Presence is who is subscribed to `user:#`: the quiet connection may not be.
+    expect(await answers(claims.meta, newsChannel(user.publicUid), userChannel(user.publicUid), newsChannel(other.publicUid))).toEqual([ALLOWED, denied, denied]);
+    expect(await answers(open, userChannel(user.publicUid), newsChannel(user.publicUid))).toEqual([ALLOWED, denied]);
+
+    // It ends with the session like every connection.
+    expect((await call(h, '/v1/auth/logout', { method: 'POST', token: user.token, body: {} })).statusCode).toBe(204);
+    expect(await answers(claims.meta, newsChannel(user.publicUid))).toEqual([REVOKED]);
   });
 
   it('closes a connection whose token carries no meta, or a malformed one', async () => {

@@ -261,13 +261,14 @@ const targetRow = z.object({
   l: z.string(),
   c: z.number().int().nullable(),
   co: z.string().nullable(),
-  d: z.array(z.object({ id: z.string(), token: z.string(), locale: z.string().nullable() })),
+  d: z.array(z.object({ id: z.string(), token: z.string().nullable(), locale: z.string().nullable(), news: z.number().int() })),
 });
 export type CampaignTarget = z.infer<typeof targetRow>;
 
 /**
- * The people of `ids` still eligible, with their push devices of `store` (null: either) and tokens; `test`: test
- * accounts only. `cities`: only those whose home city is one of them now (null: any).
+ * The people of `ids` still eligible, with their push devices of `store` (null: either): each with its token (null:
+ * none) and how it asks for its news; `test`: test accounts only. `cities`: only those whose home city is one of them
+ * now (null: any).
  */
 export const campaignTargets = defineQuery(
   { name: 'growth.campaignTargets', statements: 1 },

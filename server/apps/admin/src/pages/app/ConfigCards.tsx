@@ -151,7 +151,8 @@ interface Pending {
 }
 
 /** Whether the admin may write a setting (the API checks it again). */
-function useWritable(...items: AdminConfigItem[]): boolean {
+// eslint-disable-next-line react-refresh/only-export-components
+export function useWritable(...items: AdminConfigItem[]): boolean {
   const { me } = useSession();
   return items.length > 0 && items.every((item) => item.write !== null && can(me, item.write));
 }
@@ -160,7 +161,8 @@ function useWritable(...items: AdminConfigItem[]): boolean {
 const ignoreFields = (_fields: Problems): void => undefined;
 
 /** A field's problem worded in the panel's language of this render (problems are kept as data). */
-const problemOf = (problems: Problems, t: Translate, field: string): string | undefined => {
+// eslint-disable-next-line react-refresh/only-export-components
+export const problemOf = (problems: Problems, t: Translate, field: string): string | undefined => {
   const problem = problems[field];
   return problem ? t(problem.key, problem.values) : undefined;
 };
@@ -169,7 +171,8 @@ const problemOf = (problems: Problems, t: Translate, field: string): string | un
  * Saves settings one after another, stopping at the first refusal; what was
  * saved is stored at the end (the card then starts again from it).
  */
-function useSaver({ setNotice }: CardNotice, onFields: (fields: Problems) => void, bounds?: (key: AdminConfigKey, path: string) => { min: number; max: number } | null) {
+// eslint-disable-next-line react-refresh/only-export-components
+export function useSaver({ setNotice }: CardNotice, onFields: (fields: Problems) => void, bounds?: (key: AdminConfigKey, path: string) => { min: number; max: number } | null) {
   const [saving, setSaving] = useState(false);
   async function save(
     entries: readonly {
@@ -225,7 +228,7 @@ function ConfirmPending({ pending, saving, onClose, children, confirmDisabled }:
 }
 
 /** A switch with its label on the start side, as one bordered row that takes the brand's soft tint while on. */
-function SwitchRow({ id, label, checked, onChange, children }: { id: string; label: string; checked: boolean; onChange: (on: boolean) => void; children?: ReactNode }) {
+export function SwitchRow({ id, label, checked, onChange, children }: { id: string; label: string; checked: boolean; onChange: (on: boolean) => void; children?: ReactNode }) {
   return (
     <div className={cn('flex min-h-12 items-center gap-3 rounded-lg border px-4 py-2.5 transition-colors', checked ? 'border-primary-line bg-primary-soft' : 'bg-card')}>
       <label htmlFor={id} className="min-w-0 flex-1 text-sm font-medium">

@@ -182,29 +182,49 @@ export interface RungDevice {
   l?: string | undefined;
 }
 
-function parseRung(raw: string): RungDevice[] {
+/** A device that asks for its news itself (devices.news: `n`), whose own list the ring went into. */
+export interface AskingDevice {
+  d: string;
+  n: number;
+}
+
+/** A device as the call hash holds it, before its fields are looked at. */
+type StoredDevice = Partial<Record<'d' | 't' | 'n', unknown>>;
+
+function parseDevices(raw: string): StoredDevice[] {
   try {
     const value = JSON.parse(raw) as unknown;
-    if (!Array.isArray(value)) return [];
-    return (value as unknown[]).filter((v): v is RungDevice => {
-      const device = v as Partial<Record<'d' | 't', unknown>> | null;
-      return typeof device === 'object' && device !== null && typeof device.d === 'string' && typeof device.t === 'string';
-    });
+    return Array.isArray(value) ? value.filter((v: unknown): v is StoredDevice => typeof v === 'object' && v !== null) : [];
   } catch {
     return [];
   }
 }
 
-/** One step of the ring push and its stop (ringPush.lua). */
+function parseRung(raw: string): RungDevice[] {
+  return parseDevices(raw).filter((v): v is StoredDevice & RungDevice => typeof v.d === 'string' && typeof v.t === 'string');
+}
+
+/** The phones whose own list this call's ring went into, and the one that answered: read after a stop's step, which comes after any `begin`. */
+export async function ringAskers(redis: Redis, keys: KeyBuilder, callId: string): Promise<{ devices: AskingDevice[]; answeredDevice: string | undefined }> {
+  const [asking, answered] = await redis.hmget(callKeys(keys).call(callId), 'nr', 'ad');
+  const devices = parseDevices(asking ?? '[]').filter((v): v is StoredDevice & AskingDevice => typeof v.d === 'string' && typeof v.n === 'number');
+  return { devices, answeredDevice: answered ?? undefined };
+}
+
+/**
+ * One step of the ring push and its stop (ringPush.lua). `devices`: with
+ * `begin` the ones that ask for their news themselves, with `done` the ones
+ * FCM was given the ring for.
+ */
 export async function ringPushStep(
   redis: Redis,
   keys: KeyBuilder,
   callId: string,
   step: 'begin' | 'done' | 'stop' | 'force',
   now: number,
-  rung: readonly RungDevice[] = [],
+  devices: readonly RungDevice[] | readonly AskingDevice[] = [],
 ): Promise<RingPushStep> {
-  const reply = ((await runScript(redis, ringPushScript, [callKeys(keys).call(callId)], [step, now, JSON.stringify(rung)])) as unknown[]).map((part) =>
+  const reply = ((await runScript(redis, ringPushScript, [callKeys(keys).call(callId)], [step, now, JSON.stringify(devices)])) as unknown[]).map((part) =>
     typeof part === 'string' || typeof part === 'number' ? String(part) : '',
   );
   const verdict = reply[0] ?? '';

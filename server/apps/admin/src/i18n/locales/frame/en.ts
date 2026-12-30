@@ -72,6 +72,7 @@ export const en = {
   'search.page.stats': 'growth, charts, income, retention',
   'search.page.stats.now': 'online, right now, live',
   'search.page.system.jobs': 'server, backup, queue, slow, down',
+  'search.page.system.crashes': 'bugs, freezes, app closes by itself, errors',
   'search.page.hosts': 'domain, address, server',
   'search.page.system.admins': 'helper, colleague, access, moderator, add',
   'search.page.system.roles': 'permissions, access, what a helper may do',

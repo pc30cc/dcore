@@ -418,9 +418,9 @@ export const liveSessions = defineQuery({ name: 'auth.liveSessions', statements:
 
 /**
  * Ends one session of `userId` from another of theirs: whether it was live
- * and theirs, and the device whose push token was dropped (none while
- * another live session uses that device), so the phone left behind gets no
- * more notifications.
+ * and theirs, and the device whose push token and way of asking for news
+ * were dropped (none while another live session uses that device), so the
+ * phone left behind gets no more notifications.
  */
 export const endOwnSession = defineQuery(
   { name: 'auth.endOwnSession', statements: 1 },
@@ -432,7 +432,7 @@ export const endOwnSession = defineQuery(
              WHERE id = ${sessionId}::bigint AND user_id = ${userId}::bigint AND revoked_at IS NULL
             RETURNING id, device_id
           ), quiet AS (
-            UPDATE devices d SET push_token = NULL, push_token_hash = NULL, updated_at = now()
+            UPDATE devices d SET push_token = NULL, push_token_hash = NULL, news = 0, updated_at = now()
               FROM ended e
              WHERE d.id = e.device_id AND d.user_id = ${userId}::bigint
                AND NOT EXISTS (SELECT 1 FROM sessions o

@@ -11,6 +11,7 @@ import {
   jobId,
   localDayKey,
   popDueRecipients,
+  pushId,
   returnedOf,
   takeDailyCaps,
   utcDay,
@@ -21,7 +22,7 @@ import {
 import { addJob } from '../deck/enqueue.js';
 import { deckSettingsOf } from '../deck/settings.js';
 import { takeLease } from '../lease.js';
-import { deliverPush, type PushDevice } from '../push/deliver.js';
+import { deliverPush, noWay, pushWaysOf, reachable, type PushDevice } from '../push/deliver.js';
 import { pushLocale } from '../push/texts.js';
 import type { JobContext } from '../queues/types.js';
 import { cityZones } from './zones.js';
@@ -51,7 +52,8 @@ import { cityZones } from './zones.js';
  *   shared by the sending campaigns), checks them again (one statement a
  *   batch; the base rule and the segment's home cities), counts the person's local day against the daily cap, samples
  *   those not active today (at most 20,000, to measure who came back), and
- *   pushes to each device in its language (else the account's). A batch
+ *   pushes to each device in its language (else the account's), through FCM
+ *   and into the list of a phone that asks for its news itself. A batch
  *   whose checks fail before any push goes back on the queue with its caps
  *   given back, and the job is retried.
  * - `send` and `prepare` that find the campaign cancelled set its cancel
@@ -356,8 +358,8 @@ export async function campaignSend(context: JobContext, data: { campaignId: stri
   const { redis, services } = context;
   const k = services.keys;
   const id = data.campaignId;
-  const sender = services.push;
-  if (!sender) return { outcome: 'no_sender' };
+  const ways = await pushWaysOf(context);
+  if (noWay(ways)) return { outcome: 'no_sender' };
   const row = await campaignRead(services.pg, id);
   if (row?.status !== 3) {
     if (row?.status === CANCELLED) await markCancelled(context, id);
@@ -400,7 +402,9 @@ export async function campaignSend(context: JobContext, data: { campaignId: stri
       const fresh = batch.filter(([, due]) => due + ttlMs > now).map(([uid]) => uid);
       add('late', batch.length - fresh.length);
       // The home cities again: someone who moved since the walk is skipped.
-      const targets = (await campaignTargets(services.pg, fresh, store, false, args.cities)).filter((t) => t.d.length > 0);
+      const targets = (await campaignTargets(services.pg, fresh, store, false, args.cities))
+        .map((t) => ({ ...t, d: t.d.filter((d) => reachable(ways, d)) }))
+        .filter((t) => t.d.length > 0);
       add('skipped', fresh.length - targets.length);
       const people = targets.map((t) => ({ userId: t.u, day: localDayKey(now, zones.zoneOf(t.c, t.co)) }));
       const allowed = await takeDailyCaps(redis, k, people, row.dailyCap);
@@ -430,18 +434,22 @@ export async function campaignSend(context: JobContext, data: { campaignId: stri
     for (let i = 0; i < go.length; i += SEND_PARALLEL) {
       await Promise.all(
         go.slice(i, i + SEND_PARALLEL).map(async (t) => {
-          const devices: PushDevice[] = t.d.filter((d) => textFor(message, d.locale, t.l) !== null).map((d) => ({ id: d.id, token: d.token, locale: d.locale }));
+          const devices: PushDevice[] = t.d.filter((d) => textFor(message, d.locale, t.l) !== null);
           if (devices.length === 0) {
             add('noText', 1);
             return;
           }
           const ttlSeconds = Math.max(60, Math.floor(((dueById.get(t.u) ?? now) + ttlMs - now) / 1_000));
-          const delivery = await deliverPush(context, sender, devices, (d) =>
-            pushPayload('offer', { campaignId: id, deeplink: row.deeplink, openSig: campaignOpenSig(openKey, id, t.u) }, { text: textFor(message, d.locale, t.l)!, ttlSeconds }),
-          );
-          add('devices', delivery.sent.length);
+          const delivery = await deliverPush(context, ways, {
+            userId: t.u,
+            id: pushId(`offer.${id}.${t.u}`, now),
+            devices,
+            payloadOf: (d) =>
+              pushPayload('offer', { campaignId: id, deeplink: row.deeplink, openSig: campaignOpenSig(openKey, id, t.u) }, { text: textFor(message, d.locale, t.l)!, ttlSeconds }),
+          });
+          add('devices', delivery.reached.length);
           add('cleared', delivery.cleared);
-          add(delivery.sent.length > 0 ? 'sent' : 'failed', 1);
+          add(delivery.reached.length > 0 ? 'sent' : 'failed', 1);
         }),
       );
     }
@@ -501,25 +509,26 @@ export async function campaignResults(context: JobContext, data: { campaignId: s
 
 export async function campaignTest(context: JobContext, data: { campaignId: string; userId: string }): Promise<{ outcome: string; devices: number }> {
   const { services } = context;
-  const sender = services.push;
-  if (!sender) return { outcome: 'no_sender', devices: 0 };
+  const ways = await pushWaysOf(context);
+  if (noWay(ways)) return { outcome: 'no_sender', devices: 0 };
   const row = await campaignRead(services.pg, data.campaignId);
   if (!row) return { outcome: 'gone', devices: 0 };
   const args = campaignSegmentArgs(row.segment);
   if (!args) return { outcome: 'bad_segment', devices: 0 };
   // Only the devices of the campaign's store: its texts were checked for that build alone.
   const [target] = await campaignTargets(services.pg, [data.userId], args.store, true, null);
-  if (!target || target.d.length === 0) return { outcome: 'no_devices', devices: 0 };
+  const devices: PushDevice[] = (target?.d ?? []).filter((d) => reachable(ways, d));
+  if (!target || devices.length === 0) return { outcome: 'no_devices', devices: 0 };
   const message = row.message as Message;
   const fallback = Object.values(message).find((t) => t && t.title.trim() !== '' && t.body.trim() !== '');
   if (!fallback) return { outcome: 'no_text', devices: 0 };
-  const delivery = await deliverPush(
-    context,
-    sender,
-    target.d.map((d) => ({ id: d.id, token: d.token, locale: d.locale })),
-    (d) => pushPayload('offer', { campaignId: TEST_PUSH_CAMPAIGN_ID, deeplink: row.deeplink }, { text: textFor(message, d.locale, target.l) ?? fallback, ttlSeconds: HOUR_MS / 1_000 }),
-  );
-  return { outcome: 'sent', devices: delivery.sent.length };
+  const delivery = await deliverPush(context, ways, {
+    userId: data.userId,
+    id: pushId(`offer-test.${data.campaignId}.${data.userId}`, Date.now()),
+    devices,
+    payloadOf: (d) => pushPayload('offer', { campaignId: TEST_PUSH_CAMPAIGN_ID, deeplink: row.deeplink }, { text: textFor(message, d.locale, target.l) ?? fallback, ttlSeconds: HOUR_MS / 1_000 }),
+  });
+  return { outcome: 'sent', devices: delivery.reached.length };
 }
 
 export async function campaignSweep(context: JobContext, nowMs: number = Date.now()): Promise<{ leased: boolean; armed: number; failed: number; running: number }> {

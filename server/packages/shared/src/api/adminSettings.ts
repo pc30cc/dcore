@@ -2,8 +2,10 @@ import { z } from 'zod';
 import type { AppConfigKey } from '../appConfig.js';
 import { welcomeGradientSchema, welcomeTextSchemas } from '../brand.js';
 import { gender, photoStatus, profileReviewState } from '../codes.js';
+import { CRASH_REPORTS_BOUNDS } from '../crash.js';
 import { FACE_CHECK_KEEP_DAYS } from '../faceCheck.js';
 import { HIDDEN_CONTACTS_BOUNDS } from '../hiddenContacts.js';
+import { NEWS_BOUNDS } from '../news.js';
 import { localeSchema } from '../locale.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { permissions, type Permission } from '../permissions.js';
@@ -82,6 +84,11 @@ export const adminConfigKeys = {
   'app.seasons': { write: 'content.write' },
   /** Where the app shows its poems. */
   'app.poems': { write: 'content.write' },
+  // system
+  /** The app's crash reports: the switch, how many a phone may send in a day and how long a fault is kept. */
+  'crash.reports': { write: 'config.write' },
+  /** News without Google: the switch, how often a phone asks, and whether it may be told at once. */
+  'news.settings': { write: 'config.write' },
 } as const satisfies Partial<Record<AppConfigKey, { write: Permission | null }>>;
 
 export type AdminConfigKey = keyof typeof adminConfigKeys;
@@ -148,6 +155,10 @@ export const ADMIN_CONFIG_BOUNDS = {
     sharedDeviceAccounts: { min: 2, max: 20 },
     sharedDeviceDays: { min: 1, max: 365 },
   },
+  /** `crash.reports` `per_day` and `keep_days`. */
+  crashReports: CRASH_REPORTS_BOUNDS,
+  /** `news.settings` `check_minutes`. */
+  news: NEWS_BOUNDS,
 } as const;
 
 export const adminConfigQuerySchema = z.object({

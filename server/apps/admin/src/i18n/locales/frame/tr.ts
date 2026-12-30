@@ -72,6 +72,7 @@ export const tr = {
   'search.page.stats': 'büyüme, grafikler, gelir, kalıcılık',
   'search.page.stats.now': 'çevrimiçi, şu an, canlı',
   'search.page.system.jobs': 'sunucu, yedek, kuyruk, yavaş, bozuk',
+  'search.page.system.crashes': 'hatalar, donma, uygulama kendiliğinden kapanıyor',
   'search.page.hosts': 'alan adı, adres, sunucu',
   'search.page.system.admins': 'ekip, erişim, yönetici, moderatör, ekle',
   'search.page.system.roles': 'izinler, erişim',

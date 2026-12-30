@@ -12,6 +12,7 @@ import {
   type AdminSystemAlerts,
   type AdminSystemBackups,
   type AdminSystemHealth,
+  type AdminSystemNews,
   type AdminSystemPartitions,
   type AdminSystemQueues,
   type AdminSystemStreams,
@@ -36,7 +37,8 @@ import { formatSpan } from './stats';
  * and the helpers that turn their answers into what the page shows. The
  * health, queue and stream reads cost the database nothing (one cached
  * readiness probe at most) and are polled every 30 s while the tab is
- * visible, and so are the alerts (Valkey only); the partitions (one catalog
+ * visible, and so are the alerts (Valkey only) and how the phones get their
+ * pushes (one statement every ten minutes); the partitions (one catalog
  * statement) and the backup runs (one statement) every 5 minutes. A failed
  * poll keeps the last answer.
  */
@@ -58,6 +60,7 @@ export const systemKeys = {
   partitions: ['system', 'partitions'] as const,
   backups: ['system', 'backups'] as const,
   alerts: ['system', 'alerts'] as const,
+  news: ['system', 'news'] as const,
   deadLetters: (stream: StreamName) => ['system', 'dead-letters', stream] as const,
 };
 
@@ -93,6 +96,11 @@ export function useSystemBackups() {
 
 export function useSystemAlerts() {
   return useQuery({ queryKey: systemKeys.alerts, queryFn: ({ signal }) => apiRequest<AdminSystemAlerts>('/v1/admin/system/alerts', { signal }), ...polled(SYSTEM_POLL_MS) });
+}
+
+/** How the phones get their pushes, and how many went each way today. */
+export function useSystemNews() {
+  return useQuery({ queryKey: systemKeys.news, queryFn: ({ signal }) => apiRequest<AdminSystemNews>('/v1/admin/system/news', { signal }), ...polled(SYSTEM_POLL_MS) });
 }
 
 /** A stream's failed entries, newest first, a page at a time (read while its dialog is open). */

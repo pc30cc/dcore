@@ -675,6 +675,7 @@ export const auditTarget = codes('audit_log', 'target_type', {
   storage: [23, 'storage'],
   announcement: [24, 'announcement'],
   help_article: [25, 'help article'],
+  app_fault: [26, 'app fault'],
   picture: [27, 'picture'],
 });
 export type AuditTarget = (typeof auditTarget.names)[number];
@@ -1064,6 +1065,38 @@ export const restoreDrillOutcome = codes('restore_drills', 'outcome', {
 });
 export type RestoreDrillOutcome = (typeof restoreDrillOutcome.names)[number];
 
+/**
+ * app_faults.kind: how the app ended (`crash`), stopped answering (`anr`), or was ended by its native code (`native`)
+ * or by the phone for want of memory (`memory`).
+ */
+export const crashKind = codes('app_faults', 'kind', {
+  crash: [1, 'crash'],
+  anr: [2, 'anr'],
+  native: [3, 'native'],
+  memory: [4, 'memory'],
+});
+export type CrashKind = (typeof crashKind.names)[number];
+
+/** app_fault_facets.facet: what a fault's reports are counted by. */
+export const crashFacet = codes('app_fault_facets', 'facet', {
+  phone: [1, 'phone'],
+  android: [2, 'android'],
+  screen: [3, 'screen'],
+  store: [4, 'store'],
+});
+export type CrashFacet = (typeof crashFacet.names)[number];
+
+/**
+ * devices.news: how a phone asks for its news besides FCM: not at all, now and then from a background job (`checks`),
+ * or over one quiet connection it keeps (`live`).
+ */
+export const deviceNews = codes('devices', 'news', {
+  none: [0, 'none'],
+  checks: [1, 'checks'],
+  live: [2, 'live'],
+});
+export type DeviceNews = (typeof deviceNews.names)[number];
+
 /** Every table, for the test that holds them against the SQL comments. */
 export const codeTables: readonly CodeTable<string>[] = [
   accountStatus,
@@ -1172,4 +1205,7 @@ export const codeTables: readonly CodeTable<string>[] = [
   backupOutcome,
   backupOffsite,
   restoreDrillOutcome,
+  crashKind,
+  crashFacet,
+  deviceNews,
 ];

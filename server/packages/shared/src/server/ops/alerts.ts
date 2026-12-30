@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import {
+  ALERT_CRASH_LINE,
   ALERT_DB_DOWN_CHECKS,
   ALERT_DEAD_LETTER_WINDOW_MS,
   ALERT_JOBS_FAILED_LINE,
@@ -44,6 +45,7 @@ import {
   type KvDownReason,
   type WriteBehindStuck,
 } from './alertTexts.js';
+import { newCrashesLastHour } from './crash.js';
 import { readKvCopy, type KvCopyRecord } from './kvCopy.js';
 import { activeQueueNames, jobNameOfId } from './policy.js';
 import { streamHealth, streamWaiting, writeBehindStreams, type StreamHealth } from './streams.js';
@@ -61,8 +63,9 @@ import { streamHealth, streamWaiting, writeBehindStreams, type StreamHealth } fr
  * letters, the queues' failed sets, the worker's live stats snapshot
  * (`stats:live`: the open reports past their answer time), the newest
  * kv-core copy run (`ops:kvbackup`), the write-behind consumers' records
- * (`ops:wb:<stream>`) with each stream's sampled memory and today's Play
- * acknowledgements that ended without one (`ops:iap:ack`) (Valkey), and one
+ * (`ops:wb:<stream>`) with each stream's sampled memory, today's Play
+ * acknowledgements that ended without one (`ops:iap:ack`) and the new crash
+ * faults' reports of the last hour (`crash:new:<slot>`) (Valkey), and one
  * statement a minute for the newest and oldest backup runs, the newest
  * restore drill, the partitions made ahead with their oldest transaction
  * age and how long they are past their drop time, the server's
@@ -396,6 +399,12 @@ export function jobsFailedVerdict(groups: readonly { queue: string; name: string
 /** reports_overdue: open reports past their answer time (the live snapshot's `reportsOverdue`) above 0. */
 export function reportsOverdueVerdict(count: number): AlertVerdict {
   return count > ALERT_REPORTS_OVERDUE_LINE ? { firing: true, figure: { kind: 'reports_overdue', count } } : fine;
+}
+
+/** app_crash: a new fault of the app with more than 20 reports in an hour. */
+export function appCrashVerdict(faults: readonly { faultId: string; reports: number }[]): AlertVerdict {
+  const many = faults.filter((f) => f.reports > ALERT_CRASH_LINE);
+  return many.length > 0 ? { firing: true, figure: { kind: 'app_crash', faults: many } } : fine;
 }
 
 /** db_down: the checker's database read failed on 3 checks in a row (`checks`: the run so far, this one included). */
@@ -902,7 +911,7 @@ export class AlertChecker {
       return [];
     }
 
-    const [beat, memory, streams, dead, failed, snapshot, kvCopy, ops, db] = await Promise.all([
+    const [beat, memory, streams, dead, failed, snapshot, kvCopy, ops, crashes, db] = await Promise.all([
       settle(this.kv(redis.get(keys.workerHeartbeat()))),
       settle(this.kv(redis.info('memory'))),
       settle(this.kv(streamHealth(redis, keys, now))),
@@ -911,6 +920,7 @@ export class AlertChecker {
       settle(this.kv(redis.get(keys.statsLive()))),
       settle(this.kv(readKvCopy(redis, keys))),
       settle(this.kv(this.opsRecords(now))),
+      settle(this.kv(newCrashesLastHour(redis, keys, now))),
       settle(within(this.options.readDb(now), DB_TIMEOUT_MS)),
     ]);
 
@@ -949,6 +959,7 @@ export class AlertChecker {
       }
     }
     if (failed.ok) verdicts.set('jobs_failed', jobsFailedVerdict(failed.value));
+    if (crashes.ok) verdicts.set('app_crash', appCrashVerdict(crashes.value));
     if (snapshot.ok) {
       // Only the one figure is read, so a change elsewhere in the snapshot never silences it; no snapshot, or one
       // written before the figure: no verdict.

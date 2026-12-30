@@ -3,9 +3,9 @@ import { callKindSchema, idSchema } from './api/common.js';
 import { reporterOutcomeSchema } from './api/safety.js';
 
 /**
- * Push messages (FCM HTTP v1, both store builds). The server decides the
- * text, in the person's language, and keeps it generic unless the person
- * turned previews on. Data values are strings (FCM's rule) and carry ids and
+ * Push messages (FCM HTTP v1, both store builds, and the phones that ask for
+ * theirs themselves). The server decides the text, in the person's language,
+ * and keeps it generic unless the person turned previews on. Data values are strings (FCM's rule) and carry ids and
  * display strings only: no e-mail, phone number or user id, ever; peer names
  * are first names.
  */
@@ -204,7 +204,7 @@ export type PushType = keyof typeof pushTypes;
 export const pushTypeNames = Object.keys(pushTypes) as PushType[];
 export type PushData<T extends PushType> = z.infer<(typeof pushTypes)[T]['data']>;
 
-/** What a sender hands to FCM, built from a type and its data. */
+/** What a sender hands to FCM and to a phone's own list, built from a type and its data. */
 export interface PushPayload {
   type: PushType;
   kind: 'data' | 'notification';
@@ -260,10 +260,38 @@ export function pushPayload<T extends PushType>(
   };
 }
 
-/** Reads a push's data as a client receives it (the type first, then its keys). */
+/**
+ * What a push carries besides its type's keys to a phone that asks for its
+ * news (`PUT /v1/devices/current` `news`): its id, the same on both ways, so
+ * the phone shows it once; and, for one the system draws elsewhere, what the
+ * app draws it from. No type has a key of these names.
+ */
+export const pushDrawnKeys = {
+  id: idSchema.optional(),
+  title: z.string().optional(),
+  body: z.string().optional(),
+  channel: z.enum(pushChannels).optional(),
+  tag: z.string().optional(),
+  visibility: z.literal('private').optional(),
+} as const;
+
+/**
+ * The same push for a phone that asks for its news: data only, with
+ * everything in `data`, so what FCM carries and what waits for the phone
+ * are one map and the app draws either.
+ */
+export function appDrawnPush(payload: PushPayload, id: string): PushPayload {
+  const { title, body, channel, tag, visibility } = payload;
+  const drawn = payload.kind === 'data' ? { id } : { id, title, body, channel, tag, visibility };
+  const data: Record<string, string> = { ...payload.data };
+  for (const [key, value] of Object.entries(drawn)) if (value !== undefined) data[key] = value;
+  return { ...payload, kind: 'data', data, title: undefined, body: undefined };
+}
+
+/** Reads a push's data as a client receives it (the type first, then its keys, then {@link pushDrawnKeys}). */
 export const pushDataSchema = z.discriminatedUnion(
   'type',
-  pushTypeNames.map((type) => pushTypes[type].data.extend({ type: z.literal(type) })) as unknown as [
+  pushTypeNames.map((type) => pushTypes[type].data.extend({ type: z.literal(type), ...pushDrawnKeys })) as unknown as [
     z.ZodObject,
     ...z.ZodObject[],
   ],
