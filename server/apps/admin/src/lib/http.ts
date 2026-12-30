@@ -21,10 +21,11 @@ export class ApiError extends Error {
   readonly reason: string | undefined;
   /** `forbidden` (`beyond_grants`): the permissions a refused role change would give. */
   readonly permissions: readonly string[];
-  /** `conflict` (`paid_holders`): what the change would take away, from how many who paid for it, and when the last of them ends. */
+  /** `conflict` (`paid_holders`): what the change would take away, from how many who paid for it, when the last of them ends, and the plan they paid for when it is another one. */
   readonly holders: number | undefined;
   readonly lastEndsAt: string | undefined;
   readonly takesAway: readonly string[];
+  readonly paidFor: string | undefined;
 
   constructor(
     status: number,
@@ -40,6 +41,7 @@ export class ApiError extends Error {
       holders?: number | undefined;
       lastEndsAt?: string | undefined;
       takesAway?: readonly string[] | undefined;
+      paidFor?: string | undefined;
     } = {},
   ) {
     super(message);
@@ -55,6 +57,7 @@ export class ApiError extends Error {
     this.holders = extra.holders;
     this.lastEndsAt = extra.lastEndsAt;
     this.takesAway = extra.takesAway ?? [];
+    this.paidFor = extra.paidFor;
   }
 }
 
@@ -89,6 +92,7 @@ export function problemError(status: number, text: string, retryAfterHeader?: st
       holders?: unknown;
       lastEndsAt?: unknown;
       takesAway?: unknown;
+      paidFor?: unknown;
     };
     const code = typeof body.code === 'string' ? body.code : `http_${status}`;
     const message = typeof body.detail === 'string' ? body.detail : typeof body.title === 'string' ? body.title : `HTTP ${status}`;
@@ -104,6 +108,7 @@ export function problemError(status: number, text: string, retryAfterHeader?: st
       holders: count(body.holders),
       lastEndsAt: typeof body.lastEndsAt === 'string' && !Number.isNaN(Date.parse(body.lastEndsAt)) ? body.lastEndsAt : undefined,
       takesAway: words(body.takesAway),
+      paidFor: word(body.paidFor),
     });
   } catch {
     return new ApiError(status, `http_${status}`, `HTTP ${status}`, [], { retryAfterSeconds: headerSeconds });

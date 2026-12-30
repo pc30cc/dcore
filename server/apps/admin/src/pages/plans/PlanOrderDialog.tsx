@@ -8,6 +8,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
 import { Worded } from '@/i18n/Worded';
 import { apiRequest } from '@/lib/api';
+import { formatNumber } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { moveInOrder, planName, plansSideBySide, rankOrder } from '@/lib/plans';
 import { refreshShop } from '@/lib/products';
@@ -59,7 +60,9 @@ export function PlanOrderDialog({ open, onOpenChange, plans }: { open: boolean; 
       onOpenChange(false);
     } catch (error) {
       const failure = asApiError(error);
-      setProblem((t, lang) => problemText(failure, t, lang));
+      setProblem((t, lang) =>
+        failure.reason === 'paid_holders' && failure.holders !== undefined ? t('plans.order.kept', { count: formatNumber(failure.holders, lang) }) : problemText(failure, t, lang),
+      );
     } finally {
       setBusy(false);
     }

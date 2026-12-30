@@ -42,8 +42,8 @@ export function PlanReview({ open, onOpenChange, plan, plans, draft }: { open: b
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useWording();
-  /** What the API counted when it refused; somebody may have paid since the page was read. */
-  const [counted, setCounted] = useState<{ paid: number; lastEndsAt: string | null } | null>(null);
+  /** What the API counted when it refused: somebody may have paid since the page was read, or paid for another plan and have this one too (`paidFor`). */
+  const [counted, setCounted] = useState<{ paid: number; lastEndsAt: string | null; paidFor: string | undefined } | null>(null);
 
   const changes = planChanges(plan, draft);
   const problems = planProblems(plan, draft);
@@ -68,7 +68,7 @@ export function PlanReview({ open, onOpenChange, plan, plans, draft }: { open: b
     } catch (error) {
       const failure = asApiError(error);
       if (failure.reason === 'paid_holders' && failure.holders !== undefined) {
-        setCounted({ paid: failure.holders, lastEndsAt: failure.lastEndsAt ?? null });
+        setCounted({ paid: failure.holders, lastEndsAt: failure.lastEndsAt ?? null, paidFor: failure.paidFor });
         void refreshShop();
       } else setNotice((t, lang) => problemText(failure, t, lang));
     } finally {
@@ -80,8 +80,6 @@ export function PlanReview({ open, onOpenChange, plan, plans, draft }: { open: b
     run(async () => {
       const body = planPatchBody(plan, draft);
       if (body !== null) {
-        // The paywall opens on one plan: whichever was that one before is not any more.
-        if (body.badge === 'popular') for (const other of plans) if (other.key !== plan.key && other.badge === 'popular') storePlan(await patchPlan(other.key, { badge: null }));
         const saved = await patchPlan(plan.key, body);
         dropPlanDraft(plan.key);
         storePlan(saved);
@@ -108,11 +106,7 @@ export function PlanReview({ open, onOpenChange, plan, plans, draft }: { open: b
         <DialogHeader>
           <DialogTitle>{t(kept ? 'plan.keep.title' : 'controls.review.title')}</DialogTitle>
           <DialogDescription>
-            {kept
-              ? holders.lastEndsAt === null
-                ? t('plan.keep.whoOpen', { name, count: formatNumber(holders.paid, locale) })
-                : t('plan.keep.who', { name, count: formatNumber(holders.paid, locale), date: formatDate(holders.lastEndsAt, locale) })
-              : forWhom(t, locale, plan, changes)}
+            {kept ? whoPaid(t, locale, name, holders, plans.find((other) => other.key === counted?.paidFor)) : forWhom(t, locale, plan, changes)}
           </DialogDescription>
         </DialogHeader>
 
@@ -206,6 +200,14 @@ function Change({ icon: Icon, change, problem, refused, disabled, onTake }: { ic
       </Button>
     </li>
   );
+}
+
+/** Who paid, and until when: for this plan, or for another one (`paid`) of which this one gives them more now. */
+function whoPaid(t: Translate, locale: Locale, name: string, holders: { paid: number; lastEndsAt: string | null }, paid: AdminPlan | undefined): string {
+  const count = formatNumber(holders.paid, locale);
+  if (holders.lastEndsAt === null) return t('plan.keep.whoOpen', { name, count });
+  const date = formatDate(holders.lastEndsAt, locale);
+  return paid === undefined ? t('plan.keep.who', { name, count, date }) : t('plan.keep.whoOther', { name, count, date, paid: planName(paid, locale) });
 }
 
 /** Whom the changes reach, and when. */

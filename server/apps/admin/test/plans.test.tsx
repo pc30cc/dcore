@@ -197,6 +197,17 @@ describe('the plans side by side', () => {
     expect(sent).toEqual({ order: ['plus_2', 'premium', 'plus', 'legacy'] });
   });
 
+  it('says how many would get less when an order is refused, and leaves the order as it was', async () => {
+    const api = catalogue([free, plus, premium], { 'PUT /v1/admin/plan-ranks': () => problem(409, 'conflict', { reason: 'paid_holders', holders: 3, lastEndsAt: '2027-02-01T10:00:00.000Z', takesAway: ['daily_likes'], paidFor: 'premium' }) });
+    const user = userEvent.setup();
+    renderPanel('/revenue/plans', api);
+    await user.click(await screen.findByRole('button', { name: 'Order of the plans' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Order of the plans' }));
+    await user.click(dialog.getByRole('button', { name: 'Move Plus up' }));
+    await user.click(dialog.getByRole('button', { name: 'Save the order' }));
+    expect((await dialog.findByRole('alert')).textContent).toBe('3 people have more than one plan and get what the upper one gives: in this order that is less than they paid for. The order stays as it was.');
+  });
+
   it('has nothing to change for anybody but an owner', async () => {
     wide();
     signInAs(adminWith(['billing.read', 'billing.catalog']));
@@ -302,6 +313,19 @@ describe('a plan’s page', () => {
     expect(planDraft('plus').get('quota.daily_likes')).toBe(80);
   });
 
+  it('says it when they paid for another plan and have this one too, as a gift: it is the one that counts for them', async () => {
+    const api = catalogue(all, {
+      'PATCH /v1/admin/plans/premium': () => problem(409, 'conflict', { reason: 'paid_holders', holders: 2, lastEndsAt: '2027-02-01T10:00:00.000Z', takesAway: ['daily_likes'], paidFor: 'plus' }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/revenue/plans/premium', api);
+    await type(user, await number('Likes a day'), '50');
+    await user.click((await review(user)).getByRole('button', { name: 'Publish' }));
+    const refused = within(await screen.findByRole('dialog', { name: 'Nothing is taken from people who paid' }));
+    expect(refused.getByText('2 people paid for Plus and have Premium too: with this they would get less than they bought. The last until Feb 1, 2027.')).toBeTruthy();
+    expect(refused.getByRole('button', { name: 'From now on' })).toBeTruthy();
+  });
+
   it('has nothing to offer in a plan that is not sold any more: what is left of it is theirs', async () => {
     const kept: AdminPlan = { ...plus, active: false, onSale: false, archivedAt: '2026-11-08T10:00:00.000Z', replacedBy: 'plus_2' };
     const user = userEvent.setup();
@@ -365,10 +389,9 @@ describe('a plan’s page', () => {
     await waitFor(() => expect(sent).toEqual({ features: { chat_photos: false } }));
   });
 
-  it('opens the paywall on one plan only: the one before is taken out first', async () => {
+  it('opens the paywall on one plan only: one request, in which the API takes the mark from the plan that had it', async () => {
     const first = { ...premium, badge: 'popular' as const };
     const api = catalogue([free, plus, first], {
-      'PATCH /v1/admin/plans/premium': () => ({ ...premium, updatedAt: '2026-11-09T13:00:00.000Z' }),
       'PATCH /v1/admin/plans/plus': () => ({ ...plus, badge: 'popular', updatedAt: '2026-11-09T13:00:01.000Z' }),
     });
     const user = userEvent.setup();
@@ -378,10 +401,8 @@ describe('a plan’s page', () => {
     expect(dialog.getByText('What people get does not change.')).toBeTruthy();
     await user.click(dialog.getByRole('button', { name: 'Publish' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(api.calls.filter((call) => call.method === 'PATCH').map((call) => [call.path, call.body])).toEqual([
-      ['/v1/admin/plans/premium', { badge: null }],
-      ['/v1/admin/plans/plus', { badge: 'popular' }],
-    ]);
+    // Two requests could leave two plans in that place, or none: the second one refused, or another owner in between.
+    expect(api.calls.filter((call) => call.method === 'PATCH').map((call) => [call.path, call.body])).toEqual([['/v1/admin/plans/plus', { badge: 'popular' }]]);
   });
 
   it('waits until it has a name again', async () => {
