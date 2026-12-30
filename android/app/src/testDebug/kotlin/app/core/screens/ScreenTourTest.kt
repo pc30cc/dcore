@@ -482,7 +482,7 @@ class ScreenTourTest {
         }
         capture("o14-done")
         compose.onNodeWithText(str(R.string.onboarding_done_go)).performClick()
-        openDeck()
+        // The first thing seen after it is another person, without a tab to choose.
         val details = str(R.string.deck_action_details)
         waitFor(SemanticsMatcher("the top card") { node ->
             node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }?.any { action -> action.label == details } == true

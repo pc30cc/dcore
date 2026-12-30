@@ -287,22 +287,21 @@ class OnboardingViewModelTest {
         // Finished: the done screen holds until the person moves on, then the app opens on its deck.
         assertEquals(AccountStatus.Active, model.state.value.done?.status)
         assertEquals(Root.Onboarding, s.gate.root.value)
-        var profileAsked = false
-        model.leave { profileAsked = true }
-        assertFalse("«بریم» goes to the deck", profileAsked)
+        model.leave()
         assertEquals(Root.Main, s.gate.root.value)
     }
 
     @Test
-    fun `from the done screen the profile can be asked for, not while the profile waits for a review`() = vmTest {
+    fun `the done screen leads to the first deck, or to the review while the profile waits for one`() = vmTest {
         for (waitlist in listOf(false, true)) {
             val s = newAccount(waitlist = waitlist)
             val model = model(s)
             finishSignUp(model)
             assertEquals(Root.Onboarding, s.gate.root.value)
-            var profileAsked = false
-            model.leave(profile = true) { profileAsked = true }
-            assertEquals(!waitlist, profileAsked)
+            // The deck is named before the root moves: the tabs open on it, not on another one first.
+            var rootThen: Root? = null
+            model.leave(toDeck = { rootThen = s.gate.root.value })
+            assertEquals(if (waitlist) null else Root.Onboarding, rootThen)
             assertEquals(if (waitlist) Root.Review else Root.Main, s.gate.root.value)
         }
     }

@@ -48,11 +48,16 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.feature.auth.Root
 import app.core.feature.auth.authSideInsets
 import app.core.feature.auth.authTopInsets
+import app.core.feature.deck.CoilPhotoFetcher
+import app.core.feature.deck.PhotoFetcher
 import app.core.feature.legal.PrivacyNoticeScreen
 import app.core.i18n.brandString
+import app.core.push.AppLinks
 import app.core.push.OpenTarget
+import app.core.sync.DeckRepository
 import app.core.ui.components.AppDialog
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.TextAction
@@ -61,6 +66,8 @@ import app.core.ui.components.skeleton
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 
 /**
  * Sign-up. The step comes from the server's account ([OnboardingPlan]), so
@@ -109,6 +116,9 @@ fun OnboardingRoute(guests: List<SignUpGuest> = emptyList()) {
     LaunchedEffect(host) {
         if (host != null && graph.ageCheck.minor(host)) graph.auth.ended(app.core.feature.auth.GateNotice.AccountClosed)
     }
+    // The first card is fetched while the person looks at their own, so it is there when they go on.
+    val done = state.done
+    LaunchedEffect(done) { if (Root.of(done) == Root.Main) firstCard(graph.deck, CoilPhotoFetcher(context)) }
     // Back from the first step leaves sign-up, after asking; from any other, the step before.
     val back: () -> Unit = { if (state.canGoBack) model.back() else leaving = true }
     BackHandler(enabled = state.done == null && !state.loading) { back() }
@@ -128,9 +138,7 @@ fun OnboardingRoute(guests: List<SignUpGuest> = emptyList()) {
             when (now) {
                 SignUpPhase.Steps -> OnboardingSteps(state, model, guests, back)
                 SignUpPhase.Failed -> OnboardingLoadFailed(state.loadError, onRetry = model::load, onSignOut = { leaving = true })
-                SignUpPhase.Done -> DoneStep(state, model, onLeave = { profile ->
-                    model.leave(profile) { graph.push.links.open(OpenTarget.Profile) }
-                })
+                SignUpPhase.Done -> DoneStep(state, model, onLeave = { model.leave(toDeck = graph.push.links::openDeck) })
             }
         }
     }
@@ -148,6 +156,17 @@ fun OnboardingRoute(guests: List<SignUpGuest> = emptyList()) {
             destructive = false,
         )
     }
+}
+
+/** Asks for the deck and has the photo of its first card ready to draw. */
+private suspend fun firstCard(deck: DeckRepository, photos: PhotoFetcher) {
+    deck.start()
+    photos.fetch(deck.state.mapNotNull { it.cards.firstOrNull()?.photos?.firstOrNull() }.first(), ready = true)
+}
+
+/** The first thing somebody new sees is another person, whatever tab the app opens with; a link that brought them here goes first. */
+private fun AppLinks.openDeck() {
+    if (pending.value == null) open(OpenTarget.InApp("/"))
 }
 
 /** Android 13+ asks for the notification permission; earlier versions have it from the install. */

@@ -149,9 +149,7 @@
     <string name="onboarding_rules_read_full">Full rules</string>
 
     <string name="onboarding_done_title">You’re all set, %1$s!</string>
-    <string name="onboarding_done_name">%1$s, %2$s</string>
     <string name="onboarding_done_go">Let’s go</string>
-    <string name="onboarding_done_profile">See my profile</string>
 
     <plurals name="onboarding_photos_keep_min">
         <item quantity="one">You need at least %d photo. Add another first.</item>

@@ -149,9 +149,7 @@
     <string name="onboarding_rules_read_full">متن کامل قوانین</string>
 
     <string name="onboarding_done_title">آماده‌ای، %1$s!</string>
-    <string name="onboarding_done_name">%1$s، %2$s</string>
     <string name="onboarding_done_go">بریم</string>
-    <string name="onboarding_done_profile">پروفایلم رو ببینم</string>
 
     <plurals name="onboarding_photos_keep_min">
         <item quantity="one">حداقل %d عکس لازمه. اول یکی دیگه بذار.</item>

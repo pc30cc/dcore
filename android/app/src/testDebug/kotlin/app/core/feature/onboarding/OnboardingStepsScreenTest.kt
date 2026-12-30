@@ -5,18 +5,15 @@ import android.content.res.Configuration
 import android.location.Location
 import android.location.LocationManager
 import android.os.SystemClock
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
-import app.core.i18n.AppLanguage
-import app.core.i18n.Digits
-import app.core.i18n.JalaliDates
-import org.junit.Assert.assertNotEquals
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -27,28 +24,41 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.core.R
 import app.core.common.Clock
 import app.core.common.Diag
+import app.core.controls.ControlsHere
+import app.core.controls.LocalControls
 import app.core.feature.auth.AuthGate
 import app.core.feature.legal.LegalAcceptance
+import app.core.i18n.AppLanguage
+import app.core.i18n.Digits
+import app.core.i18n.JalaliDates
 import app.core.media.LocalPhotoCache
 import app.core.media.PhotoUploader
+import app.core.model.Controls
 import app.core.model.DeviceInfo
 import app.core.model.LegalVersions
 import app.core.model.OtpStartRequest
@@ -59,11 +69,15 @@ import app.core.store.ExternalSignIn
 import app.core.store.SmsCodeReceiver
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -73,7 +87,6 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.util.Locale
 
 /**
  * Sign-up screens drawn and driven like a person would, on the sample
@@ -81,7 +94,8 @@ import java.util.Locale
  * Solar Hijri wheels, right to left, chosen only once a wheel moves, kept as
  * the wheel shows it after a drag and after the screen is made again in
  * another language; the location step with an area kept, and its button
- * given back when the step leaves while the phone looks; the questions that
+ * given back when the step leaves while the phone looks; a no to a permission,
+ * asked for once and only by the page's own button; the questions that
  * stand ready, the list of all of them and the answer that grows; the height
  * in centimetres, and nothing while it is not set.
  */
@@ -346,6 +360,67 @@ class OnboardingStepsScreenTest {
         assertTrue(api.requestLog.contains("me.location"))
     }
 
+    /** A phone that says no to every permission; what it was [asked] for, in order. */
+    private class NoPhone : ActivityResultRegistryOwner {
+        val asked = mutableListOf<Any?>()
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                asked += input
+                dispatchResult(requestCode, false)
+            }
+        }
+    }
+
+    @Test
+    fun aNoToTheLocationIsNotAskedTwiceAndACityGoesOn() {
+        val model = model()
+        compose.waitUntil(5_000) { model.state.value.step != null }
+        val phone = NoPhone()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides phone) {
+                AppTheme(template = Templates.of(Templates.WHITE)) {
+                    val state by model.state.collectAsStateWithLifecycle()
+                    LocationStep(state, model, chrome)
+                }
+            }
+        }
+        // Nothing is asked before the page has said why and the person has said yes to it.
+        compose.waitForIdle()
+        assertEquals(emptyList<Any?>(), phone.asked)
+        compose.onNodeWithText("Use my location").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf<Any?>(Manifest.permission.ACCESS_COARSE_LOCATION), phone.asked)
+        // The cities stand ready instead of a second question.
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("Teh")
+        val tehran = hasText("Tehran", substring = true) and hasAnyAncestor(isDialog()) and hasClickAction()
+        compose.waitUntil(5_000) { compose.onAllNodes(tehran).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(tehran)[0].performClick()
+        compose.waitUntil(5_000) { model.state.value.location is LocationPhase.Set && !model.state.value.busy }
+        assertEquals(1, phone.asked.size)
+    }
+
+    @Test @Config(sdk = [35])
+    fun aNoToNotificationsGoesOnAllTheSame() {
+        val model = model()
+        compose.waitUntil(5_000) { model.state.value.step != null }
+        val before = model.state.value.step
+        val phone = NoPhone()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides phone) {
+                AppTheme(template = Templates.of(Templates.WHITE)) {
+                    val state by model.state.collectAsStateWithLifecycle()
+                    NotificationsStep(state, model, chrome)
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals("the page speaks first", emptyList<Any?>(), phone.asked)
+        compose.onNodeWithText(ApplicationProvider.getApplicationContext<android.content.Context>().getString(R.string.onboarding_notifications_allow)).performClick()
+        compose.waitUntil(5_000) { model.state.value.step != before && !model.state.value.busy }
+        assertEquals(listOf<Any?>(Manifest.permission.POST_NOTIFICATIONS), phone.asked)
+        assertNull(model.state.value.error)
+    }
+
     @Test @Config(qualifiers = "w360dp-h640dp", fontScale = 1.5f)
     fun theDoneTitleIsWholeOnASmallPhoneWithLargeTextInEnglish() = doneTitleIsWhole("en", "Alexandria-Margarita")
 
@@ -366,7 +441,10 @@ class OnboardingStepsScreenTest {
         val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
         assertTrue("the title is cut off ($tag)", layout.isNotEmpty() && !layout.first().hasVisualOverflow)
-        title.performScrollTo().assertIsDisplayed()
+        // The page scrolls only where the card at its least still leaves too little room.
+        if (compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty()) title.performScrollTo()
+        val whole = title.assertIsDisplayed().fetchSemanticsNode()
+        assertEquals("a part of the title is out of sight ($tag)", whole.size.height.toFloat(), whole.boundsInRoot.height, 1f)
     }
 
     @Test
@@ -436,12 +514,44 @@ class OnboardingStepsScreenTest {
         assertEquals(150, model.state.value.prompts.single().answer.length)
     }
 
-    /** The answers' step in Persian, on its model. */
-    private fun answers(): OnboardingViewModel {
+    @Test
+    fun thePanelSaysHowManyQuestionsStandReady() {
+        answers(said = Controls(JsonObject(mapOf("signup.answers_ready" to JsonPrimitive(1)))))
+        compose.onNodeWithText(TRIP).assertExists()
+        compose.onNodeWithText(DAY).assertDoesNotExist()
+        // The rest of them are one tap away.
+        compose.onNodeWithText("یه سؤال دیگه").assertExists()
+    }
+
+    @Test
+    fun withNoPassingOverTheStepWaitsForOneAnswer() {
+        val model = answers(said = noPassing)
+        compose.onNodeWithText("رد شو").assertDoesNotExist()
+        compose.onNodeWithText("ادامه").assertIsNotEnabled()
+        compose.onNodeWithText(TRIP).performClick()
+        compose.waitForIdle()
+        answer().performTextInput("ماسوله")
+        compose.onNodeWithText("ادامه").assertIsEnabled()
+        assertEquals("ماسوله", model.state.value.prompts.single().answer)
+    }
+
+    @Test
+    fun nobodyIsHeldAtAStepWithoutAQuestion() {
+        val model = answers(said = noPassing) { it.copy(config = it.config?.run { copy(catalog = catalog.copy(prompts = emptyList())) }) }
+        val before = model.state.value.step
+        compose.onNodeWithText("یه سؤال دیگه").assertDoesNotExist()
+        compose.onNodeWithText("رد شو").assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) { model.state.value.step != before }
+    }
+
+    private val noPassing = Controls(JsonObject(mapOf("signup.answers_skip" to JsonPrimitive(false))))
+
+    /** The answers' step in Persian, on its model, as the panel has it ([said]) and with its state [seen] so. */
+    private fun answers(said: Controls = Controls.Own, seen: (OnboardingUiState) -> OnboardingUiState = { it }): OnboardingViewModel {
         val model = model(locale = "fa")
         persian {
             val state by model.state.collectAsStateWithLifecycle()
-            PromptsStep(state, model, chrome)
+            CompositionLocalProvider(LocalControls provides ControlsHere(said)) { PromptsStep(seen(state), model, chrome) }
         }
         compose.waitUntil(5_000) { model.state.value.config != null }
         compose.waitForIdle()

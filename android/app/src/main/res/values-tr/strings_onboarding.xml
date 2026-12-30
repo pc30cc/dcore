@@ -149,9 +149,7 @@
     <string name="onboarding_rules_read_full">Kuralların tamamı</string>
 
     <string name="onboarding_done_title">Hazırsın, %1$s!</string>
-    <string name="onboarding_done_name">%1$s, %2$s</string>
     <string name="onboarding_done_go">Başlayalım</string>
-    <string name="onboarding_done_profile">Profilimi gör</string>
 
     <plurals name="onboarding_photos_keep_min">
         <item quantity="one">En az %d fotoğraf gerekli. Önce bir tane daha ekle.</item>

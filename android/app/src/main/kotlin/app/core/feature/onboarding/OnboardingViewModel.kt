@@ -815,13 +815,13 @@ class OnboardingViewModel(
     }
 
     /**
-     * From the done screen into the app: the account's own place (the deck,
-     * or the review screen while the profile waits for one); [profile] opens
-     * one's own profile there, where there is one.
+     * From the done screen into the app: the account's own place, which is
+     * the first deck ([toDeck] says so to the navigation), or the review
+     * screen while the profile waits for one.
      */
-    fun leave(profile: Boolean = false, openProfile: () -> Unit = {}) {
+    fun leave(toDeck: () -> Unit = {}) {
         val user = _state.value.done ?: return
-        if (profile && Root.of(user) == Root.Main) openProfile()
+        if (Root.of(user) == Root.Main) toDeck()
         gate.signedIn(user)
     }
 
