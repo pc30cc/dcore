@@ -36,6 +36,9 @@
     <string name="edit_more_facts">You could tell these too</string>
     <string name="edit_answer_placeholder">Write your answer…</string>
     <string name="edit_country_search">Type the country’s name</string>
+    <!-- A field with many choices to take one of (the province somebody is from): the same search and list. -->
+    <string name="edit_choice_search">Type a name</string>
+    <string name="edit_choice_none">Nothing by that name.</string>
     <!-- %1$s of %2$s: how many there are, and the most there may be. -->
     <string name="edit_count">%1$s of %2$s</string>
     <string name="edit_work">Work</string>

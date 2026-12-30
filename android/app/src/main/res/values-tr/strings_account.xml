@@ -34,6 +34,8 @@
     <string name="edit_more_facts">Bunları da anlatabilirsin</string>
     <string name="edit_answer_placeholder">Cevabını yaz…</string>
     <string name="edit_country_search">Ülkenin adını yaz</string>
+    <string name="edit_choice_search">Adını yaz</string>
+    <string name="edit_choice_none">Bu adda bir şey yok.</string>
     <string name="edit_count">%1$s/%2$s</string>
     <string name="edit_work">İş</string>
     <string name="edit_job_incomplete">İş unvanını eksiksiz yaz</string>

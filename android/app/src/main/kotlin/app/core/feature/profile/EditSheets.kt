@@ -70,6 +70,7 @@ import app.core.i18n.searchFold
 import app.core.media.LocalProfileVoice
 import app.core.model.Catalog
 import app.core.model.FieldDef
+import app.core.model.FieldOption
 import app.core.model.Intention
 import app.core.model.OwnProfile
 import app.core.model.ProfileFieldValue
@@ -362,7 +363,7 @@ private fun ConsentSheet(title: String, body: String, action: String, saving: Bo
     }
 }
 
-/** One catalogue field: a ruler for a number, chips for choices (several for a multiple one), a field for a text; «ذخیره». */
+/** One catalogue field: a ruler for a number, chips for choices (several for a multiple one), a searched list for one choice of many, a field for a text; «ذخیره». */
 @Composable
 private fun FieldSheet(field: FieldDef, value: ProfileFieldValue?, saving: Boolean, error: String?, onDismiss: () -> Unit, onSave: (FieldAnswer) -> Unit) {
     val language = screenLanguage()
@@ -383,7 +384,9 @@ private fun FieldSheet(field: FieldDef, value: ProfileFieldValue?, saving: Boole
         ) {
             when (field.kind) {
                 "number" -> NumberChoice(field, number ?: field.usual(), language, separator) { number = it }
-                "single", "multi" -> {
+                "single", "multi" -> if (field.isSearched()) {
+                    OneOfMany(field, option, language) { option = it }
+                } else {
                     val multi = field.kind == "multi"
                     choicesHint(field, language)?.let { HelperLine(it, Modifier.padding(bottom = EditSheetLayout.hintBottom)) }
                     // At the field's limit, only a chosen option can be tapped (to take it away).
@@ -414,6 +417,9 @@ private fun FieldSheet(field: FieldDef, value: ProfileFieldValue?, saving: Boole
         }
     }
 }
+
+/** Whether its choices stand in a list with a search over it, as the countries do: one of so many is not looked for among chips. */
+internal fun FieldDef.isSearched(): Boolean = kind == "single" && options.size >= SEARCHED_FROM
 
 /** Where the ruler of a number field starts and ends. */
 private fun FieldDef.numbers(): IntRange {
@@ -556,7 +562,6 @@ private fun Suggestions(options: List<String>, onPick: (String) -> Unit) {
  */
 @Composable
 private fun CountryChoice(selected: String, language: AppLanguage, onChange: (String) -> Unit) {
-    val t = AppTheme.template
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     val all = remember(language) { Countries.sorted(language).map { (code, name) -> CountryRow(code, name) } }
@@ -564,29 +569,65 @@ private fun CountryChoice(selected: String, language: AppLanguage, onChange: (St
     // The answer there was leads the list; a tap on another leaves every row where it is.
     val before = rememberSaveable { selected }
     val shown = remember(query, all, before, home) { countriesFor(query, all, listOf(before, home)) }
+    SearchedList(
+        query = query,
+        onQuery = { query = it },
+        placeholder = brandString(R.string.edit_country_search),
+        none = brandString(R.string.auth_country_none),
+        rows = shown.map { it.code to it.name },
+        selected = selected.takeIf { it.isNotEmpty() },
+        onChange = { onChange(it.orEmpty()) },
+    )
+}
+
+/** One choice of a field that has many (the province somebody is from): the same search and list as the countries', the answer there was first. */
+@Composable
+private fun OneOfMany(field: FieldDef, selected: Int?, language: AppLanguage, onChange: (Int?) -> Unit) {
+    var query by rememberSaveable(field.id) { mutableStateOf("") }
+    val before by rememberSaveable(field.id) { mutableStateOf(selected) }
+    val shown = remember(query, field, before, language) { optionsFor(query, field.options, before) }
+    SearchedList(
+        query = query,
+        onQuery = { query = it },
+        placeholder = brandString(R.string.edit_choice_search),
+        none = brandString(R.string.edit_choice_none),
+        rows = shown.map { it.id.toString() to it.label },
+        selected = selected?.toString(),
+        onChange = { onChange(it?.toInt()) },
+    )
+}
+
+/**
+ * A search and, under it, the [rows] (what each is, and its name) to choose
+ * one of: the chosen one has a check, a second tap on it clears. The list is
+ * as high with one row found as with all of them, so the sheet stands still
+ * while a name is typed.
+ */
+@Composable
+private fun SearchedList(query: String, onQuery: (String) -> Unit, placeholder: String, none: String, rows: List<Pair<String, String>>, selected: String?, onChange: (String?) -> Unit) {
+    val t = AppTheme.template
     AppTextField(
         value = query,
-        onValueChange = { query = it },
-        placeholder = brandString(R.string.edit_country_search),
+        onValueChange = onQuery,
+        placeholder = placeholder,
         modifier = Modifier.fillMaxWidth().padding(bottom = EditSheetLayout.hintBottom),
     )
-    // As high with one country found as with all of them: the sheet stands still while the name is typed.
     LazyColumn(Modifier.fillMaxWidth().height(EditSheetLayout.countryList).softFoot(), contentPadding = PaddingValues(bottom = EditSheetLayout.listFoot)) {
-        items(shown, key = { it.code }) { country ->
-            val on = country.code == selected
+        items(rows, key = { it.first }) { (id, name) ->
+            val on = id == selected
             Row(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = EditSheetLayout.countryRow)
-                    .selectable(selected = on, role = Role.RadioButton) { onChange(if (on) "" else country.code) },
+                    .selectable(selected = on, role = Role.RadioButton) { onChange(if (on) null else id) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(country.name, style = if (on) t.type.bodyStrong else t.type.body, color = t.colors.text, modifier = Modifier.weight(1f))
+                Text(name, style = if (on) t.type.bodyStrong else t.type.body, color = t.colors.text, modifier = Modifier.weight(1f))
                 if (on) Icon(AppIcons.Check, contentDescription = null, tint = t.colors.primary, modifier = Modifier.size(EditSheetLayout.check))
             }
         }
-        if (shown.isEmpty()) {
-            item { Text(brandString(R.string.auth_country_none), style = t.type.bodySm, color = t.colors.text3) }
+        if (rows.isEmpty()) {
+            item { Text(none, style = t.type.bodySm, color = t.colors.text3) }
         }
     }
 }
@@ -624,6 +665,13 @@ internal fun countriesFor(query: String, all: List<CountryRow>, first: List<Stri
     return found.sortedBy { country -> first.indexOf(country.code).takeIf { it >= 0 } ?: first.size }
 }
 
+/** The choices of a field that [query] names, in the field's own order after the one that was chosen [before]. */
+internal fun optionsFor(query: String, all: List<FieldOption>, before: Int?): List<FieldOption> {
+    val words = searchFold(query).trim()
+    val found = if (words.isEmpty()) all else all.filter { searchFold(it.label).contains(words) }
+    return found.sortedBy { if (it.id == before) 0 else 1 }
+}
+
 /** The sheets on the design's phone (dp). */
 private object EditSheetLayout {
     val numberPad = 12.dp
@@ -638,4 +686,6 @@ private object EditSheetLayout {
 }
 
 private const val VOICE_CATEGORY = "voice"
+/** So many choices of a field that takes one, and they are a list with a search. */
+private const val SEARCHED_FROM = 13
 private const val FIELD_TEXT_MAX = 60

@@ -200,6 +200,7 @@ class EditorTourTest : PictureTour() {
             "single" to EditSheet.Field(2),
             "multi" to EditSheet.Field(7),
             "country" to EditSheet.Field(10),
+            "province" to EditSheet.Field(11),
             "allow" to EditSheet.SensitiveAsk(9),
             "instagram" to EditSheet.Instagram,
             "name" to EditSheet.Name,
@@ -525,6 +526,13 @@ class EditorTourTest : PictureTour() {
         fun photo(id: String, position: Int, status: PhotoStatus = PhotoStatus.Approved) =
             OwnPhoto(id, position, status, w = 1080, h = 1350, blurhash = "", url = "https://media.example.com/p/$id/1/640.webp")
 
+        /** So many that the sheet is a list with a search over it. */
+        val PROVINCES = listOf(
+            "آذربایجان شرقی", "آذربایجان غربی", "اردبیل", "اصفهان", "البرز", "ایلام", "بوشهر", "تهران", "چهارمحال و بختیاری", "خراسان جنوبی",
+            "خراسان رضوی", "خراسان شمالی", "خوزستان", "زنجان", "سمنان", "سیستان و بلوچستان", "فارس", "قزوین", "قم", "کردستان", "کرمان", "کرمانشاه",
+            "کهگیلویه و بویراحمد", "گلستان", "گیلان", "لرستان", "مازندران", "مرکزی", "هرمزگان", "همدان", "یزد",
+        )
+
         val catalog = Catalog(
             fields = listOf(
                 FieldDef(1, "height", "قد", "number", min = 120, max = 230, unit = "cm"),
@@ -536,6 +544,7 @@ class EditorTourTest : PictureTour() {
                 FieldDef(7, "languages", "زبان‌ها", "multi", options = listOf(FieldOption(71, "فارسی"), FieldOption(72, "ترکی"), FieldOption(73, "انگلیسی"))),
                 FieldDef(9, "religion", "دین", "text", isPrivate = true, sensitive = true),
                 FieldDef(10, "birth_country", "کشور تولد", "country"),
+                FieldDef(11, "origin_province", "اصالتاً اهل", "single", options = PROVINCES.mapIndexed { i, name -> FieldOption(1101 + i, name) }),
             ),
             prompts = listOf(
                 PromptDef(1, "بهترین سفری که رفتم…"),
@@ -566,6 +575,7 @@ class EditorTourTest : PictureTour() {
                 ProfileFieldValue(2, option = 22),
                 ProfileFieldValue(3, option = 31),
                 ProfileFieldValue(7, options = listOf(71, 73)),
+                ProfileFieldValue(11, option = 1117),
             ),
             links = ProfileLinks(instagram = "negar.makes"),
             completeness = 74,

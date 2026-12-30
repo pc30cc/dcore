@@ -487,6 +487,8 @@ export const appTexts: Readonly<Record<string, AppTextEntry>> = {
   edit_about: {"g":"account","main":{"en":"About me","fa":"درباره‌ی من","tr":"Hakkımda"}},
   edit_add: {"g":"account","main":{"en":"Add","fa":"اضافه کن","tr":"Ekle"}},
   edit_answer_placeholder: {"g":"account","main":{"en":"Write your answer…","fa":"جوابت رو بنویس…","tr":"Cevabını yaz…"}},
+  edit_choice_none: {"g":"account","main":{"en":"Nothing by that name.","fa":"چیزی با این اسم پیدا نشد.","tr":"Bu adda bir şey yok."}},
+  edit_choice_search: {"g":"account","main":{"en":"Type a name","fa":"اسمش رو بنویس","tr":"Adını yaz"}},
   edit_choose: {"g":"account","main":{"en":"Choose","fa":"انتخاب کن","tr":"Seç"}},
   edit_complete: {"g":"account","main":{"en":"Your profile is complete","fa":"پروفایلت کامله","tr":"Profilin tamam"}},
   edit_count: {"g":"account","main":{"en":"%1$s of %2$s","fa":"%1$s از %2$s","tr":"%1$s/%2$s"}},

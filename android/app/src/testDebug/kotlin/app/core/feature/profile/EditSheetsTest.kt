@@ -436,6 +436,47 @@ class EditSheetsTest {
     }
 
     @Test
+    fun oneChoiceOfManyIsLookedForInAListAndAFewStayChips() {
+        val base = SampleData.config("bazaar", "en", 1)
+        val provinces = app.core.model.FieldDef(
+            id = 98, key = "origin_province", label = "Originally from", kind = "single",
+            options = listOf("آذربایجان شرقی", "آذربایجان غربی", "اردبیل", "اصفهان", "البرز", "ایلام", "بوشهر", "تهران", "فارس", "قم", "کردستان", "کرمان", "کرمانشاه")
+                .mapIndexed { i, name -> app.core.model.FieldOption(980 + i, name) },
+        )
+        assertTrue(provinces.isSearched())
+        assertTrue("one fewer are chips", !provinces.copy(options = provinces.options.drop(1)).isSearched())
+        assertTrue("so are several to choose", !provinces.copy(kind = "multi").isSearched())
+
+        val config = base.copy(catalog = base.catalog.copy(fields = base.catalog.fields + provinces))
+        val model = editorWith(config)
+        var sheet by mutableStateOf<EditSheet?>(EditSheet.Field(provinces.id))
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                val state by model.state.collectAsState()
+                state.profile?.let { profile -> EditSheets(sheet, model, profile, config.catalog, state.saving) { sheet = it } }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null }
+        compose.waitForIdle()
+        // However the keyboard writes it.
+        compose.onNode(hasSetTextAction()).performTextInput("اذربایجان غ")
+        compose.onNode(isSelectable() and hasText("تهران")).assertDoesNotExist()
+        compose.onNode(isSelectable() and hasText("آذربایجان غربی")).performClick()
+        compose.onNode(isSelectable() and hasText("آذربایجان غربی")).assertIsSelected()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertEquals(981, model.state.value.profile?.fields?.firstOrNull { it.fieldId == provinces.id }?.option)
+
+        // Opened again the answer leads the list, and a second tap on it takes it away.
+        sheet = EditSheet.Field(provinces.id)
+        compose.waitForIdle()
+        compose.onAllNodes(isSelectable() and hasAnyAncestor(isDialog()))[0].assert(hasText("آذربایجان غربی")).assertIsSelected().performClick()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertTrue(model.state.value.profile?.fields.orEmpty().none { it.fieldId == provinces.id })
+    }
+
+    @Test
     fun aHeightCanBeTakenAwayAgain() {
         val config = SampleData.config("bazaar", "en", 1)
         val height = config.catalog.fields.single { it.key == "height" }

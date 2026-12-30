@@ -34,6 +34,8 @@
     <string name="edit_more_facts">این‌ها رو هم می‌تونی بگی</string>
     <string name="edit_answer_placeholder">جوابت رو بنویس…</string>
     <string name="edit_country_search">اسم کشور رو بنویس</string>
+    <string name="edit_choice_search">اسمش رو بنویس</string>
+    <string name="edit_choice_none">چیزی با این اسم پیدا نشد.</string>
     <string name="edit_count">%1$s از %2$s</string>
     <string name="edit_work">کار</string>
     <string name="edit_job_incomplete">عنوان شغلت رو کامل بنویس</string>
