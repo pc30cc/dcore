@@ -212,7 +212,6 @@ internal fun defaultCountry(context: Context, language: AppLanguage): DialCountr
     )
 }
 
-/** The session-ended note and the closed-account notice, wherever sign-in was reached from. */
 /**
  * The common questions from the code page; "Contact us" opens a mail to the
  * team, or, on a phone with no mail app, copies the address and says so.
@@ -244,6 +243,7 @@ private fun SignInHelp(email: String, onBack: () -> Unit) {
     }
 }
 
+/** The session-ended note and the closed-account notice, wherever sign-in was reached from. */
 @Composable
 private fun Notices() {
     val graph = LocalAppGraph.current

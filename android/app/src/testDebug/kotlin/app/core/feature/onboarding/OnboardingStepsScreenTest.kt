@@ -39,8 +39,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -480,6 +482,22 @@ class OnboardingStepsScreenTest {
         compose.waitForIdle()
         answer().assertIsFocused().performTextInput(" با رفیقام")
         assertEquals("ماسوله با رفیقام", model.state.value.prompts.single().answer)
+    }
+
+    /** The end gives way to what is written before it; the cursor goes on from there. */
+    @Test
+    fun aFullAnswerIsStillWrittenWhereTheCursorStands() {
+        val model = answers()
+        val rest = "ا".repeat(OnboardingViewModel.PROMPT_MAX)
+        model.promptAdded(1)
+        model.promptAnswered(1, "کوه$rest")
+        compose.waitForIdle()
+        compose.onNodeWithText("کوه", substring = true).performClick()
+        compose.waitForIdle()
+        answer().performTextInputSelection(TextRange(3))
+        answer().performTextInput("س")
+        answer().performTextInput("ت")
+        assertEquals("کوهست$rest".take(OnboardingViewModel.PROMPT_MAX), model.state.value.prompts.single().answer)
     }
 
     // The list is a window of its own: it speaks the phone's language.

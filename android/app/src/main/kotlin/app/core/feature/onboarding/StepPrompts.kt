@@ -275,7 +275,8 @@ private fun Writing(answer: String, example: String, tint: Tint, onAnswer: (Stri
     LaunchedEffect(focus) { focus.requestFocus() }
     var typed by remember { mutableStateOf(TextFieldValue(answer, TextRange(answer.length))) }
     BasicTextField(
-        value = if (typed.text == answer) typed else TextFieldValue(answer, TextRange(answer.length)),
+        // What is kept of the words, the cursor where it was put: a full answer can still be written in the middle of.
+        value = typed.copy(text = answer),
         onValueChange = {
             typed = it
             if (it.text != answer) onAnswer(it.text)
