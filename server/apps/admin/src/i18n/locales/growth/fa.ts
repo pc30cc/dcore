@@ -592,7 +592,7 @@ export const fa = {
   'social.plan.cancelled': 'لغوشده',
   'social.plan.ended': 'تمام‌شده',
   'social.plan.removed': 'حذف‌شده',
-  'social.plan.meta': 'شروع {start} · می‌آیند: {going}/{capacity} · در انتظار: {pending} · درخواست‌ها: {requests}',
+  'social.plan.meta': 'شروع {start}. می‌آیند: {going} از {capacity} نفر. درخواست‌ها: {requests}، منتظر جواب: {pending}.',
   'social.plan.removedFor': 'حذف‌شده توسط تیم: {reason}',
   'social.plan.remove': 'حذف برنامه',
   'social.plan.removedToast': 'برنامه حذف شد.',

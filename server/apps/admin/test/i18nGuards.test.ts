@@ -499,6 +499,14 @@ describe('the glossary', () => {
     expect(keys.filter((key) => messages.fa[key].includes('نگه‌داری') && !/hold|held/i.test(`${key} ${messages.en[key]}`))).toEqual([]);
   });
 
+  it('speaks of people in everyday words on their pages and in support, and puts no middle dot in a sentence', () => {
+    // Somebody is no «کاربر», a complaint no «گزارش», a plan «اشتراک», a phone «گوشی», what is written «نوشته», a warning «تذکر» (as the head of a person's record says it).
+    const theirs = /^(?:users?|chats|gift|grants?|grantDialog|wallet\w*|support\w*|ticket\w*|messageFlag|auditAction\.(?:user|text|grant|wallet|gift|ticket))\./;
+    const trade = /کاربر|گزارش|پلن|دستگاه|اخطار|(?:^|[\s«(])متن(?:ش|‌ها)?(?!\p{L})/u;
+    expect(keys.filter((key) => theirs.test(key) && trade.test(messages.fa[key]))).toEqual([]);
+    expect(keys.filter((key) => messages.fa[key].includes('·'))).toEqual([]);
+  });
+
   it('words a database term in the language, its own name only as a gloss in parentheses', () => {
     for (const locale of ['en', 'fa', 'tr'] as const) {
       const bare = keys.filter((key) => /autovacuum/i.test(messages[locale][key].replace(/\(autovacuum\)/g, '')));

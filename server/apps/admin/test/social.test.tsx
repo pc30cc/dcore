@@ -390,7 +390,7 @@ describe('a person’s social mode on their page', () => {
     const open = (await within(section).findByText('Coffee by the river')).closest('li')!;
     expect(within(open).getByText('Open')).toBeTruthy();
     expect(within(open).getByText('Bring a book')).toBeTruthy();
-    expect(bare(within(open).getByText((_content, element) => element?.tagName === 'P' && bare(element.textContent).startsWith('Starts ')).textContent)).toMatch(/· Going: 2\/4 · Waiting: 1 · Requests: 5$/);
+    expect(bare(within(open).getByText((_content, element) => element?.tagName === 'P' && bare(element.textContent).startsWith('Starts ')).textContent)).toMatch(/\. Going: 2 of 4\. Requests: 5, waiting: 1\.$/);
     const removed = within(section).getByText('Old walk').closest('li')!;
     expect(within(removed).getByText('Removed')).toBeTruthy();
     expect(within(removed).getByText(textOf('Removed by the team: Offensive language'))).toBeTruthy();
