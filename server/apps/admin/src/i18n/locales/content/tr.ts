@@ -72,6 +72,7 @@ export const tr = {
   'textGroup.hints': 'Açılış soruları',
   'textGroup.invite': 'Davetler',
   'textGroup.places': 'İller ve şehirler',
+  'textGroup.social': 'Arkadaşlık',
   'textGroup.push': 'Sunucu bildirimleri',
   'textGroup.lists': 'Listeler',
   'textGroup.reasons': 'Nedenler',

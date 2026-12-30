@@ -72,6 +72,7 @@ export const fa = {
   'textGroup.hints': 'سؤال شروع گفتگو',
   'textGroup.invite': 'دعوت از دوستان',
   'textGroup.places': 'استان‌ها و شهرها',
+  'textGroup.social': 'دوستی',
   'textGroup.push': 'اعلان‌های سرور',
   'textGroup.lists': 'فهرست‌ها',
   'textGroup.reasons': 'دلیل‌ها',
