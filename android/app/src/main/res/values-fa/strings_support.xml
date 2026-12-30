@@ -9,7 +9,6 @@
     <string name="support_status_open">منتظر جواب</string>
     <string name="support_status_answered">جواب داده شد</string>
     <string name="support_status_closed">بسته شد</string>
-    <string name="support_row_meta">%1$s، %2$s</string>
     <string name="support_unread">جواب تازه</string>
     <string name="support_topic">موضوع</string>
     <string name="support_subject">عنوان (اختیاری)</string>
@@ -103,4 +102,51 @@
     <string name="help_topic_privacy">حریم خصوصی</string>
     <string name="help_topic_sign_in">ورود</string>
     <string name="help_topic_other">سایر</string>
+    <!-- The help page: what is asked at its top, the questions to start with, and the team at its end. -->
+    <string name="help_ask">چطور کمکت کنیم؟</string>
+    <string name="help_start">از این‌ها شروع کن</string>
+    <string name="help_write">همین‌جا برامون بنویس. تیم ما جوابت رو می‌ده.</string>
+    <string name="support_received">پیامت به دستمون رسید. جوابش همین‌جا میاد.</string>
+    <!-- The safety page (its older words are with the chat's) -->
+    <string name="safety_hero">تو از هر قراری مهم‌تری</string>
+    <string name="safety_danger">در خطری؟ همین حالا زنگ بزن</string>
+    <string name="safety_danger_line">روی هر شماره بزن تا شماره‌گیر گوشیت باز بشه.</string>
+    <string name="safety_call">زنگ بزن</string>
+    <string name="safety_kind_social">اورژانس اجتماعی</string>
+    <string name="safety_tip_public_title">جای شلوغ، نه خلوت</string>
+    <string name="safety_tip_friend_title">یه نفر بدونه</string>
+    <string name="safety_tip_money_title">پول نفرست</string>
+    <string name="safety_tip_rush_title">عجله نکن</string>
+    <string name="safety_tip_rush">کسی که قصدش جدیه برای عکس فشار نمیاره و یه‌هفته‌ای قول ازدواج نمی‌ده.</string>
+    <string name="safety_tip_photo_title">عکس خصوصی نفرست</string>
+    <string name="safety_tip_photo">فقط چیزی رو بفرست که اگه جای دیگه‌ای هم دیدیش، ناراحت نشی.</string>
+    <string name="safety_tip_leave_title">هر وقت خواستی برو</string>
+    <string name="safety_adults">این‌جا فقط برای بالای ۱۸ ساله‌هاست. اگه کسی کم‌سن‌تر بود، گزارشش کن.</string>
+    <string name="safety_team_title">ما هستیم</string>
+    <string name="safety_team_line">هر چیزی نگرانت کرده برامون بنویس.</string>
+    <string name="safety_plan_preview">این براش فرستاده می‌شه</string>
+    <!-- «اگه کسی تهدیدت کرد»: for someone being blackmailed -->
+    <string name="threat_title">اگه کسی تهدیدت کرد</string>
+    <string name="threat_teaser">با عکس، پول یا آبرو؟ قدم‌به‌قدم بگیم چی کار کنی.</string>
+    <string name="threat_hero">تنها نیستی</string>
+    <string name="threat_hero_line">تقصیر تو نیست و این ماجرا راه داره.</string>
+    <string name="threat_team_title">اول به خودمون بگو</string>
+    <string name="threat_team_line">بنویس چی شده. باهم جلو می‌ریم.</string>
+    <string name="threat_pay_title">نه پول بده، نه عکس تازه</string>
+    <string name="threat_pay_line">کسی که یه بار بگیره، بیشتر می‌خواد. لازم هم نیست جوابش رو بدی.</string>
+    <string name="threat_keep_title">همه‌چی رو نگه دار</string>
+    <string name="threat_keep_line">از پیام‌ها و شماره و حسابی که داده عکس بگیر. هیچی رو پاک نکن.</string>
+    <string name="threat_report_title">گزارشش کن، بعد بلاک</string>
+    <string name="threat_report_line">از منوی گفتگوتون. یه نسخه از پیام‌ها پیش تیم ما می‌مونه و هیچ‌وقت نمی‌فهمه کی گزارشش کرده.</string>
+    <string name="threat_hide_title">پروفایلت رو پنهان کن</string>
+    <string name="threat_hide_line">تا خودت نخوای به کسی نشون داده نمی‌شه. گفتگوهات سر جاشونن.</string>
+    <string name="threat_hide">همین حالا پنهانش کن</string>
+    <string name="threat_hidden">پروفایلت پنهانه</string>
+    <string name="threat_show_again">دوباره نشونش بده</string>
+    <string name="threat_police_title">به پلیس فتا خبر بده</string>
+    <string name="threat_police_line">تهدید و باج‌گیری جرمه و این‌ها هر روز با همین کار دارن.</string>
+    <string name="threat_police_call">زنگ به %1$s</string>
+    <string name="threat_police_site">سایت پلیس فتا</string>
+    <string name="threat_promise">قول ما</string>
+    <string name="threat_promise_line">هیچ‌وقت با خونواده‌ات تماس نمی‌گیریم و به کسی که تهدیدت کرده نمی‌گیم به ما نوشتی.</string>
 </resources>

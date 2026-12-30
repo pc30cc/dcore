@@ -32,6 +32,7 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
 import app.core.ui.theme.Templates
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -130,7 +131,7 @@ class SupportScreensTest {
     @Test
     fun aFailedFirstReadOffersToTryAgain() {
         showList(SupportListState(failed = true, offline = true))
-        compose.onNodeWithText("You’re offline.").assertIsDisplayed()
+        compose.onNodeWithText("You’re offline").assertIsDisplayed()
         compose.onNodeWithText("Try again").performClick()
         assertEquals(listOf("retry"), calls)
     }
@@ -273,7 +274,9 @@ class SupportScreensTest {
         }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("New answer", useUnmergedTree = true).assertExists()
+        // The sheet slides away first, then the page opens.
         compose.onNodeWithText("Message support").performClick()
+        compose.waitForIdle()
         assertEquals(listOf("support"), calls)
         unread = false
         compose.waitForIdle()
@@ -282,11 +285,12 @@ class SupportScreensTest {
 
     @Test
     fun helpListsTheCommonQuestionsFirst() {
+        var open by mutableStateOf(true)
         compose.setContent {
             AppTheme(template = Templates.White) {
-                HelpSheet(
+                if (open) HelpSheet(
                     supportEmail = "",
-                    onDismiss = {},
+                    onDismiss = { open = false },
                     onEmail = {},
                     onRate = {},
                     onUpdates = {},
@@ -295,9 +299,14 @@ class SupportScreensTest {
                 )
             }
         }
-        compose.waitForIdle()
-        compose.onNodeWithText("Common questions").performClick()
-        compose.onNodeWithText("Message support").performClick()
+        // Either row closes the sheet, then opens its page.
+        for (row in listOf("Common questions", "Message support")) {
+            open = true
+            compose.waitForIdle()
+            compose.onNodeWithText(row).performClick()
+            compose.waitForIdle()
+            assertFalse("the sheet stays after $row", open)
+        }
         assertEquals(listOf("questions", "support"), calls)
     }
 

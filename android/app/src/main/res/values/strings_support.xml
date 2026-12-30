@@ -14,7 +14,6 @@
     <string name="support_status_open">Waiting for an answer</string>
     <string name="support_status_answered">Answered</string>
     <string name="support_status_closed">Closed</string>
-    <string name="support_row_meta">%1$s, %2$s</string>
     <string name="support_unread">New answer</string>
     <string name="support_topic">Topic</string>
     <string name="support_subject">Subject (optional)</string>
@@ -108,4 +107,51 @@
     <string name="help_topic_privacy">Privacy</string>
     <string name="help_topic_sign_in">Signing in</string>
     <string name="help_topic_other">Other</string>
+    <!-- The help page: what is asked at its top, the questions to start with, and the team at its end. -->
+    <string name="help_ask">How can we help?</string>
+    <string name="help_start">Start here</string>
+    <string name="help_write">Write to us right here. Our team answers.</string>
+    <string name="support_received">We have your message. The answer comes right here.</string>
+    <!-- The safety page (its older words are with the chat's) -->
+    <string name="safety_hero">You matter more than any date</string>
+    <string name="safety_danger">In danger? Call now</string>
+    <string name="safety_danger_line">Tap a number and your phone’s dialer opens.</string>
+    <string name="safety_call">Call</string>
+    <string name="safety_kind_social">Social emergency</string>
+    <string name="safety_tip_public_title">Somewhere busy</string>
+    <string name="safety_tip_friend_title">Someone should know</string>
+    <string name="safety_tip_money_title">Never send money</string>
+    <string name="safety_tip_rush_title">No rush</string>
+    <string name="safety_tip_rush">Someone serious doesn’t push you for photos, or promise marriage in a week.</string>
+    <string name="safety_tip_photo_title">Private photos stay private</string>
+    <string name="safety_tip_photo">Send only what you wouldn’t mind seeing somewhere else.</string>
+    <string name="safety_tip_leave_title">Leave whenever you want</string>
+    <string name="safety_adults">Only for people over 18. If someone looks younger, report them.</string>
+    <string name="safety_team_title">We’re here</string>
+    <string name="safety_team_line">Write to us about anything that worries you.</string>
+    <string name="safety_plan_preview">This is what they get</string>
+    <!-- «اگه کسی تهدیدت کرد»: for someone being blackmailed -->
+    <string name="threat_title">If someone threatens you</string>
+    <string name="threat_teaser">With a photo, money or your good name? What to do, step by step.</string>
+    <string name="threat_hero">You’re not alone</string>
+    <string name="threat_hero_line">This isn’t your fault, and it has a way out.</string>
+    <string name="threat_team_title">Tell us first</string>
+    <string name="threat_team_line">Write what happened. We’ll go through it together.</string>
+    <string name="threat_pay_title">No money, no more photos</string>
+    <string name="threat_pay_line">Whoever is paid once asks for more. You don’t have to answer either.</string>
+    <string name="threat_keep_title">Keep everything</string>
+    <string name="threat_keep_line">Take screenshots of the messages, the number and the account they gave. Delete nothing.</string>
+    <string name="threat_report_title">Report them, then block</string>
+    <string name="threat_report_line">From your chat’s menu. A copy of the messages stays with our team, and they’re never told who reported them.</string>
+    <string name="threat_hide_title">Hide your profile</string>
+    <string name="threat_hide_line">Nobody is shown it until you want them to. Your chats carry on.</string>
+    <string name="threat_hide">Hide it now</string>
+    <string name="threat_hidden">Your profile is hidden</string>
+    <string name="threat_show_again">Show it again</string>
+    <string name="threat_police_title">Tell the cyber police</string>
+    <string name="threat_police_line">Threatening someone this way is a crime. They deal with it every day.</string>
+    <string name="threat_police_call">Call %1$s</string>
+    <string name="threat_police_site">Cyber police site</string>
+    <string name="threat_promise">Our promise</string>
+    <string name="threat_promise_line">We never contact your family, and we never tell the person threatening you that you wrote to us.</string>
 </resources>
