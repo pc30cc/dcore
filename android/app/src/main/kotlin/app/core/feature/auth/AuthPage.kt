@@ -48,6 +48,7 @@ import app.core.feature.onboarding.PhotoRoom
 import app.core.feature.onboarding.SignUpLook
 import app.core.feature.onboarding.StepOpening
 import app.core.feature.onboarding.arrives
+import app.core.feature.onboarding.meltsUnderTheTop
 import app.core.feature.onboarding.photoLead
 import app.core.feature.onboarding.staysInPlace
 import app.core.i18n.brandString
@@ -132,7 +133,7 @@ internal fun AuthPage(
         val steps = LocalStepChrome.current
         FramedPage(PageTop(steps, onBack, photo = opening.photo, room = room), modifier) {
             Column(Modifier.fillMaxSize().authTopInsets().authSideInsets().padding(top = SignUpLook.header)) {
-                AuthColumn(scroll, titleTop, Modifier.photoLead(SignUpLook.photoRoom) { room.lead = it }, actions, snackbar, words)
+                AuthColumn(scroll, titleTop, Modifier.photoLead(SignUpLook.photoRoom) { room.lead = it }, actions, snackbar, words, Modifier.meltsUnderTheTop(scroll))
             }
         }
         return
@@ -170,7 +171,7 @@ private fun AuthTitle(title: String, live: Boolean, kicker: String?, modifier: M
     }
 }
 
-/** What scrolls under the top row ([words], laid out by [lead]), and the actions docked under it. */
+/** What scrolls under the top row ([words], laid out by [lead]; [edge] is what becomes of them there), and the actions docked under it. */
 @Composable
 private fun ColumnScope.AuthColumn(
     scroll: ScrollState,
@@ -179,6 +180,7 @@ private fun ColumnScope.AuthColumn(
     actions: (@Composable ColumnScope.() -> Unit)?,
     snackbar: SnackbarHostState?,
     words: @Composable ColumnScope.() -> Unit,
+    edge: Modifier = Modifier,
 ) {
     Box(
         Modifier
@@ -189,6 +191,7 @@ private fun ColumnScope.AuthColumn(
         Column(
             Modifier
                 .fillMaxSize()
+                .then(edge)
                 .verticalScroll(scroll)
                 .padding(horizontal = Space.gutter)
                 .padding(top = titleTop, bottom = PageLayout.contentBottom)

@@ -29,9 +29,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -147,6 +151,7 @@ private fun StepColumn(scroll: ScrollState, actions: @Composable ColumnScope.() 
             Box(
                 Modifier
                     .fillMaxSize()
+                    .meltsUnderTheTop(scroll)
                     .verticalScroll(scroll)
                     .padding(horizontal = Space.gutter)
                     .padding(top = OnboardingLayout.titleTop, bottom = OnboardingLayout.fadeSolid + OnboardingLayout.contentBottom),
@@ -197,6 +202,24 @@ internal fun Modifier.photoLead(max: Dp, onLead: (Int) -> Unit): Modifier = layo
     layout(content.width, maxOf(content.height + lead, constraints.minHeight)) { content.place(0, lead) }
 }
 
+/**
+ * What is scrolled up under the top row melts away just before it, instead of
+ * being cut in two by an edge nobody sees. The photograph lies behind it, so
+ * the words themselves pale; nothing is painted over them. It goes before the
+ * `verticalScroll` of [scroll].
+ */
+internal fun Modifier.meltsUnderTheTop(scroll: ScrollState): Modifier = graphicsLayer {
+    compositingStrategy = if (scroll.value > 0) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+}.drawWithContent {
+    drawContent()
+    // On a phone on its side with the keyboard up the field takes nearly all the room there is, and stays whole.
+    val band = minOf(OnboardingLayout.melts.toPx(), size.height / 6f)
+    val gone = (scroll.value / band).coerceAtMost(1f)
+    if (gone > 0f) {
+        drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 1f - gone), Color.Black), endY = band), size = Size(size.width, band), blendMode = BlendMode.DstIn)
+    }
+}
+
 /** A 1 dp `--line` hairline along the top of what follows it, drawn inside it (it takes no room, as the design's do). */
 @Composable
 internal fun Modifier.topHairline(draw: Boolean = true): Modifier {
@@ -227,6 +250,8 @@ internal object OnboardingLayout {
     val typingRoom = 96.dp
     val fadeAbove = 54.dp
     val fadeSolid = 48.dp
+    /** Over how much what is scrolled up melts under the top row. */
+    val melts = 24.dp
     /** Between the title (or its line) and the step's content. */
     val nameTop = 26.dp
     val wheelsTop = 30.dp
