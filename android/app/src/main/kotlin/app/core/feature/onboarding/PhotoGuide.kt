@@ -23,15 +23,15 @@ import app.core.ui.components.TextAction
 import app.core.ui.theme.AppTheme
 
 /**
- * The line under a photo grid (the sign-up step and the editor), after the
- * grid's own error: the guide in `--type-body-sm` `--text-2`, «بیشتر» at
- * its end, which opens [PhotoTipsSheet] (TalkBack names the sheet as what a
- * tap does). The sheet begins with the drawings where the page does not show
- * them itself ([drawn]). Every text is a string resource read through
- * [brandString], so the panel's overrides reach it.
+ * The line under the editor's photo grid, after the grid's own error: the
+ * guide in `--type-body-sm` `--text-2`, «بیشتر» at its end, which opens
+ * [PhotoTipsSheet] (TalkBack names the sheet as what a tap does). Sign-up
+ * has the drawings in this place ([PhotoExamples]) and the tips behind its
+ * title's line. Every text is a string resource read through [brandString],
+ * so the panel's overrides reach it.
  */
 @Composable
-internal fun PhotoGuide(modifier: Modifier = Modifier, drawn: Boolean = false) {
+internal fun PhotoGuide(modifier: Modifier = Modifier) {
     val t = AppTheme.template
     var open by rememberSaveable { mutableStateOf(false) }
     Row(
@@ -47,13 +47,13 @@ internal fun PhotoGuide(modifier: Modifier = Modifier, drawn: Boolean = false) {
             onClickLabel = brandString(R.string.photo_guide_title),
         )
     }
-    if (open) PhotoTipsSheet(drawings = !drawn, onDismiss = { open = false })
+    if (open) PhotoTipsSheet(drawings = true, onDismiss = { open = false })
 }
 
 /** The guide's sheet: its title, the [drawings] when they are wanted, the tips one under the other between `--line` hairlines, «باشه» to close. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PhotoTipsSheet(drawings: Boolean, onDismiss: () -> Unit) {
+internal fun PhotoTipsSheet(drawings: Boolean, onDismiss: () -> Unit) {
     val t = AppTheme.template
     AppBottomSheet(onDismissRequest = onDismiss) {
         SheetBody(title = brandString(R.string.photo_guide_title), action = brandString(R.string.action_ok), onAction = onDismiss) {

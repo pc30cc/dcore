@@ -7,12 +7,17 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,7 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.core.R
@@ -38,11 +45,14 @@ import app.core.i18n.Numerals
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
 import app.core.media.PhotoPrep
+import app.core.model.OwnPhoto
 import app.core.model.PhotoStatus
 import app.core.ui.components.HelperLine
 import app.core.ui.components.PrimaryButton
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.LocalReducedMotion
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,14 +64,15 @@ import kotlinx.coroutines.withContext
  * editor's own ([PhotoMosaic]): the first photo large, held and dragged to
  * another place, how far one is on its way up, «در بررسی» while the server
  * decides. Under it what is wrong with one (refused, could not be opened, …),
- * then what makes a good photo, in four small drawings ([PhotoExamples]) and
- * in words ([PhotoGuide]).
+ * then what makes a good photo, in four small drawings ([PhotoExamples]); in
+ * words it is behind «راهنمای عکس» in the title's line ([PhotoTipsSheet]).
  */
 @Composable
 fun PhotosStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: StepChrome) {
     val photos by model.photos.state.collectAsStateWithLifecycle()
     val language = screenLanguage()
     var failedToOpen by remember { mutableStateOf(false) }
+    var tips by rememberSaveable { mutableStateOf(false) }
 
     PhotoPicking(model.photos, onOpenFailed = { failedToOpen = it }) { pick ->
         val rejected = photos.uploaded.firstOrNull { it.status == PhotoStatus.Rejected }
@@ -72,6 +83,7 @@ fun PhotosStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: Ste
             title = brandString(R.string.onboarding_photos_title),
             opening = StepOpening(brandString(R.string.onboarding_photos_kicker), R.drawable.signup_photos),
             subtitle = brandString(R.string.onboarding_photos_min, Numerals.format(photos.min, language)),
+            link = LineLink(brandString(R.string.photo_guide_title)) { tips = true },
             error = if (photoError == null) stepErrorText(state.error) else null,
             actions = {
                 if (photos.tiles.isEmpty()) {
@@ -87,17 +99,61 @@ fun PhotosStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: Ste
             },
         ) {
             Gap(OnboardingLayout.gridTop)
-            PhotoMosaic(photos, onAdd = pick, onRetry = model.photos::retry, onMove = model.photos::move, onRemove = model.photos::remove)
+            PhotoMosaic(
+                photos,
+                onAdd = pick,
+                onRetry = model.photos::retry,
+                onMove = model.photos::move,
+                onRemove = model.photos::remove,
+                modifier = Modifier.easesHeight(),
+                least = FIRST_PLACES,
+            )
             if (photoError != null) HelperLine(photoError, Modifier.padding(top = OnboardingLayout.errorTop), error = true)
             PhotoExamples(Modifier.padding(top = OnboardingLayout.examplesTop))
-            PhotoGuide(Modifier.padding(top = OnboardingLayout.guideTop), drawn = true)
         }
+    }
+    if (tips) PhotoTipsSheet(drawings = false) { tips = false }
+}
+
+/** The main photo and two beside it: enough to begin with; more places come as these are taken. */
+private const val FIRST_PLACES = 3
+
+/**
+ * Takes on a new height smoothly instead of at once, so that what stands
+ * around it moves aside. What it has no room for yet is not seen; at rest
+ * nothing is cut off (a photo in the hand reaches over the edge).
+ */
+@Composable
+private fun Modifier.easesHeight(): Modifier {
+    val still = LocalReducedMotion.current
+    val scope = rememberCoroutineScope()
+    val ease = remember(scope) { HeightEase(scope) }
+    return graphicsLayer { clip = ease.tight }.layout { measurable, constraints ->
+        val content = measurable.measure(constraints)
+        layout(content.width, ease.towards(content.height, still)) { content.place(0, 0) }
+    }
+}
+
+/** A height on its way to the one asked for last. */
+@Stable
+private class HeightEase(private val scope: CoroutineScope) {
+    private var way: Animatable<Int, AnimationVector1D>? = null
+
+    /** There is more than it has room for yet. */
+    var tight by mutableStateOf(false)
+        private set
+
+    fun towards(height: Int, still: Boolean): Int {
+        val now = way?.takeIf { !still || it.targetValue == height } ?: Animatable(height, Int.VectorConverter).also { way = it }
+        if (now.targetValue != height) scope.launch { now.animateTo(height, spring(dampingRatio = 0.9f, stiffness = 420f)) }
+        tight = now.value < height
+        return now.value
     }
 }
 
 /** What the photo grid has to say: the minimum kept, the network, too many, a failed upload, a refused photo; null when nothing. */
 @Composable
-internal fun photosErrorText(photos: PhotosState, rejected: app.core.model.OwnPhoto? = photos.uploaded.firstOrNull { it.status == PhotoStatus.Rejected }): String? = when {
+internal fun photosErrorText(photos: PhotosState, rejected: OwnPhoto? = photos.uploaded.firstOrNull { it.status == PhotoStatus.Rejected }): String? = when {
     photos.keepMinimum -> brandPlural(R.plurals.onboarding_photos_keep_min, photos.min, photos.min)
     photos.error == UploadError.Offline -> brandString(R.string.error_offline)
     photos.error == UploadError.TooMany -> brandPlural(R.plurals.onboarding_photos_too_many, photos.max, photos.max)

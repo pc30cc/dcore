@@ -71,6 +71,7 @@ internal fun OnboardingPage(
     modifier: Modifier = Modifier,
     opening: StepOpening? = null,
     subtitle: String? = null,
+    link: LineLink? = null,
     onSkip: (() -> Unit)? = null,
     error: String? = null,
     scroll: ScrollState = rememberScrollState(),
@@ -85,7 +86,7 @@ internal fun OnboardingPage(
                 Column(Modifier.fillMaxWidth().arrives(SECOND)) {
                     if (subtitle != null) {
                         Gap(OnboardingLayout.subtitleTop)
-                        Text(subtitle, style = AppTheme.template.type.bodySm, color = AppTheme.template.colors.text2)
+                        LinkedLine(subtitle, link)
                     }
                     content()
                     if (error != null) {
@@ -230,10 +231,9 @@ internal object OnboardingLayout {
     val nameTop = 26.dp
     val wheelsTop = 30.dp
     val optionsTop = 28.dp
-    val gridTop = 26.dp
-    /** Between the photo grid (or its error) and the drawings under it, and from those to the guide's line. */
-    val examplesTop = 20.dp
-    val guideTop = 8.dp
+    val gridTop = 22.dp
+    /** Between the photo grid (or its error) and the drawings under it. */
+    val examplesTop = 18.dp
     val cardsTop = 24.dp
     val sectionsTop = 16.dp
     val rulesTop = 18.dp

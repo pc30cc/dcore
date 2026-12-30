@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
@@ -27,7 +26,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -38,6 +36,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.feature.onboarding.LineLink
+import app.core.feature.onboarding.LinkedLine
 import app.core.feature.onboarding.StepOpening
 import app.core.i18n.AppLanguage
 import app.core.i18n.Digits
@@ -50,7 +50,6 @@ import app.core.ui.components.PrimaryButton
 import app.core.ui.components.SecondaryButton
 import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
-import app.core.ui.components.overhangingTarget
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Motion
 import app.core.ui.theme.Touch
@@ -310,12 +309,13 @@ internal fun CodePage(
     val refused = otp.codeError is CodeError.Wrong || codeError == CodeError.Locked || codeError == CodeError.Expired || taken
     AuthPage(title = brandString(R.string.auth_code_title), onBack = { steps.back() }, hero = hero, opening = opening) {
         Gap(CodeLayout.subTop)
-        SentTo(
-            text = brandString(
+        // «به ۰۹۱۲ ۳۴۵ ۶۷۸۹ فرستادیم. ویرایش»
+        LinkedLine(
+            brandString(
                 if (challenge.channel == OtpChannel.Call) R.string.auth_code_calling else R.string.auth_code_sent_to,
                 "\u2066$number\u2069",
             ),
-            onEdit = { steps.back() },
+            LineLink(brandString(R.string.auth_code_edit)) { steps.back() },
         )
         Gap(CodeLayout.cellsTop)
         OtpCodeField(
@@ -383,29 +383,6 @@ internal fun CodePage(
     }
 }
 
-/**
- * «به ۰۹۱۲ ۳۴۵ ۶۷۸۹ فرستادیم.» with «ویرایش» after it, set apart by a gap
- * that grows with the text. The link's touch area is 48 dp tall; the line
- * keeps its own height ([overhangingTarget]).
- */
-@Composable
-private fun SentTo(text: String, onEdit: () -> Unit) {
-    val t = AppTheme.template
-    val gap = with(LocalDensity.current) { (t.type.bodySm.fontSize * CodeLayout.EDIT_GAP_EM).toDp() }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(text, style = t.type.bodySm, color = t.colors.text2, modifier = Modifier.weight(1f, fill = false))
-        Text(
-            brandString(R.string.auth_code_edit),
-            style = t.type.link,
-            color = t.colors.primary,
-            maxLines = 1,
-            modifier = Modifier
-                .overhangingTarget(onEdit, CodeLayout.target)
-                .padding(start = gap, end = CodeLayout.editPad),
-        )
-    }
-}
-
 /** The one text button under the cells: a new code by text, or a call; the wait while it runs ([modifier] places that line). */
 @Composable
 private fun NextCode(otp: OtpState, steps: OtpSteps, call: Boolean, modifier: Modifier = Modifier) {
@@ -447,10 +424,6 @@ private object CodeLayout {
     val errorTop = 16.dp
     val actionTop = 6.dp
     val helpTop = 28.dp
-    val editPad = 4.dp
-    /** The space before «ویرایش», in the line's own text size, so it grows with large text. */
-    const val EDIT_GAP_EM = 0.6f
-    val target = 48.dp
     val spinner = 18.dp
     val spinnerStroke = 2.dp
     /** A 48 dp text button sits this much higher than a line, so its words stay where the line's were. */

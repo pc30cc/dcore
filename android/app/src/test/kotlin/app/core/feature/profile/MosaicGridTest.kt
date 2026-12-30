@@ -75,6 +75,14 @@ class MosaicGridTest {
     }
 
     @Test
+    fun aPageMayStartWithTheMainPhotoAndTwoBesideIt() {
+        assertEquals(3, MosaicGrid.slots(filled = 0, max = 9, least = 3))
+        assertEquals("one is still free to add", 3, MosaicGrid.slots(filled = 2, max = 9, least = 3))
+        assertEquals("the next row comes once they are taken", 6, MosaicGrid.slots(filled = 3, max = 9, least = 3))
+        assertEquals(9, MosaicGrid.slots(filled = 6, max = 9, least = 3))
+    }
+
+    @Test
     fun aPhotoKeepsItsTileWhenItsUploadIsDone() {
         val names = TileNames()
         assertEquals(listOf("p:1", "l:7"), names.of(listOf("p:1", "l:7")))

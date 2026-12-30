@@ -60,6 +60,7 @@ import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppRadio
 import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
+import app.core.ui.components.overhangingTarget
 import app.core.ui.components.pressScale
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
@@ -92,9 +93,10 @@ internal class StepOpening(val kicker: String, @param:DrawableRes val photo: Int
 
 /**
  * A step's photograph: faint, behind the top of the page, melting into the
- * page's own colour before the answers begin. The less of it the page's words
- * leave free ([room]), the fainter. [aside] is how far it is from its place on
- * the way in or out (1 to the right, -1 to the left, read while drawing).
+ * page's own colour before the answers begin. Words that begin higher up take
+ * it along, so they stay on its pale part, and where they leave next to none
+ * of it free ([room]) it goes. [aside] is how far it is from its place on the
+ * way in or out (1 to the right, -1 to the left, read while drawing).
  * Made for this app by a model (Z-Image Turbo, Apache 2.0): the people are
  * nobody. Says nothing to a screen reader.
  */
@@ -109,8 +111,8 @@ internal fun StepPhoto(@DrawableRes photo: Int, room: PhotoRoom, aside: () -> Fl
             .height(SignUpLook.photoHeight)
             .clearAndSetSemantics {}
             .graphicsLayer {
-                translationY = -room.scroll.value.toFloat()
-                alpha = FAINTEST + (1f - FAINTEST) * (room.lead / most).coerceIn(0f, 1f)
+                translationY = -room.scroll.value - (most - room.lead) * GOES_ALONG
+                alpha = FAINTEST + (1f - FAINTEST) * (room.lead / (most * ENOUGH)).coerceIn(0f, 1f)
                 clip = true
             },
     ) {
@@ -155,6 +157,32 @@ internal fun SignUpHeader(steps: StepChrome?, onBack: (() -> Unit)?, onSkip: (()
             label = "skip",
         ) {
             TextAction(brandString(R.string.onboarding_skip), { skip[0]?.invoke() }, kind = TextActionKind.Neutral)
+        }
+    }
+}
+
+/** What a line under a title can end with: a few words that lead somewhere. */
+internal class LineLink(val words: String, val onClick: () -> Unit)
+
+/**
+ * A quiet line, and [link] after it, set apart by a gap that grows with the
+ * text. The link's touch area is 48 dp tall; the line keeps its own height
+ * ([overhangingTarget]).
+ */
+@Composable
+internal fun LinkedLine(text: String, link: LineLink?, modifier: Modifier = Modifier) {
+    val t = AppTheme.template
+    val gap = with(LocalDensity.current) { (t.type.bodySm.fontSize * SignUpLook.LINK_GAP_EM).toDp() }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = t.type.bodySm, color = t.colors.text2, modifier = Modifier.weight(1f, fill = false))
+        if (link != null) {
+            Text(
+                link.words,
+                style = t.type.link,
+                color = t.colors.primary,
+                maxLines = 1,
+                modifier = Modifier.overhangingTarget(link.onClick).padding(start = gap, end = SignUpLook.linkEnd),
+            )
         }
     }
 }
@@ -255,8 +283,12 @@ private fun Face(@DrawableRes face: Int, modifier: Modifier) {
     Image(painterResource(face), contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.size(SignUpLook.lead).clip(CircleShape))
 }
 
-/** How much of the photograph is left where the words need the whole page. */
+/** How much of the photograph is left where the words need the whole page, and the share of its room from which on nothing is taken from it. */
 private const val FAINTEST = 0.12f
+private const val ENOUGH = 0.6f
+
+/** How far the photograph follows words that begin higher up. */
+private const val GOES_ALONG = 0.5f
 
 /** How much larger a photograph is a whole step away from its place. */
 private const val ASIDE_ZOOM = 0.08f
@@ -280,4 +312,7 @@ internal object SignUpLook {
     val leadIcon = 24.dp
     val overlap = 24.dp
     val radio = 26.dp
+    /** The space before a line's link, in the line's own text size. */
+    const val LINK_GAP_EM = 0.6f
+    val linkEnd = 4.dp
 }

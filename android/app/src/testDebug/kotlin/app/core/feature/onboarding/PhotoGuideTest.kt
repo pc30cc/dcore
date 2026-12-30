@@ -7,7 +7,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -60,9 +63,10 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * The photo guide on the sign-up photo step and in the profile editor: one
- * line under the grid with «بیشتر», which opens a sheet of the tips; its
- * words come through the panel's overrides like every other string.
+ * The photo guide: on the sign-up photo step four small drawings under the
+ * grid and «راهنمای عکس» in the title's line, in the profile editor one line
+ * under the grid with «بیشتر»; both open a sheet of the tips. Its words come
+ * through the panel's overrides like every other string.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w411dp-h891dp")
@@ -111,61 +115,76 @@ class PhotoGuideTest {
         PhotosStep(state, model, StepChrome(position = 1, count = 10, onBack = {}))
     }
 
-    /** The line, then «More», the sheet with its five tips, and «OK» to close it. */
-    private fun guideOpensItsTips() {
-        compose.onNodeWithTag(PhotoGuideTags.LINE).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(GUIDE_EN).assertIsDisplayed()
-        compose.onNodeWithText("Photo tips").assertDoesNotExist()
-        compose.onNodeWithTag(PhotoGuideTags.MORE).performClick()
+    /** The editor on the sample's own profile, under the panel's [texts]. */
+    private fun showEditor(template: String = Templates.WHITE, texts: () -> TextOverrides = { TextOverrides.Empty }): EditProfileModel {
+        val model = editProfile()
+        val catalog = SampleData.config("bazaar", "en", 1).catalog
+        compose.setContent {
+            CompositionLocalProvider(LocalTextOverrides provides texts()) {
+                AppTheme(template = Templates.of(template)) {
+                    val state by model.state.collectAsState()
+                    state.profile?.let { profile -> EditorBody(model, profile, catalog) {} }
+                }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null }
+        compose.waitForIdle()
+        return model
+    }
+
+    private fun showSignUp(texts: () -> TextOverrides = { TextOverrides.Empty }): OnboardingViewModel {
+        val model = signUp()
+        compose.setContent {
+            CompositionLocalProvider(LocalTextOverrides provides texts()) {
+                AppTheme(template = Templates.of(Templates.WHITE)) { PhotosStepOf(model) }
+            }
+        }
+        compose.waitForIdle()
+        return model
+    }
+
+    /** The sheet with its five tips, and «OK» to close it. */
+    private fun theTipsAreOpenAndClose() {
         compose.waitForIdle()
         compose.onNode(hasText("Photo tips") and hasAnyAncestor(isDialog())).assertIsDisplayed()
         for (tip in TIPS_EN) compose.onNode(hasText(tip) and hasAnyAncestor(isDialog())).performScrollTo().assertIsDisplayed()
         compose.onNode(hasText("OK") and hasAnyAncestor(isDialog())).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Photo tips").assertDoesNotExist()
+        compose.onNode(hasText(TIPS_EN.first())).assertDoesNotExist()
     }
 
     @Test
-    fun theSignUpPhotoStepShowsTheGuideAndItsTips() {
-        val model = signUp()
-        compose.setContent { AppTheme(template = Templates.of(Templates.WHITE)) { PhotosStepOf(model) } }
-        compose.waitForIdle()
-        guideOpensItsTips()
+    fun theSignUpPhotoStepShowsFourDrawingsAndTheTipsBehindItsLine() {
+        showSignUp()
+        for (drawing in listOf("Good: A clear face", "Good: Your hobbies", "Not so good: A hidden face", "Not so good: A group shot")) {
+            compose.onNodeWithContentDescription(drawing).performScrollTo().assertIsDisplayed()
+        }
+        // The drawings say it: the editor's line is not there as well.
+        compose.onNodeWithTag(PhotoGuideTags.LINE).assertDoesNotExist()
+        compose.onNodeWithText("Photo tips").assertHasClickAction().performClick()
+        theTipsAreOpenAndClose()
     }
 
     @Test
     fun thePhotoEditorShowsTheGuideAndItsTips() {
-        val model = editProfile()
-        val catalog = SampleData.config("bazaar", "en", 1).catalog
-        compose.setContent {
-            AppTheme(template = Templates.of(Templates.NEON)) {
-                val state by model.state.collectAsState()
-                state.profile?.let { profile -> EditorBody(model, profile, catalog) {} }
-            }
-        }
-        compose.waitUntil(5_000) { model.state.value.profile != null }
-        compose.waitForIdle()
+        showEditor(Templates.NEON)
         // Under the grid, before the questions.
-        val guide = compose.onNodeWithTag(PhotoGuideTags.LINE).performScrollTo().fetchSemanticsNode()
+        val guide = compose.onNodeWithTag(PhotoGuideTags.LINE).performScrollTo().assertIsDisplayed().fetchSemanticsNode()
         val questions = compose.onNodeWithText("Questions").fetchSemanticsNode()
         val (end, start) = guide.positionInRoot.y + guide.size.height to questions.positionInRoot.y
         assertTrue("the guide is above the questions ($end vs $start)", end <= start)
-        guideOpensItsTips()
+        compose.onNodeWithText(GUIDE_EN).assertIsDisplayed()
+        compose.onNodeWithTag(PhotoGuideTags.MORE).performClick()
+        theTipsAreOpenAndClose()
     }
 
     @Test
     fun thePanelRewordsTheGuideAndItsTips() {
-        val model = signUp()
         val texts = TextOverrides(
             "en",
             mapOf("photo_guide" to "Show your face, alone", "photo_guide_more" to "Tips", "photo_guide_tip_face" to "Smile in the first one."),
         )
-        compose.setContent {
-            CompositionLocalProvider(LocalTextOverrides provides texts) {
-                AppTheme(template = Templates.of(Templates.WHITE)) { PhotosStepOf(model) }
-            }
-        }
-        compose.waitForIdle()
+        showEditor { texts }
         compose.onNodeWithText("Show your face, alone").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(GUIDE_EN).assertDoesNotExist()
         compose.onNodeWithText("Tips").performClick()
@@ -175,20 +194,22 @@ class PhotoGuideTest {
         compose.onNode(hasText(TIPS_EN[1]) and hasAnyAncestor(isDialog())).performScrollTo().assertIsDisplayed()
     }
 
+    @Test
+    fun thePanelRewordsSignUpsLinkAndADrawing() {
+        showSignUp { TextOverrides("en", mapOf("photo_guide_title" to "Picture advice", "photo_guide_example_group" to "Friends too")) }
+        compose.onNodeWithText("Picture advice").assertHasClickAction().assertIsDisplayed()
+        compose.onNodeWithText("Photo tips").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Not so good: Friends too").performScrollTo().assertIsDisplayed()
+    }
+
     /** What TalkBack says a tap on «More» does. */
     private fun moreSays(): String? =
         compose.onNodeWithTag(PhotoGuideTags.MORE).fetchSemanticsNode().config[SemanticsActions.OnClick].label
 
     @Test
     fun theMoreSaysItOpensThePhotoTips() {
-        val model = signUp()
         var texts by mutableStateOf(TextOverrides.Empty)
-        compose.setContent {
-            CompositionLocalProvider(LocalTextOverrides provides texts) {
-                AppTheme(template = Templates.of(Templates.WHITE)) { PhotosStepOf(model) }
-            }
-        }
-        compose.waitForIdle()
+        showEditor { texts }
         compose.onNodeWithTag(PhotoGuideTags.MORE).performScrollTo()
         assertEquals("Photo tips", moreSays())
         // The sheet's title, as the panel words it.
@@ -198,40 +219,30 @@ class PhotoGuideTest {
     }
 
     @Test
-    fun onTheSignUpStepAPhotoErrorSitsBetweenTheGridAndTheGuide() {
-        val model = signUp()
-        compose.setContent { AppTheme(template = Templates.of(Templates.WHITE)) { PhotosStepOf(model) } }
-        compose.waitForIdle()
+    fun onTheSignUpStepAPhotoErrorSitsBetweenTheGridAndTheDrawings() {
+        val model = showSignUp()
         compose.runOnIdle { model.photos.sync(listOf(rejectedPhoto())) }
         compose.waitForIdle()
-        errorThenGuide()
+        errorThen { compose.onNodeWithContentDescription("Good: A clear face") }
     }
 
     @Test
     fun inTheEditorAPhotoErrorSitsBetweenTheGridAndTheGuide() {
-        val model = editProfile()
-        val catalog = SampleData.config("bazaar", "en", 1).catalog
-        compose.setContent {
-            AppTheme(template = Templates.of(Templates.WHITE)) {
-                val state by model.state.collectAsState()
-                state.profile?.let { profile -> EditorBody(model, profile, catalog) {} }
-            }
-        }
-        compose.waitUntil(5_000) { model.state.value.profile != null }
+        val model = showEditor()
         compose.runOnIdle {
             val held = model.state.value.profile!!
             model.adopt(held.copy(v = held.v + 1, photos = held.photos.mapIndexed { i, photo -> if (i == 1) photo.copy(status = PhotoStatus.Rejected, rejectReason = null) else photo }))
         }
         compose.waitForIdle()
-        errorThenGuide()
+        errorThen { compose.onNodeWithTag(PhotoGuideTags.LINE) }
     }
 
-    /** The refused photo's line, right under the grid, then the guide; both measured with the page where the guide is in sight. */
-    private fun errorThenGuide() {
+    /** The refused photo's line, right under the grid, then the [guide]; both measured with the page where the guide is in sight. */
+    private fun errorThen(guide: () -> SemanticsNodeInteraction) {
         compose.onNodeWithText(REJECTED_EN).performScrollTo().assertIsDisplayed()
-        val guide = compose.onNodeWithTag(PhotoGuideTags.LINE).performScrollTo().fetchSemanticsNode().positionInRoot.y
+        val top = guide().performScrollTo().fetchSemanticsNode().positionInRoot.y
         val error = compose.onNodeWithText(REJECTED_EN).fetchSemanticsNode().let { it.positionInRoot.y + it.size.height }
-        assertTrue("the error is above the guide ($error vs $guide)", error <= guide)
+        assertTrue("the error is above the guide ($error vs $top)", error <= top)
         compose.onAllNodesWithText(REJECTED_EN).assertCountEquals(1)
     }
 
@@ -241,10 +252,18 @@ class PhotoGuideTest {
 
     @Test
     @Config(qualifiers = "+fa")
-    fun inPersianTheGuideIsTheAppsOwnLine() {
-        val model = signUp()
-        compose.setContent { AppTheme(template = Templates.of(Templates.WHITE)) { PhotosStepOf(model) } }
-        compose.waitForIdle()
+    fun inPersianSignUpHasTheTipsNextToTheFewest() {
+        showSignUp()
+        val fewest = compose.onNodeWithText("حداقل ۲ تا.").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val tips = compose.onNodeWithText("راهنمای عکس").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("one line: $fewest, $tips", tips.top < fewest.bottom && tips.bottom > fewest.top)
+        compose.onNodeWithContentDescription("خوبه: چهره\u200cی واضح").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "+fa")
+    fun inPersianTheEditorsGuideIsTheAppsOwnLine() {
+        showEditor()
         compose.onNode(hasTestTag(PhotoGuideTags.LINE)).performScrollTo()
         compose.onNodeWithText(GUIDE_FA).assertIsDisplayed()
         compose.onNodeWithText("بیشتر").assertIsDisplayed()

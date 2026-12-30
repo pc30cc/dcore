@@ -50,54 +50,45 @@ import app.core.ui.theme.Tint
 
 /**
  * What makes a good photo at a glance: two drawings that do, with a check,
- * and two that do not, with a cross, and a word or two about each. With large
- * text the words get the room beside a drawing instead of under it.
+ * and two that do not, with a cross, and a word or two under each. With large
+ * text the good ones stand over the others, so that a word has room.
  */
 @Composable
 internal fun PhotoExamples(modifier: Modifier = Modifier) {
-    val beside = LocalDensity.current.fontScale > ExampleLayout.BESIDE_FROM
-    val rows = if (beside) PhotoExample.entries.chunked(2) else listOf(PhotoExample.entries)
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ExampleLayout.gap)) {
-        for (row in rows) {
+    val row = if (LocalDensity.current.fontScale > ExampleLayout.TWO_ROWS_FROM) PhotoExample.entries.size / 2 else PhotoExample.entries.size
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ExampleLayout.rowGap)) {
+        for (examples in PhotoExample.entries.chunked(row)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ExampleLayout.gap)) {
-                for (example in row) Example(example, beside, Modifier.weight(1f))
+                for (example in examples) Example(example, Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun Example(example: PhotoExample, beside: Boolean, modifier: Modifier) {
+private fun Example(example: PhotoExample, modifier: Modifier) {
     val t = AppTheme.template
     val words = brandString(example.words)
     val said = brandString(if (example.good) R.string.photo_guide_good else R.string.photo_guide_bad, words)
-    val whole = modifier.clearAndSetSemantics { contentDescription = said }
-    if (beside) {
-        Row(whole, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ExampleLayout.gap)) {
-            Drawing(example, Modifier.width(ExampleLayout.small))
-            Text(words, style = t.type.caption, color = t.colors.text2, modifier = Modifier.weight(1f))
-        }
-    } else {
-        Column(whole, horizontalAlignment = Alignment.CenterHorizontally) {
-            Drawing(example, Modifier.fillMaxWidth())
-            Text(words, style = t.type.caption, color = t.colors.text2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = ExampleLayout.wordsTop))
-        }
+    Column(modifier.clearAndSetSemantics { contentDescription = said }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Drawing(example)
+        Text(words, style = t.type.caption, color = t.colors.text2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = ExampleLayout.wordsTop))
     }
 }
 
-/** The drawing as a small photo, and on its lower edge whether it is a good one. */
+/** The drawing as a small photo, and at its lower corner whether it is a good one. */
 @Composable
-private fun Drawing(example: PhotoExample, modifier: Modifier) {
+private fun Drawing(example: PhotoExample) {
     val t = AppTheme.template
     val tint = example.tint(t.tints)
     val sketch = remember(example, tint) { Sketch(tint) }
-    Box(modifier.padding(bottom = ExampleLayout.mark / 2), contentAlignment = Alignment.BottomCenter) {
-        Canvas(Modifier.fillMaxWidth().aspectRatio(PAGE_WIDTH / PAGE_HEIGHT).clip(RoundedCornerShape(ExampleLayout.corner)).background(tint.fill)) {
+    Box(contentAlignment = Alignment.BottomEnd) {
+        Canvas(Modifier.width(ExampleLayout.width).aspectRatio(PAGE_WIDTH / PAGE_HEIGHT).clip(RoundedCornerShape(ExampleLayout.corner)).background(tint.fill)) {
             withTransform({ scale(size.width / PAGE_WIDTH, size.width / PAGE_WIDTH, Offset.Zero) }) { example.draw(this, sketch) }
         }
         Box(
             Modifier
-                .offset(y = ExampleLayout.mark / 2)
+                .offset(ExampleLayout.markOut, ExampleLayout.markOut)
                 .size(ExampleLayout.mark)
                 .background(if (example.good) t.colors.onlineText else t.colors.error, CircleShape)
                 .border(ExampleLayout.ring, t.colors.bg, CircleShape),
@@ -235,14 +226,17 @@ private val QUESTION_DOT = shape(circle(30.2f, 19.4f, 1.9f))
 
 private object ExampleLayout {
     val gap = 8.dp
+    val width = 64.dp
     val corner = 14.dp
-    val wordsTop = 6.dp
+    val wordsTop = 8.dp
 
-    /** From this text size on, a word needs more room than there is under a drawing, and the drawings are this wide. */
-    const val BESIDE_FROM = 1.25f
-    val small = 56.dp
+    /** From this text size on, a word needs more room than there is under one of four drawings. */
+    const val TWO_ROWS_FROM = 1.25f
+    val rowGap = 14.dp
 
+    /** The mark, and how far it stands out of the drawing's corner. */
     val mark = 22.dp
+    val markOut = 6.dp
     val ring = 2.dp
     val sign = 5.5.dp
 }
