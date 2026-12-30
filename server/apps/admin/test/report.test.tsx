@@ -556,6 +556,8 @@ describe('a complaint: the answers', () => {
     expect(posts(api)).toEqual([]);
     await leave();
     expect(posts(api)).toEqual([['dismiss', { resolution: 'no_violation' }]]);
+    // Closing the tab over the list does not lose it.
+    expect(api.calls.filter((call) => call.method === 'POST').map((call) => call.keepalive)).toEqual([true]);
   });
 
   it('takes it back within the ten seconds, and leads to the complaint again', async () => {

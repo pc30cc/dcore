@@ -185,6 +185,8 @@ describe('a person judged once', () => {
     expect(sent(api, item)).toEqual([]);
     await act(() => router.navigate('/'));
     await waitFor(() => expect(sent(api, item)).toEqual([[{ kind: 'photo', id: '11', decision: 'reject', reason: 'no_face' }]]));
+    // A page that is closed takes its requests with it, but for those that outlive it.
+    expect(api.of(decideOf(item)).map((call) => call.keepalive)).toEqual([true]);
   });
 
   it('refuses the words by their parts: the pressed one is ticked, the others are accepted with it, and it says so', async () => {

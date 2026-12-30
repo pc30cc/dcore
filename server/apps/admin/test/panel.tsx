@@ -40,6 +40,8 @@ export interface Call {
   authorization: string | null;
   /** The panel's language the request named (`accept-language`), if any. */
   language: string | null;
+  /** Whether it goes on when the page it was sent from is closed. */
+  keepalive: boolean;
 }
 
 /** A JSON body, `[status, body]`, or a Response (or a promise of one). */
@@ -62,6 +64,7 @@ export function fakeApi(handlers: Record<string, Handler>) {
       credentials: init?.credentials,
       authorization: headers.get('authorization'),
       language: headers.get('accept-language'),
+      keepalive: init?.keepalive === true,
     };
     const key = `${call.method} ${call.path}`;
     const handler = handlers[key];

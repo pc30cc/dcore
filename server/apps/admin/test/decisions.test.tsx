@@ -97,11 +97,13 @@ describe('the ten seconds after a press', () => {
   ])('sends everything at once when %s, and nothing twice', async (_what, leave) => {
     const first = press({ covers: ['photo:1'] });
     const second = press({ covers: ['photo:2'] });
+    const sent = () => [first.mock.calls.length, second.mock.calls.length];
     act(leave);
+    // Before any time passes: there may be no page left whose clock could run out.
+    expect(sent()).toEqual([1, 1]);
     act(leave);
     await flush(20_000);
-    expect(first).toHaveBeenCalledTimes(1);
-    expect(second).toHaveBeenCalledTimes(1);
+    expect(sent()).toEqual([1, 1]);
   });
 
   it('hides what was sent only while an older read may still bring it: whoever comes again later is in the lists', async () => {
