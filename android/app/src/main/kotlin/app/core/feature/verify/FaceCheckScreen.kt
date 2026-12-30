@@ -48,6 +48,7 @@ import app.core.i18n.brandString
 import app.core.ui.components.AppDialog
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.IconButtonKind
+import app.core.ui.components.LocalVerifiedBadges
 import app.core.ui.components.aurora
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.BarIcons
@@ -126,6 +127,13 @@ fun FaceCheckRoute(
     // Another film, and the permission was for one time only.
     val filming = ui.place is FacePlace.Filming
     LaunchedEffect(filming) { if (filming && model.ui.value.place is FacePlace.Filming && !context.mayUseCamera()) toCamera() }
+    // Switched off in the panel meanwhile: said at once, and not after a film that nobody would look at.
+    val inUse = LocalVerifiedBadges.current
+    var wasInUse by remember { mutableStateOf(inUse) }
+    LaunchedEffect(inUse) {
+        if (wasInUse && !inUse) model.close()
+        wasInUse = inUse
+    }
     // The super like that came with the yes counts at once.
     LaunchedEffect(ui.joy) { if (ui.joy?.superLike == true) graph.entitlements.refresh() }
     SystemBarsOverride(BarIcons(lightStatus = true, lightNavigation = true))

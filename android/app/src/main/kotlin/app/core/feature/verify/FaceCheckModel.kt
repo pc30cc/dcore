@@ -62,6 +62,7 @@ class FaceCheckModel(
     private var way = FaceSender.Way()
     private var reading: Job? = null
     private var filming: Job? = null
+    private var sending: Job? = null
     private var refusals = 0
 
     /** The movements that were given, and until when their film may be sent. */
@@ -305,7 +306,7 @@ class FaceCheckModel(
         }
         val check = ticket?.checkId ?: return filmAgain(FaceTrouble.Late)
         _ui.update { it.copy(place = FacePlace.Sending(film, 0f), trouble = null) }
-        viewModelScope.launch {
+        sending = viewModelScope.launch {
             val sent = sender.send(check, film, way) { share -> _ui.update { if (it.place is FacePlace.Sending) it.copy(place = FacePlace.Sending(film, share)) else it } }
             when (sent) {
                 is Sent.Arrived -> arrived(sent.said)
@@ -368,7 +369,10 @@ class FaceCheckModel(
         stand(FacePlace.Standing)
     }
 
-    private fun close() {
+    /** There is no face check any more, by the server's word or the panel's: what goes on stops, and nothing of it stays. */
+    fun close() {
+        filming?.cancel()
+        sending?.cancel()
         dropFilm()
         dropTicket()
         stand(FacePlace.Closed)

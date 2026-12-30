@@ -18,6 +18,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -55,6 +57,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 import java.time.Duration
 
 /**
@@ -199,6 +202,23 @@ class FaceCheckRouteTest {
         watch(R.string.verify_look_title)
         assertEquals(2, camera.films.size)
         assertEquals("both films show the movements of the one start", 1, api.requestLog.count { it == "me.verification.start" })
+    }
+
+    @Test
+    fun switchedOffInTheMiddleThePageSaysSoAtOnce() {
+        var inUse by mutableStateOf(true)
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+        open {
+            CompositionLocalProvider(LocalVerifiedBadges provides inUse) { FaceCheckRoute(onBack = {}, onPhotos = {}, camera = { _, _ -> FakeCamera() }) }
+        }
+        waitFor(R.string.verify_start)
+        press(R.string.verify_start)
+        press(R.string.verify_ready)
+        watch(R.string.verify_look_title)
+        inUse = false
+        waitFor(R.string.verify_other_line)
+        compose.waitUntil(5_000) { !there(R.string.verify_send) }
+        assertEquals("nobody would look at the film", emptyList<String>(), File(app.cacheDir, FaceClips.FOLDER).list().orEmpty().toList())
     }
 
     @Test

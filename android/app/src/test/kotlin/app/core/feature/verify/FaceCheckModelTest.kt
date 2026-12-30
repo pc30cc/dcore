@@ -346,6 +346,34 @@ class FaceCheckModelTest {
     }
 
     @Test
+    fun switchedOffInTheMiddleWhatGoesOnStopsAndNothingBringsItBack() = runTest(dispatcher) {
+        val sending = filmed()
+        storage.gate = CompletableDeferred()
+        sending.send()
+        settle()
+        assertTrue(sending.place is FacePlace.Sending)
+        sending.close()
+        assertEquals(FacePlace.Closed, sending.place)
+        storage.gate?.completeExceptionally(offline())
+        settle()
+        assertEquals("the upload that broke off", FacePlace.Closed, sending.place)
+        assertEquals(emptyList<String>(), films())
+
+        api.stands = Verification(VerificationStatus.None)
+        val filming = app().page()
+        settle()
+        filming.toCamera()
+        filming.ready()
+        settle()
+        filming.film(FakeCamera(), seconds = 4)
+        advanceTimeBy(5_000)
+        filming.close()
+        settle()
+        assertEquals("the film that was being made", FacePlace.Closed, filming.place)
+        assertEquals(emptyList<String>(), films())
+    }
+
+    @Test
     fun aMovementThisBuildDoesNotKnowIsNotFilmed() = runTest(dispatcher) {
         api.prompts = listOf(VerificationPrompt.Smile, VerificationPrompt.Unknown)
         val model = app().page()
