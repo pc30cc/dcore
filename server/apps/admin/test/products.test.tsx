@@ -383,6 +383,16 @@ describe('turning something on', () => {
     await screen.findByText(wholeText('Plus, 1 month is off.'));
   });
 
+  it('keeps a product’s name in its reading order in the notice, the plan before its months', async () => {
+    const user = userEvent.setup();
+    renderPanel('/revenue/products', shop([plusMonth, plusQuarter], { 'POST /v1/admin/store-products/1/deactivate': () => ({ ...plusMonth, active: false }) }), { locale: 'fa' });
+    await press(user, 'فروش پلاس، ۱ ماهه');
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'خاموش کن' }));
+    const notice = await screen.findByText(wholeText('پلاس، ۱ ماهه خاموش شد.'));
+    // A value made of parts has no direction of its own there: without one it would read «۱ ماهه، پلاس».
+    expect(notice.querySelector('bdi[dir="rtl"]')?.textContent).toBe('پلاس، ۱ ماهه');
+  });
+
   it('says a refusal in the panel’s words and stays open', async () => {
     const user = userEvent.setup();
     renderPanel('/revenue/products', shop([plusMonth, off], { 'POST /v1/admin/store-products/2/activate': () => problem(409, 'conflict', { reason: 'plan_archived', detail: 'The plan is archived.' }) }));

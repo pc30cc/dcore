@@ -1,6 +1,7 @@
 import {
   FREE_PLAN_KEY,
   billingPeriodSchema,
+  textDirection,
   type AdminPlan,
   type AdminProduct,
   type AdminProductCreate,
@@ -95,6 +96,16 @@ export function productName(t: Translate, locale: Locale, product: Pick<AdminPro
     return t('product.name.subscription', { plan: plan ? planNameBeside(t, locale, plan, plans) : (product.plan ?? ''), period: periodName(t, product.period) });
   }
   return packName(t, locale, product.item, product.quantity ?? 0);
+}
+
+/**
+ * That name as a value of a notice: a notice isolates each value, and one
+ * made of parts would lose its reading order there (parts isolated on their
+ * own give it no direction), so it brings the language's.
+ */
+export function productNameInNotice(...of: Parameters<typeof productName>): string {
+  const name = productName(...of);
+  return textDirection(of[1]) === 'rtl' ? `\u2067${name}\u2069` : name;
 }
 
 /** «۳ ماهه»; a period this panel does not know is written as it is. */

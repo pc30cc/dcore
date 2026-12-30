@@ -14,7 +14,7 @@ import { asApiError } from '@/lib/http';
 import { formatPrice, tomanOf } from '@/lib/money';
 import { planName, waitsFor } from '@/lib/plans';
 import { problemText } from '@/lib/problemText';
-import { PRICE_MAX_TOMAN, productName, refreshShop, shopOf, switchProduct } from '@/lib/products';
+import { PRICE_MAX_TOMAN, productName, productNameInNotice, refreshShop, shopOf, switchProduct } from '@/lib/products';
 import { showToast } from '@/lib/toast';
 import { CopyLine } from '../revenue/parts';
 import { TomanField } from './TomanField';
@@ -60,7 +60,7 @@ function SwitchOn({ product, list, plans, made = false, onClose }: Props) {
     try {
       await switchProduct(product, true, priced ? undefined : (toman ?? undefined));
       await refreshShop();
-      showToast((t, lang) => t('product.switchedOn', { name: productName(t, lang, product, plans) }));
+      showToast((t, lang) => t('product.switchedOn', { name: productNameInNotice(t, lang, product, plans) }));
       onClose();
     } catch (error) {
       const failure = asApiError(error);
@@ -136,7 +136,7 @@ function SwitchOff({ product, list, plans, onClose }: Props) {
     try {
       await switchProduct(product, false);
       await refreshShop();
-      showToast((t, lang) => t('product.switchedOff', { name: productName(t, lang, product, plans) }));
+      showToast((t, lang) => t('product.switchedOff', { name: productNameInNotice(t, lang, product, plans) }));
       onClose();
     } catch (error) {
       const failure = asApiError(error);
