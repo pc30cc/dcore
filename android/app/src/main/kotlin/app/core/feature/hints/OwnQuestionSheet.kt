@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,16 +88,17 @@ internal fun OwnQuestionSheet(model: OwnQuestionModel, onDismiss: () -> Unit, on
         }
         return
     }
+    var words by remember { mutableStateOf<String?>(null) }
     AppBottomSheet(
         onDismissRequest = {
-            model.written()
+            words?.let(model::left)
             onDismiss()
         },
         dismissible = !ui.busy,
     ) {
         val close = LocalSheetClose.current
         LaunchedEffect(ui.done) { ui.done?.let { done -> close { told(done) } } }
-        OwnQuestionForm(ui, onSave = model::save, onTakeOff = model::takeOff, onWritten = model::written)
+        OwnQuestionForm(ui, onSave = model::save, onTakeOff = model::takeOff, onWritten = model::written, onWords = { words = it })
     }
 }
 
@@ -106,12 +108,13 @@ internal fun OwnQuestionSheet(model: OwnQuestionModel, onDismiss: () -> Unit, on
  * tap, for it would lie on the questions to start from.
  */
 @Composable
-internal fun OwnQuestionForm(ui: OwnQuestionUi, onSave: (String) -> Unit, onTakeOff: () -> Unit, onWritten: () -> Unit) {
+internal fun OwnQuestionForm(ui: OwnQuestionUi, onSave: (String) -> Unit, onTakeOff: () -> Unit, onWritten: () -> Unit, onWords: (String) -> Unit = {}) {
     val touch = rememberHaptics()
-    val first = remember { ui.question?.text ?: ui.taken }
+    val first = remember { ui.first }
     var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(first, TextRange(first.length))) }
     // What stood here when an idea took its place: a second tap on the idea brings it back.
     var before by rememberSaveable { mutableStateOf("") }
+    SideEffect { onWords(text.text) }
     val asked = asQuestion(text.text)
     val wrong = whatIsWrong(ui, asked)
     val season = LocalSeason.current

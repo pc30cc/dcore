@@ -202,6 +202,48 @@ class OwnQuestionModelTest {
     }
 
     @Test
+    fun `what was being written when the sheet closed is there again`() {
+        api.question = OwnOpener(TEA, TextState.Approved)
+        assertEquals(TEA, model.state.value.first)
+        model.left("Coffee, or rather")
+        assertEquals("Coffee, or rather", ui.first)
+        assertEquals("the question is still the one the account has", TEA, ui.question?.text)
+        // Nothing is kept that is the question already, or nothing at all.
+        model.left(" $TEA ")
+        assertNull(ui.unsent)
+        model.left("  ")
+        assertNull(ui.unsent)
+        // Saved, or taken off, it is no longer waiting.
+        model.left("Coffee, or rather")
+        model.save("Coffee?")
+        assertNull(ui.unsent)
+        assertEquals("Coffee?", ui.first)
+        model.left("Or tea?")
+        model.takeOff()
+        assertEquals("Coffee?", ui.first)
+    }
+
+    @Test
+    fun `an answer that never came is asked for once the sheet is closed`() {
+        api.question = OwnOpener(TEA, TextState.Approved)
+        api.saving = {
+            // The server has it; the way back is gone.
+            api.question = OwnOpener(it, TextState.Approved)
+            throw ApiError.Network(IOException("no answer"))
+        }
+        model.save("Coffee?")
+        assertEquals(Refusal.Offline, ui.refusal)
+        assertEquals(TEA, ui.question?.text)
+        model.left("Coffee?")
+        assertEquals("Coffee?", ui.question?.text)
+        assertNull("it is saved: nothing waits", ui.unsent)
+        assertEquals(listOf("read", "save Coffee?", "read"), api.log)
+        // It holds now, so nobody asks again.
+        model.resumed()
+        assertEquals(3, api.log.size)
+    }
+
+    @Test
     fun `while it is on its way nothing else goes out`() {
         val slow = CompletableDeferred<Unit>()
         api.saving = { slow.await(); OwnOpener(it, TextState.Approved) }

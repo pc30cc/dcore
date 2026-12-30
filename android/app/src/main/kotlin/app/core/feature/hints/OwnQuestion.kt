@@ -44,7 +44,12 @@ data class OwnQuestionUi(
     val done: Done? = null,
     /** What was taken off last, for whoever wants it back. */
     val taken: String = "",
+    /** What was being written when the sheet was closed over it: the sheet opens with it again. */
+    val unsent: String? = null,
 ) {
+    /** The words the sheet opens with. */
+    val first: String get() = unsent ?: question?.text ?: taken
+
     /** Whether [text], as [asQuestion] makes it one, can be saved now. A question the team declined has to become another one first. */
     fun takes(text: String): Boolean {
         val asked = asQuestion(text)
@@ -94,8 +99,10 @@ private val SPACES = Regex("[\\s\\u000B\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u20
  * «سؤال شروع من» while the profile is edited (`/v1/me/opener`): read when
  * the editor opens and again once the team decided ([read]), saved and taken
  * off from its sheet. What is written stays in the sheet whatever the server
- * answers. While the panel has it off nothing is asked, and off in the
- * middle closes the sheet.
+ * answers, and is there again when the sheet was closed over it. A change
+ * whose answer never came may have been made: then the server is asked what
+ * holds. While the panel has it off nothing is asked, and off in the middle
+ * closes the sheet.
  */
 class OwnQuestionModel(
     private val api: ServerApi,
@@ -110,6 +117,9 @@ class OwnQuestionModel(
 
     /** How often it was changed here: a read that set out before the last change is behind it. */
     private var changes = 0
+
+    /** The last change got no answer: the server may have made it all the same. */
+    private var unsure = false
 
     /** How often it was turned off here: nobody waits for the answer to a change that set out before that. */
     private var closed = 0
@@ -137,7 +147,10 @@ class OwnQuestionModel(
             val before = changes
             val mine = runCatchingUnlessCancelled { api.ownOpener() }
             if (before != changes) return@launch
-            mine.onSuccess { question -> _state.update { it.copy(read = true, failed = false, offline = false, question = question) } }
+            mine.onSuccess { question ->
+                unsure = false
+                _state.update { it.copy(read = true, failed = false, offline = false, question = question).withoutSaid() }
+            }
                 .onFailure { e -> if (e.isOff()) off() else _state.update { it.copy(failed = !it.read, offline = !it.read && e is ApiError.Network) } }
         }
     }
@@ -145,7 +158,7 @@ class OwnQuestionModel(
     /** The editor is in front again: what the team had not decided, or could not be read, may be there now. */
     fun resumed() {
         val now = _state.value
-        if (now.failed || (now.question != null && now.question.status !in DECIDED)) read()
+        if (now.failed || unsure || (now.question != null && now.question.status !in DECIDED)) read()
     }
 
     fun save(text: String) {
@@ -160,7 +173,7 @@ class OwnQuestionModel(
                 TextState.Rejected -> null
                 else -> Done.Reading
             }
-            copy(question = mine ?: OwnOpener(asked, TextState.Checking), taken = "", done = done)
+            copy(question = mine ?: OwnOpener(asked, TextState.Checking), taken = "", unsent = null, done = done)
         }
     }
 
@@ -168,12 +181,18 @@ class OwnQuestionModel(
         val now = _state.value
         val text = now.question?.text ?: return
         if (!now.on || now.busy) return
-        change({ api.deleteOpener() }) { copy(question = null, taken = text, done = Done.TakenOff) }
+        change({ api.deleteOpener() }) { copy(question = null, taken = text, unsent = null, done = Done.TakenOff) }
     }
 
-    /** It is being written again, or the sheet was closed over it: why the last one was refused is old. */
+    /** It is being written again: why the last one was refused is old. */
     fun written() {
         if (_state.value.refusal != null) _state.update { it.copy(refusal = null) }
+    }
+
+    /** The sheet was closed over [text], which nobody sent. */
+    fun left(text: String) {
+        _state.update { it.copy(refusal = null, unsent = text).withoutSaid() }
+        if (unsure) read()
     }
 
     /** The page has heard how it ended. */
@@ -187,8 +206,14 @@ class OwnQuestionModel(
             changes++
             // Turned off meanwhile, the part is gone. On again since: what holds now is read.
             if (closed != before) return@launch read()
-            sent.onSuccess { answer -> _state.update { it.copy(busy = false).taken(answer) } }
-                .onFailure { e -> if (e.isOff()) off() else _state.update { it.copy(busy = false, refusal = refusalOf(e)) } }
+            sent.onSuccess { answer ->
+                unsure = false
+                _state.update { it.copy(busy = false).taken(answer) }
+            }.onFailure { e ->
+                if (e.isOff()) return@onFailure off()
+                unsure = unsure || e is ApiError.Network
+                _state.update { it.copy(busy = false, refusal = refusalOf(e)) }
+            }
         }
     }
 
@@ -207,6 +232,12 @@ class OwnQuestionModel(
     private companion object {
         val DECIDED = setOf(TextState.Approved, TextState.Rejected)
     }
+}
+
+/** Nothing is left unsent that is the question already, or that is no word at all. */
+private fun OwnQuestionUi.withoutSaid(): OwnQuestionUi {
+    val left = unsent?.let(::asQuestion) ?: return this
+    return if (left.isEmpty() || left == question?.text) copy(unsent = null) else this
 }
 
 private fun Throwable.isOff(): Boolean = (this as? ApiError.Http)?.code == ProblemCodes.OPENER_OFF

@@ -314,9 +314,9 @@ class OwnQuestionSheetTest {
 
     private fun title() = compose.onNode(hasText("سؤال شروع من") and hasAnyAncestor(isDialog())).getUnclippedBoundsInRoot().bottom
 
-    /** What was refused went with the sheet: the next time it is about the question that is there, and nothing is wrong with that. */
+    /** A sheet closed over words that were not sent opens with them again; what was said about them then is not said again before they are sent. */
     @Test
-    fun `an old refusal is not said about the question that is there`() {
+    fun `what was being written is there again, without the old refusal`() {
         api.question = OwnOpener(TEA, TextState.Approved)
         api.saving = { throw ApiError.Http(422, Problem(422, ProblemCodes.TEXT_REFUSED, members = JsonObject(mapOf("reason" to JsonPrimitive("contact"))))) }
         show()
@@ -329,8 +329,9 @@ class OwnQuestionSheetTest {
         compose.waitUntil(5_000) { !open }
         compose.onAllNodes(isDialog()).assertCountEquals(0)
 
+        // The card still has the question others see.
         compose.onNodeWithText(TEA, substring = true).performClick()
-        written(TEA)
+        written("Will you write to @sam_67?")
         compose.onNodeWithText(why).assertDoesNotExist()
         field.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
     }
