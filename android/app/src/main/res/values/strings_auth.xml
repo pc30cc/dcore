@@ -24,6 +24,9 @@
     <string name="auth_error_phone_iran">Only Iranian numbers can sign in.</string>
     <string name="auth_error_rate_limited">Wait a few seconds.</string>
     <string name="auth_error_rate_limited_wait">Try again in %1$d:%2$02d.</string>
+    <!-- The wait is longer than anybody counts down; %1$s: «فردا ساعت ۱۴:۳۰». -->
+    <string name="auth_error_no_code_until">We can’t send another code for now. Try again %1$s.</string>
+    <string name="auth_error_no_check_until">We can’t check a code for now. Try again %1$s.</string>
     <string name="auth_error_sms_unavailable">We can’t send texts right now. Try again in a few minutes.</string>
     <string name="auth_error_wrong_build">This copy of the app can’t sign in. Install the app from your app store.</string>
     <string name="auth_code_title">Enter the code</string>

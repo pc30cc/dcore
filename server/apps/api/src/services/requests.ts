@@ -34,6 +34,7 @@ import {
   parseCardSource,
   peerSummaryOf,
   preparePatternText,
+  quotaPeriod,
   releaseDirectWrites,
   SEND_RECORD_TTL_SECONDS,
   textCautionOf,
@@ -292,11 +293,14 @@ export class RequestService {
       throw new HttpProblem('rate_limited', { retryAfterSeconds: retry, headers: { 'retry-after': String(retry) } });
     }
     const counted: string[] = [keys.cap];
+    // What runs out comes back with the day, or with the week for a plan whose only free ones are the week's.
+    let againAt = nextUtcMidnight(now);
     let pay = false;
     let base: EntitlementBase | null = null;
     if (!account.test) {
       const plan = await sessionPlan({ cache: app.cache, keys: app.keys, db: app.pg, log: this.log }, this.request, cfg, userId, account.session.storeCode);
       base = plan.base;
+      if (planLimit(plan.plan, 'daily_dm') === 0) againAt = quotaPeriod('superlikes', now).resetsAtMs;
       const daily = await useCounter(app.redis, keys.daily, planLimit(plan.plan, 'daily_dm'), 2 * 86_400);
       if (daily.allowed) counted.push(keys.daily);
       else {
@@ -322,7 +326,7 @@ export class RequestService {
       if (outcome.outcome === 'already_requested') throw new HttpProblem('already_requested');
       if (outcome.outcome === 'full') throw new HttpProblem('limit_reached', { extensions: { limit: REQUEST_TEXTS_MAX + 1 } });
       if (outcome.outcome === 'no_balance') {
-        throw new HttpProblem('quota_exceeded', { extensions: { feature: 'dm', resetsAt: wireTime(nextUtcMidnight(now)), canBuy: salesOpen(cfg) } });
+        throw new HttpProblem('quota_exceeded', { extensions: { feature: 'dm', resetsAt: wireTime(againAt), canBuy: salesOpen(cfg) } });
       }
     }
     return { outcome, base };

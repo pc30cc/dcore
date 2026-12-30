@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -36,6 +37,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.LocalDate
+import java.time.ZoneId
 
 /** The code page while a code is checked, refused or could not be checked: what moves, what is felt and what it offers. */
 @RunWith(AndroidJUnit4::class)
@@ -158,6 +161,26 @@ class CodePageTest {
         val after = frames(20, ::help).drop(2).distinct()
         assertEquals("it moved on the way: $after", 1, after.size)
         assertTrue(after.single() > before + 20f)
+    }
+
+    // MARK: - A wait of hours
+
+    @Test
+    fun whenTheDaysCodesAreUsedUpTheHourIsSaidAndNothingCountsDown() {
+        page()
+        val noon = LocalDate.of(2026, 11, 6).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val here = typed.challenge!!.copy(sentAtMillis = noon - 70_000, expiresAtMillis = noon + 230_000, resendAtMillis = noon - 10_000)
+        otp = typed.copy(code = "", challenge = here, sendError = SendError.RateLimited(noon + 20 * 3_600_000L), nowMillis = noon)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("فعلاً نمی‌تونیم کد تازه بفرستیم. فردا ساعت ۸:۰۰ دوباره امتحان کن.").assertExists()
+        compose.onNodeWithText(words(R.string.auth_resend_in).substringBefore('%'), substring = true).assertDoesNotExist()
+        compose.onNodeWithText(words(R.string.auth_new_code)).assertDoesNotExist()
+        // The code that is on its way still has its cells.
+        compose.onNode(hasSetTextAction()).assertIsEnabled()
+        // The last ten minutes are a countdown again.
+        otp = otp.copy(sendError = SendError.RateLimited(noon + 90_000))
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("ارسال دوباره تا ۱:۳۰").assertExists()
     }
 
     // MARK: - No network is no refusal

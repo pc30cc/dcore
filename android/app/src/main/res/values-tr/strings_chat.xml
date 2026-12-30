@@ -215,7 +215,7 @@
     <string name="request_matched">Eşleştiniz. Sohbetinizde yaz.</string>
     <string name="request_open_chat">Sohbeti aç</string>
     <string name="request_quota">Bugünkü ilk mesajların bitti.</string>
-    <string name="request_quota_at">Bugünkü ilk mesajların bitti. %1$s itibarıyla yenilenir.</string>
+    <string name="request_quota_at">Şimdilik ilk mesaj hakkın kalmadı. %1$s itibarıyla yenilenir.</string>
     <string name="request_daily_cap">Bugünkü ilk mesaj sınırına ulaştın. Yarın tekrar dene.</string>
     <string name="request_refused">Bu mesaj gönderilemez. Nazik ve saygılı yaz.</string>
     <string name="request_unavailable">Bu profil kullanılamıyor.</string>

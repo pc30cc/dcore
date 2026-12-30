@@ -181,6 +181,20 @@ class OtpFlowTest {
     }
 
     @Test
+    fun `a wait of hours is no countdown`() {
+        val limited = OtpFlow.sendFailed(onCode(), http(429, ProblemCodes.RATE_LIMITED, "retryAfterSeconds" to 72_000), t0)
+        assertEquals(t0 + 72_000_000L, limited.longWaitUntil)
+        // The code that is on its way can still be typed, and is checked.
+        assertEquals(OtpEffect.Verify("ch1", "123456"), OtpFlow.codeChanged(limited, "123456").second)
+        assertFalse(limited.canResend)
+        val nearly = OtpFlow.tick(limited, t0 + 72_000_000L - 600_000)
+        assertNull("the last ten minutes are counted down", nearly.longWaitUntil)
+        assertEquals(600, nearly.resendInSeconds)
+        assertNull(OtpFlow.sendFailed(onCode(), http(429, ProblemCodes.RATE_LIMITED, "retryAfterSeconds" to 60), t0).longWaitUntil)
+        assertNull(OtpFlow.sendFailed(onCode(), http(429, "something_new"), t0).longWaitUntil)
+    }
+
+    @Test
     fun `a rate-limited number cannot be sent until the wait is over`() {
         val s = OtpFlow.phoneChanged(OtpFlow.start(homeIr, t0), "09121234567")
         val (sending, _) = OtpFlow.send(s)

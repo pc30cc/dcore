@@ -220,7 +220,7 @@
     <string name="request_matched">You’ve matched. Write in your chat.</string>
     <string name="request_open_chat">Open chat</string>
     <string name="request_quota">You’re out of first messages for today.</string>
-    <string name="request_quota_at">You’re out of first messages for today. More %1$s.</string>
+    <string name="request_quota_at">You’re out of first messages for now. More %1$s.</string>
     <string name="request_daily_cap">That’s today’s limit for first messages. Try again tomorrow.</string>
     <string name="request_refused">This message can’t be sent. Keep it kind.</string>
     <string name="request_unavailable">This profile isn’t available.</string>

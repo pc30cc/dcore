@@ -25,8 +25,6 @@
     <string name="verify_many_title">That’s enough for now</string>
     <string name="verify_many_line">You’ve tried three times. Take a break and come back when you have a moment.</string>
     <string name="verify_opens">You can try again %1$s</string>
-    <string name="verify_opens_today">today at %1$s</string>
-    <string name="verify_opens_tomorrow">tomorrow at %1$s</string>
     <string name="verify_no_photo_title">First, a clear photo</string>
     <string name="verify_no_photo_line">Make a clear photo of yourself your main photo. Once it is approved, we compare your video with it.</string>
     <string name="verify_no_photo_go">Go to my photos</string>

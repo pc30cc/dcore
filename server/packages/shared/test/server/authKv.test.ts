@@ -123,15 +123,16 @@ describe.skipIf(!hasRedis)('sign-in state in Valkey (Lua, prefixed keys)', () =>
       expect(code).toMatch(/^[0-9]{6}$/);
       const ph = s.phoneKeyHash(phone);
       expect(await s.phoneHashOf(challengeId)).toBe(ph);
-      const stored = await redis.hgetall(keys.otp(ph));
-      const dump = JSON.stringify(stored);
-      expect(dump).not.toContain(code ?? '');
+      const codes = await redis.hgetall(keys.otpCodes(ph));
+      const dump = JSON.stringify([codes, await redis.hgetall(keys.otpChallenge(challengeId))]);
+      expect(dump).not.toContain(`"${code}"`);
       expect(dump).not.toContain('9121234567');
-      expect(stored['h']).toMatch(/^[0-9a-f]{64}$/);
-      expect(await redis.pttl(keys.otp(ph))).toBeGreaterThan(290_000);
+      expect(Object.keys(codes)).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/)]);
+      expect(await redis.pttl(keys.otpCodes(ph))).toBeGreaterThan(290_000);
+      expect(await redis.pttl(keys.otpChallenge(challengeId))).toBeGreaterThan(290_000);
       expect(await verify(s, challengeId, ph, code ?? '')).toEqual({ outcome: 'ok', phone, review: false });
       expect(await verify(s, challengeId, ph, code ?? '')).toEqual({ outcome: 'missing' });
-      expect(await redis.exists(keys.otp(ph), keys.otpChallenge(challengeId))).toBe(0);
+      expect(await redis.exists(keys.otpCodes(ph), keys.otpChallenge(challengeId))).toBe(0);
     });
 
     it('kills the challenge at the fifth wrong code', async () => {
@@ -153,15 +154,64 @@ describe.skipIf(!hasRedis)('sign-in state in Valkey (Lua, prefixed keys)', () =>
       expect(await verify(s, challengeId, ph, code ?? '')).toEqual({ outcome: 'missing' });
     });
 
-    it('binds a code to its challenge and its purpose; a new challenge replaces the old', async () => {
+    it('binds a code to its number and its purpose', async () => {
       const s = store();
       const phone = '+989121234569';
-      const first = await s.issue({ e164: phone, purpose: 'phone:42', length: 6, ttlSeconds: 300 });
+      const adding = await s.issue({ e164: phone, purpose: 'phone:42', length: 6, ttlSeconds: 300 });
       const ph = s.phoneKeyHash(phone);
-      expect(await verify(s, first.challengeId, ph, first.code ?? '', { purpose: 'signin' })).toEqual({ outcome: 'missing' });
-      const second = await s.issue({ e164: phone, purpose: 'phone:42', length: 6, ttlSeconds: 300 });
-      expect(await verify(s, first.challengeId, ph, first.code ?? '', { purpose: 'phone:42' })).toEqual({ outcome: 'missing' });
-      expect(await verify(s, second.challengeId, ph, second.code ?? '', { purpose: 'phone:42' })).toMatchObject({ outcome: 'ok' });
+      expect(await verify(s, adding.challengeId, ph, adding.code ?? '', { purpose: 'signin' })).toEqual({ outcome: 'missing' });
+      // A code sent to add the number to an account signs nobody in, and one of another number is none here.
+      const signIn = await s.issue({ e164: phone, purpose: 'signin', length: 6, ttlSeconds: 300 });
+      const other = await s.issue({ e164: '+989121234579', purpose: 'signin', length: 6, ttlSeconds: 300 });
+      if (adding.code !== signIn.code) expect(await verify(s, signIn.challengeId, ph, adding.code ?? '')).toEqual({ outcome: 'wrong', attemptsLeft: 4 });
+      if (other.code !== signIn.code) expect(await verify(s, signIn.challengeId, ph, other.code ?? '')).toMatchObject({ outcome: 'wrong' });
+      expect(await verify(s, adding.challengeId, ph, adding.code ?? '', { purpose: 'phone:42' })).toMatchObject({ outcome: 'ok' });
+    });
+
+    it('keeps every code that was sent good until its own end, whichever message comes first', async () => {
+      const s = store();
+      const phone = '+989121234580';
+      const ph = s.phoneKeyHash(phone);
+      const issue = (ttlSeconds = 300) => s.issue({ e164: phone, purpose: 'signin', length: 6, ttlSeconds });
+      // The first message is late: the phone asked again and holds the second challenge when it arrives.
+      const first = await issue();
+      const second = await issue();
+      expect(await verify(s, second.challengeId, ph, first.code ?? '')).toMatchObject({ outcome: 'ok', phone });
+      // A code works once, and the others of the number end with it.
+      expect(await verify(s, second.challengeId, ph, second.code ?? '')).toEqual({ outcome: 'missing' });
+      expect(await verify(s, first.challengeId, ph, second.code ?? '')).toEqual({ outcome: 'missing' });
+      // The answer to asking again was lost: the phone holds the first challenge and reads the second message.
+      const known = await issue();
+      const unknown = await issue();
+      expect(await verify(s, known.challengeId, ph, unknown.code ?? '')).toMatchObject({ outcome: 'ok', phone });
+    });
+
+    it('ends an earlier code at its own time, and counts the wrong ones by challenge', async () => {
+      const s = store();
+      const phone = '+989121234581';
+      const ph = s.phoneKeyHash(phone);
+      const short = await s.issue({ e164: phone, purpose: 'signin', length: 6, ttlSeconds: 1 });
+      const long = await s.issue({ e164: phone, purpose: 'signin', length: 6, ttlSeconds: 300 });
+      await new Promise((resolve) => setTimeout(resolve, 1_100));
+      if (short.code !== long.code) expect(await verify(s, long.challengeId, ph, short.code ?? '')).toEqual({ outcome: 'wrong', attemptsLeft: 4 });
+      // The next one drops what has ended, and a short one never shortens the long one's life.
+      await s.issue({ e164: phone, purpose: 'signin', length: 6, ttlSeconds: 1 });
+      expect(await redis.hlen(keys.otpCodes(ph))).toBe(2);
+      expect(await redis.pttl(keys.otpCodes(ph))).toBeGreaterThan(290_000);
+      await new Promise((resolve) => setTimeout(resolve, 1_100));
+      expect(await verify(s, long.challengeId, ph, long.code ?? '')).toMatchObject({ outcome: 'ok' });
+    });
+
+    it('leaves the codes before it good when one could not be sent', async () => {
+      const s = store();
+      const phone = '+989121234582';
+      const ph = s.phoneKeyHash(phone);
+      const arrived = await s.issue({ e164: phone, purpose: 'signin', length: 6, ttlSeconds: 300 });
+      const refused = await s.issue({ e164: phone, purpose: 'signin', length: 6, ttlSeconds: 300 });
+      await s.discard(phone, 'signin', refused);
+      expect(await s.phoneHashOf(refused.challengeId)).toBeNull();
+      if (refused.code !== arrived.code) expect(await verify(s, arrived.challengeId, ph, refused.code ?? '')).toMatchObject({ outcome: 'wrong' });
+      expect(await verify(s, arrived.challengeId, ph, arrived.code ?? '')).toMatchObject({ outcome: 'ok' });
     });
 
     it('carries a sign-in challenge\'s integrity tier to its right code, and nothing for a challenge without one', async () => {
@@ -170,13 +220,13 @@ describe.skipIf(!hasRedis)('sign-in state in Valkey (Lua, prefixed keys)', () =>
       const ph = s.phoneKeyHash(phone);
       for (const integrity of [0, 1, 2, 3]) {
         const { challengeId, code } = await s.issue({ e164: phone, purpose: 'signin', length: 6, ttlSeconds: 300, integrity });
-        expect((await redis.hgetall(keys.otp(ph)))['i']).toBe(String(integrity));
+        expect(await redis.hget(keys.otpChallenge(challengeId), 'i')).toBe(String(integrity));
         const wrong = code === '000000' ? '111111' : '000000';
         expect(await verify(s, challengeId, ph, wrong)).toEqual({ outcome: 'wrong', attemptsLeft: 4 });
         expect(await verify(s, challengeId, ph, code ?? '')).toStrictEqual({ outcome: 'ok', phone, review: false, integrity });
       }
       const plain = await s.issue({ e164: phone, purpose: 'signin', length: 6, ttlSeconds: 300 });
-      expect(await redis.hexists(keys.otp(ph), 'i')).toBe(0);
+      expect(await redis.hexists(keys.otpChallenge(plain.challengeId), 'i')).toBe(0);
       expect(await verify(s, plain.challengeId, ph, plain.code ?? '')).toStrictEqual({ outcome: 'ok', phone, review: false });
       await expect(s.issue({ e164: phone, purpose: 'signin', length: 6, ttlSeconds: 300, integrity: -1 })).rejects.toThrow(RangeError);
     });

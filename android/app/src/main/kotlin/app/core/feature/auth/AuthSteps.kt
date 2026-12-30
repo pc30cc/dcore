@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.brand.LocalMarket
+import app.core.feature.card.whenAgain
 import app.core.feature.onboarding.LineLink
 import app.core.feature.onboarding.LinkedLine
 import app.core.feature.onboarding.StepOpening
@@ -59,6 +60,7 @@ import app.core.ui.theme.Motion
 import app.core.ui.theme.Touch
 import app.core.ui.theme.rememberHaptics
 import kotlinx.coroutines.delay
+import java.time.Instant
 
 // MARK: - Phone number
 
@@ -159,11 +161,11 @@ internal fun NumberPage(
     }
     val invalidShown = otp.parsed is PhoneParse.Invalid && PhoneNumbers.national(otp.phoneInput).length >= 4
     val numberWrong = invalidShown || otp.sendError == SendError.Invalid || otp.sendError == SendError.NotAllowed
-    val wait = otp.sendError.waitLabel(otp.nowMillis)
+    val wait = if (otp.longWaitUntil == null) otp.sendError.waitLabel(otp.nowMillis) else null
     val message = when {
         // The button counts the wait down: no second clock under the field.
         otp.sendError is SendError.RateLimited && wait != null -> null
-        otp.sendError != null -> sendErrorText(otp.sendError)
+        otp.sendError != null -> sendErrorText(otp.sendError, otp)
         invalidShown -> brandString(R.string.auth_error_phone_invalid)
         else -> null
     }
@@ -349,7 +351,7 @@ internal fun CodePage(
             shown = if (otp.code.isEmpty() && otp.codeError is CodeError.Wrong) otp.lastVerified.orEmpty() else otp.code,
             onDone = steps::retryVerify,
         )
-        val problem = codeError?.let { codeErrorText(it) } ?: otp.sendError?.let { sendErrorText(it) }
+        val problem = codeError?.let { codeErrorText(it, otp) } ?: otp.sendError?.let { sendErrorText(it, otp) }
         // A text that cannot be delivered: the call is the way forward.
         val callInstead = challenge.channel != OtpChannel.Call && (otp.sendError == SendError.SmsUnavailable || (problem == null && challenge.resent))
         // What went wrong and its button make their room smoothly; the wait, the check and a right code take the same.
@@ -407,6 +409,8 @@ internal fun CodePage(
 @Composable
 private fun NextCode(otp: OtpState, steps: OtpSteps, call: Boolean, modifier: Modifier = Modifier) {
     val language = screenLanguage()
+    // The line over it has named the hour.
+    if (otp.longWaitUntil != null) return
     if (otp.resendInSeconds > 0) {
         CenteredLine(resendIn(otp.resendInSeconds, language), modifier)
         return
@@ -472,13 +476,17 @@ internal fun SendError?.waitLabel(nowMillis: Long): String? {
     return resendIn(seconds, screenLanguage())
 }
 
+/** «فردا ساعت ۱۴:۳۰»: the end of a wait nobody counts down. */
 @Composable
-internal fun sendErrorText(error: SendError): String = when (error) {
+private fun OtpState.longWait(): String? = longWaitUntil?.let { whenAgain(Instant.ofEpochMilli(it), Instant.ofEpochMilli(nowMillis)) }
+
+@Composable
+internal fun sendErrorText(error: SendError, otp: OtpState): String = when (error) {
     SendError.Invalid -> brandString(R.string.auth_error_phone_invalid)
     SendError.NotAllowed -> brandString(if (LocalMarket.current.iran) R.string.auth_error_phone_iran else R.string.auth_error_phone_not_allowed)
     SendError.Banned -> brandString(R.string.auth_error_banned)
-    // The time itself is on the button or the line under the cells, never twice.
-    is SendError.RateLimited -> brandString(R.string.auth_error_rate_limited)
+    // A short wait's time is on the button or the line under the cells, never twice.
+    is SendError.RateLimited -> otp.longWait()?.let { brandString(R.string.auth_error_no_code_until, it) } ?: brandString(R.string.auth_error_rate_limited)
     SendError.SmsUnavailable -> brandString(R.string.auth_error_sms_unavailable)
     SendError.Offline -> brandString(R.string.error_offline)
     SendError.Maintenance -> brandString(R.string.maintenance_body)
@@ -487,7 +495,7 @@ internal fun sendErrorText(error: SendError): String = when (error) {
 }
 
 @Composable
-internal fun codeErrorText(error: CodeError): String = when (error) {
+internal fun codeErrorText(error: CodeError, otp: OtpState): String = when (error) {
     is CodeError.Wrong -> {
         val left = error.attemptsLeft
         if (left != null && left in 1..3) brandPlural(R.plurals.auth_code_wrong_left, left, left) else brandString(R.string.auth_code_wrong)
@@ -496,7 +504,7 @@ internal fun codeErrorText(error: CodeError): String = when (error) {
     CodeError.Locked -> brandString(R.string.auth_code_locked)
     CodeError.Banned -> brandString(R.string.auth_error_banned)
     CodeError.Taken -> brandString(R.string.phone_change_taken)
-    is CodeError.RateLimited -> brandString(R.string.auth_error_rate_limited)
+    is CodeError.RateLimited -> otp.longWait()?.let { brandString(R.string.auth_error_no_check_until, it) } ?: brandString(R.string.auth_error_rate_limited)
     CodeError.Offline -> brandString(R.string.error_offline)
     CodeError.Failed -> brandString(R.string.error_generic)
 }

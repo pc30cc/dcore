@@ -62,9 +62,13 @@
     <string name="deck_rate_limited">Birkaç saniye bekle.</string>
     <string name="deck_out_of_likes_title">Şimdilik beğenin kalmadı</string>
     <string name="deck_out_of_superlikes_title">Süper beğenin kalmadı</string>
-    <!-- When something is full again: the %1$s of deck_quota_resets and request_quota_at. -->
+    <!-- When something is there again: the %1$s of deck_quota_resets, request_quota_at, verify_opens and auth_error_no_code_until. -->
     <string name="again_at">Saat %1$s</string>
     <string name="again_midnight">Gece yarısı</string>
+    <string name="again_tomorrow">Yarın saat %1$s</string>
+    <!-- %1$s: a day of the week. -->
+    <string name="again_day">%1$s günü</string>
+    <string name="again_day_at">%1$s saat %2$s</string>
     <string name="deck_quota_resets">%1$s itibarıyla yenilenir.</string>
     <string name="deck_quota_resets_soon">Yakında yenilenir.</string>
     <string name="deck_rewind_nothing">Geri alınacak bir şey yok.</string>

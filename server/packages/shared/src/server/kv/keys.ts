@@ -42,12 +42,15 @@ export function createKeys(prefix: string) {
     refreshGrace: (sid: string | bigint) => k('rtg', sid),
 
     // Sign-in
-    otp: (phoneHash: string) => k('otp', phoneHash),
+    /** The codes sent to a number that are still good, by HMAC. */
+    otpCodes: (phoneHash: string) => k('otp', 'n', phoneHash),
     otpPhoneLimit: (phoneHash: string) => k('otp', 'rl', 'p', phoneHash),
     otpIpLimit: (ip: string) => k('otp', 'rl', 'ip', ip),
     otpPrefixLimit: (prefix: string, hour: string) => k('otp', 'rl', 'cc', prefix, hour),
-    otpChallenge: (challengeId: string) => k('otp', 'c', challengeId),
+    otpChallenge: (challengeId: string) => k('otp', 'ch', challengeId),
     otpResendWait: (phoneHash: string) => k('otp', 'rl', 'w', phoneHash),
+    /** The SMS service the number's last code went through, while that code is good. */
+    otpSentVia: (phoneHash: string) => k('otp', 'via', phoneHash),
     otpVerifyIpLimit: (ip: string) => k('otp', 'rl', 'v', ip),
     otpInstallLimit: (installId: string) => k('otp', 'rl', 'i', installId),
     otpReviewWrong: (phoneHash: string) => k('otp', 'rl', 'rv', phoneHash),

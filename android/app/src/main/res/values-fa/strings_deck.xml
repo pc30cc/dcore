@@ -62,9 +62,13 @@
     <string name="deck_rate_limited">چند ثانیه صبر کن.</string>
     <string name="deck_out_of_likes_title">فعلاً لایکی برات نمونده</string>
     <string name="deck_out_of_superlikes_title">سوپرلایکی برات نمونده</string>
-    <!-- When something is full again: the %1$s of deck_quota_resets and request_quota_at. -->
+    <!-- When something is there again: the %1$s of deck_quota_resets, request_quota_at, verify_opens and auth_error_no_code_until. -->
     <string name="again_at">ساعت %1$s</string>
     <string name="again_midnight">نیمه‌شب</string>
+    <string name="again_tomorrow">فردا ساعت %1$s</string>
+    <!-- %1$s: a day of the week. -->
+    <string name="again_day">%1$s</string>
+    <string name="again_day_at">%1$s ساعت %2$s</string>
     <string name="deck_quota_resets">%1$s دوباره پر می‌شه.</string>
     <string name="deck_quota_resets_soon">به‌زودی دوباره پر می‌شه.</string>
     <string name="deck_rewind_nothing">چیزی برای برگشت نیست.</string>

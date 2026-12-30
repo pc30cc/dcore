@@ -9,7 +9,7 @@ import {
   conversationBodySchema,
   type Conversation,
 } from '@app/shared';
-import { chatKeys, FakePresence, FakeRealtimePublisher, nudgeMember, readChatState } from '@app/shared/server';
+import { chatKeys, FakePresence, FakeRealtimePublisher, nudgeMember, quotaPeriod, readChatState } from '@app/shared/server';
 import { reportEvidenceJob } from '@app/worker';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
@@ -581,7 +581,8 @@ describe.skipIf(!hasInfrastructure)('chat (PostgreSQL, Valkey)', () => {
       expect(first.statusCode).toBe(201);
       const second = await call(h, '/v1/message-requests', { method: 'POST', token: a.token, body: { to: targets[1]!.publicUid, body: 'two', clientId: randomUUID() } });
       expect(second.statusCode).toBe(429);
-      expect(problemExt('quota_exceeded', second.json())).toMatchObject({ feature: 'dm', canBuy: true });
+      // The free plan has none a day and one a week: it comes back with the week, not tomorrow.
+      expect(problemExt('quota_exceeded', second.json())).toMatchObject({ feature: 'dm', canBuy: true, resetsAt: new Date(quotaPeriod('superlikes').resetsAtMs).toISOString() });
       await h.db.sql.query(`INSERT INTO wallet_balances (user_id, item, store, balance) VALUES ($1, 4, 0, 1)`, [a.id]);
       const paid = await call(h, '/v1/message-requests', { method: 'POST', token: a.token, body: { to: targets[2]!.publicUid, body: 'three', clientId: randomUUID() } });
       expect(paid.statusCode).toBe(201);

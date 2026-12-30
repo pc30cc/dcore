@@ -6,15 +6,20 @@ import { luaScript, runScript } from '../kv/scripts.js';
 import { LimitUnavailableError } from './limits.js';
 
 /**
- * One-time codes in Valkey. A challenge is `otp:<phoneHash>` (one live
- * challenge per number: a new one replaces it) holding the HMAC of the
- * code bound to the challenge id (never the code), the wrong attempts so
- * far, the code length, the number sealed with AES-GCM (so the sign-in can
- * store it without the client sending it twice, and a Valkey dump yields no
- * number), and what the challenge is for. `otp:c:<challengeId>` points
- * from the id the client holds to the number's hash. Both expire with the
- * challenge; a correct code deletes both, and so does the last allowed
- * wrong code.
+ * One-time codes in Valkey. A challenge is `otp:ch:<challengeId>`: the
+ * number's hash, the number sealed with AES-GCM (so the sign-in can store it
+ * without the client sending it twice, and a Valkey dump yields no number),
+ * what the challenge is for and the wrong codes given under it so far.
+ * `otp:n:<phoneHash>` holds the codes sent to the number that are still
+ * good, each as an HMAC bound to the number and the purpose (never the
+ * code), with the moment it ends.
+ *
+ * A new code does not replace the one before: each stays good until its own
+ * end, under any challenge of the number. On a network where a message
+ * takes longer than the wait for the next one, whoever asks again would
+ * otherwise never hold a living code; and a start whose answer was lost
+ * leaves the phone with the challenge before. A right code ends every code
+ * of its number; the last allowed wrong one ends its challenge.
  *
  * A sign-in challenge also carries the integrity tier of its code request
  * (sessions.integrity's code), which a correct code hands to the session it
@@ -110,14 +115,12 @@ export class OtpStore {
     }
     const challengeId = randomToken(18);
     const code = input.reviewHash === undefined ? otpCode(input.length) : null;
-    const hash = input.reviewHash ?? this.codeHash(challengeId, code ?? '');
     const phoneHash = this.phoneKeyHash(input.e164);
+    const hash = input.reviewHash ?? this.codeHash(phoneHash, input.purpose, code ?? '');
     const sealed = this.sealer.seal(input.e164, SEALED_PURPOSE).toString('base64');
     try {
-      await runScript(this.redis, issueScript, [this.keys.otp(phoneHash), this.keys.otpChallenge(challengeId)], [
-        challengeId,
+      await runScript(this.redis, issueScript, [this.keys.otpCodes(phoneHash), this.keys.otpChallenge(challengeId)], [
         hash,
-        input.length,
         sealed,
         input.purpose,
         input.reviewHash === undefined ? 0 : 1,
@@ -131,15 +134,19 @@ export class OtpStore {
     return { challengeId, code };
   }
 
-  /** Drops a challenge that could not be delivered. */
-  async discard(e164: string, challengeId: string): Promise<void> {
-    await this.redis.del(this.keys.otp(this.phoneKeyHash(e164)), this.keys.otpChallenge(challengeId)).catch(() => undefined);
+  /** Drops a challenge whose code could not be delivered; the codes sent before it stay good. */
+  async discard(e164: string, purpose: OtpPurpose, challenge: IssuedChallenge): Promise<void> {
+    const phoneHash = this.phoneKeyHash(e164);
+    await Promise.all([
+      this.redis.del(this.keys.otpChallenge(challenge.challengeId)),
+      challenge.code === null ? 0 : this.redis.hdel(this.keys.otpCodes(phoneHash), this.codeHash(phoneHash, purpose, challenge.code)),
+    ]).catch(() => undefined);
   }
 
   /** The number's hash a challenge id points at, or null when it is unknown or expired. */
   async phoneHashOf(challengeId: string): Promise<string | null> {
     try {
-      return await this.redis.get(this.keys.otpChallenge(challengeId));
+      return await this.redis.hget(this.keys.otpChallenge(challengeId), 'p');
     } catch (error) {
       throw new LimitUnavailableError({ cause: error });
     }
@@ -165,14 +172,13 @@ export class OtpStore {
       reply = await runScript(
         this.redis,
         verifyScript,
-        [this.keys.otp(input.phoneHash), this.keys.otpChallenge(input.challengeId), input.ipKey, this.keys.otpReviewWrong(input.phoneHash)],
+        [this.keys.otpCodes(input.phoneHash), this.keys.otpChallenge(input.challengeId), input.ipKey, this.keys.otpReviewWrong(input.phoneHash)],
         [
-          input.challengeId,
           input.purpose,
           input.ipCap,
           input.ipWindowMs,
           input.maxAttempts,
-          this.codeHash(input.challengeId, input.code),
+          this.codeHash(input.phoneHash, input.purpose, input.code),
           reviewCodeHash(this.hasher, input.code),
           REVIEW_WRONG_DAILY,
           REVIEW_WRONG_WINDOW_MS,
@@ -199,7 +205,7 @@ export class OtpStore {
     }
   }
 
-  private codeHash(challengeId: string, code: string): string {
-    return this.hasher.hex(hashDomains.otp, `${challengeId}:${code}`);
+  private codeHash(phoneHash: string, purpose: OtpPurpose, code: string): string {
+    return this.hasher.hex(hashDomains.otp, `${phoneHash}:${purpose}:${code}`);
   }
 }

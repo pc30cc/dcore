@@ -25,8 +25,6 @@
     <string name="verify_many_title">فعلاً کافیه</string>
     <string name="verify_many_line">سه بار امتحان کردی. یه کم استراحت کن و با حوصله دوباره بیا.</string>
     <string name="verify_opens">%1$s دوباره می‌تونی</string>
-    <string name="verify_opens_today">امروز ساعت %1$s</string>
-    <string name="verify_opens_tomorrow">فردا ساعت %1$s</string>
     <string name="verify_no_photo_title">اول یه عکس واضح بذار</string>
     <string name="verify_no_photo_line">یه عکس واضح از خودت بذار جای عکس اصلی. وقتی تأیید شد، ویدیوت رو با همون مقایسه می‌کنیم.</string>
     <string name="verify_no_photo_go">رفتن به عکس‌ها</string>

@@ -1,4 +1,4 @@
-import { onlyCountryOf, otpPrefixCap, sessionIntegrity, smsProvidersFor, type OtpChallenge, type SessionIntegrity } from '@app/shared';
+import { onlyCountryOf, otpPrefixCap, sessionIntegrity, smsProvidersFor, type OtpChallenge, type SessionIntegrity, type SmsProviderName } from '@app/shared';
 import { LimitUnavailableError, SmsRoutingError, hashDomains, ipRateKey, type Limit, type OtpPurpose } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { HttpProblem } from '../lib/problem.js';
@@ -15,6 +15,11 @@ import { HttpProblem } from '../lib/problem.js';
  * names it), and an hourly count per country prefix (the longest listed
  * one; unlisted prefixes share `default`). When nothing could be sent they
  * are given back, except the IP's.
+ *
+ * A number that asks again while its last code is still good has not got that
+ * message: the next one goes through another of its services first, when
+ * the routing names more than one. A service that took the message and never
+ * delivered it answers like one that did, so only the person can tell.
  *
  * A sign-in start also judges the play build's Play Integrity token
  * (auth/integrity.ts) once the limits passed, so a token costs a decode only
@@ -62,6 +67,11 @@ function rateLimited(retryAfterMs: number, detail?: string): HttpProblem {
   return new HttpProblem('rate_limited', { detail, retryAfterSeconds, headers: { 'retry-after': String(retryAfterSeconds) } });
 }
 
+/** The services in the routing's order, the one that sent the last code at the end. */
+export function othersFirst(providers: readonly SmsProviderName[], last: string | null): SmsProviderName[] {
+  return [...providers.filter((name) => name !== last), ...providers.filter((name) => name === last)];
+}
+
 export interface StartInput {
   phone: string;
   channel?: 'sms' | 'call' | undefined;
@@ -99,6 +109,7 @@ export async function startOtp(app: FastifyInstance, request: FastifyRequest, in
   }
 
   let challenge;
+  let sentVia: string | null;
   let integrity: SessionIntegrity | undefined;
   try {
     // A refused number (age or a ban) is answered like any other here: a
@@ -110,14 +121,17 @@ export async function startOtp(app: FastifyInstance, request: FastifyRequest, in
       throw rateLimited(verdict.retryAfterMs);
     }
     integrity = input.purpose === 'signin' ? await signInIntegrity(app, request, input.integrityToken, e164, limits) : undefined;
-    challenge = await app.otp.issue({
-      e164,
-      purpose: input.purpose,
-      length: otp.length,
-      ttlSeconds: otp.ttl_seconds,
-      reviewHash: review?.otp_hash,
-      integrity: integrity === undefined ? undefined : sessionIntegrity.code(integrity),
-    });
+    [challenge, sentVia] = await Promise.all([
+      app.otp.issue({
+        e164,
+        purpose: input.purpose,
+        length: otp.length,
+        ttlSeconds: otp.ttl_seconds,
+        reviewHash: review?.otp_hash,
+        integrity: integrity === undefined ? undefined : sessionIntegrity.code(integrity),
+      }),
+      app.redis.get(app.keys.otpSentVia(phoneHash)),
+    ]);
   } catch (error) {
     if (error instanceof HttpProblem || error instanceof TypeError || error instanceof RangeError) throw error;
     // LimitUnavailableError (Valkey): fail closed.
@@ -128,7 +142,7 @@ export async function startOtp(app: FastifyInstance, request: FastifyRequest, in
   let channel: 'sms' | 'call' = input.channel ?? 'sms';
   if (challenge.code !== null) {
     try {
-      const sent = await app.sms.send(providers, {
+      const sent = await app.sms.send(othersFirst(providers, sentVia), {
         phone: e164,
         code: challenge.code,
         appName: '',
@@ -137,9 +151,12 @@ export async function startOtp(app: FastifyInstance, request: FastifyRequest, in
         appHash: input.smsAppHash,
       });
       channel = sent.channel;
-      request.log.info({ provider: sent.provider, channel, failedOver: sent.failedOver, integrity }, 'otp sent');
+      request.log.info({ provider: sent.provider, channel, failedOver: sent.failedOver, again: sentVia !== null, integrity }, 'otp sent');
+      await app.redis
+        .set(app.keys.otpSentVia(phoneHash), sent.provider, 'EX', otp.ttl_seconds)
+        .catch((error: unknown) => request.log.warn({ err: error }, 'otp sent: its service not noted'));
     } catch (error) {
-      await app.otp.discard(e164, challenge.challengeId);
+      await app.otp.discard(e164, input.purpose, challenge);
       // Nothing went out: give the number's and the prefix's counts back (not the IP's).
       await app.limits.refund(limits.filter((l) => l.name !== 'ip_hourly').map((l) => l.key));
       if (error instanceof SmsRoutingError) {
@@ -193,8 +210,9 @@ export async function verifyOtp(
   const settings = app.authSettings.get();
   const ipLimit: Limit = { name: 'verify_ip_hourly', key: app.keys.otpVerifyIpLimit(ipSegment(request)), cap: settings.caps.verify_ip_hourly, windowMs: HOUR_MS };
   let check;
+  let phoneHash: string | null;
   try {
-    const phoneHash = await app.otp.phoneHashOf(input.challengeId);
+    phoneHash = await app.otp.phoneHashOf(input.challengeId);
     if (phoneHash === null) {
       const verdict = await app.limits.take([ipLimit]);
       if (!verdict.ok) throw rateLimited(verdict.retryAfterMs);
@@ -217,7 +235,8 @@ export async function verifyOtp(
   }
   switch (check.outcome) {
     case 'ok':
-      await app.limits.refund([ipLimit.key, app.keys.otpIpLimit(ipSegment(request))]);
+      // Its message came: the next code may go the same way.
+      await Promise.all([app.limits.refund([ipLimit.key, app.keys.otpIpLimit(ipSegment(request))]), app.redis.del(app.keys.otpSentVia(phoneHash)).catch(() => undefined)]);
       return { e164: check.phone, review: check.review, integrity: check.integrity };
     case 'wrong':
       throw new HttpProblem('otp_invalid', { extensions: { attemptsLeft: check.attemptsLeft } });

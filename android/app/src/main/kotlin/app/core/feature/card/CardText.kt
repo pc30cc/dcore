@@ -20,6 +20,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DecimalStyle
 import java.time.format.FormatStyle
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** The reader's locale, as the configuration has it (Persian digits in Persian). */
@@ -50,13 +52,25 @@ fun rememberTimeOfDay(): (Instant) -> String {
 }
 
 /**
- * When something that ran out is there again, as a person says it: «نیمه‌شب»
- * where the day itself starts over, «ساعت ۱۸:۴۰» otherwise.
+ * When something that ran out is there again, as a person says it: «ساعت
+ * ۱۸:۴۰» for today, «فردا ساعت ۹:۱۵», «دوشنبه ساعت ۹:۱۵» for a later day of
+ * the week, and no hour where a day itself starts over: «نیمه‌شب», «شنبه».
  */
 @Composable
-fun whenAgain(instant: Instant): String {
+fun whenAgain(instant: Instant, now: Instant = remember(instant) { Instant.now() }): String {
     val time = rememberTimeOfDay()
-    return if (startsADay(instant, ZoneId.systemDefault())) brandString(R.string.again_midnight) else brandString(R.string.again_at, time(instant))
+    val zone = ZoneId.systemDefault()
+    val day = instant.atZone(zone).toLocalDate()
+    val ahead = ChronoUnit.DAYS.between(now.atZone(zone).toLocalDate(), day)
+    val whole = startsADay(instant, zone)
+    val weekday = day.dayOfWeek.getDisplayName(TextStyle.FULL, currentLocale())
+    return when {
+        whole && ahead <= 1 -> brandString(R.string.again_midnight)
+        ahead <= 0 -> brandString(R.string.again_at, time(instant))
+        ahead == 1L -> brandString(R.string.again_tomorrow, time(instant))
+        whole -> brandString(R.string.again_day, weekday)
+        else -> brandString(R.string.again_day_at, weekday, time(instant))
+    }
 }
 
 /** Whether [instant] is the minute a day begins in [zone]. */

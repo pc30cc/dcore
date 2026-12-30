@@ -124,7 +124,35 @@ describe.skipIf(!hasInfrastructure)('OTP sign-in (PostgreSQL and Valkey)', () =>
     await redis.del(wait);
     const daily = await post(h, '/v1/auth/otp/start', { phone: number, locale: 'fa' });
     expect(daily.statusCode).toBe(429);
-    expect(h.sms.kavenegar.sent.filter((m) => m.phone === number)).toHaveLength(3);
+    // Until it is enough for a day, and the answer says for how long.
+    expect(daily.json<{ retryAfterSeconds: number }>().retryAfterSeconds).toBeGreaterThan(86_000);
+    expect([...h.sms.kavenegar.sent, ...h.sms.smsir.sent].filter((m) => m.phone === number)).toHaveLength(3);
+  });
+
+  it('takes a message that came late, after another was asked for, and sends the next one through another service', async () => {
+    h = await authApp(db);
+    const number = phone('ir');
+    const wait = h.app.keys.otpResendWait(h.app.otp.phoneKeyHash(number));
+    const ask = async () => {
+      await redis.del(wait);
+      const start = await post(h, '/v1/auth/otp/start', { phone: number, locale: 'fa' });
+      expect(start.statusCode).toBe(200);
+      return start.json<{ challengeId: string }>().challengeId;
+    };
+    await ask();
+    const late = h.sms.kavenegar.codeFor(number) ?? '';
+    const challengeId = await ask();
+    // The first message has not come: the other service of the route sends this one.
+    expect(h.sms.kavenegar.sent.filter((m) => m.phone === number)).toHaveLength(1);
+    expect(h.sms.smsir.codeFor(number)).toMatch(/^[0-9]{6}$/);
+    await ask();
+    expect(h.sms.kavenegar.sent.filter((m) => m.phone === number)).toHaveLength(2);
+    // Now it comes, two codes later, on a page that knows only the newer challenges.
+    const verified = await post(h, '/v1/auth/otp/verify', { challengeId, code: late, ...device() });
+    expect(verified.statusCode).toBe(200);
+    // It worked once, and the others ended with it.
+    const again = await post(h, '/v1/auth/otp/verify', { challengeId, code: h.sms.smsir.codeFor(number) ?? '', ...device() });
+    expect(again.statusCode).toBe(410);
   });
 
   it('holds the IP, install and prefix caps', async () => {

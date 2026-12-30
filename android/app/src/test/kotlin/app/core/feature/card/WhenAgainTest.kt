@@ -21,22 +21,45 @@ class WhenAgainTest {
 
     @get:Rule val compose = createComposeRule()
 
-    private val day = LocalDate.of(2026, 11, 7)
+    /** A Friday, at noon. */
+    private val friday = LocalDate.of(2026, 11, 6)
     private val zone = ZoneId.systemDefault()
+
+    private fun at(days: Long, hour: Int, minute: Int = 0): Instant = friday.plusDays(days).atTime(hour, minute).atZone(zone).toInstant()
 
     private fun said(vararg moments: Instant): List<String> {
         var words = emptyList<String>()
-        compose.setContent { words = moments.map { brandString(R.string.deck_quota_resets, whenAgain(it)) + " " + brandString(R.string.request_quota_at, whenAgain(it)) } }
+        compose.setContent { words = moments.map { brandString(R.string.deck_quota_resets, whenAgain(it, at(0, 12))) } }
         compose.waitForIdle()
         return words
     }
 
     @Test
     @Config(qualifiers = "fa")
-    fun theStartOfADayIsMidnightInPersian() {
-        val (midnight, evening) = said(day.atStartOfDay(zone).toInstant(), day.atTime(18, 40).atZone(zone).toInstant())
-        assertEquals("نیمه‌شب دوباره پر می‌شه. امروز دیگه نمی‌تونی پیام اول بفرستی. نیمه‌شب دوباره می‌شه.", midnight)
-        assertEquals("ساعت ۱۸:۴۰ دوباره پر می‌شه. امروز دیگه نمی‌تونی پیام اول بفرستی. ساعت ۱۸:۴۰ دوباره می‌شه.", evening)
+    fun anHourAloneIsOnlyForToday() {
+        val (evening, midnight, morning, saturday, monday) = said(at(0, 18, 40), at(1, 0), at(1, 3, 30), at(8, 0), at(3, 3, 30))
+        assertEquals("ساعت ۱۸:۴۰ دوباره پر می‌شه.", evening)
+        assertEquals("نیمه‌شب دوباره پر می‌شه.", midnight)
+        assertEquals("فردا ساعت ۳:۳۰ دوباره پر می‌شه.", morning)
+        assertEquals("a day that begins needs no hour", "شنبه دوباره پر می‌شه.", saturday)
+        assertEquals("دوشنبه ساعت ۳:۳۰ دوباره پر می‌شه.", monday)
+    }
+
+    @Test
+    @Config(qualifiers = "en")
+    fun inEnglishTheDayFollowsTheSentence() {
+        val (morning, monday) = said(at(1, 3, 30), at(3, 0))
+        assertTrue(morning, morning.startsWith("More tomorrow at 3:30"))
+        assertEquals("More on Monday.", monday)
+    }
+
+    @Test
+    @Config(qualifiers = "fa")
+    fun theFirstMessagesNameTheirDayToo() {
+        var words = ""
+        compose.setContent { words = brandString(R.string.request_quota_at, whenAgain(at(3, 3, 30), at(0, 12))) }
+        compose.waitForIdle()
+        assertEquals("فعلاً پیام اولی برات نمونده. دوشنبه ساعت ۳:۳۰ دوباره داری.", words)
     }
 
     @Test

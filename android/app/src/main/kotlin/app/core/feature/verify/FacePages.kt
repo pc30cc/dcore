@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
-import app.core.feature.card.rememberTimeOfDay
+import app.core.feature.card.whenAgain
 import app.core.feature.settings.PageIcons
 import app.core.i18n.brandString
 import app.core.model.VerificationRefusal
@@ -63,7 +63,6 @@ import app.core.ui.theme.rememberHaptics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
-import java.time.ZoneId
 
 /** What can be pressed on the face check's page. */
 @Immutable
@@ -209,12 +208,7 @@ private fun StartDock(go: String, opens: Opens?, actions: FaceActions) {
 
 /** «فردا ساعت ۱۴:۳۰ دوباره می‌تونی»: the three starts of a day come back within the next one. */
 @Composable
-internal fun opensText(at: Instant, now: Instant): String {
-    val time = rememberTimeOfDay()(at)
-    val zone = ZoneId.systemDefault()
-    val today = at.atZone(zone).toLocalDate() == now.atZone(zone).toLocalDate()
-    return brandString(R.string.verify_opens, brandString(if (today) R.string.verify_opens_today else R.string.verify_opens_tomorrow, time))
-}
+internal fun opensText(at: Instant, now: Instant): String = brandString(R.string.verify_opens, whenAgain(at, now))
 
 /**
  * The team has it: the hand feels it arrive, as a message that is sent. The

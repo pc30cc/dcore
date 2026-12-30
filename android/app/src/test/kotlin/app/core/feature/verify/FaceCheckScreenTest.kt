@@ -326,14 +326,15 @@ class FaceCheckScreenTest {
     fun aClosedPageSaysWhenItOpensAndHasNoWayToTheCamera() {
         now = LocalDate.of(2027, 1, 5).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()
         fun opensIn(hours: Long) = FaceCheckUi(said = Verification(VerificationStatus.None, nextStartAt = now.plusSeconds(hours * 3_600)), mainPhoto = MainPhoto.Approved)
-        fun says(@StringRes day: Int) = compose.onNodeWithText(str(day).substringBefore('%'), substring = true)
+        fun tomorrow() = compose.onNodeWithText(str(R.string.again_tomorrow).substringBefore('%'), substring = true)
+        fun opens() = compose.onNodeWithText(str(R.string.verify_opens).substringBefore('%'), substring = true)
         show(opensIn(hours = 3))
-        says(R.string.verify_opens_today).assertExists()
-        says(R.string.verify_opens_tomorrow).assertDoesNotExist()
+        opens().assertExists()
+        tomorrow().assertDoesNotExist()
         compose.onNodeWithText(str(R.string.verify_start)).assertDoesNotExist()
         turn(opensIn(hours = 20))
-        says(R.string.verify_opens_tomorrow).assertExists()
-        says(R.string.verify_opens_today).assertDoesNotExist()
+        opens().assertExists()
+        tomorrow().assertExists()
     }
 
     @Test

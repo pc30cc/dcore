@@ -66,7 +66,9 @@ data class ActiveChallenge(
  *   not verify again until it changes);
  * - "send again" opens after `resendAfterSeconds`, and at once when the code
  *   expired or was locked;
- * - a refusal that carries `retryAfterSeconds` keeps the button closed until then.
+ * - a refusal that carries `retryAfterSeconds` keeps the button closed until then;
+ * - codes sent earlier stay good until their own end, so a message that comes
+ *   late is typed on the page of the newer one (the server's rule).
  */
 data class OtpState(
     val country: DialCountry,
@@ -117,10 +119,23 @@ data class OtpState(
 
     val canResend: Boolean get() = challenge != null && !sending && !verifying && resendInSeconds == 0
 
+    /**
+     * The end of a refusal's wait that is too long to count down (the day's
+     * codes are used up): the page names the hour instead. Null for a short one.
+     */
+    val longWaitUntil: Long?
+        get() = ((codeError as? CodeError.RateLimited)?.untilMillis ?: (sendError as? SendError.RateLimited)?.untilMillis)
+            ?.takeIf { secondsUntil(it) > LONG_WAIT_SECONDS }
+
     /** Seconds the code stays good for, for the screen to say. */
     val expiresInSeconds: Int get() = challenge?.let { secondsUntil(it.expiresAtMillis) } ?: 0
 
     private fun secondsUntil(at: Long): Int = ((at - nowMillis + 999) / 1000).coerceAtLeast(0).toInt()
+
+    companion object {
+        /** Ten minutes: a longer wait is said as an hour of the day, not counted down. */
+        const val LONG_WAIT_SECONDS = 600
+    }
 }
 
 /** What the view model must do after a transition. */

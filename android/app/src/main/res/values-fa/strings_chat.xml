@@ -215,7 +215,7 @@
     <string name="request_matched">مچ شدین. توی گفتگوتون بنویس.</string>
     <string name="request_open_chat">برو به گفتگو</string>
     <string name="request_quota">پیام‌های اول امروزت تموم شد.</string>
-    <string name="request_quota_at">امروز دیگه نمی‌تونی پیام اول بفرستی. %1$s دوباره می‌شه.</string>
+    <string name="request_quota_at">فعلاً پیام اولی برات نمونده. %1$s دوباره داری.</string>
     <string name="request_daily_cap">امروز دیگه نمی‌تونی پیام اول بفرستی. فردا دوباره امتحان کن.</string>
     <string name="request_refused">این پیام فرستاده نمی‌شه. مهربون و محترمانه بنویس.</string>
     <string name="request_unavailable">این پروفایل دیگه در دسترس نیست.</string>
