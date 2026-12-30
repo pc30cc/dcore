@@ -135,7 +135,10 @@ export function reasonLabel(action: Pick<AdminAction, 'kind' | 'reason'>): Messa
 }
 
 /** The kinds whose reason is always "other" (99): the row shows no reason. */
-export const reasonlessKinds: ReadonlySet<AdminAction['kind']> = new Set(['device_ban', 'sessions_revoked']);
+export const reasonlessKinds: ReadonlySet<AdminAction['kind']> = new Set(['device_ban', 'sessions_revoked', 'verification_revoked']);
+
+/** The kinds whose text is the team's own: why a restriction was lifted, why the verified mark was taken back. */
+export const teamTextKinds: ReadonlySet<AdminAction['kind']> = new Set(['lift', 'verification_revoked']);
 
 /** What `moderation_revoke()` stores on a lift record written without a text: no note to show. */
 export const LIFT_DEFAULT_TEXT = 'Lifted.';

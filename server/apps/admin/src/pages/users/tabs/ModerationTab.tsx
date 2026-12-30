@@ -7,7 +7,7 @@ import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { useUserPages } from '@/lib/queries';
-import { LIFT_DEFAULT_TEXT, actionTone, photoNoteId, reasonLabel, reasonlessKinds, textPartsOf } from '@/lib/users';
+import { LIFT_DEFAULT_TEXT, actionTone, photoNoteId, reasonLabel, reasonlessKinds, teamTextKinds, textPartsOf } from '@/lib/users';
 import { RecordList } from '../record/parts';
 
 /** Every moderation record of the person, newest first: the shadowban and internal notes included. */
@@ -27,17 +27,18 @@ export function ModerationTab({ user }: { user: AdminUserDetail }) {
 /**
  * One record. What the person read (a warning's, suspension's or ban's
  * text) is in a box; a text rejection names its parts in words (its note is
- * written by the server); a lift's text is internal (empty for a caller
- * without moderation.read); a sign-out or a device ban has no reason of its own.
+ * written by the server); the text of a lift or of a verified mark taken
+ * back is internal (empty for a caller without moderation.read); a sign-out
+ * or a device ban has no reason of its own.
  */
 export function ActionRow({ action }: { action: AdminAction }) {
   const { t, locale } = useI18n();
   const by = action.admin ? t('moderation.by', { name: action.admin.displayName }) : t('common.automatic');
   const parts = action.kind === 'text_rejected' && action.note ? textPartsOf(action.note, t) : null;
-  // A lift's text comes empty to a caller without moderation.read (it is internal).
+  // The team's own text comes empty to a caller without moderation.read (it is internal).
   // A photo rejection's note is the server's own ("photo <id>"): the photo, not a note.
   const photoId = action.kind === 'photo_rejected' ? photoNoteId(action.note) : null;
-  const note = parts || photoId ? null : action.kind === 'lift' ? (action.reasonText && action.reasonText !== LIFT_DEFAULT_TEXT ? action.reasonText : null) : action.note;
+  const note = parts || photoId ? null : teamTextKinds.has(action.kind) ? (action.reasonText && action.reasonText !== LIFT_DEFAULT_TEXT ? action.reasonText : null) : action.note;
   const [Icon, tone, mirror = false] = KIND_LOOK[action.kind] ?? [StickyNote, 'neutral'];
   return (
     <li className="flex gap-3.5 px-4 py-4 text-sm sm:px-5">

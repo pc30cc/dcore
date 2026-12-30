@@ -341,6 +341,23 @@ describe('the user page: what stands on record', () => {
     expect(screen.getAllByText('Note:', { exact: false })).toHaveLength(1);
   });
 
+  it('says why the verified mark was taken back, in the words of who took it', async () => {
+    const api = pageApi({
+      [MODERATION]: () => ({
+        items: [
+          action('66', { kind: 'verification_revoked', reason: 'other', reasonText: 'The photos have changed since', note: null, standing: false }),
+          action('65', { kind: 'verification_revoked', reason: 'other', reasonText: '', note: null, standing: false }),
+        ],
+        nextCursor: null,
+      }),
+    });
+    renderPanel(`/users/${SARA}?tab=moderation`, api);
+    expect(await screen.findByText('The photos have changed since')).toBeTruthy();
+    // «Other» is only what the record holds beside the words; a role the words are not for has no empty line.
+    expect(screen.queryByText('Other')).toBeNull();
+    expect(screen.getAllByText('Note:', { exact: false })).toHaveLength(1);
+  });
+
   it('switches complaints about them and made by them as tabs, with the arrow keys', async () => {
     const api = pageApi({ [`${PERSON}/reports`]: () => ({ items: [], nextCursor: null }) });
     const user = userEvent.setup();
