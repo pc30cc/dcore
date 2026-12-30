@@ -114,11 +114,11 @@ fun SheetBody(
     val t = AppTheme.template
     Column(modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, bottom = SHEET_BOTTOM)) {
         Row(Modifier.fillMaxWidth().heightIn(min = Space.minTouch), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = t.type.h2, color = t.colors.text, modifier = Modifier.weight(1f).semantics { heading() })
+            Text(title, style = t.type.h2.evenLines(), color = t.colors.text, modifier = Modifier.weight(1f).semantics { heading() })
             SheetCloseDisc()
         }
         if (body != null) {
-            Text(body, style = t.type.bodySm, color = t.colors.text2, modifier = Modifier.padding(top = SHEET_BODY_TOP))
+            Text(body, style = t.type.bodySm.evenLines(), color = t.colors.text2, modifier = Modifier.padding(top = SHEET_BODY_TOP))
         }
         Spacer(Modifier.height(SHEET_CONTENT_TOP))
         CompositionLocalProvider(LocalRowReach provides Space.gutter) {
@@ -339,8 +339,8 @@ fun DialogCard(
             if (scrolls) Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()) else Modifier,
             verticalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
-            Text(title, style = t.type.h2, color = t.colors.text, modifier = Modifier.semantics { heading() })
-            if (body != null) Text(body, style = t.type.body, color = t.colors.text2)
+            Text(title, style = t.type.h2.evenLines(), color = t.colors.text, modifier = Modifier.semantics { heading() })
+            if (body != null) Text(body, style = t.type.body.evenLines(), color = t.colors.text2)
         }
         DialogChoices(Modifier.padding(top = DialogLayout.overChoices)) {
             if (destructive) {

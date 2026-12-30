@@ -62,7 +62,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -80,6 +79,7 @@ import app.core.ui.components.IconTile
 import app.core.ui.components.PersonSilhouette
 import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
+import app.core.ui.components.evenLines
 import app.core.ui.components.rowLine
 import app.core.ui.components.skeleton
 import app.core.ui.components.spotHeight
@@ -151,7 +151,7 @@ internal fun StatePage(
                     picture()
                     Text(
                         title,
-                        style = t.type.h1.copy(lineBreak = LineBreak.Heading),
+                        style = t.type.h1.evenLines(),
                         color = t.colors.text,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(top = StatePageLayout.underPicture).widthIn(max = StatePageLayout.words).semantics {
@@ -162,7 +162,7 @@ internal fun StatePage(
                     if (body != null) {
                         Text(
                             body,
-                            style = t.type.body.copy(lineBreak = LineBreak.Heading),
+                            style = t.type.body.evenLines(),
                             color = t.colors.text2,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(top = StatePageLayout.underTitle).widthIn(max = StatePageLayout.line),
@@ -419,7 +419,7 @@ private fun StepRow(step: StateStep, after: StateStep?, last: Boolean) {
                 color = if (step.stands == StepStands.Next && step.tint == null) t.colors.text2 else t.colors.text,
             )
             if (step.line != null) {
-                Text(step.line, style = t.type.bodySm.copy(lineBreak = LineBreak.Heading), color = t.colors.text2, modifier = Modifier.padding(top = StatePageLayout.stepLine))
+                Text(step.line, style = t.type.bodySm.evenLines(), color = t.colors.text2, modifier = Modifier.padding(top = StatePageLayout.stepLine))
             }
         }
     }
@@ -480,7 +480,7 @@ internal fun TeamNote(label: String, words: String, icon: ImageVector, tint: Tin
         Icon(icon, contentDescription = null, tint = tint.ink, modifier = Modifier.padding(top = StatePageLayout.noteIconTop).size(StatePageLayout.noteIcon))
         Column(Modifier.weight(1f)) {
             Text(label, style = t.type.section, color = tint.ink)
-            if (words.isNotBlank()) Text(words, style = t.type.body, color = t.colors.text, modifier = Modifier.padding(top = StatePageLayout.noteGap))
+            if (words.isNotBlank()) Text(words, style = t.type.body.evenLines(), color = t.colors.text, modifier = Modifier.padding(top = StatePageLayout.noteGap))
         }
     }
 }

@@ -94,6 +94,7 @@ import app.core.ui.components.SettingsGroup
 import app.core.ui.components.SheetBody
 import app.core.ui.components.SkeletonSwap
 import app.core.ui.components.Unfolding
+import app.core.ui.components.evenLines
 import app.core.ui.components.pressScale
 import app.core.ui.components.reaching
 import app.core.ui.components.rowLine
@@ -306,7 +307,7 @@ private fun StartCard(topic: HelpTopicKind, article: HelpArticle, modifier: Modi
         }
         Text(
             article.question,
-            style = t.type.bodyStrong.copy(textDirection = TextDirection.Content),
+            style = t.type.bodyStrong.copy(textDirection = TextDirection.Content).evenLines(),
             color = t.colors.text,
             minLines = START_LINES,
             maxLines = START_LINES_MOST,
@@ -399,7 +400,7 @@ private fun NothingFound(query: String, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(Space.md),
     ) {
         IconTile(AppIcons.Search, t.tints.sand)
-        Text(brandString(R.string.help_no_match, query), style = t.type.body, color = t.colors.text2, modifier = Modifier.weight(1f))
+        Text(brandString(R.string.help_no_match, query), style = t.type.body.evenLines(), color = t.colors.text2, modifier = Modifier.weight(1f))
     }
 }
 
@@ -413,7 +414,7 @@ internal fun TeamCard(title: String, line: String, action: String, onAction: () 
             TeamAvatar(HelpLayout.team)
             Column(Modifier.weight(1f)) {
                 Text(title, style = t.type.h3, color = t.colors.text)
-                Text(line, style = t.type.bodySm, color = t.colors.text2)
+                Text(line, style = t.type.bodySm.evenLines(), color = t.colors.text2)
             }
         }
         PrimaryButton(action, onAction, medium = true)

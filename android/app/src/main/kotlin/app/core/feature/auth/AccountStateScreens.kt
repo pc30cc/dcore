@@ -71,6 +71,7 @@ import app.core.ui.components.QuietActions
 import app.core.ui.components.SecondaryButton
 import app.core.ui.components.SettingsGroup
 import app.core.ui.components.SpotArt
+import app.core.ui.components.evenLines
 import app.core.ui.components.overhangingTarget
 import app.core.ui.components.spotHeight
 import app.core.ui.components.templateCard
@@ -559,7 +560,7 @@ private fun PlanDuringThis(renewing: Boolean, onManage: () -> Unit) {
                         modifier = Modifier.padding(top = StateLayout.linkTop, bottom = StateLayout.linkBottom).overhangingTarget(onManage),
                     )
                 }
-                Text(brandString(R.string.restricted_refund), style = t.type.bodySm, color = t.colors.text2)
+                Text(brandString(R.string.restricted_refund), style = t.type.bodySm.evenLines(), color = t.colors.text2)
             }
         }
     }

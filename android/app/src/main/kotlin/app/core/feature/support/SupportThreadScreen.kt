@@ -99,6 +99,7 @@ import app.core.ui.components.SecondaryButton
 import app.core.ui.components.SkeletonSwap
 import app.core.ui.components.SpotArt
 import app.core.ui.components.TextAction
+import app.core.ui.components.evenLines
 import app.core.ui.components.fieldFrame
 import app.core.ui.components.skeleton
 import app.core.ui.components.templateCard
@@ -460,7 +461,7 @@ private fun ReceivedLine() {
         horizontalArrangement = Arrangement.spacedBy(ThreadLayout.receivedGap),
     ) {
         Icon(AppIcons.CheckBold, contentDescription = null, tint = t.tints.mint.ink, modifier = Modifier.size(ThreadLayout.receivedIcon))
-        Text(brandString(R.string.support_received), style = t.type.bodySm, color = t.colors.text, modifier = Modifier.weight(1f))
+        Text(brandString(R.string.support_received), style = t.type.bodySm.evenLines(), color = t.colors.text, modifier = Modifier.weight(1f))
     }
 }
 
@@ -500,7 +501,7 @@ private fun ClosedBar(kept: Boolean, onNew: () -> Unit) {
             IconTile(AppIcons.CheckBold, t.tints.mint)
             Column(Modifier.weight(1f)) {
                 Text(brandString(R.string.support_closed_notice), style = t.type.bodyStrong, color = t.colors.text)
-                if (kept) Text(brandString(R.string.support_closed_kept), style = t.type.bodySm, color = t.colors.text2)
+                if (kept) Text(brandString(R.string.support_closed_kept), style = t.type.bodySm.evenLines(), color = t.colors.text2)
             }
         }
         SecondaryButton(brandString(R.string.support_closed_new), onNew, medium = true)

@@ -58,7 +58,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -88,6 +87,7 @@ import app.core.ui.components.SecondaryButton
 import app.core.ui.components.SectionLabel
 import app.core.ui.components.SettingsGroup
 import app.core.ui.components.Unfolding
+import app.core.ui.components.evenLines
 import app.core.ui.components.pressScale
 import app.core.ui.components.rowLine
 import app.core.ui.components.templateCard
@@ -191,7 +191,7 @@ fun SafetyScreen(
         ) {
             Text(
                 brandString(R.string.safety_hero),
-                style = t.type.h1.copy(lineBreak = LineBreak.Heading),
+                style = t.type.h1.evenLines(),
                 color = t.colors.text,
                 modifier = Modifier.padding(bottom = SafetyLayout.heroBottom).semantics { heading() },
             )
@@ -234,8 +234,8 @@ private fun EmergencyCard(numbers: List<EmergencyNumber>, onDial: (EmergencyNumb
                 Icon(AppIcons.Phone, contentDescription = null, tint = Color.White, modifier = Modifier.size(SafetyLayout.discIcon))
             }
             Column(Modifier.weight(1f)) {
-                Text(brandString(R.string.safety_danger), style = t.type.h3, color = t.colors.text)
-                Text(brandString(R.string.safety_danger_line), style = t.type.bodySm, color = t.colors.text2)
+                Text(brandString(R.string.safety_danger), style = t.type.h3.evenLines(), color = t.colors.text)
+                Text(brandString(R.string.safety_danger_line), style = t.type.bodySm.evenLines(), color = t.colors.text2)
             }
         }
         val large = LocalDensity.current.fontScale > LARGE_TEXT
@@ -294,7 +294,7 @@ private fun ThreatCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
         IconTile(AppIcons.ShieldAlert, t.tints.rose, size = SafetyLayout.disc)
         Column(Modifier.weight(1f)) {
             Text(brandString(R.string.threat_title), style = t.type.h3, color = t.colors.text)
-            Text(brandString(R.string.threat_teaser), style = t.type.bodySm.copy(lineBreak = LineBreak.Heading), color = t.colors.text2)
+            Text(brandString(R.string.threat_teaser), style = t.type.bodySm.evenLines(), color = t.colors.text2)
         }
         Icon(AppIcons.ChevronEnd, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(SafetyLayout.chevron))
     }
@@ -351,8 +351,8 @@ private fun TipCard(tip: Tip, modifier: Modifier) {
         modifier.templateCard(RoundedCornerShape(t.radii.card)).padding(SafetyLayout.tipPad).semantics(mergeDescendants = true) {},
     ) {
         IconTile(tip.icon, tip.tint(t.tints), size = SafetyLayout.tile)
-        Text(brandString(tip.title), style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.padding(top = SafetyLayout.tipTitle))
-        Text(brandString(tip.line), style = t.type.bodySm, color = t.colors.text2, modifier = Modifier.padding(top = SafetyLayout.tipLine))
+        Text(brandString(tip.title), style = t.type.bodyStrong.evenLines(), color = t.colors.text, modifier = Modifier.padding(top = SafetyLayout.tipTitle))
+        Text(brandString(tip.line), style = t.type.bodySm.evenLines(), color = t.colors.text2, modifier = Modifier.padding(top = SafetyLayout.tipLine))
     }
 }
 
@@ -368,7 +368,7 @@ private fun Adults(modifier: Modifier = Modifier) {
         Box(Modifier.size(SafetyLayout.tile).background(t.colors.surface2, CircleShape), contentAlignment = Alignment.Center) {
             Text("\u2066+${Numerals.format(ADULT_AGE, screenLanguage())}\u2069", style = t.type.captionStrong, color = t.colors.text2)
         }
-        Text(brandString(R.string.safety_adults), style = t.type.bodySm, color = t.colors.text2, modifier = Modifier.weight(1f))
+        Text(brandString(R.string.safety_adults), style = t.type.bodySm.evenLines(), color = t.colors.text2, modifier = Modifier.weight(1f))
     }
 }
 

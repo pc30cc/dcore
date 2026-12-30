@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -55,6 +54,7 @@ import app.core.ui.components.PushedAppBar
 import app.core.ui.components.SecondaryButton
 import app.core.ui.components.SpotArt
 import app.core.ui.components.TextAction
+import app.core.ui.components.evenLines
 import app.core.ui.components.templateCard
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
@@ -142,7 +142,7 @@ fun ThreatenedScreen(
             )
             Text(
                 brandString(R.string.threat_hero_line),
-                style = t.type.body.copy(lineBreak = LineBreak.Heading),
+                style = t.type.body.evenLines(),
                 color = t.colors.text2,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = ThreatLayout.underTitle).widthIn(max = ThreatLayout.words),
@@ -205,7 +205,7 @@ private fun Step(number: Int, title: Int, line: Int, last: Boolean = false, act:
         }
         Column(Modifier.weight(1f)) {
             Text(brandString(title), style = t.type.h3, color = t.colors.text, modifier = Modifier.padding(top = ThreatLayout.stepTitleTop))
-            Text(brandString(line), style = t.type.body, color = t.colors.text2, modifier = Modifier.padding(top = ThreatLayout.stepLineTop))
+            Text(brandString(line), style = t.type.body.evenLines(), color = t.colors.text2, modifier = Modifier.padding(top = ThreatLayout.stepLineTop))
             if (act != null) Column(Modifier.padding(top = ThreatLayout.stepActTop), verticalArrangement = Arrangement.spacedBy(Space.xs)) { act() }
         }
     }

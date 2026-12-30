@@ -65,6 +65,7 @@ import app.core.ui.components.IconTile
 import app.core.ui.components.LocalSheetClose
 import app.core.ui.components.SecondaryButton
 import app.core.ui.components.SheetBody
+import app.core.ui.components.evenLines
 import app.core.ui.components.templateCard
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
@@ -268,7 +269,7 @@ private fun ActionCard(action: ModerationAction, now: Instant, onAppeal: () -> U
         if (action.reasonText.isNotBlank()) {
             Text(
                 action.reasonText,
-                style = t.type.body.copy(textDirection = TextDirection.Content),
+                style = t.type.body.copy(textDirection = TextDirection.Content).evenLines(),
                 color = t.colors.text,
                 modifier = Modifier.fillMaxWidth().background(t.colors.surface2, RoundedCornerShape(t.radii.tile)).padding(StandingLayout.quotePad),
             )
@@ -276,11 +277,11 @@ private fun ActionCard(action: ModerationAction, now: Instant, onAppeal: () -> U
         appealNews(action)?.let { (words, look) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StandingLayout.newsGap)) {
                 Icon(look.icon, contentDescription = null, tint = look.tint.ink, modifier = Modifier.size(StandingLayout.newsIcon))
-                Text(words, style = t.type.bodySm, color = t.colors.text2)
+                Text(words, style = t.type.bodySm.evenLines(), color = t.colors.text2)
             }
         }
         action.appeal?.decisionText?.takeIf { it.isNotBlank() }?.let {
-            Text(it, style = t.type.bodySm.copy(textDirection = TextDirection.Content), color = t.colors.text2)
+            Text(it, style = t.type.bodySm.copy(textDirection = TextDirection.Content).evenLines(), color = t.colors.text2)
         }
         if (action.appealable(now)) SecondaryButton(brandString(R.string.standing_appeal), onAppeal, medium = true)
     }

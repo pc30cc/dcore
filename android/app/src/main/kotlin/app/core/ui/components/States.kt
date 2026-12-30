@@ -55,7 +55,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.core.R
@@ -108,7 +107,7 @@ fun EmptyState(
             }
             Text(
                 title,
-                style = (if (photographed) t.type.h1 else t.type.h2).copy(lineBreak = LineBreak.Heading),
+                style = (if (photographed) t.type.h1 else t.type.h2).evenLines(),
                 color = t.colors.text,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { heading() },
@@ -116,7 +115,7 @@ fun EmptyState(
             if (line != null) {
                 Text(
                     line,
-                    style = (if (pictured) t.type.body else t.type.bodySm).copy(lineBreak = LineBreak.Heading),
+                    style = (if (pictured) t.type.body else t.type.bodySm).evenLines(),
                     color = t.colors.text2,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = StatesLayout.underTitle).widthIn(max = StatesLayout.lineMost),

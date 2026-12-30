@@ -48,7 +48,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,6 +65,7 @@ import app.core.ui.components.DialogMotion
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.TextAction
 import app.core.ui.components.aurora
+import app.core.ui.components.evenLines
 import app.core.ui.components.passingLight
 import app.core.ui.components.raised
 import app.core.ui.components.templateCard
@@ -307,12 +307,12 @@ fun AnnouncementDialog(item: Announcement, hasLink: Boolean, onAction: () -> Uni
                 ) {
                     Text(
                         item.title,
-                        style = t.type.h1.copy(lineBreak = LineBreak.Heading),
+                        style = t.type.h1.evenLines(),
                         color = t.colors.text,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.semantics { heading() },
                     )
-                    Text(item.body, style = t.type.body, color = t.colors.text2, textAlign = TextAlign.Center)
+                    Text(item.body, style = t.type.body.evenLines(), color = t.colors.text2, textAlign = TextAlign.Center)
                 }
                 Column(
                     Modifier.fillMaxWidth().padding(start = Space.xl, end = Space.xl, top = Space.xl, bottom = if (hasLink) Space.sm else Space.xl),

@@ -63,7 +63,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -106,6 +105,7 @@ import app.core.ui.components.SecondaryButton
 import app.core.ui.components.SettingsGroup
 import app.core.ui.components.SettingsRow
 import app.core.ui.components.aurora
+import app.core.ui.components.evenLines
 import app.core.ui.components.passingLight
 import app.core.ui.components.templateCard
 import app.core.ui.icons.AppIcons
@@ -292,7 +292,7 @@ private fun Ticket(info: ReferralInfo, copied: Boolean, onCopy: () -> Unit) {
             }
             Text(
                 rewardLine(info),
-                style = t.type.h1.copy(lineBreak = LineBreak.Heading),
+                style = t.type.h1.evenLines(),
                 color = Color.White,
                 modifier = Modifier.padding(top = InviteLayout.rewardTop).semantics { heading() },
             )

@@ -35,6 +35,7 @@ import app.core.ui.components.IconTile
 import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.PushedAppBar
 import app.core.ui.components.SkeletonSwap
+import app.core.ui.components.evenLines
 import app.core.ui.components.skeleton
 import app.core.ui.components.templateCard
 import app.core.ui.theme.AppTheme
@@ -181,6 +182,6 @@ internal fun PageNote(text: String, icon: ImageVector, modifier: Modifier = Modi
         horizontalArrangement = Arrangement.spacedBy(Space.md),
     ) {
         Icon(icon, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(SupportLayout.noteIcon))
-        Text(text, style = t.type.bodySm, color = t.colors.text2, modifier = Modifier.weight(1f))
+        Text(text, style = t.type.bodySm.evenLines(), color = t.colors.text2, modifier = Modifier.weight(1f))
     }
 }

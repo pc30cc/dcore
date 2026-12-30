@@ -46,6 +46,7 @@ import app.core.model.ReportState
 import app.core.net.ApiError
 import app.core.net.ServerApi
 import app.core.ui.components.EmptyState
+import app.core.ui.components.evenLines
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
@@ -188,7 +189,7 @@ private fun Notes(reviewed: Boolean) {
         verticalArrangement = Arrangement.spacedBy(MyReportsLayout.gap),
     ) {
         PageNote(brandString(R.string.my_reports_private), AppIcons.Lock)
-        if (reviewed) Text(brandString(R.string.my_reports_reviewed_note), style = t.type.bodySm, color = t.colors.text3, modifier = Modifier.padding(horizontal = Space.xs))
+        if (reviewed) Text(brandString(R.string.my_reports_reviewed_note), style = t.type.bodySm.evenLines(), color = t.colors.text3, modifier = Modifier.padding(horizontal = Space.xs))
     }
 }
 

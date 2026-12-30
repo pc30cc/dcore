@@ -80,6 +80,7 @@ import app.core.ui.components.SettingsGroup
 import app.core.ui.components.SettingsRow
 import app.core.ui.components.TabTitle
 import app.core.ui.components.ToTopOnTabAgain
+import app.core.ui.components.evenLines
 import app.core.ui.components.listBottomPadding
 import app.core.ui.components.shownChoice
 import app.core.ui.components.snackbarBottomPadding
@@ -583,7 +584,7 @@ internal fun RestorePurchasesRow(restoring: Boolean, notice: RestoreNotice?, onR
         if (line != null) {
             Text(
                 line,
-                style = t.type.bodySm,
+                style = t.type.bodySm.evenLines(),
                 color = if (error) t.colors.error else t.colors.text3,
                 modifier = Modifier
                     .fillMaxWidth()

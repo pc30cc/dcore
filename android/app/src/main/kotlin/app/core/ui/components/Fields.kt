@@ -115,7 +115,7 @@ fun HelperLine(text: String, modifier: Modifier = Modifier, error: Boolean = fal
     val t = AppTheme.template
     // An error is announced as it appears (a live region); a hint is read with its field.
     val live = if (error) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
-    Text(text, style = t.type.bodySm, color = if (error) t.colors.error else t.colors.text3, modifier = modifier.then(live))
+    Text(text, style = t.type.bodySm.evenLines(), color = if (error) t.colors.error else t.colors.text3, modifier = modifier.then(live))
 }
 
 /** The clear button inside a field: a 28 dp `--surface-3` disc with a 14 dp ✕, 48 dp to touch. */
