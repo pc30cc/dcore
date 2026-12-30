@@ -39,7 +39,7 @@ export function QueueDone({ kinds, title }: { kinds: readonly string[]; title?: 
             </span>
             <span className="grid min-w-0 flex-1">
               <span className="truncate text-[0.9375rem] leading-6 font-semibold">{next.name}</span>
-              <span className="truncate text-[0.8125rem] leading-[1.6] text-muted-foreground">{next.hint}</span>
+              <span className="text-[0.8125rem] leading-[1.6] text-pretty text-muted-foreground">{next.hint}</span>
             </span>
             <span className={next.urgent ? 'text-xl leading-none font-bold text-destructive' : 'text-xl leading-none font-bold'}>
               {formatNumber(next.waits.count, locale)}

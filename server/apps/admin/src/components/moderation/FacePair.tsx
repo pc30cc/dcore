@@ -48,9 +48,9 @@ function Compared({ photos, whole }: { photos: readonly Shot[]; whole: boolean }
     <div className={cn(whole ? 'grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3' : 'relative')}>
       <img src={shown.url} alt={which(shown.position)} className={cn('w-full rounded-xl bg-stage object-cover', whole && 'sm:w-auto', frame)} />
       {more && (
-        <ul className={cn('flex gap-1.5', whole && 'flex-wrap', !whole && 'absolute inset-x-0 bottom-0 justify-center rounded-b-xl bg-linear-to-t from-black/60 to-transparent px-2 pt-8 pb-2')}>
-          {photos.slice(0, whole ? 6 : 4).map((photo) => (
-            <li key={photo.id}>
+        <ul className={cn('flex gap-1.5', whole && 'flex-wrap', !whole && 'absolute inset-x-0 bottom-0 justify-center-safe overflow-x-auto rounded-b-xl bg-linear-to-t from-black/60 to-transparent px-2 pt-8 pb-2 [scrollbar-width:none]')}>
+          {photos.map((photo) => (
+            <li key={photo.id} className="shrink-0">
               <button
                 type="button"
                 aria-pressed={photo === shown}

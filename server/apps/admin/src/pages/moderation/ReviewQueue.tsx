@@ -14,7 +14,7 @@ import type { MessageKey } from '@/i18n/messages';
 import type { Wording } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { undoLast, useCovered, useUndecided } from '@/lib/decisions';
-import { factsOf, regionName } from '@/lib/format';
+import { factsOf } from '@/lib/format';
 import { nameOf, positionText } from '@/lib/moderation';
 import type { conflictText } from '@/lib/problemText';
 import type { Page } from '@/lib/queries';
@@ -240,7 +240,6 @@ export function ReviewQueue<T extends { user: Person }, W = 'reject'>({
               age={current.user.age ?? null}
               facts={[
                 current.user.gender && t(`gender.${current.user.gender}` as MessageKey),
-                current.user.country && regionName(current.user.country, locale),
                 current.user.verified && t('user.badge.verified'),
                 ...(facts?.(current) ?? []),
               ]}

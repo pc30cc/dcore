@@ -65,8 +65,8 @@ describe('a person judged once', () => {
   it('shows everything of them that waits on one card, and no more of them than the queues do', async () => {
     open([whole()], {}, { waiting: 4 });
     const person = within(await card());
-    // Who: the year of birth and the city, never a day of birth, a number or an id.
-    expect(person.getByText(/born 1997/i).textContent).toMatch(/Shiraz/);
+    // Who: the year of birth and the city, never a day of birth, a number, an id or a country.
+    expect(person.getByText(/born 1997/i).textContent).toBe('born 1997 · Shiraz · Woman');
     expect((await card()).textContent).not.toContain(whole().user.id);
     expect(screen.getAllByText('4 people waiting').length).toBeGreaterThan(0);
     expect(screen.getByText(/Oldest waiting 3 hr/)).toBeTruthy();

@@ -160,7 +160,8 @@ function Profile({ view: { item, name, seen } }: { view: UnderReview<AdminProfil
   const waiting = photos.filter((photo) => photo.status === 'review' || photo.status === 'processing').length;
   /** Which are approved and which are not is said on each only where they differ. */
   const mixed = new Set(photos.map((photo) => photo.status)).size > 1;
-  const mosaic = photos.length > 2;
+  // Four stand two by two: beside a large first one they would leave a hole.
+  const mosaic = photos.length > 2 && photos.length !== 4;
   const { decision } = item;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-6 px-4 pb-5 sm:px-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:gap-8">
@@ -173,7 +174,7 @@ function Profile({ view: { item, name, seen } }: { view: UnderReview<AdminProfil
               const veiled = isSensitive(photo.modFlags ?? []) && !revealed.has(photo.id);
               const which = photo.position === 0 ? t('faces.photo.main') : t('faces.photo.other', { n: formatNumber(photo.position + 1, locale) });
               return (
-                <li key={photo.id} data-look={photoKey(photo.id)} tabIndex={-1} className={cn('scroll-mt-16 scroll-mb-28 rounded-xl', mosaic && index === 0 && 'sm:col-span-2 sm:row-span-2')}>
+                <li key={photo.id} data-look={photoKey(photo.id)} tabIndex={-1} className={cn('scroll-mt-16 scroll-mb-28 rounded-xl', mosaic && index === 0 && cn('sm:col-span-2 sm:row-span-2', photos.length % 2 === 1 && 'max-sm:col-span-2'))}>
                   <ReviewPhoto
                     url={photo.url}
                     alt={`${name}: ${which}`}

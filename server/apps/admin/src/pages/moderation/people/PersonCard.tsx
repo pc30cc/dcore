@@ -14,7 +14,7 @@ import { RefuseButton } from '@/components/moderation/Words';
 import { Button } from '@/components/ui/button';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
-import { formatDateTime, formatNumber, formatPlain, gregorianPanel, listOf, localized, regionName } from '@/lib/format';
+import { formatDateTime, formatNumber, formatPlain, gregorianPanel, listOf, localized } from '@/lib/format';
 import type { ApiError } from '@/lib/http';
 import { isSensitive } from '@/lib/moderation';
 import { partKey } from '@/lib/reviewPeople';
@@ -99,17 +99,17 @@ export function PersonCard({
   const [door] = pick('profile');
   const shots = photos.length + (clip ? 1 : 0);
   const shows = shots > 0 && !alone;
-  const mosaic = clip === undefined && photos.length > 2;
+  // Four stand two by two: beside a large first one they would leave a hole.
+  const mosaic = clip === undefined && photos.length > 2 && photos.length !== 4;
   const besides = face !== undefined || (!alone && (words !== undefined || door !== undefined || item.photos.length > 0));
 
   const born = user.birthYear && t('reviewPeople.born', { year: formatPlain(gregorianPanel(locale) ? user.birthYear.gregorian : user.birthYear.persian, locale) });
-  const place = user.city ? localized(user.city, locale, '') : user.country && regionName(user.country, locale);
   return (
     <>
       <PersonLine
         user={user}
         age={user.age}
-        facts={[born, place, user.gender && t(`gender.${user.gender}` as MessageKey), user.verified && t('user.badge.verified')]}
+        facts={[born, user.city && localized(user.city, locale, ''), user.gender && t(`gender.${user.gender}` as MessageKey), user.verified && t('user.badge.verified')]}
         className="px-4 py-3 sm:px-5"
       />
       <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-5 sm:px-5', shows && besides && 'lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-7')}>
