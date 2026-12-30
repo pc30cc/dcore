@@ -696,6 +696,13 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
         return send('DELETE', `/v1/admin/device-bans/${created.json<{ items: { id: string }[] }>().items[0]!.id}`, { reason: 'Entered by mistake.' });
       },
     },
+    'POST /v1/admin/device-bans/open': {
+      actions: ['device_ban.delete'],
+      prepare: async () => {
+        const created = await as(videoEditor, 'POST', '/v1/admin/device-bans', { from: 'user', user: (await person()).publicUid, kinds: ['device'], reason: 'Guard' })();
+        return as(videoEditor, 'POST', '/v1/admin/device-bans/open', { ids: created.json<{ items: { id: string }[] }>().items.map((ban) => ban.id), reason: 'Entered by mistake.' });
+      },
+    },
     'POST /v1/admin/audit/export': { actions: ['audit.export'], prepare: async () => send('POST', '/v1/admin/audit/export', { action: 'user.ban' }) },
     // A lookup by phone is audited: with its row refused, no hit is answered.
     'POST /v1/admin/users/search': {

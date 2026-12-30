@@ -283,6 +283,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/device-bans/search', '200', true],
   ['POST', '/v1/admin/device-bans', '201', true],
   ['DELETE', '/v1/admin/device-bans/{id}', '204', false],
+  ['POST', '/v1/admin/device-bans/open', '200', true],
   ['GET', '/v1/admin/audit', '200', true],
   ['GET', '/v1/admin/audit/admins', '200', true],
   ['POST', '/v1/admin/audit/export', '200', false],

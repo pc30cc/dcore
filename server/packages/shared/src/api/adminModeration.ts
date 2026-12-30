@@ -479,6 +479,25 @@ export const adminHoldCreateRequestSchema = z.strictObject({
 });
 export const adminHoldReleaseRequestSchema = z.strictObject({ reason: z.string().trim().min(1).max(500) });
 
+// ─── Blocked phones ───────────────────────────────────────────────────────
+
+/** At most a page of them at once. */
+export const ADMIN_BANS_OPENED_MAX = 50;
+
+/** Bans removed together: what one cause closed (a person's phones, number and Google account), all of them or none. */
+export const adminDeviceBansOpenSchema = z.strictObject({
+  ids: z
+    .array(idSchema)
+    .min(1)
+    .max(ADMIN_BANS_OPENED_MAX)
+    .refine((list) => new Set(list).size === list.length, 'each ban once'),
+  /** Kept in the audit row of each. */
+  reason: z.string().trim().min(1).max(500),
+});
+/** The ones this press removed: one that somebody else removed meanwhile is not among them. */
+export const adminDeviceBansOpenedSchema = z.object({ opened: z.array(idSchema) });
+export type AdminDeviceBansOpened = z.infer<typeof adminDeviceBansOpenedSchema>;
+
 // ─── Appeals ──────────────────────────────────────────────────────────────
 
 /** An appeal with the record it is about, the person and their other recent records. */
