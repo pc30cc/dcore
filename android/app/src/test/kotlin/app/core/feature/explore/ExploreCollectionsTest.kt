@@ -27,8 +27,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.feature.card.ScreenTestData
+import app.core.feature.likes.LikesSource
+import app.core.feature.likes.LikesStatus
+import app.core.feature.likes.LikesUiState
 import app.core.model.ExploreKind
 import app.core.model.ExploreTab
+import app.core.model.LikeItem
+import app.core.model.LikeKind
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
 import app.core.ui.theme.Templates
@@ -124,6 +129,27 @@ class ExploreCollectionsTest {
         compose.onNodeWithText("Verified only").assertIsOn()
         assertEquals(ExploreFilter(online = true, verified = true), filter)
         compose.onNode(hasContentDescription("Filters") and hasStateDescription("Filters are on")).assertExists()
+    }
+
+    @Test
+    fun aListWithNobodyInItOffersNoFilters() {
+        var list by mutableStateOf(LikesUiState(source = LikesSource.Explore))
+        var filter by mutableStateOf(ExploreFilter())
+        compose.setContent { AppTheme(template = Templates.of(Templates.WHITE)) { ListLine(tabs.first(), filter, filter.offeredOver(list)) { filter = it } } }
+        val button = compose.onNodeWithContentDescription("Filters")
+        button.assertExists("while it is read their place is kept")
+        list = list.copy(status = LikesStatus.Ready)
+        compose.waitForIdle()
+        button.assertDoesNotExist()
+        compose.onNodeWithText("Top picks").assertIsDisplayed()
+        list = list.copy(items = listOf(LikeItem(liker = ScreenTestData.negar, kind = LikeKind.Like)))
+        compose.waitForIdle()
+        button.assertIsDisplayed()
+        // Emptied while a filter is on: the button stays, to turn it off.
+        filter = ExploreFilter(online = true)
+        list = list.copy(items = emptyList())
+        compose.waitForIdle()
+        button.assertIsDisplayed()
     }
 
     @Test

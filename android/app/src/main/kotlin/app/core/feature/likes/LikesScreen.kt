@@ -1,6 +1,7 @@
 package app.core.feature.likes
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.VisibilityThreshold
@@ -281,7 +282,9 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
     when (section) {
         LikesSource.SecondLook -> LikesScreen(secondState, catalog, commentMax, secondActions, modifier, onBack = back, hiddenCautions = hidden, covered = covered)
         LikesSource.QuickPasses -> LikesScreen(quickState, catalog, commentMax, quickActions, modifier, onBack = back, hiddenCautions = hidden, covered = covered)
-        LikesSource.Views -> LikesScreen(viewsState, catalog, commentMax, viewsActions, modifier, onBack = back, hiddenCautions = hidden, covered = covered)
+        LikesSource.Views -> BoostHost { boost ->
+            LikesScreen(viewsState, catalog, commentMax, viewsActions, modifier, onBack = back, hiddenCautions = hidden, boost = boost, covered = covered)
+        }
         // The Likes tab never shows an Explore list (that is Discover's).
         LikesSource.Likes, LikesSource.Explore -> {
             // The other lists, while they hold someone.
@@ -397,7 +400,7 @@ fun LikesScreen(
     views: LikesUiState? = null,
     /** Whether the other lists are still on their way for the first time: their chips' place is kept. */
     coming: Boolean = false,
-    /** «بیشتر دیده شو»: a bolt in the title row, and the button while there are no likes. */
+    /** «بیشتر دیده شو»: a bolt in the likes' title row, and the button while nobody has liked or viewed the profile. */
     boost: BoostButton? = null,
     covered: Boolean = false,
     keep: ((LikeItem) -> Boolean)? = null,
@@ -521,19 +524,35 @@ private fun Nobody(source: LikesSource, standing: Standing, actions: LikesAction
             standing == Standing.Failed -> EmptyState(brandString(R.string.error_generic), action = again, onAction = actions::refresh)
             source == LikesSource.SecondLook -> EmptyState(brandString(R.string.likes_second_look_empty), action = away, onAction = actions::browse, photo = R.drawable.empty_views)
             source == LikesSource.QuickPasses -> EmptyState(brandString(R.string.likes_quick_passes_empty), action = away, onAction = actions::browse, photo = R.drawable.empty_deck)
+            source == LikesSource.Views && boost != null -> NobodyYet(brandString(R.string.likes_views_empty), R.drawable.empty_views, boost, away, actions::browse)
             source == LikesSource.Views -> EmptyState(brandString(R.string.likes_views_empty), action = away, onAction = actions::browse, photo = R.drawable.empty_views)
-            source == LikesSource.Explore -> EmptyState(brandString(R.string.explore_empty), action = brandString(R.string.likes_empty_action), onAction = actions::browse, photo = R.drawable.empty_explore)
-            boost != null -> EmptyState(
-                brandString(R.string.likes_empty_title),
-                action = boost.label(brandString(R.string.likes_empty_boost)),
-                onAction = boost.ask,
-                photo = R.drawable.empty_likes,
-                primary = true,
-                more = { TextAction(brandString(R.string.likes_empty_action), actions::browse) },
-            )
-            else -> EmptyState(brandString(R.string.likes_empty_title), action = brandString(R.string.likes_empty_action), onAction = actions::browse, photo = R.drawable.empty_likes)
+            source == LikesSource.Explore -> EmptyState(brandString(R.string.explore_empty), action = brandString(R.string.explore_empty_action), onAction = actions::browse, photo = R.drawable.empty_explore)
+            boost != null -> NobodyYet(brandString(R.string.likes_empty_title), R.drawable.empty_likes, boost, away, actions::browse)
+            else -> EmptyState(brandString(R.string.likes_empty_title), action = away, onAction = actions::browse, photo = R.drawable.empty_likes)
         }
     }
+}
+
+/** Nobody has liked or viewed the profile yet ([title], under [photo]'s face): a [boost] to be seen more, and under it the way [away]. */
+@Composable
+private fun NobodyYet(title: String, @DrawableRes photo: Int, boost: BoostButton, away: String, onAway: () -> Unit) {
+    EmptyState(
+        title,
+        photo = photo,
+        more = {
+            // One that runs has nothing to sell: the button then says how long it lasts.
+            val runs = boost.minutesLeft != null
+            PrimaryButton(
+                boost.label(brandString(R.string.likes_empty_boost)),
+                boost.ask,
+                fullWidth = false,
+                medium = true,
+                tone = if (runs) ButtonTone.Main else ButtonTone.Money,
+                icon = AppIcons.Bolt.takeUnless { runs },
+            )
+            TextAction(away, onAway)
+        },
+    )
 }
 
 /** A page in place of the grid, centred in the room under [lead] and above the tab bar; it scrolls where that is short. */

@@ -1,5 +1,9 @@
 package app.core.feature.explore
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +53,8 @@ import app.core.R
 import app.core.common.Clock
 import app.core.feature.likes.LikesScreen
 import app.core.feature.likes.LikesSource
+import app.core.feature.likes.LikesStatus
+import app.core.feature.likes.LikesUiState
 import app.core.feature.likes.Pane
 import app.core.feature.likes.SkeletonGrid
 import app.core.feature.likes.likesActions
@@ -72,6 +78,7 @@ import app.core.ui.components.AppMenu
 import app.core.ui.components.EmptyState
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -198,6 +205,9 @@ internal data class ExploreFilter(val online: Boolean = false, val verified: Boo
 
     fun keeps(card: ProfileCard?): Boolean = card != null && (!online || card.activeRecently) && (!verified || card.verified)
 
+    /** Whether [list] has anybody to filter: not once it is read and nobody is in it, unless a filter is still on. */
+    fun offeredOver(list: LikesUiState): Boolean = on || list.items.isNotEmpty() || list.status == LikesStatus.Loading
+
     companion object {
         val Saver = listSaver<ExploreFilter, Boolean>(save = { listOf(it.online, it.verified) }, restore = { (online, verified) -> ExploreFilter(online, verified) })
     }
@@ -264,7 +274,7 @@ fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modi
         lead = {
             Column {
                 cards()
-                ListLine(selected, filter) { filter = it }
+                ListLine(selected, filter, filterable = filter.offeredOver(listState)) { filter = it }
             }
         },
         top = top,
@@ -275,9 +285,9 @@ fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modi
     )
 }
 
-/** The chosen collection's name over its people, until when it is this week's, and the filters. */
+/** The chosen collection's name over its people, until when it is this week's, and the filters where there is somebody to filter ([filterable]). */
 @Composable
-private fun ListLine(tab: ExploreTab, filter: ExploreFilter, onFilter: (ExploreFilter) -> Unit) {
+internal fun ListLine(tab: ExploreTab, filter: ExploreFilter, filterable: Boolean, onFilter: (ExploreFilter) -> Unit) {
     val t = AppTheme.template
     Row(
         Modifier.fillMaxWidth().padding(top = CollectionLayout.lineTop).heightIn(min = CollectionLayout.lineHeight),
@@ -287,7 +297,7 @@ private fun ListLine(tab: ExploreTab, filter: ExploreFilter, onFilter: (ExploreF
             Text(tab.label.ifBlank { tab.id }, style = t.type.h2, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
             if (tab.kind == ExploreKind.Collection) CollectionLine(tab.until)
         }
-        ListFilters(filter, onFilter)
+        AnimatedVisibility(filterable, enter = fadeIn(tween(Motion.SHORT_MS)), exit = fadeOut(tween(Motion.SHORT_MS))) { ListFilters(filter, onFilter) }
     }
 }
 

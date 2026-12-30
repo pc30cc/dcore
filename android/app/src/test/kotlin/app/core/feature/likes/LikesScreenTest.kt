@@ -164,6 +164,14 @@ class LikesScreenTest {
     }
 
     @Test
+    fun aCollectionWithNobodyInItLeadsToThePeopleBesideIt() {
+        show(LikesUiState(status = LikesStatus.Ready, source = LikesSource.Explore))
+        compose.onNodeWithText("No one here right now").assertIsDisplayed()
+        compose.onNodeWithText("See people for you").performClick()
+        assertEquals(listOf("browse"), actions.calls)
+    }
+
+    @Test
     fun peopleNoneOfWhomFitTheFiltersSaySoWithTheWayBack() {
         var cleared = 0
         compose.setContent {
@@ -334,6 +342,17 @@ class LikesScreenTest {
         assertEquals(listOf("boost"), asked)
         compose.onNodeWithText("Discover people").performClick()
         assertEquals(listOf("browse"), actions.calls)
+    }
+
+    @Test
+    fun aProfileNobodyViewedOffersABoostToo() {
+        val asked = mutableListOf<String>()
+        show(LikesUiState(status = LikesStatus.Ready, source = LikesSource.Views), onBack = { asked += "back" }, boost = BoostButton(null, spotlight = false) { asked += "boost" })
+        compose.onNodeWithText("Nobody has viewed your profile yet").assertIsDisplayed()
+        compose.onNodeWithText("Get seen more").performClick()
+        assertEquals(listOf("boost"), asked)
+        compose.onNodeWithText("Back").performClick()
+        assertEquals("the page's own way back", listOf("browse"), actions.calls)
     }
 
     @Test

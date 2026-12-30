@@ -97,7 +97,7 @@ internal fun LikesTitle(state: LikesUiState, onBack: (() -> Unit)?, boost: Boost
                 CountSentence(shown.text, shown.count, shown.value, if (state.source == LikesSource.Views) t.tints.violet.ink else if (t.dark) t.colors.like else t.tints.rose.ink)
             }
         }
-        if (boost != null && state.items.isNotEmpty()) {
+        if (boost != null && state.source == LikesSource.Likes && state.items.isNotEmpty()) {
             AppIconButton(
                 AppIcons.Bolt,
                 boost.label(brandString(R.string.likes_empty_boost)),

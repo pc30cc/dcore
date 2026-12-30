@@ -184,6 +184,8 @@
     <string name="likes_views">Ziyaretler</string>
     <string name="likes_views_empty">Profiline henüz kimse bakmadı</string>
     <string name="explore_empty">Şu an burada kimse yok</string>
+    <!-- Under it: to the suggestions beside Explore ("discover_for_you"). -->
+    <string name="explore_empty_action">Sana özel’e git</string>
     <string name="explore_locked">Abonelik gerekir</string>
     <string name="explore_collection">Bu haftanın seçkisi</string>
     <string name="explore_collection_until">Bu haftanın seçkisi, %1$s gününe kadar</string>

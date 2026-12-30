@@ -182,6 +182,8 @@
     <string name="likes_views">بازدیدها</string>
     <string name="likes_views_empty">هنوز کسی پروفایلت رو ندیده</string>
     <string name="explore_empty">فعلاً کسی اینجا نیست</string>
+    <!-- Under it: to the suggestions beside Explore ("discover_for_you"). -->
+    <string name="explore_empty_action">برو به پیشنهادی‌ها</string>
     <string name="explore_locked">نیاز به اشتراک</string>
     <string name="explore_collection">انتخاب این هفته</string>
     <string name="explore_collection_until">انتخاب این هفته، تا %1$s</string>

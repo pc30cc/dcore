@@ -187,6 +187,8 @@
     <string name="likes_views">Views</string>
     <string name="likes_views_empty">Nobody has viewed your profile yet</string>
     <string name="explore_empty">No one here right now</string>
+    <!-- Under it: to the suggestions beside Explore ("discover_for_you"). -->
+    <string name="explore_empty_action">See people for you</string>
     <string name="explore_locked">Needs a plan</string>
     <string name="explore_collection">This week’s pick</string>
     <string name="explore_collection_until">This week’s pick, until %1$s</string>
