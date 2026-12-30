@@ -351,6 +351,9 @@ class SignUpReturnTest {
         runCurrent()
         while (reads.isNotEmpty()) reads.removeFirst().run()
         advance(3_000)
+        // It is up; the copy under its new name is storage's work again.
+        while (reads.isNotEmpty()) reads.removeFirst().run()
+        runCurrent()
         assertEquals(1, model.photos.state.value.uploaded.size)
         assertEquals(1, model.photos.state.value.tiles.size)
     }

@@ -7,7 +7,9 @@ import app.core.media.LocalPhotoCache
 import app.core.media.PhotoUploader
 import app.core.model.OwnProfile
 import app.core.net.ServerApi
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -30,6 +32,7 @@ class OwnPhotos(
     private val cache: LocalPhotoCache,
     private val parent: CoroutineScope,
     private val diag: Diag,
+    private val io: CoroutineContext = Dispatchers.IO,
 ) {
     private val _profiles = MutableSharedFlow<OwnProfile>(extraBufferCapacity = BUFFER)
 
@@ -77,6 +80,7 @@ class OwnPhotos(
         diag = diag,
         onProfile = { _profiles.tryEmit(it) },
         onChanged = { _changed.tryEmit(Unit) },
+        io = io,
     )
 
     private companion object {

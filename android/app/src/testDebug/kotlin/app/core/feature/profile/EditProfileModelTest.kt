@@ -80,7 +80,7 @@ class EditProfileModelTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     private fun TestScope.ownPhotos(api: SampleApi) =
-        OwnPhotos(api, PhotoUploader(api, api, clock, Diag.Silent), LocalPhotoCache(folder.newFolder()), backgroundScope, Diag.Silent)
+        OwnPhotos(api, PhotoUploader(api, api, clock, Diag.Silent), LocalPhotoCache(folder.newFolder()), backgroundScope, Diag.Silent, io = dispatcher)
 
     private fun TestScope.model(api: SampleApi = SampleApi(clock = clock), photos: OwnPhotos = ownPhotos(api)): EditProfileModel {
         val model = EditProfileModel(api, photos, clock) { config }
