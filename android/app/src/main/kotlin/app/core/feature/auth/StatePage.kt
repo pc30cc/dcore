@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -187,7 +189,8 @@ internal fun StatePage(
                 }
                 if (snackbar != null) {
                     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = Space.gutter, vertical = StatePageLayout.overDock)) { data ->
-                        AppSnackbar(data.visuals.message)
+                        // As wide as its words: right over the main button a whole bar would look like a second one.
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { AppSnackbar(data.visuals.message, Modifier.width(IntrinsicSize.Max)) }
                     }
                 }
             }
