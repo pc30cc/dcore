@@ -67,6 +67,7 @@ import app.core.ui.components.PillKind
 import app.core.ui.components.SkeletonDisc
 import app.core.ui.components.SkeletonLine
 import app.core.ui.components.VerifiedBadge
+import app.core.ui.components.badgeShown
 import app.core.ui.components.tabTopInsets
 import app.core.ui.components.templateCard
 import app.core.ui.icons.AppIcons
@@ -158,13 +159,14 @@ private fun NameLine(profile: OwnProfile) {
     val name = isolate(profile.name)
     val words = profile.age?.let { brandString(R.string.deck_name_age, name, Numerals.format(it, language)) } ?: name
     val verified = brandString(R.string.ui_verified)
+    val badged = badgeShown(profile.verified)
     val badge = InlineTextContent(Placeholder(PersonLayout.badge, PersonLayout.badge, PlaceholderVerticalAlign.TextCenter)) {
         VerifiedBadge(with(LocalDensity.current) { PersonLayout.badge.toDp() }, Modifier.clearAndSetSemantics {})
     }
     Text(
         buildAnnotatedString {
             append(words)
-            if (profile.verified) {
+            if (badged) {
                 // Never alone on a line of its own.
                 append('\u00A0')
                 appendInlineContent(BADGE, verified)

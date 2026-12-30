@@ -265,6 +265,7 @@ fun NameLine(
     onPhoto: Boolean = true,
 ) {
     val t = AppTheme.template
+    val badge = badgeShown(verified)
     val style = (if (onPhoto) t.type.namePhoto else t.type.h1).copy(color = if (onPhoto) t.colors.onPhoto else t.colors.text)
     val ageStyle = if (onPhoto) t.type.namePhotoAge else t.type.h1.copy(fontWeight = FontWeight.Normal)
     var size by remember(name, age, onPhoto) { mutableStateOf(style.fontSize) }
@@ -275,7 +276,7 @@ fun NameLine(
     val measurer = rememberTextMeasurer()
     val minSp = if (onPhoto) NAME_MIN_ON_PHOTO else NAME_MIN
     // The badge and the dot, with the gaps before them: what the name and the age share the rest with.
-    val extras = (if (verified) (if (onPhoto) 28.dp + 10.dp else 24.dp + 8.dp) else 0.dp) +
+    val extras = (if (badge) (if (onPhoto) 28.dp + 10.dp else 24.dp + 8.dp) else 0.dp) +
         (if (online) ONLINE_DOT + 10.dp else 0.dp)
     // One size for the width the line is given, read while measuring: it depends on the width and the
     // texts only, never on the size drawn before, so a change of either settles in one recomposition.
@@ -310,7 +311,7 @@ fun NameLine(
         if (age != null) {
             Text(age, style = ageStyle.copy(fontSize = size, color = style.color), maxLines = 1)
         }
-        if (verified) VerifiedBadge(if (onPhoto) 28.dp else 24.dp, Modifier.padding(start = if (onPhoto) 10.dp else 8.dp))
+        if (badge) VerifiedBadge(if (onPhoto) 28.dp else 24.dp, Modifier.padding(start = if (onPhoto) 10.dp else 8.dp))
         if (online) {
             Box(
                 Modifier

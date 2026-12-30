@@ -11,6 +11,7 @@ import app.core.model.City
 import app.core.model.Distance
 import app.core.model.Intention
 import app.core.model.ProfileCard
+import app.core.ui.components.badgeShown
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -124,7 +125,7 @@ fun intentionLabel(intention: Intention?, catalog: Catalog): String? {
 @Composable
 fun cardDescription(card: ProfileCard, number: (Int) -> String, job: Boolean = false): String = buildList {
     add(nameAndAge(card, number))
-    if (card.verified) add(brandString(R.string.deck_verified))
+    if (badgeShown(card.verified)) add(brandString(R.string.deck_verified))
     if (card.activeRecently) add(brandString(R.string.ui_online))
     if (card.superliked) add(brandString(R.string.deck_superliked_you)) else if (card.likesYou) add(brandString(R.string.deck_likes_you))
     if (job) jobLine(card)?.let(::add)

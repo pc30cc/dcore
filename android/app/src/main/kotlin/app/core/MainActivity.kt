@@ -34,6 +34,7 @@ import app.core.model.OwnProfile
 import app.core.push.OpenTargets
 import app.core.ui.nav.AppNavHost
 import app.core.template.TemplateStore
+import app.core.ui.components.LocalVerifiedBadges
 import app.core.ui.season.LocalSeason
 import app.core.ui.season.rememberSeason
 import app.core.ui.theme.AppTheme
@@ -117,6 +118,7 @@ class MainActivity : ComponentActivity() {
                     LocalProfileVoice provides graph.profileVoice,
                     LocalVideoPlayers provides graph.videoPlayers,
                     LocalOwnProfile provides ownProfile,
+                    LocalVerifiedBadges provides (config?.verification?.enabled == true),
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         Surface(Modifier.fillMaxSize()) {
