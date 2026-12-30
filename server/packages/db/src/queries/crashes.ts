@@ -32,18 +32,21 @@ export interface CrashNoteInput {
   stack: string;
 }
 
-/** Counts one report: its fault, and whether that is new (or back) within the week. Null: the hour's new faults are used up and this one is not known. */
-export const crashNote = defineQuery({ name: 'crash.note', statements: 1 }, async (db, input: CrashNoteInput): Promise<{ faultId: string; isNew: boolean } | null> => {
-  const row = await maybeOne<{ id: string; is_new: boolean }>(
+/**
+ * Counts one report: its fault, whether that is new (or back) within the week, and whether this report added it. Null:
+ * the fault is not known, and the hour's new ones are used up or `mayAdd` is false (its sender added enough of them).
+ */
+export const crashNote = defineQuery({ name: 'crash.note', statements: 1 }, async (db, input: CrashNoteInput, mayAdd = true): Promise<{ faultId: string; isNew: boolean; isAdded: boolean } | null> => {
+  const row = await maybeOne<{ id: string; is_new: boolean; is_added: boolean }>(
     db,
-    sql`SELECT n.noted_id::text AS id, n.noted_new AS is_new
+    sql`SELECT n.noted_id::text AS id, n.noted_new AS is_new, n.noted_added AS is_added
           FROM app_crash_note(
             ${input.fingerprint}::bytea, ${input.kind}::smallint, ${input.error}::text, ${input.place}::text,
             ${input.build}::integer, ${input.buildName}::text, ${input.store}::smallint, to_timestamp(${input.atMs}::float8 / 1000),
             ${input.phone}::text, ${input.android}::text, ${input.screen}::text,
-            ${input.freeMb}::integer, ${input.lowMemory}::boolean, ${input.openSeconds}::integer, ${input.stack}::text) n`,
+            ${input.freeMb}::integer, ${input.lowMemory}::boolean, ${input.openSeconds}::integer, ${input.stack}::text, ${mayAdd}::boolean) n`,
   );
-  return row === null ? null : { faultId: row.id, isNew: row.is_new };
+  return row === null ? null : { faultId: row.id, isNew: row.is_new, isAdded: row.is_added };
 });
 
 // ─── The panel's list ─────────────────────────────────────────────────────

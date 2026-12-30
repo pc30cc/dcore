@@ -752,7 +752,7 @@ describe('how pushes reach the phones', () => {
   it('reads in Persian, with its own digits and no Latin letter', async () => {
     renderPanel('/system/jobs', api(), { locale: 'fa' });
     const n = await card('رسیدن اعلان‌ها به گوشی‌ها');
-    expect(tile(n, 'پرسیدن هر ۱۵ دقیقه')).toBe('پرسیدن هر ۱۵ دقیقه۳٬۱۰۰ گوشیامروز ۹٬۳۰۰ اعلان');
+    expect(tile(n, 'هر ۱۵ دقیقه می‌پرسد')).toBe('هر ۱۵ دقیقه می‌پرسد۳٬۱۰۰ گوشیامروز ۹٬۳۰۰ اعلان');
     expect(n.getByText('اعلان گوگل').closest('ul')!.textContent).not.toMatch(/[A-Za-z0-9]/);
   });
 

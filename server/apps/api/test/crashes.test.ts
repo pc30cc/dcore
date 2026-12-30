@@ -1,4 +1,5 @@
 import {
+  CRASH_BUILD_MAX,
   CRASH_FAULT_DAYS,
   CRASH_LIST_DAYS,
   CRASH_STACK_MAX,
@@ -221,6 +222,46 @@ describe.skipIf(!hasInfrastructure)('crash reports', () => {
       expect(keys).not.toMatch(/198\.51\.100|samsung|SM-A546E/);
     });
 
+    /** Reports from one address, each naming a phone of its own, thirty a minute as the server lets them in; how many were taken. */
+    async function flood(reports: number, of: (i: number) => Partial<Report> = () => ({})): Promise<number> {
+      let taken = 0;
+      for (let from = 0; from < reports; from += 30) {
+        const minutes = await h.redis.keys(`${h.prefix}rl:*`);
+        if (minutes.length > 0) await h.redis.del(...minutes);
+        const codes = await Promise.all(Array.from({ length: Math.min(30, reports - from) }, async (_, i) => (await sendFromAnother(of(from + i))).statusCode));
+        expect(codes.every((code) => code === 204 || code === 429)).toBe(true);
+        taken += codes.filter((code) => code === 204).length;
+      }
+      return taken;
+    }
+
+    it('one address naming one phone after another gets a tenth of what is taken from everybody, and the others go on', async () => {
+      expect(await flood(330)).toBe(300);
+      expect((await list()).items.map((f) => f.reports)).toEqual([300]);
+      const refused = await sendFromAnother();
+      expect(refused.statusCode).toBe(429);
+      expect(Number(refused.headers['retry-after'])).toBeLessThanOrEqual(3_600);
+      address = '203.0.113.7';
+      expect((await sendFromAnother()).statusCode).toBe(204);
+      expect(await h.redis.get(h.app.keys.crashAll())).toBe('301');
+      expect((await h.redis.keys(`${h.prefix}crash:*`)).join('\n')).not.toMatch(/198\.51\.100|203\.0\.113/);
+    }, 30_000);
+
+    it('one address making up faults adds ten an hour, and its reports of known ones still count', async () => {
+      await sendFromAnother({ stack: stackAt('known.a.b') });
+      const own = address;
+      address = '203.0.113.8';
+      expect(await flood(25, (i) => ({ stack: stackAt(`made.up.f${String.fromCharCode(97 + i)}`) }))).toBe(25);
+      const faults = async () => (await rows<{ place: string; reports: string }>(db, 'SELECT place, reports FROM app_faults')).map((f) => [f.place, Number(f.reports)]);
+      expect(await faults()).toHaveLength(11);
+      expect((await sendFromAnother({ stack: stackAt('known.a.b') })).statusCode).toBe(204);
+      expect(await faults()).toContainEqual(['known.a.b', 2]);
+      // A phone elsewhere meets a fault nobody told of yet: that one is kept.
+      address = own;
+      await sendFromAnother({ stack: stackAt('real.a.b') });
+      expect(await faults()).toContainEqual(['real.a.b', 1]);
+    });
+
     it('stops at the ceiling for everybody together, and takes nothing more from the phone that met it', async () => {
       await h.redis.set(h.app.keys.crashAll(), '3000', 'PX', 600_000);
       const res = await sendFromAnother();
@@ -379,6 +420,16 @@ describe.skipIf(!hasInfrastructure)('crash reports', () => {
       expect(open.statusCode, open.body).toBe(200);
       expect(adminCrashSolvedSchema.parse(open.json()).fault).toMatchObject({ state: 'open', solvedBuild: null });
       expect(await lastAudit(db, { action: 'crash.reopen' })).toMatchObject({ target_type: 26, target_id: id, detail: { was: 43 } });
+    });
+
+    it('lets every fault be marked solved, whatever build a report named: there is always a newer one', async () => {
+      expect((await send(report({ build: CRASH_BUILD_MAX }))).statusCode).toBe(400);
+      expect((await send(report({ build: CRASH_BUILD_MAX - 1 }))).statusCode).toBe(204);
+      const [fault] = (await list()).items;
+      expect(fault).toMatchObject({ lastBuild: CRASH_BUILD_MAX - 1, state: 'open' });
+      const done = await solve(fault!.id, CRASH_BUILD_MAX);
+      expect(done.statusCode, done.body).toBe(200);
+      expect((await list()).items).toEqual([]);
     });
 
     it('needs the area to read and the write permission to decide; no audit row, no change', async () => {

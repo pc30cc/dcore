@@ -25,6 +25,7 @@ import {
   mutualLikesAmong,
   mySocialPlans,
   nudgeFacts,
+  pendingLikesChunk,
   profileFor,
   pushTargetsOf,
   receivedWaves,
@@ -422,7 +423,7 @@ describe.skipIf(!hasDatabase)('hidden contacts', () => {
       await client.query('INSERT INTO likes (target_id, actor_id, id, kind) VALUES ($1, $2, $3, 1)', [targetId, actorId, id]);
       return { id, actorId, targetId };
     };
-    const pair = (l: { actorId: string; targetId: string }) => ({ actorId: l.actorId, targetId: l.targetId });
+    const pair = (l: { actorId: string; targetId: string }, hidden = false) => ({ actorId: l.actorId, targetId: l.targetId, hidden });
     // Hers first, then his from a card on his phone; his first, then hers; two people without anything hidden.
     const hersFirst = [await like(her, him), await like(him, her)] as const;
     const hisFirst = [await like(him, second), await like(second, him)] as const;
@@ -431,9 +432,16 @@ describe.skipIf(!hasDatabase)('hidden contacts', () => {
     expect(await mutualLikesAmong(pool, [hisFirst[1]], WINDOW_DAYS)).toEqual([pair(hisFirst[1])]);
     expect(await mutualLikesAmong(pool, [usual[0]], WINDOW_DAYS)).toEqual([pair(usual[0])]);
     expect(await mutualLikesAmong(pool, [usual[1]], WINDOW_DAYS)).toEqual([pair(usual[1])]);
-    // His own entry finds her like; the match itself is refused, because he is the one who acted second.
-    expect(await mutualLikesAmong(pool, [hersFirst[1]], WINDOW_DAYS)).toEqual([pair(hersFirst[1])]);
+    // His own entry finds her like, and that no match may come of it: he is the one who acted second.
+    expect(await mutualLikesAmong(pool, [hersFirst[1]], WINDOW_DAYS)).toEqual([pair(hersFirst[1], true)]);
     expect(await matchOf(him, her)).toBeNull();
+
+    // The walk that makes lost inboxes anew: everybody waits as they did, but he not with her who liked him first.
+    const kept = async () => (await pendingLikesChunk(pool, null, 1_000, WINDOW_DAYS)).filter((l) => !l.settled).map((l) => l.likeId);
+    const all = [...hersFirst, ...hisFirst, ...usual].map((l) => l.id);
+    expect((await kept()).filter((likeId) => all.includes(likeId)).sort()).toEqual(all.filter((likeId) => likeId !== hersFirst[1].id).sort());
+    await removeHiddenContacts(pool, her);
+    expect((await kept()).filter((likeId) => all.includes(likeId)).sort()).toEqual([...all].sort());
   });
 
   it('stores her like and tells him nothing; his is told to her as ever', async () => {

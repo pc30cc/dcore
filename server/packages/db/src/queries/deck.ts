@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { execute, many, maybeOne, sql } from '../query.js';
 import { defineQuery } from './define.js';
+import { notHiddenFrom } from './hiddenContacts.js';
 
 /**
  * The deck worker's statements (migration 0014): the viewer's search before
@@ -285,16 +286,20 @@ export interface PendingLike {
   likeId: string;
   /** 1 like, 2 super like. */
   kind: number;
-  /** The two matched: not pending. */
-  matched: boolean;
+  /**
+   * Nobody waits for an answer to it: the two matched, or the target had
+   * liked the actor first and hides the actor's number (no match comes of
+   * it, and the target is not told).
+   */
+  settled: boolean;
 }
 
 /**
  * The like-bucket rebuild's walk: likes of the window in primary-key order
- * after `(target, actor, id)`, each with whether the pair matched (either
- * way; those stay out of the buckets). Matched rows are returned rather than
- * filtered so a chunk is never empty before the end. One statement per
- * chunk; a `null` cursor starts at the beginning.
+ * after `(target, actor, id)`, each with whether it is settled (those stay
+ * out of the buckets). Settled rows are returned rather than filtered so a
+ * chunk is never empty before the end. One statement per chunk; a `null`
+ * cursor starts at the beginning.
  */
 export const pendingLikesChunk = defineQuery(
   { name: 'deck.pendingLikes', statements: 1 },
@@ -302,17 +307,21 @@ export const pendingLikesChunk = defineQuery(
     const cursor = after
       ? sql`AND (l.target_id, l.actor_id, l.id) > (${after.targetId}::bigint, ${after.actorId}::bigint, ${after.likeId}::bigint)`
       : sql``;
-    const rows = await many<{ target_id: string; actor_id: string; id: string; kind: number; matched: boolean }>(
+    const rows = await many<{ target_id: string; actor_id: string; id: string; kind: number; settled: boolean }>(
       db,
       sql`SELECT l.target_id::text AS target_id, l.actor_id::text AS actor_id, l.id::text AS id, l.kind,
-                 EXISTS (SELECT 1 FROM matches m
-                          WHERE m.user_lo = least(l.target_id, l.actor_id) AND m.user_hi = greatest(l.target_id, l.actor_id)) AS matched
+                 (EXISTS (SELECT 1 FROM matches m
+                           WHERE m.user_lo = least(l.target_id, l.actor_id) AND m.user_hi = greatest(l.target_id, l.actor_id))
+                  OR (NOT ${notHiddenFrom(sql`l.actor_id`, sql`l.target_id`)}
+                      AND EXISTS (SELECT 1 FROM likes e
+                                   WHERE e.target_id = l.actor_id AND e.actor_id = l.target_id AND e.id < l.id
+                                     AND e.id >= id_floor(now() - make_interval(days => ${windowDays}::integer))))) AS settled
             FROM likes l
            WHERE l.id >= id_floor(now() - make_interval(days => ${windowDays}::integer))
              ${cursor}
            ORDER BY l.target_id, l.actor_id, l.id
            LIMIT ${limit}::integer`,
     );
-    return rows.map((r) => ({ targetId: r.target_id, actorId: r.actor_id, likeId: r.id, kind: r.kind, matched: r.matched }));
+    return rows.map((r) => ({ targetId: r.target_id, actorId: r.actor_id, likeId: r.id, kind: r.kind, settled: r.settled }));
   },
 );

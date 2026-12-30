@@ -6,6 +6,7 @@ import {
   countEvents,
   giveNews,
   isRingOn,
+  messageAfterUnsent,
   readCall,
   readOpenChatState,
   sidesVisible,
@@ -23,8 +24,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
  *
  * - a ring only while that call still rings;
  * - a message only while its conversation is open to the person, and they
- *   have not read past it on another phone, and its sender has not taken it
- *   back;
+ *   have not read past it on another phone; one its sender took back only
+ *   while a later one waits unread, and then it is about that one;
  * - what else is about a conversation only while that is open;
  * - everything else as it is.
  *
@@ -85,16 +86,27 @@ async function usesOf(app: FastifyInstance, request: FastifyRequest, userId: str
       if (conversation === 'unknown') return 'later';
       if (!conversation) return 'no';
       if (type !== 'message') return 'yes';
-      if (unsent.has(messageId!)) return 'unsent';
+      if (unsent.has(messageId!)) {
+        const next = await messageAfterUnsent(app.redis, app.keys, { conversationId: conversationId!, messageId: messageId!, ...conversation });
+        if (next === null) return 'unsent';
+        item.data = { ...item.data, messageId: next, ...(item.plainBody === undefined ? {} : { body: item.plainBody }) };
+        return 'yes';
+      }
       return conversation.readUpTo !== null && !newer(messageId!, conversation.readUpTo) ? 'no' : 'yes';
     }),
   );
 }
 
-/** The conversations of `ids` that are open to the person, each with how far they read; `unknown` when it could not be read. */
-async function openConversations(app: FastifyInstance, request: FastifyRequest, userId: string, ids: readonly string[]): Promise<Map<string, { readUpTo: string | null } | 'unknown'>> {
+/** A conversation that is open to the person: their side of it, and how far they read. */
+interface OpenConversation {
+  side: 'lo' | 'hi';
+  readUpTo: string | null;
+}
+
+/** The conversations of `ids` that are open to the person; `unknown` when it could not be read. */
+async function openConversations(app: FastifyInstance, request: FastifyRequest, userId: string, ids: readonly string[]): Promise<Map<string, OpenConversation | 'unknown'>> {
   const { redis, keys } = app;
-  const out = new Map<string, { readUpTo: string | null } | 'unknown'>();
+  const out = new Map<string, OpenConversation | 'unknown'>();
   if (ids.length === 0) return out;
   const [states, read] = await Promise.all([
     Promise.all(ids.map((id) => readOpenChatState(redis, keys, id))),
@@ -122,7 +134,7 @@ async function openConversations(app: FastifyInstance, request: FastifyRequest, 
     const state = known.get(id);
     if (state?.state !== 1) return;
     const side = state.lo === userId ? 'lo' : 'hi';
-    if (sidesVisible(state, side).peer) out.set(id, { readUpTo: read[i]![side === 'lo' ? 0 : 1] ?? null });
+    if (sidesVisible(state, side).peer) out.set(id, { side, readUpTo: read[i]![side === 'lo' ? 0 : 1] ?? null });
   });
   return out;
 }
