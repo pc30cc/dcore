@@ -286,6 +286,17 @@ describe('the brakes', () => {
     expect(row('open.sales').className).not.toContain('row-found');
   });
 
+  it('count whoever is in the app with a verb that is right for one and for many', async () => {
+    const { live } = await import('./statsFixtures');
+    for (const [online, said] of [[1, 'الان ۱ نفر در اپ دارید.'], [1384, 'الان ۱٬۳۸۴ نفر در اپ دارید.']] as const) {
+      const view = renderPanel('/control/brakes', brakesApi({}, { 'GET /v1/admin/stats/live': () => live({ online }) }), { locale: 'fa' });
+      await waitFor(() => expect(row('app.closed')?.textContent).toContain(said));
+      view.unmount();
+      resetPanel();
+      signInRole('admin');
+    }
+  });
+
   it('read as a Persian sentence, in Tehran’s time and with its digits', async () => {
     renderPanel('/control/brakes', brakesApi({ 'open.sales': shut(3 * HOUR, { closedBy: { id: '4', displayName: 'نگار' } }) }), { locale: 'fa' });
     await there();

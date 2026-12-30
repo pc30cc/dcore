@@ -138,7 +138,7 @@ export const fa = {
   'brakes.group.people': 'کارهایی که مردم در اپ می‌کنند',
   'brakes.group.sent': 'آنچه به گوشی‌ها می‌رود',
   'brakes.group.how': 'کی اثر می‌کند',
-  'brakes.online': 'الان {n} نفر در اپ هستند.',
+  'brakes.online': 'الان {n} نفر در اپ دارید.',
   'brakes.about.calls.voice': 'بسته که باشد، کسی تماس صوتی تازه نمی‌گیرد. تماسی که در جریان است قطع نمی‌شود.',
   'brakes.about.calls.video': 'بسته که باشد، کسی تماس تصویری تازه نمی‌گیرد. تماسی که در جریان است قطع نمی‌شود.',
   'brakes.soon.server': 'روی سرور همین الان.',
