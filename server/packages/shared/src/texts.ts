@@ -27,6 +27,7 @@ export const appTextGroups = [
   'notifications',
   'store',
   'support',
+  'poem',
   'push',
   'lists',
   'reasons',

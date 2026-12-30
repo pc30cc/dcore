@@ -49,6 +49,7 @@ import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallHost
 import app.core.feature.paywall.PaywallRequest
 import app.core.feature.paywall.StorePrompts
+import app.core.feature.poem.PoemRoute
 import app.core.feature.profile.EditProfileRoute
 import app.core.feature.referral.InviteRoute
 import app.core.feature.safety.BlockedRoute
@@ -104,6 +105,9 @@ import kotlinx.serialization.Serializable
 @Serializable data class FirstChatKey(val peerId: String? = null, val requestId: String? = null) : NavKey
 
 @Serializable data object InviteKey : NavKey
+
+/** Today's ghazal of Hafez, over the tabs. */
+@Serializable data object PoemKey : NavKey
 
 /** Social, opened on its first view, or on the plans (a plan's notification). */
 @Serializable data class SocialKey(val start: SocialStart = SocialStart.Home) : NavKey
@@ -318,6 +322,7 @@ fun AppNavHost(config: Config?) {
                                 ),
                             )
                         }
+                        entry<PoemKey> { PoemRoute(onBack = { backStack.pop(PoemKey) }) }
                         entry<InviteKey> { InviteRoute(onBack = { backStack.pop(InviteKey) }) }
                         entry<SocialKey> { key -> SocialRoute(onBack = { backStack.pop(key) }, onOpenChat = { id -> backStack.push(ChatKey(id)) }, start = key.start) }
                         entry<HelpKey> { HelpRoute(onBack = { backStack.pop(HelpKey) }, onContact = { backStack.push(SupportKey) }) }

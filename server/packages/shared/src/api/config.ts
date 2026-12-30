@@ -1,11 +1,14 @@
 import { z } from 'zod';
 import { ANNOUNCEMENT_LIMITS, announcementPlanFilters } from '../growth.js';
 import { localeSchema } from '../locale.js';
+import { POEMS_DEFAULT } from '../poems.js';
 import { profileLinksSwitchSchema } from '../profileLinks.js';
 import { PROFILE_VIDEO_DEFAULT, profileVideoSwitchSchema } from '../profileVideo.js';
+import { configSeasonsSchema } from '../seasons.js';
 import { templateIdSchema } from '../templates.js';
 import { campaignLinkSchema } from './adminGrowth.js';
 import { appStoreNameSchema, httpUrl, timeSchema } from './common.js';
+import { controlValueSchema } from './controlValue.js';
 import { gifConfigSchema } from './gif.js';
 import { socialConfigSchema } from './socialMode.js';
 
@@ -229,5 +232,16 @@ export const configSchema = z.object({
   profileLinks: profileLinksSwitchSchema,
   /** The profile's short video (app_config `profile.video`); off when the document predates it. */
   profileVideo: profileVideoSwitchSchema.default({ ...PROFILE_VIDEO_DEFAULT }),
+  /** The seasons still to come, each with its days (app_config `app.seasons`); none when the document predates them. */
+  seasons: configSeasonsSchema.default([]),
+  /** Where the poems the app carries are shown (app_config `app.poems`); everywhere when the document predates it. */
+  poems: z.object({ daily: z.boolean(), couplet: z.boolean() }).default({ ...POEMS_DEFAULT }),
+  /**
+   * What the control centre says about the app's order, buttons, pictures and
+   * ways, by the control's id (`../controls.ts`): every one, also those left
+   * as the app has them, but for a picture or sentences that are the app's
+   * own. The app reads each on its own and passes over what it does not know.
+   */
+  controls: z.record(z.string(), controlValueSchema).default({}),
 });
 export type Config = z.infer<typeof configSchema>;

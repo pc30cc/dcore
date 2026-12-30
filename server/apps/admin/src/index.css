@@ -23,31 +23,33 @@
 }
 
 /*
- * Tokens. The primary colour is the brand's (injected into index.html at
- * build time as --brand-*, with the brand's gradient as --grad-*); the
- * neutrals carry a faint cool tint: white cards on a light canvas, ink cards
- * on a violet-black one. Every pair of text and surface is checked for
+ * Tokens. The panel wears the app's own colours: the white template's
+ * surfaces, inks and lines in the light theme and the dark one's in the
+ * dark, so a control and the phone beside it are one thing. The primary
+ * colour and the gradient are the brand's as the app wears them
+ * (lib/brandStyle.ts `panelColors`, injected into index.html at build time
+ * as --brand-* and --grad-*). Every pair of text and surface is checked for
  * WCAG AA by test/contrast.test.ts.
  */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(0.977 0.003 286.4);
-  --foreground: oklch(0.179 0.006 285.8);
+  --radius: 0.75rem;
+  --background: oklch(0.97 0.008 301);
+  --foreground: oklch(0.198 0.024 299.5);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.179 0.006 285.8);
+  --card-foreground: oklch(0.198 0.024 299.5);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.179 0.006 285.8);
+  --popover-foreground: oklch(0.198 0.024 299.5);
   --primary: var(--brand-light, oklch(0.504 0.27 288.1));
   --primary-foreground: var(--on-brand-light, oklch(1 0 0));
   /* The brand at a whisper: the selected item, the staff's own bubble, a highlighted row. */
   --primary-soft: color-mix(in oklab, var(--primary) 9%, var(--card));
   --primary-line: color-mix(in oklab, var(--primary) 22%, var(--card));
-  --secondary: oklch(0.959 0.004 286.3);
-  --secondary-foreground: oklch(0.412 0.015 285.7);
-  --muted: oklch(0.971 0.003 286.4);
-  --muted-foreground: oklch(0.531 0.014 285.9);
-  --accent: oklch(0.953 0.005 286.3);
-  --accent-foreground: oklch(0.179 0.006 285.8);
+  --secondary: oklch(0.953 0.011 301);
+  --secondary-foreground: oklch(0.438 0.032 302);
+  --muted: oklch(0.968 0.008 301);
+  --muted-foreground: oklch(0.513 0.032 301);
+  --accent: oklch(0.938 0.014 301);
+  --accent-foreground: oklch(0.198 0.024 299.5);
   --destructive: oklch(0.499 0.181 22.3);
   --destructive-soft: oklch(0.957 0.019 9.3);
   --destructive-dot: oklch(0.626 0.193 23);
@@ -61,20 +63,20 @@
   --info-soft: oklch(0.959 0.018 261.3);
   --info-dot: oklch(0.623 0.188 259.8);
   /* Category tints of icon chips and tile washes (people, likes and matches); reports use the destructive pair. */
-  --tint-violet: oklch(0.504 0.27 288.1);
-  --tint-violet-soft: oklch(0.951 0.027 299.6);
+  --tint-violet: oklch(0.48 0.236 285.1);
+  --tint-violet-soft: oklch(0.951 0.022 297.4);
   --tint-pink: oklch(0.519 0.204 0.8);
   --tint-pink-soft: oklch(0.948 0.027 348.3);
   /* Hairlines; --input is a field's edge (3:1 against the card, WCAG 1.4.11). */
-  --border: oklch(0.941 0.005 286.3);
-  --border-strong: oklch(0.896 0.008 286.2);
-  --input: oklch(0.65 0.013 286);
+  --border: oklch(0.934 0.013 301);
+  --border-strong: oklch(0.888 0.021 301);
+  --input: oklch(0.635 0.03 299);
   --ring: var(--brand-light, oklch(0.504 0.27 288.1));
   /* The gap between a focused control and its ring. */
   --focus-gap: var(--card);
   --sidebar: oklch(1 0 0);
-  --sidebar-foreground: oklch(0.412 0.015 285.7);
-  --sidebar-border: oklch(0.941 0.005 286.3);
+  --sidebar-foreground: oklch(0.438 0.032 302);
+  --sidebar-border: oklch(0.934 0.013 301);
   --sidebar-accent: var(--primary-soft);
   --sidebar-accent-foreground: var(--primary);
   /*
@@ -92,24 +94,24 @@
    * shown). Slots 1-3 stay apart for every colour vision when drawn together;
    * each is at least 3:1 against the card. Slot 1 is the brand's violet.
    */
-  --chart-1: oklch(0.504 0.27 288.1);
+  --chart-1: oklch(0.48 0.236 285.1);
   --chart-2: oklch(0.576 0.157 42.4);
   --chart-3: oklch(0.564 0.11 171.8);
   --chart-4: oklch(0.592 0.171 254.8);
   --chart-5: oklch(0.54 0.171 0.3);
   /* Elevation: a hairline and a breath of shadow; more only for menus and dialogs. */
-  --elevation-card: 0 1px 2px rgb(17 17 20 / 0.04), 0 1px 3px rgb(17 17 20 / 0.025);
-  --elevation-raised: 0 1px 2px rgb(17 17 20 / 0.05), 0 10px 28px -14px rgb(17 17 20 / 0.18);
-  --elevation-float: 0 2px 4px rgb(17 17 20 / 0.06), 0 18px 40px -18px rgb(17 17 20 / 0.3);
+  --elevation-card: 0 1px 2px rgb(23 16 40 / 0.04), 0 10px 26px -20px rgb(48 28 98 / 0.22);
+  --elevation-raised: 0 1px 2px rgb(23 16 40 / 0.06), 0 12px 32px -12px rgb(40 24 78 / 0.22);
+  --elevation-float: 0 1px 2px rgb(23 16 40 / 0.06), 0 14px 34px -10px rgb(40 22 84 / 0.24);
 }
 
 .dark {
-  --background: oklch(0.153 0.011 294.3);
-  --foreground: oklch(0.966 0.005 297.7);
-  --card: oklch(0.191 0.012 292.9);
-  --card-foreground: oklch(0.966 0.005 297.7);
-  --popover: oklch(0.218 0.014 291.8);
-  --popover-foreground: oklch(0.966 0.005 297.7);
+  --background: oklch(0.144 0.011 294.4);
+  --foreground: oklch(0.966 0.011 303);
+  --card: oklch(0.182 0.014 291.5);
+  --card-foreground: oklch(0.966 0.011 303);
+  --popover: oklch(0.218 0.018 295);
+  --popover-foreground: oklch(0.966 0.011 303);
   --primary: var(--brand-dark, oklch(0.725 0.165 298.2));
   --primary-foreground: var(--on-brand-dark, oklch(0.205 0.109 301));
   --primary-soft: color-mix(in oklab, var(--primary) 14%, var(--card));
@@ -120,13 +122,13 @@
    * accent (hover). test/contrast.test.ts holds the steps a control moves
    * through: rest to hover, unpressed to pressed.
    */
-  --secondary: oklch(0.27 0.015 291);
-  --secondary-foreground: oklch(0.811 0.018 296.6);
+  --secondary: oklch(0.27 0.022 296);
+  --secondary-foreground: oklch(0.77 0.032 300);
   /* One step above the popover, so a muted fill inside a dialog or a menu still shows. */
-  --muted: oklch(0.245 0.015 291.4);
-  --muted-foreground: oklch(0.66 0.021 295.6);
-  --accent: oklch(0.285 0.017 290.3);
-  --accent-foreground: oklch(0.966 0.005 297.7);
+  --muted: oklch(0.245 0.02 296);
+  --muted-foreground: oklch(0.665 0.03 299);
+  --accent: oklch(0.288 0.024 297);
+  --accent-foreground: oklch(0.966 0.011 303);
   --destructive: oklch(0.769 0.138 16.4);
   --destructive-soft: oklch(0.229 0.041 10.6);
   --destructive-dot: oklch(0.663 0.192 21.2);
@@ -143,13 +145,13 @@
   --tint-violet-soft: oklch(0.255 0.066 294);
   --tint-pink: oklch(0.779 0.15 352.6);
   --tint-pink-soft: oklch(0.249 0.058 339.9);
-  --border: oklch(0.263 0.019 294.2);
-  --border-strong: oklch(0.328 0.021 292.8);
-  --input: oklch(0.539 0.023 294.8);
+  --border: oklch(0.265 0.022 296);
+  --border-strong: oklch(0.33 0.026 297);
+  --input: oklch(0.545 0.03 298);
   --ring: var(--brand-dark, oklch(0.725 0.165 298.2));
-  --sidebar: oklch(0.191 0.012 292.9);
-  --sidebar-foreground: oklch(0.811 0.018 296.6);
-  --sidebar-border: oklch(0.263 0.019 294.2);
+  --sidebar: oklch(0.165 0.012 292.5);
+  --sidebar-foreground: oklch(0.77 0.032 300);
+  --sidebar-border: oklch(0.265 0.022 296);
   --gradient-start: var(--grad-start-dark, var(--primary));
   --gradient-mid: var(--grad-mid-dark, var(--primary));
   --gradient-end: var(--grad-end-dark, var(--primary));
@@ -159,9 +161,9 @@
   --chart-3: oklch(0.652 0.126 172.7);
   --chart-4: oklch(0.636 0.168 253.6);
   --chart-5: oklch(0.641 0.192 358.4);
-  --elevation-card: inset 0 1px 0 rgb(255 255 255 / 0.025);
-  --elevation-raised: 0 10px 30px -14px rgb(0 0 0 / 0.7);
-  --elevation-float: 0 18px 44px -18px rgb(0 0 0 / 0.8);
+  --elevation-card: inset 0 1px 0 rgb(255 255 255 / 0.03);
+  --elevation-raised: 0 18px 40px -18px rgb(0 0 0 / 0.7);
+  --elevation-float: 0 14px 34px -10px rgb(0 0 0 / 0.6);
 }
 
 @theme inline {
@@ -217,6 +219,10 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  /* The app's curves (Android's `Motion`): a state's change, something coming in, something leaving. */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-leave: cubic-bezier(0.3, 0, 0.8, 0.15);
   --shadow-card: var(--elevation-card);
   --shadow-raised: var(--elevation-raised);
   --shadow-float: var(--elevation-float);
@@ -244,8 +250,28 @@
 /* The brand's gradient with its own text colour: the live hero tile and the one primary action of a screen. */
 @utility bg-brand-gradient {
   background-color: var(--gradient-start);
-  background-image: linear-gradient(250deg, var(--gradient-start) 0%, var(--gradient-mid) 62%, var(--gradient-end) 112%);
+  background-image: linear-gradient(250deg, var(--gradient-start) 0%, var(--gradient-mid) 52%, var(--gradient-end) 100%);
   color: var(--on-gradient);
+}
+
+/*
+ * Glass for the few things that float over a page and stay (the capsule of
+ * unpublished changes, the phone's bar): the page shows through softly, and
+ * the words on it still read on any of it.
+ */
+@utility glass {
+  background-color: rgb(255 255 255 / 0.8);
+  backdrop-filter: blur(14px) saturate(1.15);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.9),
+    0 0 0 1px rgb(40 22 84 / 0.05),
+    var(--elevation-float);
+  &:where(.dark, .dark *) {
+    background-color: rgb(27 25 34 / 0.88);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.1),
+      var(--elevation-float);
+  }
 }
 
 /* A page's title: large and clear; Latin a little tighter, Persian never letter-spaced. */
@@ -264,12 +290,11 @@
   }
 }
 
-/* A headline figure (a tile's count): tabular digits. */
+/* A headline figure (a tile's count): the face's own spacing, since a Persian ۱ or ۰ of a full digit's width leaves holes. */
 @utility text-kpi {
-  font-size: 1.875rem;
-  line-height: 1.27;
+  font-size: 1.75rem;
+  line-height: 1.285;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
   &:not(:lang(fa)) {
     font-weight: 650;
     letter-spacing: -0.02em;
@@ -278,8 +303,16 @@
 
 /* A card's title (its weight is font-semibold, so a page that sizes a title differently keeps it). */
 @utility text-card-title {
-  font-size: 0.9375rem;
-  line-height: 1.6;
+  font-size: 1rem;
+  line-height: 1.625;
+}
+
+/* The row a search or a press on the phone leads to glows once. */
+@keyframes row-found {
+  0%,
+  40% {
+    background-color: var(--primary-soft);
+  }
 }
 
 @layer base {

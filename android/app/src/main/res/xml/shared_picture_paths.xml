@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The only folder another app is lent a picture from (SharedPictures). -->
+<paths>
+    <cache-path name="pictures" path="shared-pictures/" />
+</paths>

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { adminConfigListSchema, adminConfigResultSchema, adminConfigKeyList, configSchema, type AdminConfigItem, type AppConfig } from '@app/shared';
+import { adminConfigListSchema, adminConfigResultSchema, adminConfigKeyList, configSchema, SEASONS_DEFAULT, type AdminConfigItem, type AppConfig } from '@app/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { checkConfigRules, parseConfigValue, settingsVersion, stableJson } from '../src/admin/configRules.js';
@@ -205,6 +205,45 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
     expect((await put(adminRole, 'explore.tabs', [...list, weekly], tabs.version)).statusCode).toBe(200);
     await save('explore.tabs', list);
     await save('explore.collections', []);
+  });
+
+  it('lets the content writers set the seasons of the year, and the app reads today\'s on its own', async () => {
+    const seasons = await item('app.seasons');
+    // Nothing is stored until the panel saves: the first set of the shared package applies.
+    expect(seasons).toMatchObject({ write: 'content.write', value: null });
+    const value = SEASONS_DEFAULT;
+    const marketing = await adminAs(h, 'marketing');
+    expect((await read(marketing, 'app.seasons')).res.statusCode).toBe(200);
+    expect((await put(marketing, 'app.seasons', value, seasons.version)).statusCode).toBe(403);
+
+    // What the phones get: only what is on, in their language, with its days counted.
+    const config = async (locale: string) => configSchema.parse((await call(h, `/v1/config?store=bazaar&locale=${locale}`)).json());
+    const nowruz = (await config('fa')).seasons.find((season) => season.id === 'nowruz')!;
+    expect(nowruz).toMatchObject({ mood: 'bright', motif: 'petals' });
+    expect(nowruz.days.length).toBeGreaterThan(0);
+
+    const one = value.list.find((season) => season.id === 'nowruz')!;
+    // One id twice, half a light, a day the calendar does not have, a picture from somewhere else.
+    for (const bad of [[one, one], [{ ...one, lights: ['#2FA36B'] }], [{ ...one, when: { kind: 'persian', month: 13, day: 1, days: 1 } }], [{ ...one, picture: 'https://elsewhere.example.org/a.webp' }]]) {
+      expect((await put(adminRole, 'app.seasons', { ...value, list: bad }, seasons.version)).statusCode, JSON.stringify(bad)).toBe(422);
+    }
+    await save('app.seasons', { enabled: true, list: [{ ...one, name: { fa: 'عید' } }] });
+    expect((await config('fa')).seasons.map((season) => [season.id, season.name])).toEqual([['nowruz', 'عید']]);
+    await save('app.seasons', { ...value, enabled: false });
+    expect((await config('fa')).seasons).toEqual([]);
+    await save('app.seasons', value);
+  });
+
+  it('shows the poems until a content writer turns one off', async () => {
+    const config = async () => configSchema.parse((await call(h, '/v1/config?store=bazaar&locale=fa')).json());
+    expect((await config()).poems).toEqual({ daily: true, couplet: true });
+    const poems = await item('app.poems');
+    expect(poems).toMatchObject({ write: 'content.write' });
+    expect((await put(support, 'app.poems', { daily: false, couplet: true }, poems.version)).statusCode).toBe(403);
+    expect((await put(adminRole, 'app.poems', { daily: false }, poems.version)).statusCode).toBe(422);
+    await save('app.poems', { daily: false, couplet: true });
+    expect((await config()).poems).toEqual({ daily: false, couplet: true });
+    await save('app.poems', { daily: true, couplet: true });
   });
 
   it('serves the emergency numbers in every configuration document, as saved', async () => {

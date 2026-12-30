@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import app.core.ui.season.LocalSeason
 import app.core.ui.theme.LocalBlur
 import app.core.ui.theme.LocalReducedMotion
 import kotlin.math.PI
@@ -35,12 +36,13 @@ sealed interface CelebrationKind {
 /**
  * Hearts and paper for a moment worth it: a match, a purchase, the end of
  * the sign-up. Each piece goes its way once and is gone; nothing with
- * reduced motion, half of it on a weak phone. Says nothing to a screen
- * reader. Its pieces are the same every time, so a picture of it is too.
+ * reduced motion or on a calm day of the year, half of it on a weak phone.
+ * Says nothing to a screen reader. Its pieces are the same every time, so a
+ * picture of it is too.
  */
 @Composable
 fun Celebration(kind: CelebrationKind, modifier: Modifier = Modifier, hearts: Boolean = true, colors: List<Color> = FESTIVE) {
-    if (LocalReducedMotion.current) return
+    if (LocalReducedMotion.current || LocalSeason.current?.calm == true) return
     val count = if (LocalBlur.current) PIECES else PIECES / 2
     val pieces = remember(count) { Random(SEED).let { r -> List(count) { Piece(r.nextFloat(), r.nextFloat(), r.nextFloat(), r.nextFloat(), r.nextFloat()) } } }
     val heart = remember { heartPath() }

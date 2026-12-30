@@ -1,4 +1,4 @@
-import { configValueForUpdate, configValueSave, configValues, type ConfigValueRow } from '@app/db';
+import { configValueForUpdate, configValueSave, configValues, picturesForSetting, type ConfigValueRow } from '@app/db';
 import {
   adminConfigItemSchema,
   adminConfigKeyList,
@@ -12,6 +12,7 @@ import {
   adminConfigWritePermission,
   appConfigSchemas,
   isAdminConfigKey,
+  picturesIn,
   wireTime,
   type AdminConfigItem,
   type AdminConfigKey,
@@ -20,7 +21,7 @@ import {
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { actorOf, adminWrite } from '../admin/audit.js';
 import { checkConfigRules, parseConfigValue, settingsVersion, stableJson } from '../admin/configRules.js';
-import { adminConflict, adminForbidden } from '../admin/problems.js';
+import { adminConflict, adminForbidden, fieldInvalid } from '../admin/problems.js';
 import { adminRefOf } from '../admin/refs.js';
 import { HttpProblem } from '../lib/problem.js';
 
@@ -31,7 +32,7 @@ import { HttpProblem } from '../lib/problem.js';
  *   PUT /v1/admin/config/{key}      the key's own permission (config.write, config.legal, config.providers)
  *
  * The keys written with `content.write` (the Explore tabs and collections,
- * the profile video) are read with `content.read` too, when the read names
+ * the profile video, the seasons, the poems) are read with `content.read` too, when the read names
  * only such keys.
  *
  * A write is one transaction: the row locked, its version compared with
@@ -117,8 +118,8 @@ export const adminConfigRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/config/:key',
     {
       preHandler: app.requirePermission('config.read'),
-      // The locked read, the value, the audit row.
-      config: { pgBudget: 3 },
+      // The locked read, the pictures it names (if it names any), the value, the audit row.
+      config: { pgBudget: 4 },
       schema: { tags, summary: 'Change one app setting', params: adminConfigParamsSchema, body: adminConfigUpdateSchema, response: { 200: adminConfigResultSchema } },
     },
     async (request, reply) => {
@@ -145,6 +146,12 @@ export const adminConfigRoutes: FastifyPluginAsyncZod = async (app) => {
         if (stored.exists && stableJson(stored.value) === stableJson(value)) {
           trail.unchanged();
           return { changed: false as const, value: stored.value };
+        }
+        const pictures = picturesIn(value, '/value');
+        if (pictures.length > 0) {
+          const known = new Set(await picturesForSetting(tx, pictures.map((picture) => picture.hash)));
+          const missing = pictures.find((picture) => !known.has(picture.hash));
+          if (missing) throw fieldInvalid(missing.pointer, 'picture_missing', 'The library has no such picture (any more).');
         }
         const saved = await configValueSave(tx, key, value, actorOf(request).adminId, stored.exists);
         if (!saved) throw adminConflict('settings_changed', 'The setting was changed meanwhile; load it again and save from there.');

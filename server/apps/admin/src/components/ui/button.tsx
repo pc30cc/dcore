@@ -3,20 +3,23 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 
+const RESTING = 'disabled:bg-secondary disabled:bg-none disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none';
+
 /*
  * Keyboard focus is the panel's two rings (index.css), on every variant.
  * `gradient` paints a default button in the brand's gradient: the one
  * primary action of a screen, never more than one; hovering darkens it a
- * little, so its white words only gain contrast. Below 640 px every size is
- * at least 40 px tall (a finger's target).
+ * little, so its white words only gain contrast. A main button that cannot
+ * be pressed yet rests as a quiet grey one, not as a washed-out gradient.
+ * Below 640 px every size is at least 40 px tall (a finger's target).
  */
 // eslint-disable-next-line react-refresh/only-export-components
 export const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-transparent text-sm font-semibold whitespace-nowrap transition-[color,background-color,border-color,box-shadow,filter] disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-transparent text-sm font-semibold whitespace-nowrap transition-[color,background-color,border-color,box-shadow,filter,scale] duration-160 ease-standard disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive active:scale-[0.98] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground shadow-[0_1px_2px_rgb(17_17_20/0.12),inset_0_1px_0_rgb(255_255_255/0.14)] hover:bg-primary/90',
+        default: cn('bg-primary text-primary-foreground shadow-[0_1px_2px_rgb(23_16_40/0.12),inset_0_1px_0_rgb(255_255_255/0.14)] hover:bg-primary/90', RESTING),
         // Dark: the light red at 60% (white text 5:1 and more, AA); the full red stays for text and outlines.
         destructive: 'bg-destructive text-white shadow-xs hover:bg-destructive/90 dark:bg-destructive/60 dark:hover:bg-destructive/50',
         outline: 'border-border-strong bg-card text-foreground shadow-xs hover:bg-accent dark:bg-muted dark:hover:bg-accent',

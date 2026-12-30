@@ -72,6 +72,10 @@ export const adminConfigKeys = {
   'explore.tabs': { write: 'content.write' },
   /** Explore's weekly collections: content, on their own page (the field rules are checked against the catalogue). */
   'explore.collections': { write: 'content.write' },
+  /** The Persian year: festivals and quiet days (content, on their own page). */
+  'app.seasons': { write: 'content.write' },
+  /** Where the app shows its poems. */
+  'app.poems': { write: 'content.write' },
 } as const satisfies Partial<Record<AppConfigKey, { write: Permission | null }>>;
 
 export type AdminConfigKey = keyof typeof adminConfigKeys;

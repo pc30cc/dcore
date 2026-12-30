@@ -110,7 +110,8 @@ data class TabItem(
  * Where the phone may not blur it is a solid capsule of the same shape.
  *
  * The chosen tab lies on a drop that slides to the next one, stretching as
- * it goes. The first tab is at the start (the right in Persian). Lists keep
+ * it goes; a page that is not in the bar ([selected] is -1) lights none. The
+ * first tab is at the start (the right in Persian). Lists keep
  * [listBottomPadding] free under it.
  */
 @Composable
@@ -129,8 +130,10 @@ fun AppTabBar(
     val style = remember(t, overPhoto) { if (overPhoto) photoBar(t) else pageBar(t) }
     val fade = remember(t) { Brush.verticalGradient(0f to c.bg.copy(alpha = 0f), 0.45f to c.bg.copy(alpha = 0.55f), 1f to c.bg.copy(alpha = 0.92f)) }
     val reduced = LocalReducedMotion.current
-    val drop = remember { Animatable(selected.toFloat()) }
+    val lit = selected >= 0
+    val drop = remember { Animatable(selected.coerceAtLeast(0).toFloat()) }
     LaunchedEffect(selected) {
+        if (!lit) return@LaunchedEffect
         if (reduced) drop.snapTo(selected.toFloat()) else drop.animateTo(selected.toFloat(), Motion.tabDrop())
     }
     val dropFill = if (overPhoto) c.tabActiveFillPhoto else c.tabActiveFill
@@ -146,7 +149,7 @@ fun AppTabBar(
                 .liquidGlass(shape, style, backdrop)
                 .heightIn(min = t.sizes.tabbarH)
                 .padding(t.sizes.tabbarPad)
-                .drawBehind { tabDrop(drop.value, drop.velocity, tabs.size, dropFill) }
+                .drawBehind { if (lit) tabDrop(drop.value, drop.velocity, tabs.size, dropFill) }
                 .selectableGroup(),
             verticalAlignment = Alignment.CenterVertically,
         ) {

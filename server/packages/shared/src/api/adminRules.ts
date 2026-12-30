@@ -229,6 +229,9 @@ export const auditActions = [
   'help.unpublish',
   'help.order',
   'help.delete',
+  'picture.add',
+  'picture.rename',
+  'picture.delete',
 
   // revenue
   'purchase.search',

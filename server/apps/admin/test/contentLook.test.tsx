@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { brandView, configList } from './appFixtures';
 import { field, height, job, override, prompt, text } from './contentFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs } from './panel';
+import { panelColors } from '../src/lib/brandStyle';
 
 /**
  * The look of the content and app pages (fields, prompts, app texts,
@@ -22,6 +23,8 @@ const css = readFileSync(path.resolve(import.meta.dirname, '../src/index.css'), 
 const brandJson = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../../brands/_template/brand.json'), 'utf8')) as {
   colors: Record<string, { light: string; dark: string }>;
 };
+/** What the panel wears of them, as the app does. */
+const colors = panelColors(brandJson.colors);
 type Rgb = [number, number, number];
 const THEMES = [
   [':root', 'light'],
@@ -97,7 +100,7 @@ describe('the content and app pages’ colours (WCAG AA in both themes)', () => 
 
   it('keeps a switch row readable while it is on (the brand’s soft tint): its label, its hint and its state word', () => {
     for (const [block, theme] of THEMES) {
-      const tint = mixLab(hexLinear(brandJson.colors.brand![theme]), mixShare(block, 'primary-soft'), at(block, 'card'));
+      const tint = mixLab(hexLinear(colors.brand![theme]), mixShare(block, 'primary-soft'), at(block, 'card'));
       for (const fg of ['foreground', 'secondary-foreground', 'muted-foreground']) {
         expect(contrastOf(at(block, fg), tint), `${theme} --${fg} on --primary-soft`).toBeGreaterThanOrEqual(4.5);
       }

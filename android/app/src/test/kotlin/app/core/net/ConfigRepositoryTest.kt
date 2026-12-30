@@ -6,8 +6,10 @@ import app.core.i18n.TextOverrides
 import app.core.model.Config
 import app.core.testing.unsupportedApi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -31,6 +33,9 @@ class ConfigRepositoryTest {
     private class Api : ServerApi by unsupportedApi() {
         val reads = mutableListOf<String>()
         var offline = false
+
+        /** How long an answer of the server's takes. */
+        var slow = 0L
         val stored = mutableMapOf<String, Config>()
         var serverStrings: (String) -> Map<String, String> = { emptyMap() }
 
@@ -39,6 +44,7 @@ class ConfigRepositoryTest {
         override suspend fun config(locale: String): Fetched<Config> {
             reads += locale
             if (offline) throw ApiError.Network(IOException("offline"))
+            delay(slow)
             return Fetched(Config(v = reads.size.toLong(), strings = serverStrings(locale)), changed = true)
         }
     }
@@ -75,6 +81,42 @@ class ConfigRepositoryTest {
         runCurrent()
         assertEquals("Search filters", config.overrides.value.text("deck_filters"))
         assertEquals(config.config.value, config.fresh.value)
+    }
+
+    @Test
+    fun theFirstScreenWaitsForTheStoredCopyAndNotForTheServer() = runTest {
+        val api = Api().apply {
+            slow = 5_000
+            stored["en"] = Config(v = 3)
+        }
+        val config = repository(api)
+        config.start()
+        config.awaitFirst()
+        assertEquals(0L, currentTime)
+        assertEquals(3L, config.config.value?.v)
+        // Asked again, it is simply there.
+        config.awaitFirst()
+        assertEquals(0L, currentTime)
+    }
+
+    @Test
+    fun theVeryFirstStartWaitsForTheServersFirstAnswerButNotForLong() = runTest {
+        val quick = repository(Api().apply { slow = 400 })
+        quick.start()
+        quick.awaitFirst()
+        assertEquals(400L, currentTime)
+        assertEquals(1L, quick.config.value?.v)
+
+        val slow = repository(Api().apply { slow = 9_000 })
+        slow.start()
+        slow.awaitFirst()
+        assertEquals(400L + ConfigRepository.FIRST_ANSWER_MS, currentTime)
+        assertNull(slow.config.value)
+
+        val offline = repository(Api().apply { offline = true })
+        offline.start()
+        offline.awaitFirst()
+        assertEquals("no use waiting without internet", 400L + ConfigRepository.FIRST_ANSWER_MS, currentTime)
     }
 
     @Test

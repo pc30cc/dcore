@@ -6,7 +6,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defaultClientConditions, defineConfig, type Plugin } from 'vite';
 import { brandIndexHtml, fontLicenceName, indexHtmlFor, panelLocaleOf, withFontPreload, withMessagesPreload } from './src/i18n/indexHtml';
-import { gradientVars, persianFamilies } from './src/lib/brandStyle';
+import { gradientVars, panelColors, persianFamilies } from './src/lib/brandStyle';
 
 /**
  * The brand is read at build time (BRAND=<id>, default the neutral template)
@@ -17,11 +17,12 @@ import { gradientVars, persianFamilies } from './src/lib/brandStyle';
  */
 const loadedBrand = loadBrand({ brandsDir: findBrandsDir(import.meta.dirname) });
 const publicBrand = toPublicBrand(loadedBrand);
+const colors = panelColors(loadedBrand.colors);
 const brand = {
   id: publicBrand.id,
   appName: publicBrand.appName,
   shortName: publicBrand.shortName,
-  colors: publicBrand.colors,
+  colors: { ...publicBrand.colors, brand: colors.brand },
   fonts: publicBrand.fonts,
   defaultLocale: publicBrand.defaultLocale,
   locales: publicBrand.locales,
@@ -52,7 +53,7 @@ function brandHtml(): Plugin {
     `--on-brand-dark:${brand.colors.onBrand.dark}`,
     `--font-latin:${JSON.stringify(brand.fonts.latin)}`,
     `--font-persian:${persianFamilies(brand.fonts.persian)}`,
-    ...gradientVars(loadedBrand.colors),
+    ...gradientVars(colors),
   ].join(';');
   const page = { appName: brand.appName, defaultLocale: brand.defaultLocale, locales: brand.locales, style: `<style>:root{${vars}}</style>` };
   return {

@@ -1,7 +1,9 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fontLicenceName, withFontPreload } from '../src/i18n/indexHtml';
-import { BUNDLED_PERSIAN, gradientVars, persianFamilies, whiteContrast } from '../src/lib/brandStyle';
+import { BUNDLED_PERSIAN, gradientVars, panelColors, persianFamilies, whiteContrast } from '../src/lib/brandStyle';
 
 /** The brand's values index.html carries: the Persian families, the gradient, and the font asked for early. */
 
@@ -48,6 +50,39 @@ describe('the brand gradient', () => {
     expect(whiteContrast('#000000')).toBeCloseTo(21, 5);
     expect(whiteContrast('#FFFFFF')).toBeCloseTo(1, 5);
     expect(whiteContrast('#6A1FF0')).toBeGreaterThan(6.8);
+  });
+});
+
+describe('the colours the panel wears', () => {
+  const template = {
+    brand: { light: '#6A1FF0', dark: '#B48CFF' },
+    onBrand: { light: '#FFFFFF', dark: '#21003F' },
+    gradientStart: { light: '#7B2BFF', dark: '#7B2BFF' },
+    gradientMid: { light: '#C21FD0', dark: '#C21FD0' },
+    gradientEnd: { light: '#E0157A', dark: '#E0157A' },
+  };
+
+  it('are the app’s white template’s in the light theme while the brand keeps the design’s own; the dark ones stay', () => {
+    const worn = panelColors(template);
+    expect([worn.brand, worn.gradientStart, worn.gradientMid, worn.gradientEnd]).toEqual([
+      { light: '#5B2FD9', dark: '#B48CFF' },
+      { light: '#5B2FD9', dark: '#7B2BFF' },
+      { light: '#9A2EC4', dark: '#C21FD0' },
+      { light: '#D12E8C', dark: '#E0157A' },
+    ]);
+    expect(worn.onBrand).toEqual(template.onBrand);
+    // The two violets the app and the panel agree on, as the app has them.
+    const accents = readFileSync(path.resolve(import.meta.dirname, '../../../../android/app/src/main/kotlin/app/core/ui/theme/BrandAccents.kt'), 'utf8');
+    expect(accents).toContain('accent = Color(0xFF5B2FD9)');
+    expect(accents).toContain('money = GradientStops(Color(0xFF5B2FD9), Color(0xFF9A2EC4), Color(0xFFD12E8C))');
+  });
+
+  it('are the brand’s own as soon as it says another colour (or misses one)', () => {
+    const own = { ...template, brand: { light: '#0A66C2', dark: '#9CCBFF' } };
+    expect(panelColors(own)).toBe(own);
+    const { gradientEnd: _, ...partial } = template;
+    expect(panelColors(partial)).toBe(partial);
+    expect(panelColors(undefined)).toBeUndefined();
   });
 });
 

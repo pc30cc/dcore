@@ -88,6 +88,8 @@ class AuthGate(
     storeSmsCodes: SmsCodeReceiver,
     private val scope: CoroutineScope,
     private val diag: Diag,
+    /** What the first screen has to know before it is drawn ([app.core.net.ConfigRepository.awaitFirst]); the splash stands meanwhile. */
+    private val ready: suspend () -> Unit = {},
 ) {
     private val _root = MutableStateFlow(Root.Splash)
     val root: StateFlow<Root> = _root.asStateFlow()
@@ -164,7 +166,10 @@ class AuthGate(
             val user = runCatchingUnlessCancelled { if (api.hasSession()) api.sessionUser() else null }.getOrNull()
             // A session without its account record (an old install) is treated as signed in;
             // the first answer from the server corrects it.
-            _root.value = if (user == null && runCatchingUnlessCancelled { api.hasSession() }.getOrDefault(false)) Root.Main else Root.of(user)
+            val first = if (user == null && runCatchingUnlessCancelled { api.hasSession() }.getOrDefault(false)) Root.Main else Root.of(user)
+            ready()
+            // Nothing else may have moved it meanwhile: a session lost, a refusal.
+            _root.compareAndSet(Root.Splash, first)
         }
         scope.launch {
             api.events.collect { event ->

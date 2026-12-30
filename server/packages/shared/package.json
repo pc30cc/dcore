@@ -15,7 +15,8 @@
       "@app/source": "./src/server/index.ts",
       "types": "./dist/server/index.d.ts",
       "default": "./dist/server/index.js"
-    }
+    },
+    "./look/*.json": "./fixtures/app/look.*.json"
   },
   "files": [
     "dist",

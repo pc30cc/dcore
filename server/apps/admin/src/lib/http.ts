@@ -103,6 +103,7 @@ export type HttpMethod = 'GET' | 'PUT' | 'POST' | 'PATCH' | 'DELETE';
 
 export interface SendOptions {
   method?: HttpMethod;
+  /** Sent as JSON; a `Blob` (a picture's file) as it is, under its own type. */
   body?: unknown;
   /** The admin access token, when the route needs one. */
   token?: string | null | undefined;
@@ -127,7 +128,8 @@ async function request(path: string, options: SendOptions, accept: string): Prom
   if (!config.ok) throw new ApiError(0, 'not_configured', config.reason);
   const headers: Record<string, string> = { accept };
   if (options.token) headers.authorization = `Bearer ${options.token}`;
-  if (options.body !== undefined) headers['content-type'] = 'application/json';
+  const file = options.body instanceof Blob ? options.body : null;
+  if (options.body !== undefined) headers['content-type'] = file ? file.type : 'application/json';
   if (options.language) headers['accept-language'] = options.language;
   const fetchFn = options.fetchFn ?? defaultFetch ?? fetch;
   let response: Response;
@@ -135,7 +137,7 @@ async function request(path: string, options: SendOptions, accept: string): Prom
     response = await fetchFn(`${config.config.apiOrigin}${path}`, {
       method: options.method ?? 'GET',
       headers,
-      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+      ...(options.body === undefined ? {} : { body: file ?? JSON.stringify(options.body) }),
       credentials: options.withCookie ? 'include' : 'omit',
       cache: 'no-store',
       ...(options.signal ? { signal: options.signal } : {}),

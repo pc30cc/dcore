@@ -1,0 +1,6 @@
+The poems of Hafez, Saadi, Rumi, Khayyam and Baba Taher come from Ganjoor (https://ganjoor.net), through the collection "ganjoor" by mabidan (https://huggingface.co/datasets/mabidan/ganjoor), published under the Creative Commons Attribution 4.0 International licence:
+https://creativecommons.org/licenses/by/4.0/
+
+Changes: the 495 ghazals of Hafez and a choice of couplets were taken out of the collection, and the spacing of a few words was corrected.
+
+The collection comes without warranties of any kind, to the extent the licence states.

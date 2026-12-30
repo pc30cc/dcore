@@ -20,6 +20,7 @@ import {
 import type { MessageKey } from '@/i18n/messages';
 import * as app from '@/pages/app/area';
 import * as content from '@/pages/content/area';
+import * as control from '@/pages/control/area';
 import * as dashboard from '@/pages/dashboard/area';
 import * as growth from '@/pages/growth/area';
 import * as revenue from '@/pages/revenue/area';
@@ -60,7 +61,7 @@ export const moderationSections: readonly Section[] = [
  * module (`pages/<area>/area.tsx`), spread where they belong in the group.
  */
 export const sectionGroups: readonly SectionGroup[] = [
-  { label: 'nav.group.overview', items: [...dashboard.sections] },
+  { label: 'nav.group.overview', items: [...dashboard.sections, ...control.sections] },
   {
     label: 'nav.group.operations',
     items: [

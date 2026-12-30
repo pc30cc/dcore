@@ -87,6 +87,10 @@ export const adminConflictReasons = [
   // content
   /** Another field is the deck's height filter. */
   'height_taken',
+  /** A setting shows the picture: it is taken out there first. */
+  'picture_in_use',
+  /** The library keeps as many pictures as it may. */
+  'pictures_full',
 
   // revenue
   /** The purchase is in another state than the admin saw (`from`). */
@@ -323,6 +327,13 @@ export const adminFieldCodes = [
   'slots_full',
   /** A consent, legal, deletion or payment text: never overridden. */
   'text_locked',
+  /** The file is no JPEG, PNG or WebP. */
+  'picture_format',
+  'picture_unreadable',
+  'picture_too_large',
+  'picture_too_small',
+  /** A setting names a picture the library does not have (any more). */
+  'picture_missing',
   /** An Explore collection names a profile field the catalogue does not have. */
   'unknown_field',
   /** A collection's field is a single or multiple choice field. */

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { panelColors } from '../src/lib/brandStyle';
 
 /**
  * The support pages' own pairings of the calm design's tokens stay readable
@@ -14,6 +15,8 @@ const css = readFileSync(path.resolve(import.meta.dirname, '../src/index.css'), 
 const brandJson = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../../brands/_template/brand.json'), 'utf8')) as {
   colors: Record<string, { light: string; dark: string }>;
 };
+/** What the panel wears of them, as the app does. */
+const colors = panelColors(brandJson.colors);
 type Rgb = [number, number, number];
 const THEMES = [
   [':root', 'light'],
@@ -104,7 +107,7 @@ describe('the support pages’ colours (WCAG AA in both themes)', () => {
 
   it('keeps a chosen filter and the team’s mark readable on the brand’s soft tint', () => {
     for (const [block, theme] of THEMES) {
-      const primary = hexLinear(brandJson.colors.brand![theme]);
+      const primary = hexLinear(colors.brand![theme]);
       const soft = mixLab(primary, mixShare(block, 'primary-soft'), at(block, 'card'));
       // The chosen filter's value (the foreground) on the tint; its edge (the tint's line) is drawn beside the field's own.
       expect(contrastOf(at(block, 'foreground'), soft), `${theme} filter value on --primary-soft`).toBeGreaterThanOrEqual(4.5);

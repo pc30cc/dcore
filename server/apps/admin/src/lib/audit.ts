@@ -40,6 +40,7 @@ export const auditTargetChoices: readonly AuditTarget[] = [
   'prompt',
   'i18n_string',
   'help_article',
+  'picture',
 
   // revenue
   'purchase',
@@ -87,6 +88,7 @@ export const auditActionGroups: readonly { area: string; label: MessageKey; acti
     app_text: 'audit.area.app_text',
     help: 'audit.area.help',
     content: 'audit.area.content',
+    picture: 'audit.area.picture',
 
     // revenue
     purchase: 'audit.area.purchase',

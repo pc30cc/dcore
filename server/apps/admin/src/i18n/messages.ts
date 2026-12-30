@@ -9,6 +9,9 @@ import { tr as appTr } from './locales/app/tr';
 import { en as contentEn } from './locales/content/en';
 import { fa as contentFa } from './locales/content/fa';
 import { tr as contentTr } from './locales/content/tr';
+import { en as controlEn } from './locales/control/en';
+import { fa as controlFa } from './locales/control/fa';
+import { tr as controlTr } from './locales/control/tr';
 import { en as dashboardEn } from './locales/dashboard/en';
 import { fa as dashboardFa } from './locales/dashboard/fa';
 import { tr as dashboardTr } from './locales/dashboard/tr';
@@ -52,6 +55,7 @@ export const messageModules = {
   revenue: { en: revenueEn, fa: revenueFa, tr: revenueTr },
   growth: { en: growthEn, fa: growthFa, tr: growthTr },
   app: { en: appEn, fa: appFa, tr: appTr },
+  control: { en: controlEn, fa: controlFa, tr: controlTr },
   support: { en: supportEn, fa: supportFa, tr: supportTr },
   system: { en: systemEn, fa: systemFa, tr: systemTr },
 } as const satisfies Readonly<Record<string, Readonly<Record<Locale, Readonly<Record<string, string>>>>>>;

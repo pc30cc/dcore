@@ -1,0 +1,62 @@
+import type { ControlId, ControlScreen } from '@app/shared';
+import {
+  AlarmClock,
+  AtSign,
+  BellRing,
+  BookOpen,
+  Clapperboard,
+  Compass,
+  DoorOpen,
+  Feather,
+  Flower2,
+  Heart,
+  House,
+  ImagePlay,
+  LayoutList,
+  LayoutPanelLeft,
+  MessageCircle,
+  Music2,
+  PanelBottom,
+  Phone,
+  Smartphone,
+  Timer,
+  TimerReset,
+  UserRound,
+  Users,
+  Video,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react';
+
+/** The picture of each control's row; one without does not compile. */
+export const controlIcons: Readonly<Record<ControlId, LucideIcon>> = {
+  'tabs.order': PanelBottom,
+  'tabs.first': LayoutPanelLeft,
+  'calls.voice': Phone,
+  'calls.video': Video,
+  'chat.gif': ImagePlay,
+  'chat.view_once_days': TimerReset,
+  'chat.nudge': BellRing,
+  'chat.nudge_hours': AlarmClock,
+  'poem.couplet': Feather,
+  'profile.instagram': AtSign,
+  'profile.spotify': Music2,
+  'profile.video': Clapperboard,
+  'profile.video_seconds': Timer,
+  'signup.waitlist': Users,
+  seasons: Flower2,
+  'poem.daily': BookOpen,
+  'home.parts': LayoutList,
+};
+
+/** The places of the app, as the app draws them in its own bar. */
+export const screenIcons: Readonly<Record<ControlScreen, LucideIcon>> = {
+  home: House,
+  discover: Compass,
+  likes: Heart,
+  chats: MessageCircle,
+  profile: UserRound,
+  signup: DoorOpen,
+  money: Wallet,
+  everywhere: Smartphone,
+};

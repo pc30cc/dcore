@@ -1,0 +1,405 @@
+import { adminConfigWritePermission, controlIds, controlOf, controlScreens, isAdminConfigKey, ownValue, type AdminControl, type AdminControlChange, type ControlId, type ControlScreen, type ControlValue, type Locale } from '@app/shared';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { controlIcons, screenIcons } from '../src/components/control/icons';
+import { rowId } from '../src/components/control/row';
+import { amount, controlHint, controlTitle, partName, screenName, valueText, type NumberControlId } from '../src/components/control/words';
+import type { Looked } from '../src/components/preview/looked';
+import { PhonePreview } from '../src/components/preview/PhonePreview';
+import { I18nProvider } from '../src/i18n/I18nProvider';
+import { messages } from '../src/i18n/messages';
+import { translate, type Translate } from '../src/i18n/translate';
+import { changeControl, controlDraft, draftedValues, dropDraft } from '../src/lib/controls';
+import { signedOut } from '../src/lib/session';
+import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, wholeText, type Call } from './panel';
+
+/**
+ * `/control`, the control centre: the controls of each place of the app,
+ * the draft that waits until it is published, one write for all of it, and
+ * the phone beside the page that wears it.
+ */
+
+const translator = (locale: Locale): Translate => (key, values) => translate(locale, key, values);
+/** Who may change it, as the API says it: a part of a setting follows that setting's rule. */
+function permissionOf(id: ControlId): AdminControl['write'] {
+  const { setting, content } = controlOf(id);
+  if (setting) return isAdminConfigKey(setting.key) ? adminConfigWritePermission(setting.key) : null;
+  return content ? 'content.write' : 'config.write';
+}
+
+function item(id: ControlId, over: Partial<AdminControl> = {}): AdminControl {
+  return { id, value: ownValue(id), changed: false, version: `v1-${id}`, write: permissionOf(id), updatedAt: null, updatedBy: null, ...over };
+}
+
+/** The API's side: it keeps what is published, and refuses a change read at another version. */
+function controlsApi(over: Partial<Record<ControlId, Partial<AdminControl>>> = {}, put?: (call: Call) => unknown) {
+  const kept = new Map(controlIds.map((id) => [id, item(id, over[id])]));
+  const api = fakeApi({
+    'GET /v1/admin/controls': () => ({ items: [...kept.values()] }),
+    'PUT /v1/admin/controls': (call) => {
+      if (put) return put(call);
+      const { changes } = call.body as { changes: AdminControlChange[] };
+      const saved = changes.map((change) => ({ ...kept.get(change.id)!, value: change.value ?? ownValue(change.id), changed: change.value !== null, version: `v2-${change.id}` }));
+      for (const row of saved) kept.set(row.id, row);
+      return { items: saved };
+    },
+  });
+  return { ...api, kept, sent: () => api.of('PUT /v1/admin/controls').map((call) => (call.body as { changes: AdminControlChange[] }).changes) };
+}
+
+const row = (id: ControlId) => within(document.getElementById(rowId(id))!);
+const pressable = (button: HTMLElement) => !(button as HTMLButtonElement).disabled;
+/** The page with its rows there. */
+const loaded = (id: ControlId) => waitFor(() => expect(document.getElementById(rowId(id))).not.toBeNull());
+const capsule = () => document.querySelector<HTMLElement>('[data-slot="save-capsule"]');
+const place = (name: RegExp) => fireEvent.click(screen.getByRole('tab', { name }));
+const review = async () => {
+  fireEvent.click(within(capsule()!).getByRole('button', { name: 'Look and publish' }));
+  return within(await screen.findByRole('dialog', { name: 'Have a look before it goes out' }));
+};
+
+beforeEach(() => {
+  resetPanel();
+  dropDraft();
+  signInAs(adminWith(['config.read', 'config.write', 'content.read', 'content.write']));
+});
+afterEach(() => {
+  dropDraft();
+  vi.unstubAllGlobals();
+});
+
+describe('the control centre', () => {
+  it('shows a place of the app at a time, and sends nothing before it is published', async () => {
+    const api = controlsApi();
+    renderPanel('/control/chats', api);
+    await screen.findByRole('tab', { name: 'Chats, 7 controls', selected: true });
+    expect(document.getElementById(rowId('seasons'))).toBeNull();
+    expect(capsule()).toBeNull();
+
+    fireEvent.click(row('calls.video').getByRole('switch', { name: 'Video calls' }));
+    expect(row('calls.video').getByRole('switch').getAttribute('aria-checked')).toBe('false');
+    expect(row('calls.video').getByText(/^On/).textContent).toBe('OnOff');
+    expect(capsule()?.textContent).toContain('1 change');
+    // A place with something waiting says so.
+    expect(screen.getByRole('tab', { name: 'Chats, 7 controls (not published yet)' })).toBeTruthy();
+    expect(api.sent()).toEqual([]);
+
+    const dialog = await review();
+    expect(dialog.getByText('Video calls')).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(capsule()).toBeNull());
+    expect(api.sent()).toEqual([[{ id: 'calls.video', value: false, baseVersion: 'v1-calls.video' }]]);
+    await screen.findByText('1 change is out.');
+    expect(row('calls.video').getByRole('switch').getAttribute('aria-checked')).toBe('false');
+    expect(row('calls.video').queryByText('Back to how it came')).toBeTruthy();
+  });
+
+  it('takes a change out again when it says what the phones follow, and sends the app’s own as no value', async () => {
+    const api = controlsApi({ 'chat.gif': { value: true, changed: true, updatedAt: '2026-12-30T09:00:00.000Z', updatedBy: { id: '4', displayName: 'Mina' } } });
+    renderPanel('/control/chats', api);
+    await loaded('calls.voice');
+    const gif = row('chat.gif').getByRole('switch');
+    expect(row('chat.gif').getByText(/^Changed .* by Mina$/)).toBeTruthy();
+    fireEvent.click(gif);
+    expect(capsule()?.textContent).toContain('1 change');
+    fireEvent.click(gif);
+    expect(capsule()).toBeNull();
+    fireEvent.click(row('chat.gif').getByRole('button', { name: 'Back to how it came' }));
+    const dialog = await review();
+    expect(dialog.getByText('Off (how it came)')).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(api.sent()).toEqual([[{ id: 'chat.gif', value: null, baseVersion: 'v1-chat.gif' }]]));
+  });
+
+  it('keeps the draft when somebody else was faster, and shows their value', async () => {
+    let first = true;
+    const api = controlsApi({}, (call) => {
+      if (first) {
+        first = false;
+        api.kept.set('chat.view_once_days', item('chat.view_once_days', { value: 3, changed: true, version: 'v9' }));
+        return problem(409, 'conflict', { reason: 'settings_changed' });
+      }
+      const { changes } = call.body as { changes: AdminControlChange[] };
+      return { items: changes.map((change) => item(change.id, { value: change.value, changed: true, version: 'v10' })) };
+    });
+    renderPanel('/control/chats', api);
+    await loaded('calls.voice');
+    fireEvent.click(row('chat.view_once_days').getByRole('button', { name: 'More' }));
+    const dialog = await review();
+    fireEvent.click(dialog.getByRole('button', { name: 'Publish' }));
+    await dialog.findByText(/Somebody else changed one of these/);
+    await dialog.findByText('3 days');
+    expect(dialog.getByText('15 days')).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(capsule()).toBeNull());
+    expect(api.sent().map((changes) => changes[0]?.baseVersion)).toEqual(['v1-chat.view_once_days', 'v9']);
+  });
+
+  it('names the control the API refused', async () => {
+    const api = controlsApi({}, () => problem(422, 'field_invalid', { errors: [{ pointer: '/changes/1/value', message: 'no', code: 'invalid' }] }));
+    renderPanel('/control/chats', api);
+    await loaded('calls.voice');
+    fireEvent.click(row('calls.voice').getByRole('switch'));
+    fireEvent.click(row('chat.nudge').getByRole('switch'));
+    const dialog = await review();
+    fireEvent.click(dialog.getByRole('button', { name: 'Publish' }));
+    await dialog.findByText(wholeText('“Reminder of a message left unanswered” was not taken. Check its value.'));
+    expect(controlDraft().size).toBe(2);
+  });
+
+  it('wants an agreement for what changes for everybody at once', async () => {
+    renderPanel('/control/signup', controlsApi());
+    await loaded('signup.waitlist');
+    fireEvent.click(row('signup.waitlist').getByRole('switch'));
+    const dialog = await review();
+    expect(pressable(dialog.getByRole('button', { name: 'Publish' }))).toBe(false);
+    fireEvent.click(dialog.getByRole('checkbox'));
+    expect(pressable(dialog.getByRole('button', { name: 'Publish' }))).toBe(true);
+  });
+
+  it('is for looking without the permission a control needs, control by control', async () => {
+    signInAs(adminWith(['config.read']));
+    renderPanel('/control/chats', controlsApi());
+    await screen.findByText('You can look at the controls. Changing them needs another role.');
+    await loaded('chat.view_once_days');
+    expect(screen.queryAllByRole('switch')).toEqual([]);
+    expect(row('chat.view_once_days').getByText('14 days')).toBeTruthy();
+    act(() => signInAs(adminWith(['config.read', 'content.write'])));
+    place(/^Home/);
+    const open = controlIds.filter((id) => controlOf(id).screen === 'home' && permissionOf(id) === 'content.write');
+    expect(open.length).toBeGreaterThan(0);
+    for (const id of open) expect(row(id).queryAllByRole('switch').length).toBeGreaterThan(0);
+  });
+
+  it('keeps what waits while another page is open, and forgets it at a sign-out', async () => {
+    const { router } = renderPanel('/control/chats', controlsApi());
+    await loaded('calls.voice');
+    fireEvent.click(row('calls.voice').getByRole('switch'));
+    await act(() => router.navigate('/content/pictures'));
+    // The page before stays until the next one is there.
+    await waitFor(() => expect(capsule()).toBeNull());
+    await act(() => router.navigate('/control/chats'));
+    await waitFor(() => expect(capsule()?.textContent).toContain('1 change'));
+    act(() => signedOut());
+    expect(controlDraft().size).toBe(0);
+  });
+
+  it('asks before the tab is closed with something waiting', async () => {
+    renderPanel('/control/chats', controlsApi());
+    await loaded('calls.voice');
+    const leave = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leave()).toBe(false);
+    fireEvent.click(row('calls.voice').getByRole('switch'));
+    expect(leave()).toBe(true);
+    fireEvent.click(within(capsule()!).getByRole('button', { name: 'Drop' }));
+    expect(leave()).toBe(false);
+  });
+});
+
+describe('the hands of the controls', () => {
+  it('take a number typed in Persian digits, and bring one past its bounds back to them', async () => {
+    renderPanel('/control/chats', controlsApi());
+    await loaded('calls.voice');
+    const days = row('chat.view_once_days').getByRole('spinbutton');
+    fireEvent.focus(days);
+    fireEvent.change(days, { target: { value: '۲۱' } });
+    fireEvent.blur(days);
+    expect((days as HTMLInputElement).value).toBe('21 days');
+    fireEvent.focus(days);
+    fireEvent.change(days, { target: { value: '400' } });
+    fireEvent.keyDown(days, { key: 'Enter' });
+    expect((days as HTMLInputElement).value).toBe('30 days');
+    expect(pressable(row('chat.view_once_days').getByRole('button', { name: 'More' }))).toBe(false);
+    expect(controlDraft().get('chat.view_once_days')).toBe(30);
+  });
+
+  it('say of a control under a switch that is off that it does nothing', async () => {
+    renderPanel('/control/chats', controlsApi());
+    await loaded('calls.voice');
+    const words = 'It does nothing while “Reminder of a message left unanswered” is off.';
+    expect(row('chat.nudge_hours').queryByText(words)).toBeNull();
+    fireEvent.click(row('chat.nudge').getByRole('switch'));
+    expect(row('chat.nudge_hours').getByText(words)).toBeTruthy();
+  });
+
+  it('move a part of an order a step, keep the ones that stay, and stop before too little is left', async () => {
+    renderPanel('/control/everywhere', controlsApi());
+    await loaded('tabs.order');
+    const bar = await row('tabs.order').findByRole('list', { name: 'The bar at the bottom' });
+    const parts = () => within(bar).getAllByRole('listitem').map((part) => part.dataset['part']);
+    expect(parts()).toEqual(['home', 'discover', 'likes', 'chats', 'settings']);
+    fireEvent.click(within(bar).getByRole('button', { name: 'Move Likes up' }));
+    expect(parts()).toEqual(['home', 'likes', 'discover', 'chats', 'settings']);
+    // Four of the five always stay; the fifth has a switch.
+    expect(within(bar).getAllByText('Always there')).toHaveLength(4);
+    fireEvent.click(within(bar).getByRole('switch', { name: 'Show Likes' }));
+    expect(controlDraft().get('tabs.order')).toEqual({ order: ['home', 'likes', 'discover', 'chats', 'settings'], off: ['likes'] });
+    expect(row('tabs.order').getByText('On: 4 of 5.', { exact: false })).toBeTruthy();
+  });
+
+  it('move a part with the keyboard alone', async () => {
+    renderPanel('/control/everywhere', controlsApi());
+    await loaded('tabs.order');
+    const bar = await row('tabs.order').findByRole('list', { name: 'The bar at the bottom' });
+    // jsdom has no layout: each row is given its place, or the keyboard finds no neighbour.
+    within(bar).getAllByRole('listitem').forEach((part, at) => {
+      part.getBoundingClientRect = () => ({ x: 0, y: at * 54, top: at * 54, left: 0, right: 300, bottom: at * 54 + 48, width: 300, height: 48, toJSON: () => null });
+    });
+    const grip = within(bar).getByRole('button', { name: 'Pick up Home' });
+    grip.focus();
+    fireEvent.keyDown(grip, { code: 'Space' });
+    await screen.findByText('Home picked up, place 1 of 5.');
+    await act(() => new Promise((done) => setTimeout(done, 20)));
+    fireEvent.keyDown(grip, { code: 'ArrowDown' });
+    await screen.findByText('Home is over place 2 of 5.');
+    fireEvent.keyDown(grip, { code: 'Space' });
+    await waitFor(() => expect(controlDraft().get('tabs.order')).toMatchObject({ order: ['discover', 'home', 'likes', 'chats', 'settings'] }));
+  });
+});
+
+describe('finding a control', () => {
+  it('searches names, hints and parts in every place, and says when there is none', async () => {
+    renderPanel('/control', controlsApi());
+    await loaded('seasons');
+    const field = screen.getByRole('searchbox', { name: 'Search the controls' });
+    fireEvent.change(field, { target: { value: 'hafez' } });
+    await waitFor(() => expect(document.getElementById(rowId('poem.couplet'))).not.toBeNull());
+    expect(document.getElementById(rowId('poem.daily'))).not.toBeNull();
+    expect(document.getElementById(rowId('calls.voice'))).toBeNull();
+    fireEvent.change(field, { target: { value: 'nothing like it' } });
+    await screen.findByText('No control has that in its name.');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the search' }));
+    await waitFor(() => expect(document.getElementById(rowId('seasons'))).not.toBeNull());
+  });
+
+  it('keeps the changed ones, or the ones that are off', async () => {
+    renderPanel('/control', controlsApi({ 'chat.view_once_days': { value: 3, changed: true } }));
+    await loaded('seasons');
+    const shown = () => controlIds.filter((id) => document.getElementById(rowId(id)));
+    fireEvent.click(screen.getByRole('radio', { name: 'Changed' }));
+    await waitFor(() => expect(shown()).toEqual(['chat.view_once_days']));
+    fireEvent.click(screen.getByRole('radio', { name: 'Off' }));
+    await waitFor(() => expect(shown()).toEqual(controlIds.filter((id) => ownValue(id) === false)));
+  });
+
+  it('is led to by a link, and leads on to the pages of a place', async () => {
+    renderPanel('/control/chats#chat.gif', controlsApi());
+    await loaded('calls.voice');
+    expect(document.getElementById(rowId('chat.gif'))!.className).toContain('row-found');
+    act(() => signInAs(adminWith(['config.read', 'campaigns.read'])));
+    place(/^Discover/);
+    const more = within(screen.getByRole('region', { name: 'Discover' }));
+    expect(more.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/growth/deck', '/content/explore', '/growth/social']);
+  });
+});
+
+describe('the phone beside the page', () => {
+  const wide = () => vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('80rem'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+
+  it('wears a change before it is published, and leads to the control of what is pressed', async () => {
+    wide();
+    renderPanel('/control/chats', controlsApi());
+    const phone = await screen.findByRole('img', { name: 'The app’s “Chats” with the changes on this page' });
+    const spot = (id: ControlId) => phone.querySelector(`[data-control="${id}"]`);
+    expect(spot('calls.video')).not.toBeNull();
+    expect(spot('chat.gif')).toBeNull();
+    fireEvent.click(row('calls.video').getByRole('switch'));
+    fireEvent.click(row('chat.gif').getByRole('switch'));
+    expect(spot('calls.video')).toBeNull();
+    expect(spot('chat.gif')).not.toBeNull();
+    fireEvent.click(spot('poem.couplet')!);
+    expect(document.getElementById(rowId('poem.couplet'))!.className).toContain('row-found');
+    expect(spot('poem.couplet')?.hasAttribute('data-looked')).toBe(true);
+  });
+
+  /** What a control changes shows in the scene as a whole, or only while it is looked at. */
+  const NO_SPOT: readonly ControlId[] = ['tabs.first'];
+
+  function phone(shown: ControlScreen, values: Partial<Record<ControlId, ControlValue>>, looked: Looked | null) {
+    return render(
+      <StrictMode>
+        <I18nProvider>
+          <PhonePreview screen={shown} values={{ ...draftedValues([], new Map()), ...values }} looked={looked} look="white" onLook={() => undefined} onPick={() => undefined} />
+        </I18nProvider>
+      </StrictMode>,
+    );
+  }
+
+  it.each(controlIds.filter((id) => !NO_SPOT.includes(id)))('shows where %s is', (id) => {
+    const on = Object.fromEntries(controlIds.filter((it) => controlOf(it).kind === 'switch').map((it) => [it, true]));
+    const { container } = phone(controlOf(id).screen, on, { id, part: controlOf(id).kind === 'order' ? (ownValue(id) as { order: string[] }).order[1] : undefined });
+    const spots = container.querySelectorAll('[data-looked]');
+    expect(spots.length).toBeGreaterThan(0);
+  });
+
+  it.each(controlIds.filter((id) => controlOf(id).kind === 'switch'))('looks different with %s off', (id) => {
+    const { screen: shown } = controlOf(id);
+    const looked: Looked | null = id === 'chat.nudge' ? { id } : null;
+    const seen = (value: boolean) => {
+      const view = phone(shown, { 'profile.video': true, [id]: value }, looked);
+      const { innerHTML } = view.container;
+      view.unmount();
+      return innerHTML;
+    };
+    expect(seen(true)).not.toBe(seen(false));
+  });
+
+  it('opens with the page the app opens with, and orders its bar', () => {
+    const first = phone('everywhere', { 'tabs.first': 'discover', 'tabs.order': { order: ['discover', 'home', 'chats', 'likes', 'settings'], off: ['likes'] } }, null);
+    const tabs = [...first.container.querySelectorAll('[data-control="tabs.order"][data-part]')].map((tab) => tab.getAttribute('data-part'));
+    expect(tabs).toEqual(['discover', 'home', 'chats', 'settings']);
+  });
+});
+
+describe('the words of the controls', () => {
+  it.each(['en', 'fa', 'tr'] as const)('are all there in %s', (locale) => {
+    const t = translator(locale);
+    const missing: string[] = [];
+    const has = (key: string) => {
+      if (!(key in messages[locale])) missing.push(key);
+    };
+    for (const id of controlIds) {
+      const control = controlOf(id);
+      has(`control.${id}.title`);
+      has(`control.${id}.hint`);
+      if (control.kind === 'number') has(`control.${id}.value`);
+      for (const part of control.kind === 'order' ? control.parts : control.kind === 'choice' ? control.options : []) has(`control.${id}.part.${part}`);
+      // Each says something of its own, and shows in a review.
+      expect(controlTitle(t, id)).not.toBe(controlHint(t, id));
+      expect(valueText(t, locale, id, ownValue(id))).not.toContain('control.');
+      expect(controlIcons[id]).toBeDefined();
+    }
+    for (const it of controlScreens) {
+      has(`control.screen.${it}`);
+      has(`control.screen.${it}.about`);
+      expect(screenIcons[it]).toBeDefined();
+      expect(screenName(t, it)).not.toBe('');
+    }
+    expect(missing).toEqual([]);
+    // No word of a control that is gone.
+    const known = new Set(controlIds.flatMap((id) => [`control.${id}.`]));
+    expect(Object.keys(messages[locale]).filter((key) => key.startsWith('control.') && !key.startsWith('control.screen.') && ![...known].some((prefix) => key.startsWith(prefix)))).toEqual([]);
+  });
+
+  it('count in Persian digits', () => {
+    const t = translator('fa');
+    const number = controlIds.find((id) => controlOf(id).kind === 'number') as NumberControlId;
+    expect(amount(t, number, 14)).toMatch(/۱۴/);
+    expect(partName(t, 'tabs.order', 'home')).toBe('خانه');
+  });
+});
+
+describe('the draft', () => {
+  it('sends the app’s own as no value, and never a control this read does not have', () => {
+    const gif = item('chat.gif', { value: true, changed: true });
+    changeControl(gif, false);
+    expect(controlDraft().get('chat.gif')).toBeNull();
+    changeControl(gif, true);
+    expect(controlDraft().has('chat.gif')).toBe(false);
+  });
+});

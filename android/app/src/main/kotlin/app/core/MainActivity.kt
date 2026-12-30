@@ -18,6 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.core.brand.AppBrand
+import app.core.controls.LocalControls
+import app.core.controls.rememberControls
 import app.core.feature.call.CallActivityHooks
 import app.core.feature.call.CallHost
 import app.core.feature.call.ProvideCallsToChat
@@ -32,6 +34,8 @@ import app.core.model.OwnProfile
 import app.core.push.OpenTargets
 import app.core.ui.nav.AppNavHost
 import app.core.template.TemplateStore
+import app.core.ui.season.LocalSeason
+import app.core.ui.season.rememberSeason
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.ApplySystemBars
 import app.core.ui.theme.LocalSystemBars
@@ -93,6 +97,10 @@ class MainActivity : ComponentActivity() {
             // The panel's text overrides of that copy, used where they are in the language on screen.
             val overrides by graph.config.overrides.collectAsStateWithLifecycle()
             val distanceUnit by graph.distanceUnit.collectAsStateWithLifecycle()
+            // The festival or the quiet day it is, by Tehran's calendar.
+            val season = rememberSeason(config?.seasons.orEmpty(), graph.clock)
+            // What the panel's control centre says about the app's order, buttons, pictures and ways.
+            val controls = rememberControls(config?.controls, graph.clock)
 
             // What open profiles compare interests with: the account's profile as stored on the phone.
             val ownProfile: suspend () -> OwnProfile? = remember(graph) { { graph.api.cachedMe()?.profile } }
@@ -104,6 +112,8 @@ class MainActivity : ComponentActivity() {
                     LocalTextOverrides provides overrides,
                     LocalSystemBars provides bars,
                     LocalDistanceUnit provides distanceUnit,
+                    LocalSeason provides season,
+                    LocalControls provides controls,
                     LocalProfileVoice provides graph.profileVoice,
                     LocalVideoPlayers provides graph.videoPlayers,
                     LocalOwnProfile provides ownProfile,

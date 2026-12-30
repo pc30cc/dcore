@@ -1,0 +1,47 @@
+{
+  "tabs.order": {
+    "kind": "order",
+    "takes": "later",
+    "parts": [
+      "home",
+      "discover",
+      "likes",
+      "chats",
+      "settings"
+    ],
+    "off": [],
+    "keep": [
+      "home",
+      "discover",
+      "chats",
+      "settings"
+    ]
+  },
+  "tabs.first": {
+    "kind": "choice",
+    "takes": "later",
+    "own": "home",
+    "options": [
+      "home",
+      "discover",
+      "likes",
+      "chats"
+    ]
+  },
+  "home.parts": {
+    "kind": "order",
+    "takes": "later",
+    "parts": [
+      "season",
+      "poster",
+      "next_step",
+      "interests",
+      "poem",
+      "shelf",
+      "store",
+      "invite"
+    ],
+    "off": [],
+    "keep": []
+  }
+}

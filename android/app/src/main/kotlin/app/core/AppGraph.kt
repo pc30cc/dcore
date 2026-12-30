@@ -21,6 +21,8 @@ import app.core.feature.announce.AnnouncementMarks
 import app.core.feature.announce.Announcements
 import app.core.feature.auth.AuthGate
 import app.core.feature.call.CallGraph
+import app.core.feature.poem.DailyPoem
+import app.core.feature.poem.PoemBook
 import app.core.feature.referral.Referrals
 import app.core.feature.legal.LegalAcceptance
 import app.core.feature.likes.LikesFeed
@@ -124,6 +126,10 @@ class AppGraph(private val app: Application) {
     val session = SessionStore(secureStore, clock, diag)
     val preferences = Preferences(secureStore)
 
+    /** The poems the app carries, and the one of today. */
+    val poems by lazy { PoemBook(app) }
+    val dailyPoem by lazy { DailyPoem(poems, preferences) }
+
     /** The cache database, opened on first use, rebuilt if damaged. */
     val cacheDatabase = CacheDatabaseHolder(app, diag = diag)
 
@@ -205,6 +211,7 @@ class AppGraph(private val app: Application) {
         .stateIn(appScope, SharingStarted.Eagerly, DistanceUnit.Km)
 
     init {
+        ImageLoading.hosts = { origins.apiHosts }
         appScope.launch { _unitChoice.value = UnitChoice.of(preferences.units()) }
     }
 
@@ -245,7 +252,7 @@ class AppGraph(private val app: Application) {
 
     /** Where the app's root is: signed out, signing up, restricted, in (feature/auth). */
     val auth: AuthGate by lazy {
-        AuthGate(api, store.externalSignIn, store.smsCodes, appScope, diag).also { gate ->
+        AuthGate(api, store.externalSignIn, store.smsCodes, appScope, diag, ready = config::awaitFirst).also { gate ->
             // Another account's plan, quotas and purchase in progress are never shown to the next one.
             gate.onSignOut(after = {
                 templates.onSignedOut()

@@ -51,7 +51,7 @@ export function fakeApi(handlers: Record<string, Handler>) {
       method: init?.method ?? 'GET',
       path: url.pathname,
       query: Object.fromEntries(url.searchParams),
-      body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
+      body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : init?.body instanceof Blob ? init.body : undefined,
       credentials: init?.credentials,
       authorization: headers.get('authorization'),
       language: headers.get('accept-language'),

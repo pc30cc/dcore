@@ -39,6 +39,7 @@ export const FILE_GROUPS = {
   'strings_store.xml': 'store',
   'strings_bazaar.xml': 'store',
   'strings_support.xml': 'support',
+  'strings_poem.xml': 'poem',
 };
 
 /** Resources the panel never offers: registered with the system once (notification channels). */

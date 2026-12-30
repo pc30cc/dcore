@@ -63,7 +63,19 @@ data class Config(
     val verification: VerificationConfig = VerificationConfig(),
     /** The short profile video: off, 15 seconds, when absent (a server without it). */
     val profileVideo: ProfileVideoConfig = ProfileVideoConfig(),
+    /** The festivals and the quiet days still to come; read leniently, none when absent. */
+    @Serializable(with = SeasonListSerializer::class)
+    val seasons: List<SeasonConfig> = emptyList(),
+    /** Where the poems are shown; everywhere when absent. */
+    val poems: PoemsConfig = PoemsConfig(),
+    /** What the panel's control centre says about the app's order, buttons, pictures and ways; the app's own when absent. */
+    @Serializable(with = ControlsSerializer::class)
+    val controls: Controls = Controls.Own,
 )
+
+/** Where the app shows its poems: the day's ghazal on Home, and the couplet the two of a match share. */
+@Serializable
+data class PoemsConfig(val daily: Boolean = true, val couplet: Boolean = true)
 
 /**
  * `config.verification`: while [enabled] is false (and on a server that does

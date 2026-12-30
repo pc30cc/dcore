@@ -40,7 +40,8 @@ export function adminPolicy(pages) {
     ["script-src 'self'", ...hashes].join(' '),
     // React, Radix and Tailwind set inline styles; scripts stay hash-locked.
     "style-src 'self' 'unsafe-inline' @FONT_ORIGIN@",
-    "img-src 'self' data: blob: @CDN_ORIGIN@",
+    // Photos from the CDN; the app's own pictures (the panel's library) from the API.
+    "img-src 'self' data: blob: @API_ORIGIN@ @CDN_ORIGIN@",
     // A report's voice evidence plays from the bytes the API hands over (a blob), never from
     // storage; a profile's voice prompt plays from its signed CDN link, like its photos.
     "media-src 'self' blob: @CDN_ORIGIN@",
