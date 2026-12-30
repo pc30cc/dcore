@@ -71,16 +71,13 @@ export function StackCard({ fault }: { fault: AdminCrashDetail }) {
         actions={
           <>
             {fault.samples.length > 1 && (
-              <span className="relative block w-full min-w-0 sm:w-80">
-                <ListFilter className="pointer-events-none absolute start-2.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                <NativeSelect id={`${id}-sample`} aria-label={t('crashes.stack.pick')} className="ps-8 pe-8" value={sample.id} onChange={(event) => setPicked(event.target.value)}>
-                  {fault.samples.map((one) => (
-                    <option key={one.id} value={one.id}>
-                      {t('crashes.stack.option', { build: buildText(one.build, one.buildName, locale), time: formatDateTime(one.happenedAt, locale) })}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </span>
+              <NativeSelect icon={ListFilter} id={`${id}-sample`} aria-label={t('crashes.stack.pick')} className="sm:w-80" value={sample.id} onChange={(event) => setPicked(event.target.value)}>
+                {fault.samples.map((one) => (
+                  <option key={one.id} value={one.id}>
+                    {t('crashes.stack.option', { build: buildText(one.build, one.buildName, locale), time: formatDateTime(one.happenedAt, locale) })}
+                  </option>
+                ))}
+              </NativeSelect>
             )}
             {sample.stack !== '' && (
               <Button variant="outline" size="sm" onClick={() => copy(crashCopy(fault, sample, shown))}>

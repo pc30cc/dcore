@@ -1,6 +1,6 @@
 import type { AdminCrashFault, AdminCrashOverview } from '@app/shared';
 import { Bug, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, ListFilter, Package, PowerOff } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
+import { useId } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { HBars } from '@/components/charts/HBars';
 import { StatsCard } from '@/components/charts/StatsCard';
@@ -140,43 +140,37 @@ function Filters({ filter, builds, onChange }: { filter: CrashFilter; builds: Ad
         className="lg:w-80"
       />
       <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-3">
-        <FilterSelect id={`${id}-kind`} label={t('crashes.filter.kind')}>
-          {(control) => (
-            <NativeSelect {...control} value={filter.kind ?? ''} onChange={(event) => onChange({ kind: crashKinds.find((kind) => kind === event.target.value) ?? null })}>
-              <option value="">{t('crashes.filter.kind.all')}</option>
-              {crashKinds.map((kind) => (
-                <option key={kind} value={kind}>
-                  {t(crashKindText[kind])}
-                </option>
-              ))}
-            </NativeSelect>
-          )}
-        </FilterSelect>
-        <FilterSelect id={`${id}-build`} label={t('crashes.filter.build')}>
-          {(control) => (
-            <NativeSelect {...control} value={filter.build ?? ''} onChange={(event) => onChange({ build: event.target.value === '' ? null : Number(event.target.value) })}>
-              <option value="">{t('crashes.filter.build.all')}</option>
-              {!known && filter.build !== null && <option value={filter.build}>{buildText(filter.build, null, locale)}</option>}
-              {builds.map((row) => (
-                <option key={row.build} value={row.build}>
-                  {buildText(row.build, row.name, locale)}
-                </option>
-              ))}
-            </NativeSelect>
-          )}
-        </FilterSelect>
+        <NativeSelect
+          id={`${id}-kind`}
+          aria-label={t('crashes.filter.kind')}
+          className="sm:w-48"
+          value={filter.kind ?? ''}
+          onChange={(event) => onChange({ kind: crashKinds.find((kind) => kind === event.target.value) ?? null })}
+        >
+          <option value="">{t('crashes.filter.kind.all')}</option>
+          {crashKinds.map((kind) => (
+            <option key={kind} value={kind}>
+              {t(crashKindText[kind])}
+            </option>
+          ))}
+        </NativeSelect>
+        <NativeSelect
+          id={`${id}-build`}
+          aria-label={t('crashes.filter.build')}
+          className="sm:w-48"
+          value={filter.build ?? ''}
+          onChange={(event) => onChange({ build: event.target.value === '' ? null : Number(event.target.value) })}
+        >
+          <option value="">{t('crashes.filter.build.all')}</option>
+          {!known && filter.build !== null && <option value={filter.build}>{buildText(filter.build, null, locale)}</option>}
+          {builds.map((row) => (
+            <option key={row.build} value={row.build}>
+              {buildText(row.build, row.name, locale)}
+            </option>
+          ))}
+        </NativeSelect>
       </div>
     </div>
-  );
-}
-
-function FilterSelect({ id, label, children }: { id: string; label: string; children: (control: { id: string; 'aria-label': string; className: string }) => ReactNode }) {
-  return (
-    <span className="relative block min-w-0 sm:w-48">
-      {/* Two of them share a phone's row: the words need the icon's place. */}
-      <ListFilter className="pointer-events-none absolute start-2.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground max-sm:hidden" aria-hidden="true" />
-      {children({ id, 'aria-label': label, className: 'h-10 pe-8 sm:ps-8' })}
-    </span>
   );
 }
 
