@@ -55,7 +55,8 @@ export function PeopleList({ rows, choice, label }: { rows: readonly PeopleRow[]
           const full = choice !== null && !on && choice.chosen.size >= BULK_USERS_MAX;
           const row = cn('grid min-h-17 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2.5 transition-colors duration-160 ease-standard hover:bg-accent sm:px-5 md:min-h-16', COLUMNS);
           return (
-            <li key={person.id} {...rowProps(index)} className="data-active:bg-primary-soft">
+            // The tint says where J and K are; while people are chosen it says who is, and nothing else.
+            <li key={person.id} {...rowProps(index)} className={cn(!choice && 'data-active:bg-primary-soft')}>
               {choice ? (
                 <label className={cn(row, 'cursor-pointer select-none', on && 'bg-primary-soft hover:bg-primary-soft', full && 'cursor-default opacity-50')}>
                   <RowBody

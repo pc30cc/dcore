@@ -205,6 +205,21 @@ describe('the users page: bulk actions', () => {
     await waitFor(() => expect(screen.queryByRole('toolbar')).toBeNull());
   });
 
+  it('gives nobody the look of a chosen person but the chosen: not the row pressed last, taken back again', async () => {
+    const user = userEvent.setup();
+    renderPanel('/users', list(many(2)));
+    await user.click(await screen.findByRole('button', { name: 'Choose several' }));
+    const box = screen.getByRole('checkbox', { name: 'Choose Person 1' });
+    // What of a row (its item or its label) is tinted now: a class, or one that counts while the row is the one reached last.
+    const tinted = () => [box.closest('li')!, box.closest('label')!].some((it) => it.classList.contains('bg-primary-soft') || (it.hasAttribute('data-active') && it.classList.contains('data-active:bg-primary-soft')));
+    expect(tinted()).toBe(false);
+    await user.click(box);
+    expect(tinted()).toBe(true);
+    await user.click(box);
+    expect(document.activeElement).toBe(box);
+    expect(tinted()).toBe(false);
+  });
+
   it('stops at 50: the other boxes are off, with a line saying so', async () => {
     const user = userEvent.setup();
     renderPanel('/users', list(many(52)));
