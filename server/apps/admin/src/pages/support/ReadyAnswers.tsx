@@ -26,14 +26,15 @@ export interface ReadyAnswersProps {
   name: string | null;
   disabled?: boolean;
   onPick: (ready: ReadyText) => void;
+  /** With `--edge`, how far the side of the screen or of the dialog is: what is moved along goes out of sight there. */
   className?: string;
 }
 
 /**
  * The ready answers over a message, each a press away: a row of their
  * titles that goes on sideways, those of the request's own kind first, then
- * the ones for every request, and at its end the search over all there are.
- * The person's name is already in what a press writes.
+ * the ones for every request; beside it, always in sight, the search over
+ * all there are. The person's name is already in what a press writes.
  */
 export function ReadyAnswers({ category, locale, name, disabled = false, onPick, className }: ReadyAnswersProps) {
   const { t } = useI18n();
@@ -71,16 +72,21 @@ export function ReadyAnswers({ category, locale, name, disabled = false, onPick,
     ) : null;
   return (
     <>
-      <div role="group" aria-label={t('ticket.savedReplies')} className={cn('flex gap-2 overflow-x-auto [scrollbar-width:none]', className)}>
-        {near.slice(0, IN_ROW).map((reply) => (
-          <Chip key={reply.id} disabled={disabled} onClick={() => pick(reply)}>
-            <bdi className="max-w-52 truncate">{reply.title}</bdi>
-          </Chip>
-        ))}
+      <div role="group" aria-label={t('ticket.savedReplies')} className={cn('flex gap-2', className)}>
+        {near.length > 0 && (
+          // Room above and below for the ring of the one that has the focus.
+          <div className="-my-1 -ms-(--edge) flex min-w-0 gap-2 overflow-x-auto py-1 ps-(--edge) [scrollbar-width:none]">
+            {near.slice(0, IN_ROW).map((reply) => (
+              <Chip key={reply.id} disabled={disabled} onClick={() => pick(reply)}>
+                <bdi className="max-w-52 truncate">{reply.title}</bdi>
+              </Chip>
+            ))}
+          </div>
+        )}
         {(all.length > 1 || near.length === 0) && (
-          <Chip disabled={disabled} onClick={() => setSearching(true)}>
+          <Chip disabled={disabled} onClick={() => setSearching(true)} className={cn(CHIP, near.length > 0 && 'max-sm:w-10 max-sm:justify-center max-sm:px-0')}>
             <Search className="size-4 text-muted-foreground" aria-hidden="true" />
-            {t('ticket.savedReplies.all')}
+            <span className={cn(near.length > 0 && 'max-sm:sr-only')}>{t('ticket.savedReplies.all')}</span>
           </Chip>
         )}
       </div>

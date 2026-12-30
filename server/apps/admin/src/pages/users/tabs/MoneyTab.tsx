@@ -165,8 +165,8 @@ function WalletCard({ user, balances, error, onRetry }: { user: AdminUserDetail;
                 <span className="grid min-w-0">
                   <span className="text-xs leading-5 text-muted-foreground">{t(`walletItem.${item}` as MessageKey)}</span>
                   {balances === undefined ? <Skeleton className="my-1 h-5 w-8" /> : <span className={cn('text-lg leading-7 font-bold tabular-nums', total === 0 && 'font-medium text-muted-foreground')}>{formatNumber(total, locale)}</span>}
-                  {/* Bought and given stand apart in the wallet: where some of it was bought, it says how many of which. */}
-                  {parts.some((it) => it.store !== null) && (
+                  {/* Bought and given stand apart in the wallet: where it holds more than one of them, it says how many of which. */}
+                  {parts.length > 1 && (
                     <span className="text-xs leading-5 text-muted-foreground">
                       {joinFacts(
                         parts.map((it) => t('user.money.from', { count: it.balance, where: t(sourceKey(it.store)) })),

@@ -3,7 +3,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { MessageKey } from '@/i18n/messages';
 import type { Translate } from '@/i18n/translate';
 import { apiRequest } from './api';
-import { asciiDigits, formatNumber, localized } from './format';
+import { asciiDigits, formatNumber, languageName, localized } from './format';
 import { RIALS } from './money';
 import type { Page } from './queries';
 import { formatMoney } from './stats';
@@ -135,6 +135,11 @@ export function planName(plan: { key: string; names?: AdminLabels | undefined },
 /** A city by its name in the panel's language; null when none is known. */
 export function cityName(city: AdminLabels | null | undefined, locale: Locale): string | null {
   return city ? localized(city, locale, '') || null : null;
+}
+
+/** The language of a person or of their phone by its name alone: a phone adds a country to it (`fa-IR`), which says nothing of them. */
+export function spokenLanguage(tag: string, locale: Locale): string {
+  return languageName(tag.split('-')[0] ?? tag, locale);
 }
 
 /** What is said of a person under their name: how old, woman or man. */

@@ -179,8 +179,10 @@ describe('what they chose, on the profile', () => {
     expect(valueOf('Looking for')?.textContent).toBe('Serious relationship');
     expect(screen.getByText('In the last 7 days')).toBeTruthy();
     expect(valueOf('Smoking')?.textContent).toBe('Never');
-    expect(valueOf('Place')?.textContent).toBe('Tehran, IranThe phone’s location');
-    expect(valueOf('Travelling to')?.textContent).toMatch(/^Istanbul, Türkiye.*Dec 20, 2026$/);
+    // A city by its name alone: no page names a country.
+    expect(valueOf('Place')?.textContent).toBe('TehranThe phone’s location');
+    expect(valueOf('Travelling to')?.textContent).toMatch(/^Istanbul.*Dec 20, 2026$/);
+    expect(screen.queryByText(/Iran|Türkiye/)).toBeNull();
     // What others do not see stands apart, and says so.
     const kept = screen.getByRole('heading', { name: 'Others do not see these' }).parentElement!;
     expect(within(kept).getByText('Religion')).toBeTruthy();

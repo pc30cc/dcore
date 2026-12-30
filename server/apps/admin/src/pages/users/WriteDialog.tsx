@@ -70,7 +70,7 @@ export function WriteDialog({ user, onClose }: { user: AdminUserDetail; onClose:
               locale={language}
               name={user.name}
               disabled={busy}
-              className="-mx-6 px-6"
+              className="[--edge:1.5rem]"
               onPick={(ready) => {
                 setText((current) => (current.trim() === '' ? ready.text : `${current.trimEnd()}\n${ready.text}`).slice(0, SUPPORT_BODY_MAX));
                 setFallback(ready.fallback);

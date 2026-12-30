@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import { UserRef } from '@/components/UserRef';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
-import { formatPlain, joinFacts, languageName } from '@/lib/format';
+import { formatPlain, joinFacts } from '@/lib/format';
+import { spokenLanguage } from '@/lib/people';
 import { useUserTab } from '@/lib/queries';
 import { can } from '@/lib/session';
 import { useNow } from '@/lib/support';
@@ -50,7 +51,7 @@ export function Handsets({ user }: { user: AdminUserDetail }) {
             <FactCell label={t('devices.appVersion')}>{formatPlain(device.appVersion, locale)}</FactCell>
             <FactCell label={t('devices.integrity')}>{t(`integrity.${device.integrity}` as MessageKey)}</FactCell>
             <FactCell label={t('devices.push')}>{device.push ? t('common.yes') : t('common.no')}</FactCell>
-            {device.locale && <FactCell label={t('user.field.locale')}>{languageName(device.locale, locale)}</FactCell>}
+            {device.locale && <FactCell label={t('user.field.locale')}>{spokenLanguage(device.locale, locale)}</FactCell>}
             <FactCell label={t('devices.id')}>
               <CopyId value={device.id} />
             </FactCell>

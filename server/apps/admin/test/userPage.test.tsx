@@ -452,7 +452,7 @@ describe('the user page’s sign-ins', () => {
 });
 
 describe('what is known of a person', () => {
-  it('says countries, languages and plans by their names', async () => {
+  it('says languages and plans by their names, and names no country', async () => {
     signInAs(adminWith([...ADMIN, 'billing.read']));
     const api = pageApi({
       [PERSON]: () => detail({ locale: 'tr-DE', country: 'DE' }),
@@ -469,16 +469,17 @@ describe('what is known of a person', () => {
     });
     const user = userEvent.setup();
     renderPanel(`/users/${SARA}`, api);
-    expect(await screen.findByText('Turkish (Germany)')).toBeTruthy();
-    // Under «City» stands a city or nothing, never a country.
-    expect(screen.queryByText('Germany')).toBeNull();
+    expect(await screen.findByText('Turkish')).toBeTruthy();
+    // Under «City» stands a city or nothing, never a country; nor does a phone's own country stand beside a language.
+    expect(screen.queryByText(/Germany/)).toBeNull();
     await user.click(screen.getByRole('tab', { name: 'Money' }));
     expect(await screen.findByText('Plus')).toBeTruthy();
     expect(screen.queryByText('plus')).toBeNull();
     expect(screen.getByText('Renews itself')).toBeTruthy();
     await openPart(user, /^Phones/);
     expect(await screen.findByText('120')).toBeTruthy();
-    expect(screen.getAllByText('Turkish (Germany)').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Turkish').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Germany/)).toBeNull();
   });
 
   it('shows where the app was installed from and its campaign, as read-only lines', async () => {

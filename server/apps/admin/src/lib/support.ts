@@ -26,6 +26,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { Translate } from '@/i18n/translate';
 import { apiRequest } from './api';
+import { brand } from './brand';
 import { asciiDigits } from './format';
 import { queryClient, useUserPages } from './queries';
 
@@ -113,8 +114,11 @@ const PAGE = 20;
 const LIST_AGAIN_MS = 60_000;
 const TALK_AGAIN_MS = 30_000;
 
-/** The languages a ready answer is written in, in the order its form shows them. */
+/** The languages a ready answer may be kept in, in the order its form shows them. */
 export const replyLocales: readonly Locale[] = ['fa', 'en', 'tr'];
+/** Those of them the app is made for: the form asks for no other, and leaves a text that is kept in another as it is. */
+const read = replyLocales.filter((code) => brand.locales.includes(code));
+export const answerLanguages: readonly Locale[] = read.length > 0 ? read : replyLocales;
 
 // ─── Reads ──────────────────────────────────────────────────────────────────
 

@@ -181,7 +181,7 @@ export function TicketComposer({ ticket, next, from, busy: changing, onStatus }:
           }}
         >
           {/* Little is seen over a phone's keyboard: once something is written, the talk takes this row's place. */}
-          {reply && <ReadyAnswers category={ticket.category} locale={ticket.locale} name={name} disabled={busy} onPick={insert} className={cn('-mx-3 px-3 sm:-mx-5 sm:px-5', written && 'max-lg:[@media(height<34rem)]:hidden')} />}
+          {reply && <ReadyAnswers category={ticket.category} locale={ticket.locale} name={name} disabled={busy} onPick={insert} className={cn('[--edge:0.75rem] sm:[--edge:1.25rem]', written && 'max-lg:[@media(height<34rem)]:hidden')} />}
           <div className="grid gap-1">
             <label htmlFor={`${id}-text`} className="sr-only">
               {t('ticket.composer.label')}

@@ -10,7 +10,7 @@ import { languageName } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
-import { NAME_TOKEN, orderSupportReplies, replyLocales, replyText, supportKeys } from '@/lib/support';
+import { answerLanguages, NAME_TOKEN, orderSupportReplies, replyLocales, replyText, supportKeys } from '@/lib/support';
 import { showToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 
@@ -91,7 +91,7 @@ function Row({ reply, movable, onOpen }: { reply: AdminSupportReply; movable: bo
   const { t, locale } = useI18n();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: reply.id, disabled: !movable });
   const written = replyLocales.filter((code) => reply.body[code]);
-  const first = replyLocales[0];
+  const first = answerLanguages[0];
   const missing = first !== undefined && !reply.body[first];
   const others = written.filter((code) => code !== first);
   return (

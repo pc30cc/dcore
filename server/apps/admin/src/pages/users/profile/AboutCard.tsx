@@ -6,9 +6,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { basicsEditable, type BasicsPart } from '@/lib/basics';
-import { factsOf, formatDate, formatNumber, languageName, listOf, regionName } from '@/lib/format';
+import { formatDate, formatNumber, listOf } from '@/lib/format';
 import { campaignText, installSourceKeys } from '@/lib/installSource';
-import { cityName } from '@/lib/people';
+import { cityName, spokenLanguage } from '@/lib/people';
 import { storeUser } from '@/lib/queries';
 import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
@@ -28,8 +28,8 @@ const sourceText: Readonly<Record<NonNullable<Place['source']>, MessageKey>> = {
 
 /**
  * Who somebody is on paper: when they were born and whether woman or man
- * (each put right on their own request), where they are and how that is
- * known, how they sign in, when they came and from where. `place` is null
+ * (each put right on their own request), the city they are in and how that
+ * is known, how they sign in, when they came and from where. `place` is null
  * until it is read, undefined when it could not be.
  */
 export function AboutCard({ user, place }: { user: AdminUserDetail; place: AdminUserDetails['place'] | null | undefined }) {
@@ -38,7 +38,8 @@ export function AboutCard({ user, place }: { user: AdminUserDetail; place: Admin
   const [correcting, setCorrecting] = useState<BasicsPart | null>(null);
   const canCorrect = can(me, 'users.basics') && basicsEditable(user);
   const profile = user.profile;
-  const where = (at: Pick<Place, 'city' | 'country'>) => factsOf([...(cityName(at.city, locale) ? [cityName(at.city, locale)!] : []), regionName(at.country, locale)], locale);
+  const home = cityName(place?.home?.city, locale);
+  const away = cityName(place?.travel?.city, locale);
   return (
     <SectionCard icon={IdCard} title={t('user.section.details')} flush>
       <Facts>
@@ -58,22 +59,22 @@ export function AboutCard({ user, place }: { user: AdminUserDetail; place: Admin
           </Fact>
         ) : (
           <>
-            {place?.home && (
+            {place?.home && home && (
               <Fact label={t('details.place')}>
-                {where(place.home)}
+                {home}
                 {place.home.source && <span className="block text-xs font-normal text-muted-foreground">{t(sourceText[place.home.source])}</span>}
               </Fact>
             )}
-            {place?.travel && (
+            {place?.travel && away && (
               <Fact label={t('details.place.travel')}>
-                {where(place.travel)}
+                {away}
                 <span className="block text-xs font-normal text-muted-foreground">{t('user.plan.until', { date: formatDate(place.travel.until, locale) })}</span>
               </Fact>
             )}
           </>
         )}
         {profile?.intention && <Fact label={t('user.field.intention')}>{t(`intention.${profile.intention}` as MessageKey)}</Fact>}
-        <Fact label={t('user.field.locale')}>{languageName(user.locale, locale)}</Fact>
+        <Fact label={t('user.field.locale')}>{spokenLanguage(user.locale, locale)}</Fact>
         <Fact label={t('user.field.signIn')}>{listOf([user.phoneOnFile ? t('user.signIn.phone') : '', user.googleOnFile ? t('user.signIn.google') : ''].filter(Boolean), locale) || t('common.none')}</Fact>
         {user.phoneOnFile && can(me, 'users.view_phone') && (
           <Fact label={t('user.field.phone')}>

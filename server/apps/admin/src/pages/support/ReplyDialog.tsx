@@ -19,7 +19,7 @@ import { focusContent, focusFirstInput } from '@/lib/dialogFocus';
 import { languageName } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
-import { createSupportReply, deleteSupportReply, dropReply, fillName, isSupportCategory, NAME_TOKEN, nameMark, replyLocales, storeReply, supportCategories, updateSupportReply } from '@/lib/support';
+import { answerLanguages, createSupportReply, deleteSupportReply, dropReply, fillName, isSupportCategory, NAME_TOKEN, nameMark, replyLocales, storeReply, supportCategories, updateSupportReply } from '@/lib/support';
 import { showToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 
@@ -31,7 +31,7 @@ interface ReplyForm {
 
 /** The counter shows in the last 400 characters of what a message may hold. */
 const COUNTER_FROM = SUPPORT_BODY_MAX - 400;
-const FIRST = replyLocales[0] ?? 'fa';
+const FIRST = answerLanguages[0] ?? 'fa';
 
 const formOf = (reply: AdminSupportReply | null): ReplyForm => ({
   title: reply?.title ?? '',
@@ -69,6 +69,8 @@ export function ReplyDialog({ reply, place, manager, onClose }: { reply: AdminSu
   const [form, setForm] = useState<ReplyForm>(() => formOf(reply));
   const [language, setLanguage] = useState<Locale>(() => replyLocales.find((code) => reply?.body[code]) ?? FIRST);
   const [many, setMany] = useState(() => replyLocales.some((code) => code !== FIRST && reply?.body[code]));
+  // The app's own languages, and any other this one is kept in.
+  const languages = replyLocales.filter((code) => answerLanguages.includes(code) || reply?.body[code]);
   const [problems, setProblems] = useState<{ title?: boolean; body?: boolean }>({});
   const [notice, setNotice] = useWording();
   const [busy, setBusy] = useState(false);
@@ -169,7 +171,7 @@ export function ReplyDialog({ reply, place, manager, onClose }: { reply: AdminSu
                 {many && (
                   <Tabs value={language} onValueChange={(value) => setLanguage(value as Locale)} dir={dir}>
                     <TabsList aria-label={t('supportReplies.text')}>
-                      {replyLocales.map((code) => (
+                      {languages.map((code) => (
                         <TabsTrigger key={code} value={code} className="gap-1.5">
                           {localeNames[code]}
                           {/* A dot on a language that is written. */}
@@ -204,7 +206,7 @@ export function ReplyDialog({ reply, place, manager, onClose }: { reply: AdminSu
                     <UserPlus aria-hidden="true" />
                     {t('supportReplies.addName')}
                   </Button>
-                  {!many && (
+                  {!many && languages.length > 1 && (
                     <Button type="button" variant="ghost" size="sm" onClick={() => setMany(true)}>
                       <Languages aria-hidden="true" />
                       {t('supportReplies.otherLanguage')}
