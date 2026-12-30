@@ -6,9 +6,12 @@ import { ChartLegend, TimeChart, type ChartSeries } from '@/components/charts/Ti
 import { Badge } from '@/components/ui/badge';
 import { NativeSelect } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import { hasMessage, type Translate } from '@/i18n/translate';
+import type { Translate } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
-import { factsOf, formatNumber, regionName } from '@/lib/format';
+import { formatNumber, regionName } from '@/lib/format';
+import { productName, useShop } from '@/lib/products';
+import { usePlans } from '@/lib/queries';
+import { can } from '@/lib/session';
 import {
   addMicros,
   cardState,
@@ -28,6 +31,7 @@ import {
   type StatsRange,
   type StatsTable,
 } from '@/lib/stats';
+import { useSession } from '@/lib/useSession';
 
 /** The card's name in its CSV file's name. */
 const CSV = 'revenue';
@@ -120,6 +124,7 @@ function dayTable(data: AdminStatsRevenue, currency: string, range: StatsRange, 
 
 function Revenue({ data, currency, range }: { data: AdminStatsRevenue; currency: string; range: StatsRange }) {
   const { t, locale } = useI18n();
+  const nameOf = useSoldName();
   const money = (micros: string) => formatMoney(micros, currency, locale);
   const gross = addMicros(...data.days.map((d) => d.grossMicros));
   const refunds = addMicros(...data.days.map((d) => d.refundMicros));
@@ -146,11 +151,6 @@ function Revenue({ data, currency, range }: { data: AdminStatsRevenue; currency:
   const chartLabel = (title: string) => t('stats.chart.label', { title, from: formatStatsDay(range.from, locale), to: formatStatsDay(range.to, locale) });
   const units = (value: number) => formatUnitsShort(value, currency, locale);
   const unitsTick = (value: number) => formatUnitsTick(value, currency, locale);
-  const period = (code: string | undefined) => {
-    if (!code) return null;
-    const key = `period.${code}`;
-    return hasMessage(key) ? t(key) : code;
-  };
 
   return (
     <>
@@ -212,14 +212,12 @@ function Revenue({ data, currency, range }: { data: AdminStatsRevenue; currency:
           table={{
             columns: [
               { label: t('stats.revenue.col.product'), kind: 'text' },
-              { label: t('stats.revenue.col.plan'), kind: 'text', narrow: 'sm' },
               { label: t('stats.revenue.col.store'), kind: 'text', narrow: 'sm' },
               { label: t('stats.revenue.gross'), kind: 'money', currency },
               { label: t('stats.revenue.payments'), kind: 'count', narrow: 'sm' },
             ],
             rows: data.byProduct.map((p) => [
-              p.productId === '?' ? t('stats.revenue.unknownProduct') : p.productId,
-              factsOf([p.plan, period(p.period)].filter((x): x is string => Boolean(x)), locale, true) || null,
+              nameOf(p),
               t(`store.${p.store}`),
               p.grossMicros,
               p.payments,
@@ -229,6 +227,21 @@ function Revenue({ data, currency, range }: { data: AdminStatsRevenue; currency:
       </div>
     </>
   );
+}
+
+/** What was sold, by its name in the price list («پلاس، ۳ ماهه»); a pack's id where the list may not be read. */
+function useSoldName() {
+  const { t, locale } = useI18n();
+  const { me } = useSession();
+  const billing = can(me, 'billing.read');
+  const plans = usePlans(billing).data?.items ?? [];
+  const products = useShop(billing).data?.items ?? [];
+  return (sold: AdminStatsRevenue['byProduct'][number]): string => {
+    const product = products.find((item) => item.id === String(sold.productRef));
+    if (product) return productName(t, locale, product, plans);
+    if (sold.plan) return productName(t, locale, { kind: 'subscription', plan: sold.plan, period: sold.period ?? null, item: null, quantity: null }, plans);
+    return sold.productId === '?' ? t('stats.revenue.unknownProduct') : sold.productId;
+  };
 }
 
 function Breakdown({ title, table, className }: { title: string; table: Parameters<typeof StatsTableView>[0]['table']; className?: string | undefined }) {

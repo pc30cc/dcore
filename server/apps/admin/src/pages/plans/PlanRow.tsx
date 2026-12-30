@@ -6,7 +6,7 @@ import { RowSwitch } from '@/components/form/RowSwitch';
 import type { Translate } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { factsOf } from '@/lib/format';
-import { changePlan, planName, planValue, UNLIMITED, type PlanChange, type PlanDraft, type PlanValue } from '@/lib/plans';
+import { changePlan, nameBeforeNumber, planName, planValue, UNLIMITED, type PlanChange, type PlanDraft, type PlanValue } from '@/lib/plans';
 import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
@@ -100,7 +100,7 @@ export function Locked({ children }: { children: string }) {
 /** What the other plans give of the same thing: «رایگان ۲۵، پرمیوم نامحدود». */
 function othersGive(t: Translate, locale: Locale, give: PlanGive, others: readonly AdminPlan[]): string {
   return factsOf(
-    others.map((other) => t('plan.other', { plan: planName(other, locale), value: valueWords(t, locale, give, planValue(other, give)) })),
+    others.map((other) => t('plan.other', { plan: nameBeforeNumber(planName(other, locale), locale), value: valueWords(t, locale, give, planValue(other, give)) })),
     locale,
   );
 }

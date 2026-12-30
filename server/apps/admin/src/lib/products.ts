@@ -19,7 +19,7 @@ import type { Translate } from '@/i18n/translate';
 import { apiRequest } from './api';
 import { formatNumber } from './format';
 import { priceOfToman, tomanOf, type Price } from './money';
-import { planNameBeside, waitsFor } from './plans';
+import { nameBeforeNumber, planNameBeside, waitsFor } from './plans';
 import { queryClient, queryKeys } from './queries';
 
 /**
@@ -93,7 +93,8 @@ export function productsOfPlan<P extends AdminProduct>(plan: Pick<AdminPlan, 'ke
 export function productName(t: Translate, locale: Locale, product: Pick<AdminProduct, 'kind' | 'plan' | 'period' | 'item' | 'quantity'>, plans: readonly AdminPlan[]): string {
   if (product.kind === 'subscription') {
     const plan = plans.find((item) => item.key === product.plan);
-    return t('product.name.subscription', { plan: plan ? planNameBeside(t, locale, plan, plans) : (product.plan ?? ''), period: periodName(t, product.period) });
+    const name = plan ? planNameBeside(t, locale, plan, plans) : (product.plan ?? '');
+    return t('product.name.subscription', { plan: nameBeforeNumber(name, locale), period: periodName(t, product.period) });
   }
   return packName(t, locale, product.item, product.quantity ?? 0);
 }

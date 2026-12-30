@@ -6,6 +6,7 @@ import {
   planFlagKeys,
   planQuotaKeys,
   quotaLowered,
+  textDirection,
   type AdminMe,
   type AdminPlan,
   type AdminPlanCreate,
@@ -17,7 +18,7 @@ import {
 } from '@app/shared';
 import { useSyncExternalStore } from 'react';
 import type { MessageKey } from '@/i18n/messages';
-import type { Translate } from '@/i18n/translate';
+import { isolate, type Translate } from '@/i18n/translate';
 import { localized } from './format';
 import { can, isOwner, sessionState, subscribeSession } from './session';
 
@@ -45,6 +46,12 @@ export const mayChangeCatalogue = (me: AdminMe | null): boolean => isOwner(me) &
 
 /** A plan's name in the panel's language; the key only for a plan without any name. */
 export const planName = (plan: Pick<AdminPlan, 'key' | 'names'>, locale: Locale): string => localized(plan.names, locale, plan.key);
+
+/** Letters read the other way than the page's own. */
+const OTHER_WAY = { rtl: /\p{Script=Latin}|\p{Script=Cyrillic}|\p{Script=Greek}/u, ltr: /\p{Script=Arabic}|\p{Script=Hebrew}/u };
+
+/** A plan's name with a number right after it («VIP، ۳ ماهه»): one in the other script is set apart, or the number would leave its own word for the name's side. */
+export const nameBeforeNumber = (name: string, locale: Locale): string => (OTHER_WAY[textDirection(locale)].test(name) ? isolate(name) : name);
 
 /** The plan that `plan` shall be sold instead of, while it waits for its first product to be turned on. */
 export function waitsFor(plan: AdminPlan, plans: readonly AdminPlan[]): AdminPlan | null {

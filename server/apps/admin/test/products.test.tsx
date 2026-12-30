@@ -68,6 +68,13 @@ describe('what is sold, in people’s words', () => {
     expect(said(productOf({ plan: 'plus' }), [free, plusOfNow, plusToCome])).toBe('پلاس، ۱ ماهه');
   });
 
+  it('sets a plan’s name in the other script apart, so the number of months stays with its word', () => {
+    const vip = [{ ...plus, names: { fa: 'VIP', en: 'ویژه' } }];
+    expect(productName((key, values) => translate('fa', key, values), 'fa', plusQuarter, vip)).toBe('\u2068VIP\u2069، ۳ ماهه');
+    expect(productName((key, values) => translate('en', key, values), 'en', plusQuarter, vip)).toBe('\u2068ویژه\u2069, 3 months');
+    expect(productName((key, values) => translate('fa', key, values), 'fa', plusQuarter, plans)).toBe('پلاس، ۳ ماهه');
+  });
+
   it('puts the plans from the smallest to the best, then the smaller before the larger', () => {
     const waiting = productOf({ id: '60', plan: 'plus_2', active: false });
     const order = productsOf([premiumMonth, plusQuarter, waiting, thirty, plusMonth], 'subscriptions', [free, plusOfNow, plusToCome, premium]);

@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { useI18n } from '@/i18n/useI18n';
-import { planName, planValue, quotaRaised, UNLIMITED } from '@/lib/plans';
+import { nameBeforeNumber, planName, planValue, quotaRaised, UNLIMITED } from '@/lib/plans';
 import { cn } from '@/lib/utils';
 import { Holders, Prices } from './PlanFacts';
 import { PlanMark } from './PlanMark';
@@ -170,7 +170,7 @@ export function PlanCards({ plans, products, off, mayChange, shown, onShow }: Bo
                   <Icon className="size-[18px] shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
                   <dt className="grid min-w-0 flex-1">
                     <span className="text-sm leading-6 font-medium">{t(title)}</span>
-                    {more && before && <span className="text-xs leading-5 text-muted-foreground">{t('plans.before', { plan: planName(before, locale), value: valueWords(t, locale, give, planValue(before, give)) })}</span>}
+                    {more && before && <span className="text-xs leading-5 text-muted-foreground">{t('plans.before', { plan: nameBeforeNumber(planName(before, locale), locale), value: valueWords(t, locale, give, planValue(before, give)) })}</span>}
                     {offInApp(give, off) && <span className="text-xs leading-5 text-warning">{t('plan.offInApp')}</span>}
                   </dt>
                   <dd>
