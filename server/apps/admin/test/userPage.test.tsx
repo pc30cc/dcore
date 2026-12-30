@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { queryClient, queryKeys } from '../src/lib/queries';
 import { personPlaceOf } from '../src/lib/users';
 import { adminWith, owner, plan, planList, problem, renderPanel, resetPanel, signInAs, type Handler } from './panel';
 import { ADMIN, action, detail, fullAdmin, moderatorAdmin, openMore, personApi, READ, readOnlyAdmin, SARA, summary } from './userFixtures';
@@ -286,6 +287,28 @@ describe('the user page: the way back, and somebody who is not there', () => {
     expect(within(screen.getByRole('main')).getByRole('link', { name: 'People' }).getAttribute('href')).toBe('/users');
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
+
+  it('stays as it is, with what is being written, when reading them again fails; not when they may not be seen any more', async () => {
+    let answer: unknown = null;
+    const api = pageApi({ [PERSON]: () => answer ?? detail() });
+    const user = userEvent.setup();
+    signInAs(adminWith([...ADMIN, 'users.gift'], ['admin']));
+    renderPanel(`/users/${SARA}`, api);
+    await user.click(await within(await screen.findByRole('main')).findByRole('button', { name: 'Give a gift' }));
+    const note = await screen.findByRole<HTMLInputElement>('textbox', { name: /^Why\?/ });
+    await user.type(note, 'Contest winner');
+    answer = problem(503, 'service_unavailable');
+    void queryClient.invalidateQueries({ queryKey: queryKeys.user(SARA) });
+    // Given up after the third try, and the page has drawn that.
+    await waitFor(() => expect(queryClient.getQueryState(queryKeys.user(SARA))).toMatchObject({ status: 'error', fetchStatus: 'idle' }), { timeout: 8_000 });
+    await act(() => new Promise((drawn) => setTimeout(drawn, 50)));
+    expect(note.isConnected && note.value).toBe('Contest winner');
+    expect(screen.queryByText('The service is busy. Try again in a moment.')).toBeNull();
+    answer = problem(403, 'forbidden', { reason: 'role' });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.user(SARA) });
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(note.isConnected).toBe(false);
+  }, 20_000);
 
   it('goes back to the list as it was narrowed, from the page and from the bar of a narrow screen', async () => {
     const api = personApi({ 'GET /v1/admin/users': () => ({ items: [summary(SARA, { name: 'Sara Ahmadi' })], nextCursor: null }) });

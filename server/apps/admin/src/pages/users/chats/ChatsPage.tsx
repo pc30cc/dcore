@@ -67,7 +67,7 @@ export function ChatsPage() {
               })}
         />
       </div>
-      {missing ? null : user.isError ? (
+      {missing ? null : user.isError && (!user.data || code === 'forbidden') ? (
         <LoadError error={user.error} onRetry={() => void user.refetch()} />
       ) : pass.isError && !pass.data ? (
         <LoadError error={pass.error} onRetry={() => void pass.refetch()} />

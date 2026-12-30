@@ -36,13 +36,14 @@ export function UserPage() {
   // An id the API does not know, or one that is not an id at all: nothing to try again.
   const missing = code === 'not_found' || code === 'validation_failed';
   useRemembered(id, user.isSuccess ? true : missing ? false : null);
-  // The next one's page begins with its own open parts and dialogs.
-  if (user.isSuccess) {
+  // Reading them again may fail (a weak line): what is open, and what is being written, stays. Not once they may not be seen any more.
+  if (user.data && !missing && code !== 'forbidden') {
     // Their chats were a tab here once: they have a page of their own, for the roles that may read them.
     if (params.get('tab') === 'chats' && can(me, 'users.chats')) {
       const conversation = params.get('c');
       return <Navigate to={`/users/${id}/chats${conversation === null ? '' : `?${new URLSearchParams({ c: conversation }).toString()}`}`} replace />;
     }
+    // The next one's page begins with its own open parts and dialogs.
     return <Person key={id} user={user.data} />;
   }
   return (
