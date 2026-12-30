@@ -14,7 +14,8 @@ import { adminUserRefRowSchema } from './adminUsers.js';
  * Every list is keyset-paged from an index with `LIMIT n + 1`; nothing is
  * counted:
  * - a store's purchases newest first: `store_purchases_store_idx` (store, id),
- *   with a state `store_purchases_store_state_idx` (store, state, id);
+ *   with a state `store_purchases_store_state_idx` (store, state, id); one
+ *   person's of every store: `store_purchases_user_idx` (user_id);
  * - a purchase's events: `store_events_purchase_idx` (purchase_id, id);
  * - its admin history: `audit_log_target_idx` (target_type 5, target_id, id);
  * - grants: the primary key, `entitlement_grants_user_id_idx` (user_id, id),
@@ -49,6 +50,8 @@ export const adminPurchaseRowSchema = z.object({
   item: z.number().int().nullable(),
   grantQuantity: z.number().int().nullable(),
   quantity: z.number().int(),
+  /** The newest payment (never a refund), decimal micros; null while nothing was paid. */
+  amount: z.object({ micros: z.string().regex(/^-?[0-9]{1,19}$/), currency: z.string(), estimated: z.boolean() }).nullable(),
   state: z.number().int(),
   /** Null: unclaimed (no account could be attributed). */
   user: adminUserRefRowSchema.nullable(),
@@ -61,11 +64,19 @@ export const adminPurchaseRowSchema = z.object({
 });
 export type AdminPurchaseRow = z.infer<typeof adminPurchaseRowSchema>;
 
-/** The columns of one purchase row `p` (with its product `sp`, plan `pl`, person `u`) as JSON. */
+/** store_events.event of a refund: its amount went back. */
+const REFUND_EVENT = 10;
+
+/** The columns of one purchase row `p` (with its product `sp`, plan `pl`, person `u`, newest payment through `store_events_purchase_idx`) as JSON. */
 const purchaseJson = sql`jsonb_build_object(
     'id', p.id::text, 'store', p.store, 'productRef', p.product_ref, 'productId', sp.product_id, 'basePlanId', sp.base_plan_id,
     'kind', p.kind, 'plan', pl.key, 'period', sp.period, 'item', sp.grant_item, 'grantQuantity', sp.grant_qty,
-    'quantity', p.quantity, 'state', p.state, 'user', CASE WHEN u.id IS NULL THEN NULL ELSE admin_user_ref(u) END,
+    'quantity', p.quantity,
+    'amount', (SELECT jsonb_build_object('micros', e.amount_micros::text, 'currency', e.currency, 'estimated', e.amount_estimated)
+                 FROM store_events e
+                WHERE e.purchase_id = p.id AND e.amount_micros IS NOT NULL AND e.currency IS NOT NULL AND e.event <> ${REFUND_EVENT}
+                ORDER BY e.id DESC LIMIT 1),
+    'state', p.state, 'user', CASE WHEN u.id IS NULL THEN NULL ELSE admin_user_ref(u) END,
     'purchasedAtMs', ${ms(sql`p.purchased_at`)}, 'expiresAtMs', ${ms(sql`p.expires_at`)}, 'autoRenew', p.auto_renew,
     'orderId', p.order_id, 'isTest', p.is_test, 'region', p.region)`;
 
@@ -76,6 +87,34 @@ const purchaseJoins = sql`JOIN store_products sp ON sp.id = p.product_ref
 function purchaseRows(rows: { item: unknown }[]): AdminPurchaseRow[] {
   return rows.map((row) => adminPurchaseRowSchema.parse(row.item));
 }
+
+/** One person's purchases of every store, newest first, optionally in one state (`store_purchases_user_idx`), and who they are (null: no such account). */
+export const adminPersonPurchases = defineQuery(
+  { name: 'adminRevenue.personPurchases', statements: 1 },
+  async (
+    db,
+    q: { userId: string; store?: number | undefined; state?: number | undefined; beforeId?: string | null | undefined; limit: number },
+  ): Promise<{ person: z.infer<typeof adminUserRefRowSchema> | null; rows: AdminPurchaseRow[] }> => {
+    const store = q.store === undefined ? sql`` : sql` AND p.store = ${q.store}::smallint`;
+    const state = q.state === undefined ? sql`` : sql` AND p.state = ${q.state}::smallint`;
+    const before = q.beforeId ? sql` AND p.id < ${q.beforeId}::bigint` : sql``;
+    const row = await one<{ person: unknown; items: unknown[] }>(
+      db,
+      sql`SELECT (SELECT admin_user_ref(w) FROM users w WHERE w.id = ${q.userId}::bigint) AS person,
+                 coalesce((SELECT jsonb_agg(x.item ORDER BY x.id DESC)
+                             FROM (SELECT p.id, ${purchaseJson} AS item
+                                     FROM store_purchases p
+                                     ${purchaseJoins}
+                                    WHERE p.user_id = ${q.userId}::bigint${store}${state}${before}
+                                    ORDER BY p.id DESC
+                                    LIMIT ${q.limit}) x), '[]'::jsonb) AS items`,
+    );
+    return {
+      person: row.person === null ? null : adminUserRefRowSchema.parse(row.person),
+      rows: row.items.map((item) => adminPurchaseRowSchema.parse(item)),
+    };
+  },
+);
 
 /** One store's purchases newest first, optionally in one state (`store_purchases_store_idx` / `_store_state_idx`). */
 export const adminPurchaseList = defineQuery(
