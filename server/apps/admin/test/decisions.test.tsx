@@ -5,6 +5,7 @@ import { I18nProvider } from '../src/i18n/I18nProvider';
 import { logout } from '../src/lib/auth';
 import { decideLater, holdDecisions, sendDecision, sendDecisions, undo, undoLast, useCovered, useDecisions, type Decision } from '../src/lib/decisions';
 import { ApiError, setFetchForTests } from '../src/lib/http';
+import { heldToken, setAccessToken } from '../src/lib/session';
 import { fakeApi, owner, problem, resetPanel, signInAs } from './panel';
 
 /** The ten seconds after a press: nothing is sent early, twice or without a word. */
@@ -174,6 +175,41 @@ describe('one decision on its way', () => {
     const seen = answers({ sideEffects: 'done' });
     await expect(sendDecision(PATH, { from: 'review' })).resolves.toBe(true);
     expect(seen[0]?.keepalive).toBe(true);
+  });
+
+  it('goes at once with a token about to run out: a new one would be asked for by a page that is gone', async () => {
+    const sent: (string | null)[] = [];
+    setFetchForTests(
+      fakeApi({
+        [`POST ${PATH}`]: (call) => {
+          sent.push(call.authorization);
+          return { sideEffects: 'done' };
+        },
+        'POST /v1/admin/auth/refresh': () => new Promise(() => undefined),
+      }).fetchFn,
+    );
+    signInAs(owner);
+    setAccessToken('old-token', new Date(Date.now() + 20_000).toISOString());
+    void sendDecision(PATH, {});
+    await flush();
+    expect(sent).toEqual(['Bearer old-token']);
+  });
+
+  it('has a token that lives as long as it waits: one about to run out is renewed at the press', async () => {
+    const api = fakeApi({
+      'POST /v1/admin/auth/refresh': () => ({ accessToken: 'new-token', expiresAt: new Date(Date.now() + 600_000).toISOString() }),
+      'GET /v1/admin/me': () => owner,
+    });
+    setFetchForTests(api.fetchFn);
+    signInAs(owner);
+    press({ covers: ['photo:1'] });
+    await flush();
+    expect(api.calls).toEqual([]);
+    setAccessToken('old-token', new Date(Date.now() + 20_000).toISOString());
+    press({ covers: ['photo:2'] });
+    await flush();
+    expect(api.of('POST /v1/admin/auth/refresh')).toHaveLength(1);
+    expect(heldToken()).toBe('new-token');
   });
 
   it('takes another decision for an answer, words that changed for another look, and passes a failure on', async () => {

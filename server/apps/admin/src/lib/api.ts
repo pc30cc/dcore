@@ -1,6 +1,6 @@
 import { refreshSession } from './auth';
 import { ApiError, send, sendBlob, type HttpMethod } from './http';
-import { accessToken, sessionState } from './session';
+import { accessToken, heldToken, sessionState } from './session';
 
 /**
  * Calls to the admin API with the signed-in admin's access token. A token
@@ -8,6 +8,9 @@ import { accessToken, sessionState } from './session';
  * a 401 is retried once after a refresh, since the token may have been
  * revoked or rotated meanwhile. When the refresh cookie is refused too, the
  * session is over: the state turns `expired` and the panel asks to sign in.
+ * What has to outlive its page (`keepalive`) goes with the token that is
+ * held, however little it has left: a new one would be waited for by a page
+ * that is gone.
  */
 
 export { ApiError, asApiError, isAbort, problemError } from './http';
@@ -30,8 +33,8 @@ function sessionOver(): ApiError {
   return new ApiError(401, sessionState().status === 'expired' ? 'session_expired' : 'unauthorized', 'Sign in again.');
 }
 
-async function currentToken(): Promise<string> {
-  const held = accessToken();
+async function currentToken(atOnce = false): Promise<string> {
+  const held = accessToken() ?? (atOnce ? heldToken() : null);
   if (held) return held;
   if (!(await refreshSession())) throw sessionOver();
   const renewed = accessToken();
@@ -39,9 +42,14 @@ async function currentToken(): Promise<string> {
   return renewed;
 }
 
+/** Renews a token about to run out, for what is sent a few seconds from now. */
+export async function renewToken(): Promise<void> {
+  await currentToken();
+}
+
 /** Runs `call` with the admin's access token; a 401 is retried once after a refresh. */
-async function withAccessToken<T>(call: (token: string) => Promise<T>): Promise<T> {
-  const token = await currentToken();
+async function withAccessToken<T>(call: (token: string) => Promise<T>, atOnce = false): Promise<T> {
+  const token = await currentToken(atOnce);
   try {
     return await call(token);
   } catch (error) {
@@ -66,7 +74,7 @@ function sendOptions(token: string, options: RequestOptions) {
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  return withAccessToken((token) => send<T>(path, sendOptions(token, options)));
+  return withAccessToken((token) => send<T>(path, sendOptions(token, options)), options.keepalive);
 }
 
 /** A file the API answers (an export, a recording), as {@link apiRequest} sends it. */

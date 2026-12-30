@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import type { SideEffects } from '@app/shared';
 import type { Wording } from '@/i18n/translate';
-import { apiRequest } from './api';
+import { apiRequest, renewToken } from './api';
 import { beforeLogout } from './auth';
 import { asApiError } from './http';
 import { conflictText, problemText } from './problemText';
@@ -110,6 +110,8 @@ export function decideLater(decision: Decision): void {
   const id = next++;
   change([...decisions, { ...decision, id, state: 'waiting', leftMs: UNDO_MS, since: Date.now() }]);
   startClock(id, UNDO_MS);
+  // Should the page be left meanwhile, there is no time to ask for one. What refuses it now refuses the decision, which is told then.
+  renewToken().catch(() => undefined);
 }
 
 function takeBack(decision: WaitingDecision | undefined): void {
