@@ -2,6 +2,7 @@ package app.core.feature.settings
 
 import androidx.annotation.StringRes
 import app.core.R
+import app.core.brand.Market
 import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.onboarding.CoarseFix
 import app.core.feature.paywall.PaywallEntry
@@ -33,6 +34,8 @@ data class PlaceUi(
     val locating: Boolean = false,
     /** The phone could not tell where it is: the city list says so. */
     val unavailable: Boolean = false,
+    /** The phone is outside the one country the app is for: the city list says so. */
+    val outside: Boolean = false,
     val query: String = "",
     val results: List<City> = emptyList(),
     val searching: Boolean = false,
@@ -54,6 +57,7 @@ class PlaceSettings(
     private val scope: CoroutineScope,
     private val emit: (SettingsEvent) -> Unit,
     private val onChanged: () -> Unit,
+    private val market: Market = Market.ofBuild,
 ) {
     private val _state = MutableStateFlow(PlaceUi())
     val state: StateFlow<PlaceUi> = _state.asStateFlow()
@@ -80,7 +84,7 @@ class PlaceSettings(
      */
     suspend fun locate(find: suspend () -> CoarseFix?) {
         if (_state.value.busy || _state.value.locating) return
-        _state.update { it.copy(locating = true, unavailable = false) }
+        _state.update { it.copy(locating = true, unavailable = false, outside = false) }
         val fix = try {
             find()
         } catch (e: CancellationException) {
@@ -113,7 +117,15 @@ class PlaceSettings(
                 .onSuccess { result ->
                     finish { (it ?: AccountLocation()).copy(city = result.city, country = result.country, source = update.source) }
                 }
-                .onFailure { e -> failed(homeFailure(e, update.source)) }
+                .onFailure { e ->
+                    if (market.only != null && (e as? ApiError.Http)?.code == ProblemCodes.COUNTRY_NOT_SUPPORTED) {
+                        // Somebody abroad: the home stays as it was, and its cities are offered.
+                        _state.update { it.copy(busy = false, outside = true) }
+                        emit(SettingsEvent.PickCity)
+                    } else {
+                        failed(homeFailure(e, update.source))
+                    }
+                }
         }
     }
 
@@ -179,7 +191,7 @@ class PlaceSettings(
 
     private fun finish(saved: Boolean = true, place: (AccountLocation?) -> AccountLocation) {
         written = true
-        _state.update { it.copy(location = place(it.location), busy = false, unavailable = false, query = "", results = emptyList()) }
+        _state.update { it.copy(location = place(it.location), busy = false, unavailable = false, outside = false, query = "", results = emptyList()) }
         onChanged()
         if (saved) emit(SettingsEvent.PlaceSaved)
     }

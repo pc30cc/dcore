@@ -71,6 +71,7 @@ import app.core.ui.components.AppIconButton
 import app.core.ui.components.GlassBackdrop
 import app.core.ui.components.GlassBox
 import app.core.ui.components.GlassStyle
+import app.core.ui.components.SoftSearch
 import app.core.ui.components.badgeCount
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme

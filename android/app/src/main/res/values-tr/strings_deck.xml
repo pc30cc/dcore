@@ -105,6 +105,8 @@
     <string name="profile_goal_shared">Sen de aynısını arıyorsun</string>
     <string name="profile_fact_city">Şehir</string>
     <string name="profile_fact_labelled">%1$s: %2$s</string>
+    <!-- A profile's chip: where somebody is from. -->
+    <string name="profile_fact_from">Memleketi: %1$s</string>
     <string name="profile_fact_cm">%1$s cm</string>
     <string name="profile_fact_ft_in">%1$s′ %2$s″</string>
     <string name="profile_view_intention_serious">Ciddi ilişki</string>
@@ -128,6 +130,7 @@
     <string name="match_title">Sen ve %1$s eşleştiniz!</string>
     <string name="match_shared_like">İkiniz de %1$s seviyorsunuz</string>
     <string name="match_shared_like_two">İkiniz de %1$s ve %2$s seviyorsunuz</string>
+    <string name="match_shared_origin">İkiniz de %1$s kökenlisiniz</string>
     <string name="match_shared_city">İkiniz de %1$s şehrindesiniz</string>
     <string name="match_shared_goal">İkiniz de aynı şeyi arıyorsunuz: %1$s</string>
     <string name="match_composer">Bir mesaj gönder…</string>

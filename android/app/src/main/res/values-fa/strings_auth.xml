@@ -20,6 +20,8 @@
     <string name="auth_country_none">کشوری با این نام پیدا نشد.</string>
     <string name="auth_error_phone_invalid">این شماره درست نیست.</string>
     <string name="auth_error_phone_not_allowed">با شماره‌ی این کشور هنوز نمی‌شه ثبت‌نام کرد.</string>
+    <!-- The same refusal in an app for Iran alone, which names no other country. -->
+    <string name="auth_error_phone_iran">فقط با شماره‌ی ایران می‌شه وارد شد.</string>
     <string name="auth_error_rate_limited">چند ثانیه صبر کن.</string>
     <string name="auth_error_rate_limited_wait">%1$d:%2$02d دیگه دوباره امتحان کن.</string>
     <string name="auth_error_sms_unavailable">الان نمی‌تونیم پیامک بفرستیم. چند دقیقه‌ی دیگه دوباره امتحان کن.</string>

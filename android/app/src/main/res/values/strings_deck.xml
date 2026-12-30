@@ -110,6 +110,8 @@
     <string name="profile_goal_shared">You’re looking for the same</string>
     <string name="profile_fact_city">City</string>
     <string name="profile_fact_labelled">%1$s: %2$s</string>
+    <!-- A profile's chip: where somebody is from. -->
+    <string name="profile_fact_from">From %1$s</string>
     <string name="profile_fact_cm">%1$s cm</string>
     <string name="profile_fact_ft_in">%1$s′ %2$s″</string>
     <string name="profile_view_intention_serious">Something serious</string>
@@ -133,6 +135,7 @@
     <string name="match_title">You and %1$s matched!</string>
     <string name="match_shared_like">You both like %1$s</string>
     <string name="match_shared_like_two">You both like %1$s and %2$s</string>
+    <string name="match_shared_origin">You’re both from %1$s</string>
     <string name="match_shared_city">You’re both in %1$s</string>
     <string name="match_shared_goal">You’re both looking for the same thing: %1$s</string>
     <string name="match_composer">Send a message…</string>

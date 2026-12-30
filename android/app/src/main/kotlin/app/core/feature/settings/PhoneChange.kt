@@ -22,6 +22,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.brand.Market
 import app.core.common.Clock
 import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.auth.CodeError
@@ -83,6 +84,7 @@ class PhoneChangeModel(
     current: suspend () -> String?,
     /** Keeps the new number (Settings, and the sign-in shown when that was a number). */
     private val remember: suspend (String) -> Unit,
+    private val market: Market = Market.ofBuild,
 ) : ViewModel(), OtpSteps {
 
     private val _state = MutableStateFlow(PhoneChangeUi(otp = OtpFlow.start(defaultCountry, clock.nowMillis())))
@@ -102,7 +104,7 @@ class PhoneChangeModel(
         }
     }
 
-    override fun phoneChanged(input: String) = updateOtp { OtpFlow.phoneChanged(it, input) }
+    override fun phoneChanged(input: String) = updateOtp { OtpFlow.phoneChanged(it, input, oneCountry = market.only != null) }
 
     override fun countryChanged(country: DialCountry) = updateOtp { OtpFlow.countryChanged(it, country) }
 

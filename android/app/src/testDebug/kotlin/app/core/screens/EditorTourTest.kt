@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,6 +90,7 @@ import app.core.net.Fetched
 import app.core.net.SampleApi
 import app.core.net.SampleData
 import app.core.net.ServerApi
+import app.core.ui.LocalIoDispatcher
 import app.core.ui.theme.AppTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -199,8 +201,8 @@ class EditorTourTest : PictureTour() {
             "height" to EditSheet.Field(1),
             "single" to EditSheet.Field(2),
             "multi" to EditSheet.Field(7),
-            "country" to EditSheet.Field(10),
-            "province" to EditSheet.Field(11),
+            "origin" to EditSheet.Field(10),
+            "study" to EditSheet.Field(11),
             "allow" to EditSheet.SensitiveAsk(9),
             "instagram" to EditSheet.Instagram,
             "name" to EditSheet.Name,
@@ -451,7 +453,7 @@ class EditorTourTest : PictureTour() {
             remove = { api.deleteProfileVideo() },
         )
         val model = EditProfileModel(api, photos, Clock.System, voice = VoiceAnswers(Microphone(), NoUploads), video = video) { config }.also { made = it }
-        show(PHOTOS) { Editor(model) }
+        show(PHOTOS) { CompositionLocalProvider(LocalIoDispatcher provides Dispatchers.Main) { Editor(model) } }
         compose.waitUntil(5_000) { model.state.value.profile != null }
         compose.waitForIdle()
     }
@@ -527,10 +529,9 @@ class EditorTourTest : PictureTour() {
             OwnPhoto(id, position, status, w = 1080, h = 1350, blurhash = "", url = "https://media.example.com/p/$id/1/640.webp")
 
         /** So many that the sheet is a list with a search over it. */
-        val PROVINCES = listOf(
-            "آذربایجان شرقی", "آذربایجان غربی", "اردبیل", "اصفهان", "البرز", "ایلام", "بوشهر", "تهران", "چهارمحال و بختیاری", "خراسان جنوبی",
-            "خراسان رضوی", "خراسان شمالی", "خوزستان", "زنجان", "سمنان", "سیستان و بلوچستان", "فارس", "قزوین", "قم", "کردستان", "کرمان", "کرمانشاه",
-            "کهگیلویه و بویراحمد", "گلستان", "گیلان", "لرستان", "مازندران", "مرکزی", "هرمزگان", "همدان", "یزد",
+        val STUDIES = listOf(
+            "ادبیات فارسی", "اقتصاد", "برق", "پرستاری", "پزشکی", "تاریخ", "جامعه‌شناسی", "حسابداری", "حقوق", "داروسازی", "دندان‌پزشکی", "روان‌شناسی",
+            "ریاضی", "زبان انگلیسی", "شیمی", "عمران", "فیزیک", "کامپیوتر", "گرافیک", "مدیریت", "معماری", "مکانیک", "موسیقی", "نقاشی",
         )
 
         val catalog = Catalog(
@@ -543,8 +544,8 @@ class EditorTourTest : PictureTour() {
                 FieldDef(6, "birth_month", "ماه تولد", "single", options = listOf(FieldOption(61, "مهر"), FieldOption(62, "دی"))),
                 FieldDef(7, "languages", "زبان‌ها", "multi", options = listOf(FieldOption(71, "فارسی"), FieldOption(72, "ترکی"), FieldOption(73, "انگلیسی"))),
                 FieldDef(9, "religion", "دین", "text", isPrivate = true, sensitive = true),
-                FieldDef(10, "birth_country", "کشور تولد", "country"),
-                FieldDef(11, "origin_province", "اصالتاً اهل", "single", options = PROVINCES.mapIndexed { i, name -> FieldOption(1101 + i, name) }),
+                FieldDef(10, "origin", "اصالتاً اهل", "place"),
+                FieldDef(11, "study", "رشته‌ی تحصیلی", "single", options = STUDIES.mapIndexed { i, name -> FieldOption(1101 + i, name) }),
             ),
             prompts = listOf(
                 PromptDef(1, "بهترین سفری که رفتم…"),
@@ -575,7 +576,7 @@ class EditorTourTest : PictureTour() {
                 ProfileFieldValue(2, option = 22),
                 ProfileFieldValue(3, option = 31),
                 ProfileFieldValue(7, options = listOf(71, 73)),
-                ProfileFieldValue(11, option = 1117),
+                ProfileFieldValue(10, text = "c:115019", place = "شیراز"),
             ),
             links = ProfileLinks(instagram = "negar.makes"),
             completeness = 74,

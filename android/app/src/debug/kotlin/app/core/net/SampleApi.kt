@@ -1,11 +1,13 @@
 package app.core.net
 
+import app.core.i18n.AppLanguage
 import app.core.model.PeerPresence
 import app.core.model.RequestText
 import app.core.model.SignedInDevices
 import app.core.model.SignedInDevice
 import app.core.common.Clock
 import app.core.media.BlobTransport
+import app.core.places.Places
 import app.core.store.ExternalSignIn
 import app.core.store.ExternalSignInResult
 import app.core.store.SmsCodeReceiver
@@ -1453,7 +1455,9 @@ class SampleApi(
             if (!cleared && catalog[edit.fieldId]?.sensitive == true && ConsentKind.SensitiveFields !in consents) {
                 fail(422, ProblemCodes.FIELD_INVALID, "pointer" to "/fields/$index")
             }
-            next = next.copy(fields = if (cleared) rest else rest + ProfileFieldValue(edit.fieldId, edit.option, edit.options, edit.number, edit.text))
+            // As the server: a place is kept by its code and answered with its name.
+            val place = if (catalog[edit.fieldId]?.kind == "place") edit.text?.let { code -> places()?.of(code)?.name ?: fail(422, ProblemCodes.FIELD_INVALID, "pointer" to "/fields/$index") } else null
+            next = next.copy(fields = if (cleared) rest else rest + ProfileFieldValue(edit.fieldId, edit.option, edit.options, edit.number, edit.text, place))
         }
         patch.prompts?.forEach { edit ->
             val rest = next.prompts.filterNot { it.position == edit.position }
@@ -1577,7 +1581,7 @@ class SampleApi(
         val lng = update.lng
         if (update.cityId == null && (lat == null || lng == null)) fail(422, ProblemCodes.FIELD_INVALID)
         // Like the server: the position picks a city and is forgotten.
-        val city = update.cityId?.let { id -> SampleData.cities(language()).firstOrNull { it.id == id } ?: fail(422, ProblemCodes.FIELD_INVALID) }
+        val city = update.cityId?.let { id -> cityOf(id) ?: fail(422, ProblemCodes.FIELD_INVALID) }
             ?: SampleData.cityCentres.minByOrNull { (_, c) -> sq(c.first - lat!!) + sq(c.second - lng!!) }?.key?.let { SampleData.city(it, language()) }
         // An account still signing up cannot place itself where sign-up is closed; a finished one is never held back.
         if (session?.status == AccountStatus.Onboarding && city?.country in closedCountries) fail(403, ProblemCodes.COUNTRY_NOT_SUPPORTED)
@@ -1590,13 +1594,18 @@ class SampleApi(
 
     private fun sq(x: Double) = x * x
 
+    /** A sample city, or one of Iran's from the app's own list once a page has read it. */
+    private fun cityOf(id: Int): City? = SampleData.cities(language()).firstOrNull { it.id == id } ?: places()?.town(id)?.city
+
+    private fun places(): Places? = AppLanguage.entries.firstOrNull { it.tag == language() }?.let(Places::ready)
+
     override suspend fun startTravel(update: TravelUpdate): AccountLocation = route("me.travel") {
         full()
         if (location.city == null && location.country == null) fail(403, ProblemCodes.LOCATION_REQUIRED)
         if (!currentEntitlements().features.travelMode) fail(403, ProblemCodes.ENTITLEMENT_REQUIRED, "feature" to "travel_mode")
         val days = update.days ?: TravelUpdate.DEFAULT_DAYS
         if (days !in 1..TravelUpdate.MAX_DAYS) fail(400, ProblemCodes.VALIDATION_FAILED)
-        val city = SampleData.cities(language()).firstOrNull { it.id == update.cityId } ?: fail(422, ProblemCodes.FIELD_INVALID)
+        val city = cityOf(update.cityId) ?: fail(422, ProblemCodes.FIELD_INVALID)
         val last = lastTravelAt
         if (last != null && nowMs() - last < LOCATION_EVERY_MS) {
             fail(429, ProblemCodes.RATE_LIMITED, "retryAfterSeconds" to (LOCATION_EVERY_MS - (nowMs() - last) + 999) / 1000)

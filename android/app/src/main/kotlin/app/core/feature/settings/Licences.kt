@@ -57,6 +57,7 @@ private val WORK = listOf(
     Credited("Lottie for Android", "Airbnb", APACHE, R.raw.license_apache_2),
     Credited("Zoomable", "usuiat", APACHE, R.raw.license_apache_2),
     Credited("Noto animated emoji", "Google", "CC BY 4.0", R.raw.license_noto_emoji),
+    Credited("GeoNames", "geonames.org", "CC BY 4.0", R.raw.license_places),
 )
 
 private class Credited(val name: String, val by: String, val licence: String, val raw: Int)

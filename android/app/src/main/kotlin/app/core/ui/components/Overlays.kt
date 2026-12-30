@@ -1,5 +1,6 @@
 package app.core.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StyleRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -120,10 +121,7 @@ fun SheetBody(
     val t = AppTheme.template
     val runsOn = scrollable && (action == null || onAction == null)
     Column(modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, bottom = if (runsOn) 0.dp else SHEET_BOTTOM)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = Space.minTouch), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = t.type.h2.evenLines(), color = t.colors.text, modifier = Modifier.weight(1f).semantics { heading() })
-            SheetCloseDisc()
-        }
+        SheetTitle(title)
         if (body != null) {
             Text(body, style = t.type.bodySm.evenLines(), color = t.colors.text2, modifier = Modifier.padding(top = SHEET_BODY_TOP))
         }
@@ -142,6 +140,16 @@ fun SheetBody(
             Spacer(Modifier.height(SHEET_ACTION_TOP))
             PrimaryButton(action, onAction, enabled = actionEnabled, loading = actionLoading)
         }
+    }
+}
+
+/** A sheet's first row: its [title] (`--type-h2`) and, at its end, the disc that closes it. [SheetBody] starts with it, and so does a sheet that is laid out by itself. */
+@Composable
+fun SheetTitle(title: String, modifier: Modifier = Modifier) {
+    val t = AppTheme.template
+    Row(modifier.fillMaxWidth().heightIn(min = Space.minTouch), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = t.type.h2.evenLines(), color = t.colors.text, modifier = Modifier.weight(1f).semantics { heading() })
+        SheetCloseDisc()
     }
 }
 
@@ -295,6 +303,8 @@ fun AppBottomSheet(
         tonalElevation = 0.dp,
         dragHandle = null,
     ) {
+        // The sheet's own Back asks its state for nothing (material3 1.4.0): it would take the sheet away under a save.
+        BackHandler(enabled = !dismissible) {}
         Box {
             Column(Modifier.fillMaxWidth().insetShadow(shape, t.shadows.sheetShadow).navigationBarsPadding()) {
                 SheetGrabber(

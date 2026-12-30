@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The choice of a province or a city: where somebody lives, travels to or is from. -->
+    <string name="places_search">اسم شهر یا استان</string>
+    <string name="places_search_city">اسم شهر</string>
+    <string name="places_now">انتخاب فعلی</string>
+    <string name="places_clear">برش دار</string>
+    <string name="places_big">شهرهای بزرگ</string>
+    <string name="places_provinces">استان‌ها</string>
+    <string name="places_province">استان %1$s</string>
+    <string name="places_back">همه‌ی استان‌ها</string>
+    <string name="places_capital">مرکز استان</string>
+    <string name="places_bigger">بزرگ‌ترها</string>
+    <string name="places_all">همه‌ی شهرها</string>
+    <string name="places_cities">شهرها</string>
+    <string name="places_whole">شهرش رو نمی‌گم</string>
+    <string name="places_none">همچین شهری پیدا نشد</string>
+    <string name="places_none_hint">اسم نزدیک‌ترین شهر بزرگ‌تر رو بنویس.</string>
+    <string name="places_outside">انگار الان خارج از ایرانی. شهر خودت رو انتخاب کن.</string>
+    <plurals name="places_count">
+        <item quantity="one">%1$s شهر</item>
+        <item quantity="other">%1$s شهر</item>
+    </plurals>
+</resources>

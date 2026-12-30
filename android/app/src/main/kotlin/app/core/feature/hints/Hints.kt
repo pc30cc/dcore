@@ -13,6 +13,7 @@ import app.core.common.runCatchingUnlessCancelled
 import app.core.controls.AppControls
 import app.core.controls.rememberControl
 import app.core.feature.card.LocalOwnProfile
+import app.core.feature.card.ORIGIN_KEY
 import app.core.feature.poem.lot
 import app.core.i18n.AppLanguage
 import app.core.i18n.JobTitles
@@ -26,6 +27,7 @@ import app.core.model.FieldOption
 import app.core.model.OwnProfile
 import app.core.model.ProfileCard
 import app.core.model.ProfileFieldValue
+import app.core.places.Town
 import app.core.ui.season.LocalSeason
 import app.core.ui.season.Season
 import app.core.ui.season.Seasons
@@ -103,10 +105,11 @@ private class HintMaker(private val source: HintSource, private val their: Profi
     /** What this pair draws: whose words come first and in which wording. */
     val lot: Long = lot(mine?.id.orEmpty(), their.id)
 
-    /** What both chose, the most telling first: an animal at home, what they like and do, a language few here speak, a kitchen, the month they were born in. */
+    /** What both chose, the most telling first: an animal at home, where they are from, what they like and do, a language few here speak, a kitchen, the month they were born in. */
     fun shared(): List<Hint> {
         fun both(key: String) = chosen(key, their.fields).filter { it.id in mineToo(key) }
         return both(PETS).filter { isAnimal(it.label) }.from(lot).map { Hint(PETS, null, words.say(R.string.hint_pet_both, it.name)) } +
+            listOfNotNull(origin(both = true)) +
             LIKES.flatMap(::both).from(lot).mapNotNull { liked(it, both = true) } +
             both(LANGUAGES).filter { spoken(it) }.from(lot).map { Hint(LANGUAGES, null, words.say(R.string.hint_language_both, it.name)) } +
             both(FOOD).from(lot).mapNotNull { eaten(it, both = true) } +
@@ -125,12 +128,13 @@ private class HintMaker(private val source: HintSource, private val their: Profi
         }.from(lot)
     }
 
-    /** Something about them alone: what they like, where they live, their work, their animal, a language, a kitchen; one of each before a second. */
+    /** Something about them alone: what they like, where they live or are from, their work, their animal, a language, a kitchen; one of each before a second. */
     fun theirs(): List<Hint> {
         val likes = LIKES.flatMap { key -> chosen(key, their.fields).filter { it.id !in mineToo(key) } }.from(lot).mapNotNull { liked(it, both = false) }
         val one = listOfNotNull(
             likes.firstOrNull(),
             city(),
+            origin(both = false),
             work(),
             chosen(PETS, their.fields).filter { isAnimal(it.label) }.from(lot).firstOrNull()?.let { Hint(PETS, null, words.say(R.string.hint_pet_theirs, it.name)) },
             chosen(LANGUAGES, their.fields).filter(::spoken).from(lot).firstOrNull()?.let { Hint(LANGUAGES, null, words.say(R.string.hint_language_theirs, it.name)) },
@@ -172,6 +176,16 @@ private class HintMaker(private val source: HintSource, private val their: Profi
         val own = mine?.takeIf { !it.traveling }?.city ?: return null
         val frame = if (theirs.id == own.id) SAME_CITY.drawn(theirs.id) else R.string.hint_city_theirs
         return Hint(CITY, null, words.say(frame, theirs.name.trim()))
+    }
+
+    /** Where they are from, where that is not the city they live in ([city]): both from there, or something of theirs to try. */
+    private fun origin(both: Boolean): Hint? {
+        val field = catalog.fields.firstOrNull { it.key == ORIGIN_KEY && !it.isPrivate && !it.sensitive } ?: return null
+        val theirs = their.fields.firstOrNull { it.fieldId == field.id && it.placeCode != null } ?: return null
+        if (theirs.placeCode == their.city?.let { Town.codeOf(it.id) }) return null
+        val same = mine?.fields.orEmpty().any { it.fieldId == field.id && it.placeCode == theirs.placeCode }
+        if (same != both) return null
+        return Hint(ORIGIN_KEY, null, words.say(if (both) R.string.hint_origin_both else R.string.hint_origin_theirs, theirs.place.orEmpty().trim()))
     }
 
     /**

@@ -451,6 +451,7 @@ internal object SampleData {
                         ),
                         maxChoices = 10,
                     ),
+                    FieldDef(9, "origin", t("اصالتاً اهل", "Originally from", "Memleketi"), "place"),
                 ) + listOfNotNull(
                     FieldDef(6, "workplace", t("محل کار", "Workplace", "İş yeri"), "text", isPrivate = true).takeIf { privateTextField },
                 ),

@@ -30,7 +30,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.brand.AppBrand
+import app.core.brand.LocalMarket
+import app.core.feature.places.PlaceSheet
+import app.core.feature.places.PlaceStanding
 import app.core.i18n.brandString
+import app.core.places.Town
+import app.core.places.rememberPlaces
 import app.core.ui.components.AppBottomSheet
 import app.core.ui.components.AppSwitch
 import app.core.ui.components.AppTextField
@@ -51,10 +56,11 @@ import kotlinx.coroutines.launch
 /**
  * The approximate area: the title, the one line on what others see, and two
  * buttons: the phone's coarse position (the system asks first), or a city
- * from the list. The list opens on its own when the phone cannot tell or
- * the permission is refused. Once the area is kept, the step is passed; on
- * the step again with an area kept (back from a later step, or a step write
- * that failed), «ادامه» passes it without asking for the area again.
+ * from the list. The list opens on its own when the phone cannot tell, is
+ * outside the country the app is for, or the permission is refused. Once
+ * the area is kept, the step is passed; on the step again with an area kept
+ * (back from a later step, or a step write that failed), the page shows it
+ * and «ادامه» passes it without asking for the area again.
  */
 @Composable
 fun LocationStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: StepChrome) {
@@ -72,7 +78,10 @@ fun LocationStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: S
         if (granted) locate() else picking = true
     }
     val phase = state.location
-    LaunchedEffect(phase) { if (phase == LocationPhase.Unavailable) picking = true }
+    LaunchedEffect(phase) { if (phase == LocationPhase.Unavailable || phase == LocationPhase.Outside) picking = true }
+    val iran = LocalMarket.current.iran
+    // Read while the page is looked at: the list is there as its sheet opens.
+    val kept = if (iran) rememberPlaces()?.town((phase as? LocationPhase.Set)?.city?.id) else null
     OnboardingPage(
         chrome = chrome,
         title = brandString(R.string.onboarding_location_title),
@@ -99,8 +108,43 @@ fun LocationStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: S
                 enabled = !state.busy,
             )
         },
-    ) { }
-    if (picking) CitySheet(state, model, unavailable = phase == LocationPhase.Unavailable, onDismiss = { picking = false })
+    ) {
+        if (kept != null) {
+            Gap(CityLayout.keptTop)
+            PlaceStanding(kept, brandString(R.string.places_province, kept.within.name))
+        }
+    }
+    if (picking && iran) {
+        TownSheet(state, model, onDismiss = { picking = false })
+    } else if (picking) {
+        CitySheet(state, model, unavailable = phase == LocationPhase.Unavailable, onDismiss = { picking = false })
+    }
+}
+
+/** «کدوم شهر؟» from the app's own list of provinces and cities; a tap keeps that city, and the step is passed. */
+@Composable
+private fun TownSheet(state: OnboardingUiState, model: OnboardingViewModel, onDismiss: () -> Unit) {
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    val phase = state.location
+    val kept = (phase as? LocationPhase.Set)?.city?.id
+    PlaceSheet(
+        title = brandString(R.string.onboarding_location_city_title),
+        onDismiss = onDismiss,
+        onTown = { town ->
+            picked = town.code
+            model.cityPicked(town.city)
+        },
+        body = when (phase) {
+            LocationPhase.Unavailable -> brandString(R.string.onboarding_location_unavailable)
+            LocationPhase.Outside -> brandString(R.string.places_outside)
+            else -> null
+        },
+        chosen = kept?.let(Town::codeOf),
+        saving = picked.takeIf { phase == LocationPhase.Saving },
+        // The city that was tapped here, not the one kept before the sheet opened.
+        saved = kept != null && picked == Town.codeOf(kept),
+        error = stepErrorText(state.error),
+    )
 }
 
 /** «کدوم شهر؟»: a search field and the cities it finds, one row each (the country only when they span several); a tap keeps that city. */
@@ -130,6 +174,7 @@ private fun CitySheet(state: OnboardingUiState, model: OnboardingViewModel, unav
 }
 
 private object CityLayout {
+    val keptTop = 20.dp
     val lineTop = 8.dp
     val listTop = 8.dp
 }

@@ -145,12 +145,15 @@ object OtpFlow {
     /**
      * The number field changed. It keeps only ASCII digits and a leading `+`
      * (whatever the keyboard typed or a paste brought); a number typed with
-     * its country code moves the picker to that country.
+     * its country code moves the picker to that country. In an app for one
+     * country ([oneCountry]) there is no picker: a whole number that came
+     * with that country's code (filled in, pasted) stands as it is written
+     * at home.
      */
-    fun phoneChanged(state: OtpState, input: String): OtpState {
-        val clean = PhoneNumbers.digits(input).take(MAX_INPUT)
-        val international = PhoneNumbers.international(clean)
-        val country = international?.first ?: state.country
+    fun phoneChanged(state: OtpState, input: String, oneCountry: Boolean = false): OtpState {
+        val typed = PhoneNumbers.digits(input).take(MAX_INPUT)
+        val clean = if (oneCountry) PhoneNumbers.atHome(state.country, typed) else typed
+        val country = if (oneCountry) state.country else PhoneNumbers.international(clean)?.first ?: state.country
         val keep = if (state.sendError is SendError.RateLimited && state.sendBlocked) state.sendError else null
         return state.copy(phoneInput = clean, country = country, sendError = keep)
     }

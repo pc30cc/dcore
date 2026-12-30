@@ -527,11 +527,14 @@ class EditProfileModel(
     }
 }
 
-/** The catalogue fields the editor offers: sign-up's, and a country field (never asked at sign-up). */
-internal fun FieldDef.offeredInEditor(): Boolean = offeredInOnboarding() || (kind == "country" && !sensitive && label.isNotBlank())
+/** The catalogue fields the editor offers: sign-up's, and those never asked at sign-up ([CHOSEN_LATER]). */
+internal fun FieldDef.offeredInEditor(): Boolean = offeredInOnboarding() || (kind in CHOSEN_LATER && !sensitive && label.isNotBlank())
 
 /** A special category the editor can take an answer to, once the person allows it. */
-internal fun FieldDef.offeredAsSensitive(): Boolean = sensitive && (kind in FIELD_KINDS || kind == "country") && label.isNotBlank()
+internal fun FieldDef.offeredAsSensitive(): Boolean = sensitive && (kind in FIELD_KINDS || kind in CHOSEN_LATER) && label.isNotBlank()
+
+/** Kinds that are chosen from a long list, in the editor only: a country, a province or a city. */
+private val CHOSEN_LATER = setOf("country", "place")
 
 /** Whom the deck looks for, of what this app offers. */
 private fun DiscoveryPreferences.meets(): Set<Gender> = interestedIn.filter { it == Gender.Woman || it == Gender.Man }.toSet()

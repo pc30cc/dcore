@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -24,8 +25,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.core.R
+import app.core.brand.LocalMarket
 import app.core.feature.auth.brandPlural
 import app.core.feature.card.UnitChoice
+import app.core.feature.places.PlaceSheet
 import app.core.i18n.AppLanguage
 import app.core.i18n.AppLocales
 import app.core.i18n.Numerals
@@ -37,6 +40,8 @@ import app.core.model.NotificationPrefsPatch
 import app.core.model.Settings
 import app.core.model.SettingsPatch
 import app.core.model.TravelUpdate
+import app.core.places.ReadPlacesAhead
+import app.core.places.Town
 import app.core.ui.components.AppBottomSheet
 import app.core.ui.components.AppTextField
 import app.core.ui.components.ChipRow
@@ -242,6 +247,7 @@ internal fun LocationSheet(
     val travel = location?.travel
     val idle = !place.busy && !place.locating
     val tints = AppTheme.template.tints
+    if (LocalMarket.current.iran) ReadPlacesAhead()
     AppBottomSheet(onDismissRequest = onDismiss) {
         val close = LocalSheetClose.current
         LaunchedEffect(byHand) { if (byHand) close(onPickCity) }
@@ -318,33 +324,42 @@ internal fun LocationSheet(
  * city picked by hand changes once a week (or that the phone could not
  * tell); for a trip, its length comes first (1, 3, 7 or 14 days, a week
  * chosen), and [onPick] gets it. Once the city is [saved] the sheet leaves.
+ * In an app for Iran the list is its provinces and cities ([PlaceSheet]).
  */
 @Composable
 internal fun PlaceCitySheet(place: PlaceUi, travel: Boolean, saved: Boolean, onDismiss: () -> Unit, onSearch: (String) -> Unit, onPick: (City, Int) -> Unit) {
-    val t = AppTheme.template
-    val language = screenLanguage()
     var days by rememberSaveable { mutableIntStateOf(TravelUpdate.DEFAULT_DAYS) }
+    val title = brandString(if (travel) R.string.settings_travel_title else R.string.onboarding_location_city_title)
     val body = when {
         travel -> R.string.settings_travel_body
+        place.outside -> R.string.places_outside
         place.unavailable -> R.string.onboarding_location_unavailable
         else -> R.string.settings_location_pick_hint
+    }
+    if (LocalMarket.current.iran) {
+        var picked by rememberSaveable { mutableStateOf<String?>(null) }
+        val stands = if (travel) place.location?.travel?.city else place.location?.city
+        PlaceSheet(
+            title = title,
+            onDismiss = onDismiss,
+            onTown = { town ->
+                picked = town.code
+                onPick(town.city, days)
+            },
+            body = brandString(body),
+            chosen = stands?.id?.let(Town::codeOf),
+            saving = picked.takeIf { place.busy },
+            saved = saved,
+            head = if (travel) ({ TripDays(days) { days = it } }) else null,
+        )
+        return
     }
     AppBottomSheet(onDismissRequest = onDismiss) {
         val close = LocalSheetClose.current
         LaunchedEffect(saved) { if (saved) close {} }
-        SheetBody(title = brandString(if (travel) R.string.settings_travel_title else R.string.onboarding_location_city_title), body = brandString(body)) {
+        SheetBody(title = title, body = brandString(body)) {
             if (travel) {
-                Text(brandString(R.string.settings_travel_days), style = t.type.bodySm, color = t.colors.text2, modifier = Modifier.semantics { heading() })
-                ChipRow(Modifier.padding(top = PlaceLayout.chipsTop), group = true) {
-                    PlaceSettings.TRIP_DAYS.forEach { d ->
-                        ChoiceChip(
-                            brandPlural(R.plurals.settings_travel_days_value, d, Numerals.format(d, language)),
-                            selected = d == days,
-                            onClick = { days = d },
-                            kind = ChoiceKind.Single,
-                        )
-                    }
-                }
+                TripDays(days) { days = it }
                 Spacer(Modifier.height(PlaceLayout.fieldTop))
             }
             AppTextField(
@@ -361,6 +376,24 @@ internal fun PlaceCitySheet(place: PlaceUi, travel: Boolean, saved: Boolean, onD
                     HelperLine(brandString(R.string.onboarding_location_no_city), Modifier.padding(top = PlaceLayout.lineTop))
             }
             CityList(place.results, enabled = !place.busy, Modifier.padding(top = PlaceLayout.lineTop)) { city -> onPick(city, days) }
+        }
+    }
+}
+
+/** «چند روز؟»: how long a trip is. */
+@Composable
+private fun TripDays(days: Int, onDays: (Int) -> Unit) {
+    val t = AppTheme.template
+    val language = screenLanguage()
+    Text(brandString(R.string.settings_travel_days), style = t.type.bodySm, color = t.colors.text2, modifier = Modifier.semantics { heading() })
+    ChipRow(Modifier.padding(top = PlaceLayout.chipsTop), group = true) {
+        PlaceSettings.TRIP_DAYS.forEach { d ->
+            ChoiceChip(
+                brandPlural(R.plurals.settings_travel_days_value, d, Numerals.format(d, language)),
+                selected = d == days,
+                onClick = { onDays(d) },
+                kind = ChoiceKind.Single,
+            )
         }
     }
 }

@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.core.brand.Market
 import app.core.common.Clock
 import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.legal.LegalAcceptance
@@ -89,6 +90,7 @@ class AuthViewModel(
     private val googleBuild: Boolean,
     /** Keeps what the account was signed in with (the number, or the Google address) for Settings to show. */
     private val rememberSignIn: suspend (String?) -> Unit = {},
+    private val market: Market = Market.ofBuild,
 ) : ViewModel(), OtpSteps {
 
     private val externalSignIn: ExternalSignIn get() = gate.externalSignIn
@@ -190,7 +192,7 @@ class AuthViewModel(
 
     // MARK: - Phone and code
 
-    override fun phoneChanged(input: String) = updateOtp { OtpFlow.phoneChanged(it, input) }
+    override fun phoneChanged(input: String) = updateOtp { OtpFlow.phoneChanged(it, input, oneCountry = market.only != null) }
 
     override fun countryChanged(country: DialCountry) = updateOtp { OtpFlow.countryChanged(it, country) }
 

@@ -1,5 +1,6 @@
 package app.core.feature.profile
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,7 @@ import app.core.net.ApiError
 import app.core.net.SampleApi
 import app.core.net.SampleData
 import app.core.net.ServerApi
+import app.core.ui.LocalIoDispatcher
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
 import kotlinx.coroutines.CompletableDeferred
@@ -433,6 +435,60 @@ class EditSheetsTest {
         // The editor names it.
         compose.waitForIdle()
         compose.onNode(hasText("Home country") and hasText("Iran")).assertExists()
+    }
+
+    /** Where somebody is from: a province or a city, kept with the tap that chooses it, shown by its name and taken away again. */
+    @Test
+    @Config(qualifiers = "fa-w411dp-h891dp")
+    fun aPlaceIsKeptWithTheTapThatChoosesIt() {
+        val config = SampleData.config("bazaar", "fa", 1)
+        val origin = config.catalog.fields.single { it.key == "origin" }
+        val model = editorWith(config)
+        var sheet by mutableStateOf<EditSheet?>(null)
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(LocalIoDispatcher provides Dispatchers.Main) {
+                    val state by model.state.collectAsState()
+                    state.profile?.let { profile ->
+                        EditorBody(model, profile, config.catalog) { sheet = it }
+                        EditSheets(sheet, model, profile, config.catalog, state.saving) { sheet = it }
+                    }
+                }
+            }
+        }
+        fun kept() = model.state.value.profile?.fields?.firstOrNull { it.fieldId == origin.id }
+        fun open() {
+            compose.waitForIdle()
+            compose.onNode(hasText("اصالتاً اهل") and hasClickAction()).performScrollTo().performClick()
+            compose.waitForIdle()
+            assertEquals(EditSheet.Field(origin.id), sheet)
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null }
+        open()
+        compose.onNode(hasSetTextAction()).performTextInput("شیراز")
+        compose.waitForIdle()
+        compose.onNode(isSelectable() and hasText("استان فارس")).performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertEquals("c:115019", kept()?.text)
+        compose.waitForIdle()
+        compose.onNode(hasText("اصالتاً اهل") and hasText("شیراز")).assertExists()
+
+        // A whole province, said as one.
+        open()
+        compose.onNode(hasSetTextAction()).performTextInput("گیلان")
+        compose.waitForIdle()
+        compose.onNode(hasText("استان گیلان") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        compose.onNode(isSelectable() and hasText("شهرش رو نمی‌گم")).performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertEquals("p:25", kept()?.text)
+        compose.waitForIdle()
+        compose.onNode(hasText("اصالتاً اهل") and hasText("استان گیلان")).assertExists()
+
+        open()
+        compose.onNode(hasContentDescription("برش دار")).performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertEquals(null, kept())
     }
 
     @Test

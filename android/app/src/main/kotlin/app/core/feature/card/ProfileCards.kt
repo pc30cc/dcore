@@ -201,9 +201,12 @@ internal fun PartTitle(text: String, modifier: Modifier = Modifier, icon: ImageV
     }
 }
 
-/** One short thing about them on a chip: [label] says what [value] is an answer to where the value alone would not. */
+/**
+ * One short thing about them on a chip: [label] says what [value] is an
+ * answer to where the value alone would not. [said] are words of its own.
+ */
 @Immutable
-internal data class PageFact(val icon: ImageVector, val label: String, val value: String, val plain: Boolean = true, val shared: Boolean = false)
+internal data class PageFact(val icon: ImageVector, val label: String, val value: String, val plain: Boolean = true, val shared: Boolean = false, val said: String? = null)
 
 /** The facts of [section] as chips: height and education, the job and the city, then the rest as the catalogue orders it. */
 @Composable
@@ -216,7 +219,10 @@ internal fun pageFacts(card: ProfileCard, catalog: Catalog, section: ProfileSect
     fun fact(line: FieldLine): PageFact {
         val field = fields[line.fieldId]
         val key = field?.key.orEmpty()
-        return PageFact(fieldIcon(key), line.label, factValue(field, line, numbers[line.fieldId], unit, number), plain = key in PLAIN_FACTS, shared = line.fieldId in shared)
+        return PageFact(
+            fieldIcon(key), line.label, factValue(field, line, numbers[line.fieldId], unit, number), plain = key in PLAIN_FACTS, shared = line.fieldId in shared,
+            said = if (key == ORIGIN_KEY && field?.kind == "place") brandString(R.string.profile_fact_from, isolate(line.value)) else null,
+        )
     }
     return buildList {
         first.forEach { add(fact(it)) }
@@ -248,7 +254,7 @@ internal fun FactChips(facts: List<PageFact>) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(CardLayout.chipGap), verticalArrangement = Arrangement.spacedBy(CardLayout.chipGap)) {
         facts.forEach { fact ->
             val whole = brandString(R.string.profile_fact_labelled, fact.label, fact.value)
-            PageChip(if (fact.plain) fact.value else whole, whole, shared = fact.shared, icon = fact.icon)
+            PageChip(fact.said ?: if (fact.plain) fact.value else whole, whole, shared = fact.shared, icon = fact.icon)
         }
     }
 }

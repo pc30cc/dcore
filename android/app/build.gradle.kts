@@ -71,6 +71,10 @@ fun brandString(path: String): String? = (brand(path) as? String)?.trim()?.takeI
 val brandLocales: List<String> = (brand("locales") as? List<*>)?.map { it.toString() }?.ifEmpty { null } ?: listOf("en", "fa", "tr")
 require(brandLocales.all { it in setOf("en", "fa", "tr") }) { "brands/$brandId/brand.json: 'locales' may name en, fa and tr only" }
 
+/** The countries the app is for (`countries`, ISO 3166-1); none for an app that is for all of them. */
+val brandCountries: List<String> = (brand("countries") as? List<*>)?.map { it.toString() }.orEmpty()
+require(brandCountries.all { Regex("[A-Z]{2}").matches(it) }) { "brands/$brandId/brand.json: 'countries' holds two-letter codes in capitals" }
+
 fun requireBrandString(path: String): String =
     brandString(path) ?: throw GradleException("brands/$brandId/brand.json: '$path' is required")
 
@@ -243,6 +247,8 @@ android {
     defaultConfig {
         // The languages the app offers, comma-separated (brand.json `locales`).
         buildConfigField("String", "LOCALES", literal(brandLocales.joinToString(",")))
+        // The countries it is for, comma-separated (brand.json `countries`); empty for all of them.
+        buildConfigField("String", "COUNTRIES", literal(brandCountries.joinToString(",")))
         // Android 7.0: many users keep older devices far longer than Play's
         // own charts suggest.
         minSdk = 24

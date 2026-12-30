@@ -80,6 +80,10 @@ internal object ProfileIcons {
     val Flag: ImageVector by lazy {
         glyph("flag", "M5.4,20.6V4", "M5.4,4.8c2.2,-1.1 4.4,-1.1 6.6,0s4.4,1.1 6.6,0v8.6c-2.2,1.1 -4.4,1.1 -6.6,0s-4.4,-1.1 -6.6,0")
     }
+    /** A folded map: where somebody is from. */
+    val Map: ImageVector by lazy {
+        glyph("map", "M9,5L3.8,7.2v11.8L9,16.8l6,2.2l5.2,-2.2V5L15,7.2L9,5z", "M9,5v11.8", "M15,7.2V19")
+    }
     val Languages: ImageVector by lazy {
         glyph("languages", "M3.6,5.8h9.2", "M8.2,3.6v2.2", "M10.8,5.8c-0.8,3.2 -3,5.7 -6.6,7.1", "M5.8,8.6c1,1.9 2.7,3.4 4.8,4.2", "M11.8,20.4l4.4,-9.8l4.4,9.8", "M13.4,17.2h5.6")
     }
@@ -143,6 +147,7 @@ internal fun fieldIcon(key: String): ImageVector = when (key) {
     "pets" -> AppIcons.Paw
     "languages" -> ProfileIcons.Languages
     "birth_country" -> ProfileIcons.Flag
+    ORIGIN_KEY -> ProfileIcons.Map
     "birth_month" -> ProfileIcons.Moon
     "religion" -> AppIcons.Book
     else -> AppIcons.Sparkle
@@ -155,6 +160,9 @@ internal fun intentionIcon(intention: Intention): ImageVector = when (intention)
     Intention.Friendship -> AppIcons.Wave
     Intention.NotSure, Intention.Unknown -> AppIcons.Compass
 }
+
+/** The catalogue's key for where somebody is from. */
+internal const val ORIGIN_KEY = "origin"
 
 /** The catalogue's key for a height, also of one written before fields had units. */
 internal const val HEIGHT_KEY = "height"

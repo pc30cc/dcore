@@ -48,6 +48,7 @@ import app.core.BuildConfig
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.brand.AppBrand
+import app.core.brand.LocalMarket
 import app.core.controls.AppControls
 import app.core.controls.rememberControl
 import app.core.feature.auth.PhoneNumbers
@@ -266,8 +267,8 @@ private fun SettingsPage(links: SettingsLinks, snackbar: SnackbarHostState) {
                             sheet = SettingsSheet.Location
                         },
                     )
-                    // One language is one market, which measures one way; a choice made before stays reachable.
-                    if (languages || unitChoice != UnitChoice.Auto) {
+                    // One market measures one way; a choice made before stays reachable.
+                    if ((languages && LocalMarket.current.only == null) || unitChoice != UnitChoice.Auto) {
                         SettingsRow(
                             brandString(R.string.settings_units),
                             icon = AppIcons.Height,

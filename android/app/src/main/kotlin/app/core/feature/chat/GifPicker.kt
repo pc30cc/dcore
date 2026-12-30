@@ -57,6 +57,7 @@ import app.core.net.ApiError
 import app.core.net.ServerApi
 import app.core.ui.components.AppBottomSheet
 import app.core.ui.components.LocalSheetClose
+import app.core.ui.components.SoftSearch
 import app.core.ui.components.TextAction
 import app.core.ui.components.skeleton
 import app.core.ui.theme.AppTheme
