@@ -1072,6 +1072,10 @@ describe('the alerts card', () => {
     expect(state.querySelector('[data-slot="badge"]')!.className).toContain('bg-destructive-soft');
     expect(state.textContent).toContain(`Muted until ${unbreakable(formatDateTime('2026-11-28T15:40:00.000Z', 'en'))}`);
     expect(cellOf(backup, 'Last sent').textContent).toBe(unbreakable(formatDateTime('2026-11-28T09:40:00.000Z', 'en')));
+    // A phone has neither column: the same state stands under the line there, never beside the button.
+    const [head, narrow] = [within(a.getByRole('table')).getByRole('columnheader', { name: 'State' }), backup.querySelector('td')!.querySelector('.sm\\:hidden')!];
+    for (const cell of [head, state]) expect([...cell.classList]).toEqual(expect.arrayContaining(['hidden', 'sm:table-cell']));
+    expect(narrow.textContent).toBe(state.textContent);
     const fine = rowOf(a, 'partitions');
     expect(cellOf(fine, 'State').textContent).toBe('Fine');
     expect(cellOf(fine, 'Last sent').textContent).toBe('—');
@@ -1087,8 +1091,10 @@ describe('the alerts card', () => {
     const a = await card('Alerts');
     const unknown = rowOf(a, 'future_kind');
     expect(unknown.querySelector('td .font-semibold')!.textContent).toBe('future_kind');
-    expect(unknown.querySelector('td')!.textContent).toBe('future_kindLast sent —');
-    expect(cellOf(unknown, 'State').textContent).toContain('Firing since');
+    const since = `Firing since ${unbreakable(formatDateTime('2026-11-28T09:50:00.000Z', 'en'))}`;
+    expect(cellOf(unknown, 'State').textContent).toBe(since);
+    // Its name alone, no line; under it what a phone has no column for: the state and the last message.
+    expect(unknown.querySelector('td')!.textContent).toBe(`future_kind${since}Last sent —`);
     expect(a.getByRole('button', { name: 'Mute future_kind' })).toBeTruthy();
     // Every row names its condition.
     const rows = [...a.getByRole('table').querySelectorAll('tbody tr')];
