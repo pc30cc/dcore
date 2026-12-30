@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { messages } from '../src/i18n/messages';
 import { asciiDigits } from '../src/lib/format';
+import { grantPlans } from '../src/lib/grants';
 import { changePlan, dropPlanDraft, moveInOrder, newPlanKey, planChanges, planCreateBody, planDraft, planPatchBody, planProblems, plansBefore, plansSideBySide, planSuccessorBody, rankOrder, waitsFor } from '../src/lib/plans';
 import { free, plus, plusOfNow, plusToCome, premium, productOf, shopWith, toman } from './catalogFixtures';
 import { adminWith, fakeApi, owner, plan, planList, problem, renderPanel, resetPanel, signInAs, wholeText, type Handler } from './panel';
@@ -120,9 +121,12 @@ describe('what a change of a plan is', () => {
     expect(plansSideBySide(plans).map((item) => item.key)).toEqual(['free', 'plus', 'premium']);
     expect(waitsFor(plusToCome, plans)?.key).toBe('plus');
     expect(waitsFor(plusOfNow, plans)).toBeNull();
+    // Nor is the waiting one offered as a gift: «Plus» would stand there twice.
+    expect(grantPlans(plans).map((item) => item.key)).toEqual(['plus', 'premium']);
     // Once the one before is put away, the new one stands in its place and waits for nothing.
     const after = [free, { ...plusOfNow, active: false, archivedAt: '2026-12-01T00:00:00.000Z' }, { ...plusToCome, active: true }, premium, legacy];
     expect(plansSideBySide(after).map((item) => item.key)).toEqual(['free', 'plus_2', 'premium']);
+    expect(grantPlans(after).map((item) => item.key)).toEqual(['plus_2', 'premium']);
     expect(plansBefore(after).map((item) => item.key)).toEqual(['plus', 'legacy']);
     expect(rankOrder(all).map((item) => item.key)).toEqual(['plus', 'premium', 'legacy']);
     expect(moveInOrder(['a', 'b', 'c'], 0, 1)).toEqual(['b', 'a', 'c']);
