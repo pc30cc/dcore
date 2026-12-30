@@ -361,8 +361,7 @@ class DeckViewModel(
                 val started = if (spotlight) services.spotlight() else services.boost()
                 entitlements.patch { it.copy(boostEndsAt = started.endsAt, boostKind = started.kind) }
                 notice(if (started.kind == BoostKind.Spotlight) DeckNotice.SpotlightStarted else DeckNotice.BoostStarted, started.endsAt)
-                // The counts elsewhere (the profile's store) say what is left now.
-                entitlements.refresh()
+                if (spotlight) entitlements.refresh()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiError) {

@@ -59,7 +59,7 @@ fun DiscoverHeader(
 ) {
     val statusTop = maxOf(WindowInsets.statusBars.asPaddingValues().calculateTopPadding(), DeckLayout.statusBar)
     val bleed = AppTheme.template.switches.deck == DeckStyle.Bleed
-    val kind = if (glass) IconButtonKind.Glass else IconButtonKind.Plain
+    val kind = if (glass) IconButtonKind.Photo else IconButtonKind.Plain
     Row(
         modifier
             .padding(
@@ -75,15 +75,15 @@ fun DiscoverHeader(
         Row(Modifier.width(DeckLayout.headerButtons), verticalAlignment = Alignment.CenterVertically) {
             LocalProfileButton.current?.invoke()
             if (onRewind != null) {
-                AppIconButton(AppIcons.Rewind, brandString(R.string.ui_rewind), onRewind, kind = kind, size = 40.dp, iconSize = 20.dp, backdrop = backdrop)
+                AppIconButton(AppIcons.Rewind, brandString(R.string.ui_rewind), onRewind, kind = kind, size = DeckLayout.headerDisc, iconSize = 20.dp, backdrop = backdrop)
             }
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { DiscoverSwitch(exploring, onExploring, glass, backdrop) }
         Row(Modifier.width(DeckLayout.headerButtons), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (onSocial != null) {
-                AppIconButton(AppIcons.People, brandString(R.string.social_title), onSocial, Modifier.testTag(SOCIAL_TAG), kind = kind, backdrop = backdrop)
+                AppIconButton(AppIcons.People, brandString(R.string.social_title), onSocial, Modifier.testTag(SOCIAL_TAG), kind = kind, size = DeckLayout.headerDisc, backdrop = backdrop)
             }
-            if (onFilters != null) AppIconButton(AppIcons.Tune, brandString(R.string.deck_filters), onFilters, kind = kind, backdrop = backdrop)
+            if (onFilters != null) AppIconButton(AppIcons.Tune, brandString(R.string.deck_filters), onFilters, kind = kind, size = DeckLayout.headerDisc, backdrop = backdrop)
         }
     }
 }

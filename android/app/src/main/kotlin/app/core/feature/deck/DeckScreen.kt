@@ -821,6 +821,7 @@ internal object DeckLayout {
     val headerSide = 14.dp
     /** Each side of the header: two 48 dp targets. */
     val headerButtons = 96.dp
+    val headerDisc = 40.dp
     /** The switch's track inside the header's 48 dp, and the room beside each of its words. */
     val switchInset = 5.dp
     val switchWord = 10.dp
