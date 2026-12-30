@@ -75,6 +75,7 @@ import app.core.ui.components.SecondaryButton
 import app.core.ui.components.SectionLabel
 import app.core.ui.components.TextAction
 import app.core.ui.components.VerifiedBadge
+import app.core.ui.components.overPagePhoto
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
 import java.time.Instant
@@ -111,7 +112,7 @@ internal fun PlansList(
         verticalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
         item(key = "actions") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+            Row(Modifier.fillMaxWidth().overPagePhoto(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                 PrimaryButton(brandString(R.string.social_plan_new), onNew, modifier = Modifier.weight(1f).testTag(PLAN_NEW_TAG), medium = true)
                 SecondaryButton(
                     if (waiting > 0) brandString(R.string.social_plans_mine_waiting, Numerals.format(waiting, language)) else brandString(R.string.social_plans_mine),

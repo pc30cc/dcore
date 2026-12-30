@@ -98,6 +98,7 @@ import app.core.ui.components.SettingsGroup
 import app.core.ui.components.SettingsRow
 import app.core.ui.components.TextAction
 import app.core.ui.components.VerifiedBadge
+import app.core.ui.components.overPagePhoto
 import app.core.ui.components.skeleton
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
@@ -343,23 +344,25 @@ private fun ColumnScope.SocialHome(
     }
     LaunchedEffect(state.purpose) { if (view == SocialView.Plans) plansModel?.choosePurpose(state.purpose) }
     LaunchedEffect(myPlans) { if (myPlans) plansModel?.loadMine() }
-    SegmentedControl(
-        options = views.map { brandString(it.label) },
-        selected = views.indexOf(view),
-        onSelect = { view = views[it] },
-        modifier = Modifier.padding(horizontal = Space.gutter, vertical = Space.sm),
-    )
-    if (view != SocialView.Waves && social.purposes.isNotEmpty()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = Space.gutter, vertical = Space.xs),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ChoiceChip(brandString(R.string.social_all), state.purpose == null, { model.choosePurpose(null) }, kind = ChoiceKind.Tab)
-            social.purposes.forEach { purpose ->
-                ChoiceChip(purpose.label, state.purpose == purpose.id, { model.choosePurpose(purpose.id) }, kind = ChoiceKind.Tab)
+    Column(Modifier.overPagePhoto()) {
+        SegmentedControl(
+            options = views.map { brandString(it.label) },
+            selected = views.indexOf(view),
+            onSelect = { view = views[it] },
+            modifier = Modifier.padding(horizontal = Space.gutter, vertical = Space.sm),
+        )
+        if (view != SocialView.Waves && social.purposes.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = Space.gutter, vertical = Space.xs),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ChoiceChip(brandString(R.string.social_all), state.purpose == null, { model.choosePurpose(null) }, kind = ChoiceKind.Tab)
+                social.purposes.forEach { purpose ->
+                    ChoiceChip(purpose.label, state.purpose == purpose.id, { model.choosePurpose(purpose.id) }, kind = ChoiceKind.Tab)
+                }
             }
         }
     }
@@ -487,7 +490,7 @@ internal fun PeopleList(people: PeopleState, onMore: () -> Unit, onRetry: () -> 
             brandString(empty),
             Modifier.fillMaxSize(),
             body = if (empty == R.string.social_empty) brandString(R.string.social_empty_body) else null,
-            photo = R.drawable.empty_social,
+            photo = if (empty == R.string.social_waves_empty) R.drawable.empty_requests else R.drawable.empty_social,
         )
         else -> {
             val list = rememberLazyListState()
