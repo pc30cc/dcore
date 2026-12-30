@@ -7,17 +7,14 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -32,9 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.core.R
@@ -50,9 +45,7 @@ import app.core.model.PhotoStatus
 import app.core.ui.components.HelperLine
 import app.core.ui.components.PrimaryButton
 import app.core.ui.theme.AppTheme
-import app.core.ui.theme.LocalReducedMotion
 import java.io.File
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -108,7 +101,9 @@ fun PhotosStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: Ste
                 modifier = Modifier.easesHeight(),
                 least = FIRST_PLACES,
             )
-            if (photoError != null) HelperLine(photoError, Modifier.padding(top = OnboardingLayout.errorTop), error = true)
+            Column(Modifier.fillMaxWidth().easesHeight()) {
+                if (photoError != null) HelperLine(photoError, Modifier.padding(top = OnboardingLayout.errorTop), error = true)
+            }
             PhotoExamples(Modifier.padding(top = OnboardingLayout.examplesTop))
         }
     }
@@ -117,39 +112,6 @@ fun PhotosStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: Ste
 
 /** The main photo and two beside it: enough to begin with; more places come as these are taken. */
 private const val FIRST_PLACES = 3
-
-/**
- * Takes on a new height smoothly instead of at once, so that what stands
- * around it moves aside. What it has no room for yet is not seen; at rest
- * nothing is cut off (a photo in the hand reaches over the edge).
- */
-@Composable
-private fun Modifier.easesHeight(): Modifier {
-    val still = LocalReducedMotion.current
-    val scope = rememberCoroutineScope()
-    val ease = remember(scope) { HeightEase(scope) }
-    return graphicsLayer { clip = ease.tight }.layout { measurable, constraints ->
-        val content = measurable.measure(constraints)
-        layout(content.width, ease.towards(content.height, still)) { content.place(0, 0) }
-    }
-}
-
-/** A height on its way to the one asked for last. */
-@Stable
-private class HeightEase(private val scope: CoroutineScope) {
-    private var way: Animatable<Int, AnimationVector1D>? = null
-
-    /** There is more than it has room for yet. */
-    var tight by mutableStateOf(false)
-        private set
-
-    fun towards(height: Int, still: Boolean): Int {
-        val now = way?.takeIf { !still || it.targetValue == height } ?: Animatable(height, Int.VectorConverter).also { way = it }
-        if (now.targetValue != height) scope.launch { now.animateTo(height, spring(dampingRatio = 0.9f, stiffness = 420f)) }
-        tight = now.value < height
-        return now.value
-    }
-}
 
 /** What the photo grid has to say: the minimum kept, the network, too many, a failed upload, a refused photo; null when nothing. */
 @Composable

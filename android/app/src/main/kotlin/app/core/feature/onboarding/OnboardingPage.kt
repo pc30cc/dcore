@@ -93,9 +93,8 @@ internal fun OnboardingPage(
                         LinkedLine(subtitle, link)
                     }
                     content()
-                    if (error != null) {
-                        Gap(OnboardingLayout.errorTop)
-                        HelperLine(error, error = true)
+                    Column(Modifier.fillMaxWidth().easesHeight()) {
+                        if (error != null) HelperLine(error, Modifier.padding(top = OnboardingLayout.errorTop), error = true)
                     }
                 }
             }

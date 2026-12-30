@@ -2,8 +2,11 @@ package app.core.feature.onboarding
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -32,8 +35,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +55,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -71,6 +79,9 @@ import app.core.ui.theme.Space
 import app.core.ui.theme.Touch
 import app.core.ui.theme.rememberHaptics
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * Sign-up's own look, over the app's template: rounder buttons, cards and
@@ -281,6 +292,42 @@ internal fun AnswerFaces(@DrawableRes first: Int, @DrawableRes second: Int? = nu
 @Composable
 private fun Face(@DrawableRes face: Int, modifier: Modifier) {
     Image(painterResource(face), contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.size(SignUpLook.lead).clip(CircleShape))
+}
+
+/**
+ * Takes on a new height smoothly instead of at once, so that what stands
+ * around it moves aside. What it has no room for yet is not seen; at rest
+ * nothing is cut off (a photo in the hand reaches over the edge).
+ */
+@Composable
+internal fun Modifier.easesHeight(): Modifier {
+    val still = LocalReducedMotion.current
+    val scope = rememberCoroutineScope()
+    val ease = remember(scope) { HeightEase(scope) }
+    return graphicsLayer { clip = ease.tight }.layout { measurable, constraints ->
+        val content = measurable.measure(constraints)
+        layout(content.width, ease.towards(content.height, still)) { content.place(0, 0) }
+    }
+}
+
+/** A height on its way to the one asked for last. */
+@Stable
+private class HeightEase(private val scope: CoroutineScope) {
+    private var way: Animatable<Float, AnimationVector1D>? = null
+
+    /** There is more than it has room for yet. */
+    var tight by mutableStateOf(false)
+        private set
+
+    fun towards(height: Int, still: Boolean): Int {
+        val to = height.toFloat()
+        val now = way?.takeIf { !still || it.targetValue == to } ?: Animatable(to).also { way = it }
+        if (now.targetValue != to) scope.launch { now.animateTo(to, spring(dampingRatio = 0.9f, stiffness = 420f, visibilityThreshold = 0.5f)) }
+        // Rounded, so that the spring's last breath is not a pixel's step back.
+        val room = now.value.roundToInt()
+        tight = room < height
+        return room
+    }
 }
 
 /** How much of the photograph is left where the words need the whole page, and the share of its room from which on nothing is taken from it. */

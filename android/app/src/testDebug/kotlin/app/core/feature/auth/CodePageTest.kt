@@ -127,6 +127,10 @@ class CodePageTest {
     }
 
     @Test
+    @Config(fontScale = 1.5f)
+    fun norAtALargeTextSize() = whileACodeIsCheckedNothingUnderTheCellsMoves()
+
+    @Test
     fun whatWentWrongMakesItsRoomSmoothly() {
         page()
         var last = help()

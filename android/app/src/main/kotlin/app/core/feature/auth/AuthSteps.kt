@@ -1,16 +1,12 @@
 package app.core.feature.auth
 
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,21 +27,21 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.feature.onboarding.LineLink
 import app.core.feature.onboarding.LinkedLine
 import app.core.feature.onboarding.StepOpening
+import app.core.feature.onboarding.easesHeight
 import app.core.i18n.AppLanguage
 import app.core.i18n.Digits
 import app.core.i18n.brandString
@@ -58,7 +54,6 @@ import app.core.ui.components.SecondaryButton
 import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
 import app.core.ui.theme.AppTheme
-import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
 import app.core.ui.theme.Touch
 import app.core.ui.theme.rememberHaptics
@@ -116,9 +111,11 @@ internal fun PhoneStep(state: AuthUiState, model: AuthViewModel, language: AppLa
                         }
                     },
                 )
-                state.googleError?.let {
-                    HelperLine(googleErrorText(it), Modifier.fillMaxWidth().padding(top = PhoneLayout.errorTop), error = true)
-                    if (it == GoogleError.Banned) ContactSupport(support)
+                Column(Modifier.fillMaxWidth().easesHeight()) {
+                    state.googleError?.let {
+                        HelperLine(googleErrorText(it), Modifier.fillMaxWidth().padding(top = PhoneLayout.errorTop), error = true)
+                        if (it == GoogleError.Banned) ContactSupport(support)
+                    }
                 }
             }
         },
@@ -196,22 +193,25 @@ internal fun NumberPage(
             Text(lead, style = t.type.bodySm, color = t.colors.text2)
         }
         Gap(PhoneLayout.fieldTop)
-        PhoneField(
-            value = otp.phoneInput,
-            onValueChange = steps::phoneChanged,
-            dialCode = Digits.localize("+${otp.country.dialCode}", language),
-            onCountryClick = { picking = true },
-            contentDescription = brandString(R.string.auth_phone_label),
-            flag = { CountryFlag(otp.country) },
-            error = message,
-            errorFrame = numberWrong,
-            visualTransformation = PhoneVisualTransformation(otp.country, language),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { steps.sendCode() }),
-            fieldModifier = Modifier
-                .focusRequester(numberFocus)
-                .semantics { contentType = ContentType.PhoneNumberNational },
-        )
-        if (otp.sendError == SendError.Banned) ContactSupport(support)
+        // What is wrong with it makes its room smoothly: over a keyboard the whole page gives way to it.
+        Column(Modifier.fillMaxWidth().easesHeight()) {
+            PhoneField(
+                value = otp.phoneInput,
+                onValueChange = steps::phoneChanged,
+                dialCode = Digits.localize("+${otp.country.dialCode}", language),
+                onCountryClick = { picking = true },
+                contentDescription = brandString(R.string.auth_phone_label),
+                flag = { CountryFlag(otp.country) },
+                error = message,
+                errorFrame = numberWrong,
+                visualTransformation = PhoneVisualTransformation(otp.country, language),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { steps.sendCode() }),
+                fieldModifier = Modifier
+                    .focusRequester(numberFocus)
+                    .semantics { contentType = ContentType.PhoneNumberNational },
+            )
+            if (otp.sendError == SendError.Banned) ContactSupport(support)
+        }
         if (alternative != null) {
             Gap(PhoneLayout.buttonTop)
             send()
@@ -349,11 +349,12 @@ internal fun CodePage(
         // A text that cannot be delivered: the call is the way forward.
         val callInstead = challenge.channel != OtpChannel.Call && (otp.sendError == SendError.SmsUnavailable || (problem == null && challenge.resent))
         // What went wrong and its button make their room smoothly; the wait, the check and a right code take the same.
-        Column(Modifier.fillMaxWidth().animateContentSize(if (LocalReducedMotion.current) snap() else spring(dampingRatio = 0.9f, stiffness = 700f))) {
+        Column(Modifier.fillMaxWidth().easesHeight()) {
             when {
                 // The cells say it themselves; what was under them leaves its room, so nothing moves on the way out.
-                success -> Gap(CodeLayout.lineTop + lineHeight())
-                otp.verifying -> Box(Modifier.fillMaxWidth().padding(top = CodeLayout.lineTop).height(lineHeight()), contentAlignment = Alignment.Center) {
+                success -> SilentLine(Modifier.padding(top = CodeLayout.lineTop))
+                otp.verifying -> Box(Modifier.fillMaxWidth().padding(top = CodeLayout.lineTop), contentAlignment = Alignment.Center) {
+                    SilentLine()
                     val checking = brandString(R.string.ui_loading)
                     CircularProgressIndicator(
                         Modifier.size(CodeLayout.spinner).semantics {
@@ -432,9 +433,9 @@ private fun CenteredLine(text: String, modifier: Modifier = Modifier, error: Boo
     )
 }
 
-/** How high one [CenteredLine] is, at the phone's own text size. */
+/** The room of one [CenteredLine], at any text size, with nothing in it. */
 @Composable
-private fun lineHeight(): Dp = with(LocalDensity.current) { AppTheme.template.type.bodySm.lineHeight.toDp() }
+private fun SilentLine(modifier: Modifier = Modifier) = CenteredLine(" ", modifier.clearAndSetSemantics {})
 
 private object CodeLayout {
     val subTop = 6.dp
