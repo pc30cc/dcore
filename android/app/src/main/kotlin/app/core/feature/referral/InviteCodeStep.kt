@@ -26,6 +26,7 @@ import app.core.R
 import app.core.feature.onboarding.Gap
 import app.core.feature.onboarding.OnboardingLayout
 import app.core.feature.onboarding.OnboardingPage
+import app.core.feature.onboarding.StepOpening
 import app.core.feature.settings.PageIcons
 import app.core.i18n.brandString
 import app.core.model.ReferralInfo
@@ -35,6 +36,7 @@ import app.core.ui.components.TextActionKind
 import app.core.ui.components.evenLines
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
+import kotlinx.coroutines.delay
 
 /**
  * «کد دعوت داری؟», the last question of sign-up, just ahead of its rules
@@ -89,8 +91,19 @@ internal fun InviteCodeQuestion(
     onDone: () -> Unit,
 ) {
     val done = state.saved || state.over
+    // An answer that takes long is not waited for: the code is on the phone too, and is sent on by itself.
+    var long by remember { mutableStateOf(false) }
+    LaunchedEffect(state.sending) {
+        long = false
+        if (state.sending) {
+            delay(LONG_MS)
+            long = true
+        }
+    }
     OnboardingPage(
         title = brandString(if (state.saved) R.string.invite_claimed else R.string.invite_code_label),
+        // The photograph of the rules, which follow: the way in to them begins here.
+        opening = StepOpening(brandString(R.string.invite_ticket_label), R.drawable.signup_rules),
         subtitle = if (state.saved) giftToCome(state.info) else brandString(R.string.invite_code_body),
         actions = {
             // A code that waits on the phone is taken care of: the way on comes first, and does not forget it.
@@ -103,6 +116,8 @@ internal fun InviteCodeQuestion(
             Gap(Space.xs)
             if (state.kept) {
                 TextAction(brandString(R.string.action_try_again), onSend, kind = TextActionKind.Neutral)
+            } else if (long) {
+                TextAction(brandString(R.string.onboarding_continue), onDone, kind = TextActionKind.Neutral)
             } else {
                 TextAction(brandString(R.string.invite_code_skip), onNone, kind = TextActionKind.Neutral, enabled = !state.sending)
             }
@@ -128,3 +143,6 @@ private fun WhatItBrings(info: ReferralInfo?) {
 }
 
 private val GIFT = 18.dp
+
+/** How long somebody waits for the answer before the way on is theirs again. */
+private const val LONG_MS = 4_000L

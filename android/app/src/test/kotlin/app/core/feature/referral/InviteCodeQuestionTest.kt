@@ -109,6 +109,7 @@ class InviteCodeQuestionTest {
             CodeProblem.Late to "It’s too late for a code: it only works in the first days.",
             CodeProblem.Taken to "You’ve already entered a code. That one is enough.",
             CodeProblem.TooFast to "That was a lot of tries. Try again a bit later.",
+            CodeProblem.Closed to "Invites are closed right now.",
             CodeProblem.Offline to "You’re offline.",
             CodeProblem.Trouble to "Something went wrong. Try again.",
         )
@@ -198,6 +199,19 @@ class InviteCodeQuestionTest {
         there("Code saved")
         gone("Save the code")
         press("Continue")
+        assertEquals(listOf("done"), calls)
+    }
+
+    @Test
+    fun anAnswerThatTakesLongHoldsNobodyUp() {
+        compose.mainClock.autoAdvance = false
+        state = CodeState(code = code, info = info, sending = true)
+        step()
+        compose.mainClock.advanceTimeBy(1_000)
+        gone("Continue")
+        compose.mainClock.advanceTimeBy(4_000)
+        press("Continue")
+        // Not «none»: that would forget it.
         assertEquals(listOf("done"), calls)
     }
 }
