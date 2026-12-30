@@ -58,6 +58,29 @@ jobs:
           # Caches are written from dev only.
           cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
 
+      # Robolectric's Android images (500 MB). A test asks for its image only once and its whole class fails when Maven
+      # Central turns it away (429), so they come from its mirror before the tests start, and are kept between runs.
+      # A Robolectric with other images fetches those itself, as it would without this.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-10-15-16-i7
+
+      - name: Android images of Robolectric
+        run: |
+          for v in 10-robolectric-5803371-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7; do
+            dir="org/robolectric/android-all-instrumented/$v"
+            file="android-all-instrumented-$v"
+            mkdir -p "$HOME/.m2/repository/$dir"
+            for end in pom.sha512 pom jar.sha512 jar; do
+              to="$HOME/.m2/repository/$dir/$file.$end"
+              [ -s "$to" ] && continue
+              curl -fsS --retry 8 --retry-all-errors --retry-delay 10 -o "$to.part" "https://maven-central.storage-download.googleapis.com/maven2/$dir/$file.$end"
+              mv "$to.part" "$to"
+            done
+            echo "$(cat "$HOME/.m2/repository/$dir/$file.jar.sha512")  $HOME/.m2/repository/$dir/$file.jar" | sha512sum -c --quiet -
+          done
+
       - name: Unit tests
         run: ./gradlew test${{ matrix.store }}DebugUnitTest
 

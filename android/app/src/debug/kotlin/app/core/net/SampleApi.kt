@@ -1187,7 +1187,7 @@ class SampleApi(
 
     /** The text message "arrives" a few seconds after a code was sent, as the retriever would read it. */
     override fun codes(context: android.content.Context, length: Int): Flow<String> = kotlinx.coroutines.flow.flow {
-        kotlinx.coroutines.delay(SMS_ARRIVES_MS)
+        kotlinx.coroutines.delay(smsArrivesAfterMs)
         val sent = lock.withLock { lastOtpAt.values.maxOrNull() }
         if (sent != null && nowMs() - sent < OTP_TTL_MS) emit(SampleData.CODE.take(length))
     }
@@ -2916,6 +2916,9 @@ class SampleApi(
 
     /** How long the sample server takes to verify a purchase (screenshots of the "confirming" step). */
     @Volatile var purchaseDelayMs: Long = 0
+
+    /** When the text message "arrives" by itself after a code was asked for (a test that types codes holds it back). */
+    @Volatile var smsArrivesAfterMs: Long = SMS_ARRIVES_MS
 
     /** How long before a new code may be sent (screenshots of the code step once a new code is allowed). */
     @Volatile var otpResendAfterMs: Long = RESEND_AFTER_MS

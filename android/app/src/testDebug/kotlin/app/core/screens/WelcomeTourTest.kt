@@ -250,6 +250,8 @@ class WelcomeTourTest {
     private fun pages() {
         start()
         (app.graph.api as SampleApi).otpResendAfterMs = RESEND_WAIT_MS
+        // The play build reads the message by itself: here every code is typed.
+        (app.graph.api as SampleApi).smsArrivesAfterMs = Long.MAX_VALUE
         val signUp = str(R.string.welcome_sign_up)
         waitFor(hasText(signUp))
         compose.onNodeWithText(signUp).performClick()
@@ -318,13 +320,14 @@ class WelcomeTourTest {
         // Wrong codes: every cell in the error colour, one line, one action; the third leaves two tries.
         compose.onNode(code).performTextInput("482710")
         waitFor(hasText(str(R.string.auth_code_wrong)))
-        for (wrong in listOf("482711", "482712")) {
+        // Each one waits for the answer to the one before: a code typed while another is checked is not sent.
+        fun left(tries: Int) = app.resources.getQuantityString(R.plurals.auth_code_wrong_left, tries, tries)
+        for ((wrong, tries) in listOf("482711" to 3, "482712" to 2)) {
             compose.onNode(code).performTextClearance()
             compose.onNode(code).performTextInput(wrong)
-            compose.waitForIdle()
+            waitFor(hasText(left(tries)))
         }
-        val left = app.resources.getQuantityString(R.plurals.auth_code_wrong_left, 2, 2)
-        waitFor(hasText(left))
+        val left = left(2)
         waitFor(hasText(str(R.string.auth_new_code)))
         capture("code-error")
         assertEquals(LiveRegionMode.Polite, compose.onNodeWithText(left).fetchSemanticsNode().config.getOrNull(SemanticsProperties.LiveRegion))
