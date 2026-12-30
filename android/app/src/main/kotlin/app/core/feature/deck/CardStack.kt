@@ -6,10 +6,14 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
@@ -58,6 +63,8 @@ import app.core.model.ProfileCard
 import app.core.model.SwipeAction
 import app.core.sync.ReturnSide
 import app.core.sync.ReturningCard
+import app.core.ui.icons.AppIcons
+import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -320,10 +327,7 @@ fun CardStack(
                                     when (SwipeThresholds.decide(o.x, o.y, v.x, v.y, size.width.toFloat(), size.height.toFloat(), density.density)) {
                                         SwipeDecision.Like -> commit(top, topState, SwipeAction.Like, v)
                                         SwipeDecision.Pass -> commit(top, topState, SwipeAction.Pass, v)
-                                        SwipeDecision.Details -> {
-                                            scope.launch { topState.settle(v) }
-                                            openDetails(top)
-                                        }
+                                        SwipeDecision.Superlike -> commit(top, topState, SwipeAction.Superlike, v)
                                         SwipeDecision.Cancel -> scope.launch { topState.settle(v) }
                                     }
                                 },
@@ -415,7 +419,33 @@ private fun StackCard(
         video = video,
         playVideo = playVideo,
     )
+    if (state != null) SuperlikeStar(state, modifier)
 }
+
+/** The star that comes up as the card is dragged toward a super like, and leaves with it. */
+@Composable
+private fun SuperlikeStar(state: SwipeCardState, modifier: Modifier) {
+    val c = AppTheme.template.colors
+    Box(modifier.graphicsLayer { translationY = state.offset.value.y }, contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(STAR_DISC)
+                .graphicsLayer {
+                    val up = state.upProgress
+                    alpha = up
+                    scaleX = lerp(STAR_FROM, 1f, up)
+                    scaleY = scaleX
+                }
+                .background(c.primary, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(AppIcons.Star, contentDescription = null, tint = c.onPrimary, modifier = Modifier.size(STAR_DISC / 2))
+        }
+    }
+}
+
+private val STAR_DISC = 96.dp
+private const val STAR_FROM = 0.6f
 
 private const val NEXT_SCALE = 0.94f
 

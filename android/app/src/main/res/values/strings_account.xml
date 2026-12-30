@@ -17,11 +17,13 @@
     <string name="me_plan_renews">Renews %1$s</string>
     <string name="me_plan_ends">Ends %1$s</string>
     <string name="me_free">Free</string>
-    <string name="me_packs">Super likes and boosts</string>
-    <plurals name="me_packs_value">
-        <item quantity="one">%1$s super like</item>
-        <item quantity="other">%1$s super likes</item>
-    </plurals>
+    <!-- The store at the top of the profile: the subscription's card, and what is left of each. -->
+    <string name="me_store_line">More messages, and more people to meet</string>
+    <string name="me_store_see">See plans</string>
+    <string name="me_store_messages">Messages</string>
+    <string name="me_unlimited">Unlimited</string>
+    <!-- %1$s: how many minutes the running boost has left. -->
+    <string name="me_boost_minutes">%1$s min</string>
 
     <!-- Edit profile -->
     <string name="edit_photos">Photos</string>

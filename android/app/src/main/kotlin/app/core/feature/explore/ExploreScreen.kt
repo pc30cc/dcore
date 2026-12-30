@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -25,10 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -44,7 +41,6 @@ import app.core.feature.likes.LikesViewModel
 import app.core.feature.likes.LikesScreen
 import app.core.feature.likes.SkeletonGrid
 import app.core.feature.likes.ServerLikesServices
-import app.core.feature.likes.VIEWS_KEY
 import app.core.feature.likes.likesActions
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
@@ -86,6 +82,9 @@ data class ExploreUiState(
     /** The tab to show for [wanted]: it while it is listed and open, else the first open one. */
     fun shown(wanted: String?): ExploreTab? =
         tabs.firstOrNull { it.id == wanted && !it.locked } ?: tabs.firstOrNull { !it.locked }
+
+    /** Without the visitors: who viewed the profile is the Likes tab's list, and only its. */
+    fun lists(): ExploreUiState = copy(tabs = tabs.filter { it.kind != ExploreKind.Visitors })
 }
 
 /**
@@ -165,12 +164,13 @@ internal fun paywallEntryFor(feature: String?): PaywallEntry = when (feature) {
 }
 
 /**
- * The Explore tab: the panel's tabs as a row of chips over the same grid as
- * the likes. Each tab keeps its own list; the visitors tab is the profile's
- * views (the same list as on the Likes tab). [onBrowse] goes to the deck.
+ * Explore, beside the deck in Discover: the panel's tabs as a row of chips
+ * over the same grid as the likes, under Discover's own header ([top]). Each
+ * tab keeps its own list. The visitors are the Likes tab's
+ * ([ExploreUiState.lists]). [onBrowse] goes to the deck.
  */
 @Composable
-fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifier = Modifier) {
+fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifier = Modifier, top: @Composable () -> Unit = {}) {
     val graph = LocalAppGraph.current
     val context = LocalContext.current
     val vm: ExploreViewModel = viewModel {
@@ -181,7 +181,8 @@ fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modi
             clock = graph.clock,
         )
     }
-    val state by vm.state.collectAsStateWithLifecycle()
+    val read by vm.state.collectAsStateWithLifecycle()
+    val state = remember(read) { read.lists() }
     LifecycleStartEffect(vm) {
         vm.start()
         onStopOrDispose { }
@@ -203,7 +204,7 @@ fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modi
         }
     }
     if (selected == null) {
-        ExploreHolder(state, chips, vm::reload, modifier)
+        ExploreHolder(state, chips, vm::reload, modifier, top)
         return
     }
     val config by graph.config.config.collectAsStateWithLifecycle()
@@ -212,14 +213,8 @@ fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modi
     val chat by rememberUpdatedState(onOpenChat)
     val browse by rememberUpdatedState(onBrowse)
     key(selected.id) {
-        val visitors = selected.kind == ExploreKind.Visitors
-        val list: LikesViewModel = viewModel(key = if (visitors) VIEWS_KEY else EXPLORE_KEY + selected.id) {
-            val services = ServerLikesServices(graph.api, graph.photoCache)
-            if (visitors) {
-                LikesViewModel(services, graph.deck, graph.entitlements, graph.clock, LikesSource.Views)
-            } else {
-                LikesViewModel(services, graph.deck, graph.entitlements, graph.clock, LikesSource.Explore, exploreTab = selected.id)
-            }
+        val list: LikesViewModel = viewModel(key = EXPLORE_KEY + selected.id) {
+            LikesViewModel(ServerLikesServices(graph.api, graph.photoCache), graph.deck, graph.entitlements, graph.clock, LikesSource.Explore, exploreTab = selected.id)
         }
         val listState by list.state.collectAsStateWithLifecycle()
         LifecycleStartEffect(list) {
@@ -237,7 +232,7 @@ fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modi
             actions = actions,
             modifier = modifier,
             header = chips,
-            title = R.string.tab_explore,
+            top = top,
         )
     }
 }
@@ -291,25 +286,9 @@ private fun ExploreChips(tabs: List<ExploreTab>, selected: String?, row: ScrollS
 
 /** No tab to show yet: loading (the grid's tiles), offline, failed, or none open to the account. */
 @Composable
-internal fun ExploreHolder(state: ExploreUiState, chips: @Composable () -> Unit, retry: () -> Unit, modifier: Modifier) {
-    val t = AppTheme.template
+internal fun ExploreHolder(state: ExploreUiState, chips: @Composable () -> Unit, retry: () -> Unit, modifier: Modifier, top: @Composable () -> Unit = {}) {
     Column(modifier.fillMaxSize()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = Space.gutter, end = Space.gutter, top = ExploreLayout.titleTop)
-                .heightIn(min = ExploreLayout.titleHeight),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                brandString(R.string.tab_explore),
-                style = t.type.h1,
-                color = t.colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
-        }
+        top()
         chips()
         if (state.status == ExploreStatus.Loading) {
             // The first read draws the grid's tiles, as each tab's list does while its first page loads.
@@ -326,9 +305,7 @@ internal fun ExploreHolder(state: ExploreUiState, chips: @Composable () -> Unit,
     }
 }
 
-/** The same title row and chip spacing as the likes grid it stands in for. */
+/** The chip spacing of the likes grid it stands in for. */
 private object ExploreLayout {
-    val titleTop = 12.dp
-    val titleHeight = 52.dp
     val chipsTop = 6.dp
 }

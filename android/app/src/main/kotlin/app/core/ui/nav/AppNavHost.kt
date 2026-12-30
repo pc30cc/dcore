@@ -46,6 +46,7 @@ import app.core.feature.auth.AuthRoute
 import app.core.feature.chat.ChatRoute
 import app.core.feature.chat.FirstChatRoute
 import app.core.feature.main.MainRoute
+import app.core.feature.profile.ProfileRoute
 import app.core.feature.main.MainTab
 import app.core.feature.paywall.PaywallHost
 import app.core.feature.paywall.StorePrompts
@@ -107,6 +108,10 @@ import kotlinx.serialization.Serializable
 @Serializable data object SettingsKey : NavKey
 
 @Serializable data object InviteKey : NavKey
+
+/** One's own profile, over the tabs. */
+@Serializable data object ProfileKey : NavKey
+
 /** Social, opened on its first view, or on the plans (a plan's notification). */
 @Serializable data class SocialKey(val start: SocialStart = SocialStart.Home) : NavKey
 
@@ -203,7 +208,7 @@ fun AppNavHost(config: Config?) {
                 CampaignDestination.Discover -> { backStack.backToMain(); tabs.trySend(MainTab.DISCOVER) }
                 CampaignDestination.Likes -> { backStack.backToMain(); tabs.trySend(MainTab.LIKES) }
                 CampaignDestination.Chats -> { backStack.backToMain(); tabs.trySend(MainTab.CHATS) }
-                CampaignDestination.Profile -> { backStack.backToMain(); tabs.trySend(MainTab.PROFILE) }
+                CampaignDestination.Profile -> backStack.openOver(ProfileKey)
                 CampaignDestination.EditProfile -> backStack.openOver(EditProfileKey)
                 is CampaignDestination.Plans -> {
                     backStack.backToMain()
@@ -231,7 +236,7 @@ fun AppNavHost(config: Config?) {
                 is OpenTarget.FirstMessage -> backStack.openOver(FirstChatKey(requestId = target.requestId))
                 OpenTarget.Chats -> { backStack.backToMain(); tabs.trySend(MainTab.CHATS) }
                 OpenTarget.Likes -> { backStack.backToMain(); tabs.trySend(MainTab.LIKES) }
-                OpenTarget.Profile -> { backStack.backToMain(); tabs.trySend(MainTab.PROFILE) }
+                OpenTarget.Profile -> backStack.openOver(ProfileKey)
 
                 // content
 
@@ -303,12 +308,18 @@ fun AppNavHost(config: Config?) {
                                 onOpenChat = { id -> backStack.push(ChatKey(id)) },
                                 onOpenFirst = { peer -> backStack.push(FirstChatKey(peerId = peer)) },
                                 tabRequests = tabRequests,
-                                onOpenSettings = { backStack.push(SettingsKey) },
-                                onOpenEditProfile = { backStack.push(EditProfileKey) },
-                                onOpenInvite = { backStack.push(InviteKey) },
+                                onOpenProfile = { backStack.push(ProfileKey) },
                                 onOpenSocial = { backStack.push(SocialKey()) },
                                 onDeleteAccount = { backStack.push(DeleteAccountKey) },
                                 onOpenStanding = { backStack.push(StandingKey) },
+                            )
+                        }
+                        entry<ProfileKey> {
+                            ProfileRoute(
+                                onBack = { backStack.pop(ProfileKey) },
+                                onOpenSettings = { backStack.push(SettingsKey) },
+                                onOpenEdit = { backStack.push(EditProfileKey) },
+                                onOpenInvite = { backStack.push(InviteKey) },
                             )
                         }
                         entry<InviteKey> { InviteRoute(onBack = { backStack.pop(InviteKey) }) }
@@ -427,7 +438,7 @@ private fun NavBackStack<NavKey>.backToMain() {
 
 /** The screens that open over the main tabs. */
 private fun NavKey.isOverMain(): Boolean =
-    this is ChatKey || this is FirstChatKey || this is SettingsKey || this is EditProfileKey || this is DeleteAccountKey ||
+    this is ChatKey || this is FirstChatKey || this is ProfileKey || this is SettingsKey || this is EditProfileKey || this is DeleteAccountKey ||
         this is PhoneNumberKey || this is MyReportsKey || this is HelpKey || this is BlockedKey || this is StandingKey || this is SupportKey || this is SupportThreadKey || this is InviteKey || this is SocialKey
 
 /** Makes [key] the only entry, in one snapshot so no frame sees the stack empty. */

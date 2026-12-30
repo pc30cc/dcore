@@ -38,8 +38,12 @@ data class OwnProfileUi(
     val error: StepError? = null,
 )
 
-/** Reads the account for the Profile tab; [refresh] whenever the tab comes into view. */
-class OwnProfileModel(private val api: ServerApi) : ViewModel() {
+/**
+ * Reads the account for one's own profile and the photo that leads to it;
+ * [refresh] whenever it comes into view. [cached] is what this phone last
+ * read, shown until the answer comes.
+ */
+class OwnProfileModel(private val api: ServerApi, private val cached: suspend () -> Me? = { null }) : ViewModel() {
     private val _state = MutableStateFlow(OwnProfileUi())
     val state: StateFlow<OwnProfileUi> = _state.asStateFlow()
     private var reading: Job? = null
@@ -48,6 +52,7 @@ class OwnProfileModel(private val api: ServerApi) : ViewModel() {
         if (reading?.isActive == true) return
         _state.update { it.copy(loading = it.me == null, error = null) }
         reading = viewModelScope.launch {
+            if (_state.value.me == null) cached()?.let { me -> _state.update { it.copy(loading = false, me = me) } }
             runCatchingUnlessCancelled { api.me().value }
                 .onSuccess { me -> _state.update { it.copy(loading = false, me = me, error = null) } }
                 .onFailure { e -> _state.update { it.copy(loading = false, error = if (e is ApiError.Network) StepError.Offline else StepError.Failed) } }

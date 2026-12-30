@@ -3,11 +3,11 @@ package app.core.feature.deck
 import kotlin.math.abs
 
 /** What a released drag on the top card means. */
-enum class SwipeDecision { Like, Pass, Details, Cancel }
+enum class SwipeDecision { Like, Pass, Superlike, Cancel }
 
 /**
- * When a drag on the top card becomes a like, a pass or "open the profile",
- * in one place, tested on the JVM.
+ * When a drag on the top card becomes a like, a pass or a super like, in one
+ * place, tested on the JVM.
  *
  * Directions are the screen's, not the reading direction's: right is like in
  * every language (a habit people carry between apps), so the card's
@@ -21,9 +21,12 @@ enum class SwipeDecision { Like, Pass, Details, Cancel }
  */
 object SwipeThresholds {
     const val DISTANCE_FRACTION = 0.30f
-    const val UP_FRACTION = 0.18f
+
+    /** A super like is counted and may be bought: a drag up goes further than a scroll someone tried by habit. */
+    const val UP_FRACTION = 0.25f
     const val FLING_DP_PER_SECOND = 1_000f
     const val FLING_MIN_FRACTION = 0.08f
+    const val UP_FLING_MIN_FRACTION = 0.14f
 
     /**
      * [dx]/[dy] are the card's offset in px (right and down positive), [vx]/[vy]
@@ -52,9 +55,9 @@ object SwipeThresholds {
 
         if (dy < 0) {
             val far = -dy >= heightPx * UP_FRACTION
-            val flungUp = vy <= -fling && -dy >= heightPx * FLING_MIN_FRACTION
+            val flungUp = vy <= -fling && -dy >= heightPx * UP_FLING_MIN_FRACTION
             val flungDown = vy >= fling
-            if ((far && !flungDown) || flungUp) return SwipeDecision.Details
+            if ((far && !flungDown) || flungUp) return SwipeDecision.Superlike
         }
         return SwipeDecision.Cancel
     }
@@ -66,7 +69,7 @@ object SwipeThresholds {
     fun progress(dx: Float, widthPx: Float): Float =
         if (widthPx <= 0f) 0f else (dx / (widthPx * DISTANCE_FRACTION)).coerceIn(-1f, 1f)
 
-    /** How far toward "open the profile", 0 to 1. */
+    /** How far toward a super like, 0 to 1. */
     fun upProgress(dx: Float, dy: Float, heightPx: Float): Float =
         if (heightPx <= 0f || dy >= 0f || abs(dx) > abs(dy)) 0f else (-dy / (heightPx * UP_FRACTION)).coerceIn(0f, 1f)
 

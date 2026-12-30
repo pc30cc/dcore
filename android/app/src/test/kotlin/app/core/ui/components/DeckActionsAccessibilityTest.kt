@@ -41,7 +41,7 @@ class DeckActionsAccessibilityTest {
         compose.setContent {
             view = LocalView.current
             AppTheme(template = Templates.of(template)) {
-                DeckActions(onRewind = {}, onPass = {}, onSuperLike = {}, onLike = {}, onBoost = {})
+                DeckActions(onPass = {}, onMessage = {}, onLike = {})
             }
         }
         compose.waitForIdle()
@@ -52,7 +52,7 @@ class DeckActionsAccessibilityTest {
         // The view's own provider, as a service reads it (ViewCompat's wrapper builds no nodes).
         val provider = view.accessibilityNodeProvider
         assertNotNull("the compose view has a node provider", provider)
-        for (id in listOf(R.string.ui_rewind, R.string.ui_pass, R.string.ui_super_like, R.string.ui_like, R.string.ui_boost)) {
+        for (id in listOf(R.string.ui_pass, R.string.request_write_to, R.string.ui_like)) {
             val label = context.getString(id)
             val node = compose.onNode(hasContentDescription(label) and hasClickAction(), useUnmergedTree = true).fetchSemanticsNode()
             val info = provider!!.createAccessibilityNodeInfo(node.id)

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.core.feature.boost.BoostButton
 import app.core.feature.card.LikeTarget
 import app.core.feature.card.ScreenTestData
 import app.core.feature.deck.MatchUi
@@ -77,14 +78,14 @@ class LikesScreenTest {
 
     private val opened = mutableListOf<LikesSource>()
 
-    private fun show(state: LikesUiState, sections: List<Pair<LikesSource, Int>> = emptyList(), onBack: (() -> Unit)? = null) {
+    private fun show(state: LikesUiState, sections: List<Pair<LikesSource, Int>> = emptyList(), onBack: (() -> Unit)? = null, views: LikesUiState? = null, boost: BoostButton? = null) {
         compose.setContent {
             AppTheme(template = Templates.of(Templates.WHITE)) {
                 CompositionLocalProvider(
                     LocalRemoteImages provides false,
                     app.core.feature.match.LocalMatchMessages provides app.core.feature.match.MatchMessages { id, text -> sent += id to text },
                 ) {
-                    LikesScreen(state, ScreenTestData.catalog, 300, actions, sections = sections, onSection = { opened += it }, onBack = onBack)
+                    LikesScreen(state, ScreenTestData.catalog, 300, actions, sections = sections, onSection = { opened += it }, onBack = onBack, views = views, boost = boost)
                 }
             }
         }
@@ -233,6 +234,30 @@ class LikesScreenTest {
         compose.onNodeWithText("No likes yet").assertIsDisplayed()
         compose.onNodeWithText("Discover people").performClick()
         assertEquals(listOf("browse"), actions.calls)
+    }
+
+    @Test
+    fun emptyOffersABoostFirstAndTheDeckUnderIt() {
+        val asked = mutableListOf<String>()
+        show(LikesUiState(status = LikesStatus.Ready, items = emptyList()), boost = BoostButton(null, spotlight = false) { asked += "boost" })
+        compose.onNodeWithText("Get seen more").performClick()
+        assertEquals(listOf("boost"), asked)
+        compose.onNodeWithText("Discover people").performClick()
+        assertEquals(listOf("browse"), actions.calls)
+    }
+
+    @Test
+    fun aRunningBoostSaysItsMinutesOverTheLikes() {
+        show(LikesUiState(status = LikesStatus.Ready, items = listOf(superlike), total = 1), boost = BoostButton(12, spotlight = false) {})
+        compose.onNodeWithContentDescription("Boosted for 12 more minutes").assertIsDisplayed()
+    }
+
+    @Test
+    fun theViewsSayTheirCountAndOpenTheirList() {
+        val views = LikesUiState(status = LikesStatus.Ready, items = listOf(hidden, hidden), total = 5, source = LikesSource.Views)
+        show(LikesUiState(status = LikesStatus.Ready, items = emptyList()), views = views)
+        compose.onNodeWithText("5 people viewed your profile").assertIsDisplayed().performClick()
+        assertEquals(listOf(LikesSource.Views), opened)
     }
 
     @Test

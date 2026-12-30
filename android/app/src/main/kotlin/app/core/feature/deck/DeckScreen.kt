@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -38,7 +37,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -92,24 +90,18 @@ import app.core.net.internetAvailability
 import app.core.sync.DeckBlock
 import app.core.sync.DeckStatus
 import app.core.ui.components.AppDialog
-import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppSnackbar
-import app.core.ui.components.DeckAction
-import app.core.ui.components.DeckActionButton
 import app.core.ui.components.DeckActions
 import app.core.ui.components.PagePhoto
 import app.core.ui.components.PagePhotoLead
 import app.core.ui.components.GlassBackdrop
-import app.core.ui.components.IconButtonKind
 import app.core.ui.components.LocalTabBarSpace
-import app.core.ui.components.LogoMark
 import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.SecondaryButton
 import app.core.ui.components.TextAction
 import app.core.ui.components.glassSource
 import app.core.ui.components.rememberGlassBackdrop
 import app.core.ui.components.skeleton
-import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.BarIcons
 import app.core.ui.theme.DeckActionTokens
@@ -297,10 +289,10 @@ private const val DEFAULT_COMMENT_MAX = 300
  * The deck screen for a given state: what every state looks like, with no
  * server behind it. By the template's deck switch:
  * - bleed (neon): the card's photo fills the window under the status bar and
- *   the floating tab bar; the mark and the glass filters button over it; the
- *   name and «{city}، {n} کیلومتر» on the photo; the five actions 16 dp
+ *   the floating tab bar; the glass header ([DiscoverHeader]) over it; the
+ *   name and «{city}، {n} کیلومتر» on the photo; the three actions 16 dp
  *   above the bar;
- * - card (white): a plain header (the mark, the filters icon), the photo
+ * - card (white): a plain header, the photo
  *   inset 20 dp with `--r-photo` corners, the name in `--type-h1` and the
  *   line in `--text-2` under it, the actions on the page 16 dp above the bar.
  * Out of cards, or when the deck cannot be shown, one title and one action,
@@ -375,8 +367,11 @@ fun DeckScreen(
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val actionsBottom = (LocalTabBarSpace.current ?: navigation) + DeckLayout.actionsGap
     val row: @Composable (Modifier) -> Unit = { m ->
-        ActionRow(state, controller, number, actions, if (bleed) glass else null, m)
+        ActionRow(state, controller, actions, if (bleed) glass else null, m)
     }
+
+    // Small, and only once someone was passed.
+    val rewind = actions::rewind.takeIf { state.deck.rewindable != null }
 
     PagePhotoBox(modifier.fillMaxSize()) {
         if (bleed) {
@@ -404,26 +399,16 @@ fun DeckScreen(
                     }
                 }
                 row(Modifier.align(Alignment.BottomCenter).padding(bottom = actionsBottom))
-                // Writing to the person, beside their name (the name block leaves it room).
-                cards.firstOrNull()?.let { top ->
-                    DeckActionButton(
-                        DeckAction.Message,
-                        { actions.writeTo(top) },
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = Space.gutter, bottom = actionsBottom + DeckLayout.actionRow + DeckLayout.infoAboveActions),
-                        backdrop = glass,
-                        clear = true,
-                    )
-                }
             } else {
                 StatusPane(state, number, actions, Modifier.fillMaxSize().padding(top = statusTop + DeckLayout.emptyTop, bottom = LocalTabBarSpace.current ?: navigation))
             }
-            DeckHeader(
-                onFilters = actions::openFilters,
+            DiscoverHeader(
+                exploring = false,
+                onExploring = { if (it) actions.openExplore() },
                 glass = deckUp,
                 backdrop = glass,
-                modifier = Modifier.padding(top = statusTop + DeckLayout.headerTopBleed, start = DeckLayout.headerStartBleed, end = DeckLayout.headerEndBleed),
+                onRewind = rewind,
+                onFilters = actions::openFilters,
                 onSocial = onSocial,
             )
             banner?.invoke(
@@ -432,11 +417,11 @@ fun DeckScreen(
             )
         } else {
             Column(Modifier.fillMaxSize()) {
-                DeckHeader(
+                DiscoverHeader(
+                    exploring = false,
+                    onExploring = { if (it) actions.openExplore() },
+                    onRewind = rewind,
                     onFilters = actions::openFilters,
-                    glass = false,
-                    backdrop = null,
-                    modifier = Modifier.padding(top = statusTop + DeckLayout.headerTopCard, start = Space.gutter, end = DeckLayout.headerEndCard),
                     onSocial = onSocial,
                 )
                 banner?.invoke(Modifier.padding(start = Space.gutter, end = Space.gutter, top = DeckLayout.bannerGap), false)
@@ -474,9 +459,7 @@ fun DeckScreen(
                                 onPhoto = false,
                                 job = true,
                                 onOpen = { actions.openDetails(top) },
-                                modifier = Modifier.padding(end = DeckLayout.infoEnd - Space.gutter),
                             )
-                            DeckActionButton(DeckAction.Message, { actions.writeTo(top) }, Modifier.align(Alignment.CenterEnd))
                         } else {
                             InfoSkeleton()
                         }
@@ -513,6 +496,7 @@ fun DeckScreen(
             onPass = { actions.fromDetails(SwipeAction.Pass) },
             onLike = { actions.fromDetails(SwipeAction.Like) },
             onSuperlike = { actions.fromDetails(SwipeAction.Superlike) },
+            superlikesLeft = state.superlikesLeft,
             onLikeItem = actions::openItemLike,
             onMessage = { actions.writeTo(card) },
             onReport = {
@@ -610,35 +594,6 @@ fun DeckScreen(
 }
 
 /**
- * The deck's header: the mark at the start and the filters at the end
- * (glass over the photo; a plain icon on the page).
- */
-@Composable
-private fun DeckHeader(onFilters: () -> Unit, glass: Boolean, backdrop: GlassBackdrop?, modifier: Modifier = Modifier, onSocial: (() -> Unit)? = null) {
-    Row(modifier.fillMaxWidth().height(DeckLayout.header), verticalAlignment = Alignment.CenterVertically) {
-        LogoMark(DeckLayout.mark, contentDescription = brandString(R.string.ui_logo))
-        Spacer(Modifier.weight(1f))
-        if (onSocial != null) {
-            AppIconButton(
-                icon = AppIcons.People,
-                contentDescription = brandString(R.string.social_title),
-                onClick = onSocial,
-                kind = if (glass) IconButtonKind.Glass else IconButtonKind.Plain,
-                backdrop = backdrop,
-                modifier = Modifier.testTag(SOCIAL_TAG),
-            )
-        }
-        AppIconButton(
-            icon = AppIcons.Tune,
-            contentDescription = brandString(R.string.deck_filters),
-            onClick = onFilters,
-            kind = if (glass) IconButtonKind.Glass else IconButtonKind.Plain,
-            backdrop = backdrop,
-        )
-    }
-}
-
-/**
  * The catalogue's filters (paid and free, [FieldDef.premium]), as the
  * filters sheet lists them: the choice fields (education, …) first, then the
  * ranges (height), each in the catalogue's order. A range needs its bounds.
@@ -652,41 +607,19 @@ fun advancedFilterFields(catalog: Catalog): List<FieldDef> {
 private val CHOICE_KINDS = setOf("single", "multi")
 private const val RANGE_KIND = "number"
 
-/**
- * The five actions under the card: rewind, pass, super like, like and the
- * boost (its bolt in the accent while one runs, its minutes said, counted
- * down on the screen's own clock, with no request). Pass is always at the
- * left and like at the right, in Persian too: the buttons sit under the
- * gesture they repeat.
- */
+/** Pass, writing to the person and like under the card; the buttons sit under the gesture they repeat. */
 @Composable
-private fun ActionRow(
-    state: DeckUiState,
-    controller: DeckController,
-    number: (Int) -> String,
-    actions: DeckActions,
-    backdrop: GlassBackdrop?,
-    modifier: Modifier,
-) {
-    val enabled = state.deck.cards.isNotEmpty()
-    val left = boostMinutesLeft(state.entitlements?.boostEndsAt)
-    val spotlight = state.entitlements?.boostKind == BoostKind.Spotlight
-    val superDescription = state.superlikesLeft
-        ?.let { "${brandString(R.string.deck_action_superlike)}. ${brandString(R.string.deck_superlikes_left, number(it))}" }
+private fun ActionRow(state: DeckUiState, controller: DeckController, actions: DeckActions, backdrop: GlassBackdrop?, modifier: Modifier) {
+    val top = state.deck.cards.firstOrNull()
     DeckActions(
-        onRewind = actions::rewind,
         onPass = { controller.swipe(SwipeAction.Pass) },
-        onSuperLike = { controller.swipe(SwipeAction.Superlike) },
+        onMessage = { top?.let(actions::writeTo) },
         onLike = { controller.swipe(SwipeAction.Like) },
-        onBoost = actions::boost,
         modifier = modifier,
         backdrop = backdrop,
-        enabled = enabled,
+        enabled = top != null,
         progress = { controller.progress },
-        boostActive = left != null,
         clear = backdrop != null,
-        superLikeDescription = superDescription,
-        boostDescription = left?.let { brandString(if (spotlight) R.string.deck_spotlight_active else R.string.deck_boost_active, number(it)) },
     )
 }
 
@@ -775,7 +708,7 @@ private fun StatusPane(state: DeckUiState, number: (Int) -> String, actions: Dec
  * whole country), the ages, a boost when the server suggests one, else
  * checking again. Under it, as text buttons, checking again and the boost
  * the server suggests (its minutes left while one runs) when the fix is
- * something else (the action row with the boost is not drawn here), then
+ * something else, then
  * Explore, whose lists do not end with the deck. The filters themselves
  * are the button in the corner.
  */
@@ -813,7 +746,7 @@ private fun OutOfCards(state: DeckUiState, number: (Int) -> String, actions: Dec
 
 /** A running boost's minutes left (rounded up, at most 30), ticking; null when none runs. */
 @Composable
-private fun boostMinutesLeft(endsAt: Instant?): Int? {
+internal fun boostMinutesLeft(endsAt: Instant?): Int? {
     val now by produceState(Instant.now(), endsAt) {
         while (endsAt != null && endsAt.isAfter(value)) {
             kotlinx.coroutines.delay(BOOST_TICK_MS)
@@ -884,12 +817,12 @@ internal object DeckLayout {
     /** The design's status bar; a phone's own is used when it is taller. */
     val statusBar = 32.dp
     val header = 48.dp
-    val mark = 34.dp
-    val headerTopBleed = 18.dp
-    val headerStartBleed = 16.dp
-    val headerEndBleed = 14.dp
+    val headerTopBleed = 14.dp
+    val headerSide = 14.dp
+    /** The switch's track inside the header's 48 dp, and the room beside each of its words. */
+    val switchInset = 5.dp
+    val switchWord = 14.dp
     val headerTopCard = 8.dp
-    val headerEndCard = 8.dp
     val storyBelowStatus = 8.dp
     val storyInset = 12.dp
     val photoBelowHeader = 4.dp
@@ -899,11 +832,11 @@ internal object DeckLayout {
     /** The name line and the city line under a card photo (40 + 26); the job's line comes on top ([cardInfoMin]). */
     val cardInfo = 66.dp
     val infoAboveActionsCard = 16.dp
-    val actionRow = 68.dp
+    val actionRow = DeckActionTokens.message
     val actionsGap = 16.dp
     val infoAboveActions = 18.dp
-    /** Beside the name block: the message button, its gap and the gutter. */
-    val infoEnd = Space.gutter + DeckActionTokens.message + 12.dp
+    /** The gutter beside the name block. */
+    val infoEnd = Space.gutter
     val metaGapOnPhoto = 2.dp
     val cardScrim = 84.dp
     const val CARD_SCRIM_ALPHA = 0.7f

@@ -134,6 +134,11 @@
     <string name="likes_superlike">Süper beğeni</string>
     <string name="likes_hidden_person">Seni beğenen biri. Planında gizli.</string>
     <string name="likes_empty_action">Keşfet’e git</string>
+    <string name="likes_empty_boost">Daha çok görün</string>
+    <plurals name="likes_views_strip">
+        <item quantity="one">%1$s kişi profilini gördü</item>
+        <item quantity="other">%1$s kişi profilini gördü</item>
+    </plurals>
     <string name="likes_more_failed">Daha fazla beğeni yüklenemedi.</string>
     <string name="likes_open_profile">%1$s profili</string>
     <string name="likes_pass_done">%1$s adlı kişiyi geçtin.</string>
