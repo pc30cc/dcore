@@ -93,7 +93,7 @@ describe.skipIf(!hasDatabase)('crash reports (migration 0086)', () => {
     it('is one statement, and gathers under its fault by build, day and where it happened', async () => {
       const { result, tally } = await statementCounter.measure(() => crashNote(pool, report('a.b')));
       expect(tally.statements).toBe(1);
-      expect(result).toEqual({ faultId: expect.stringMatching(/^[0-9]+$/) as string, isNew: true });
+      expect(result).toEqual({ faultId: expect.stringMatching(/^[0-9]+$/) as string, isNew: true, isAdded: true });
       const today = Date.now();
       await note('a.b', { atMs: today - DAY_MS, phone: 'Xiaomi 2201117TG', android: '13', screen: 'Deck', lowMemory: true });
       await note('a.b', { build: 41, buildName: '1.4.1', phone: 'Xiaomi 2201117TG', store: 1 });
@@ -169,11 +169,20 @@ describe.skipIf(!hasDatabase)('crash reports (migration 0086)', () => {
       const { faultId } = await note('known');
       for (let i = 1; i < 100; i += 1) await note(`flood${i}`);
       expect(await crashNote(pool, report('one.too.many'))).toBeNull();
-      expect(await note('known')).toEqual({ faultId, isNew: true });
+      expect(await note('known')).toEqual({ faultId, isNew: true, isAdded: false });
       expect((await get(faultId)).reports).toBe(2);
       expect((await rows('SELECT count(id)::integer AS n FROM app_faults'))[0]!['n']).toBe(100);
       await client.query(`UPDATE app_faults SET added_at = added_at - interval '61 minutes'`);
       expect(await crashNote(pool, report('one.too.many'))).not.toBeNull();
+    });
+
+    it('adds no fault where the caller has no place for one, still counts the known ones, and says which report added it', async () => {
+      expect(await crashNote(pool, report('a.b'), false)).toBeNull();
+      expect(await rows('SELECT id FROM app_faults')).toEqual([]);
+      const first = await crashNote(pool, report('a.b'), true);
+      expect(first).toEqual({ faultId: first!.faultId, isNew: true, isAdded: true });
+      expect(await crashNote(pool, report('a.b'), false)).toEqual({ faultId: first!.faultId, isNew: true, isAdded: false });
+      expect((await get(first!.faultId)).reports).toBe(2);
     });
 
     it('counts reports of one fault that arrive at once, each once', async () => {
@@ -187,7 +196,7 @@ describe.skipIf(!hasDatabase)('crash reports (migration 0086)', () => {
     it('is new for a week', async () => {
       const { faultId } = await note('a.b');
       await client.query(`UPDATE app_faults SET added_at = now() - interval '8 days' WHERE id = $1`, [faultId]);
-      expect(await note('a.b')).toEqual({ faultId, isNew: false });
+      expect(await note('a.b')).toEqual({ faultId, isNew: false, isAdded: false });
     });
   });
 
@@ -201,9 +210,9 @@ describe.skipIf(!hasDatabase)('crash reports (migration 0086)', () => {
       expect((await get(faultId)).solvedBy).toEqual({ id: String(adminId), displayName: 'Sara' });
 
       await client.query(`UPDATE app_faults SET added_at = now() - interval '30 days'`);
-      expect(await note('a.b', { build: 41 })).toEqual({ faultId, isNew: false });
+      expect(await note('a.b', { build: 41 })).toEqual({ faultId, isNew: false, isAdded: false });
       expect(await get(faultId)).toMatchObject({ solvedBuild: 42, returned: false, returnedAtMs: null });
-      expect(await note('a.b', { build: 42 })).toEqual({ faultId, isNew: true });
+      expect(await note('a.b', { build: 42 })).toEqual({ faultId, isNew: true, isAdded: false });
       const back = await get(faultId);
       expect(back).toMatchObject({ solvedBuild: 42, returned: true });
       await note('a.b', { build: 43 });

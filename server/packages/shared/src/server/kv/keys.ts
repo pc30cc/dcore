@@ -466,6 +466,10 @@ export function createKeys(prefix: string) {
     retentionPurgeMedia: () => k('ret', 'purge', 'media'),
     /** The crash reports of one address and phone in 24 hours (`crash:src:<hash>`, kv-core, a fixed window; a keyed hash of both, so no key name holds an address). */
     crashSource: (hash: string) => k('crash', 'src', hash),
+    /** The crash reports of one address in an hour, whatever phones they name (`crash:addr:<hash>`, kv-core, a fixed window; a keyed hash of the address). */
+    crashAddress: (hash: string) => k('crash', 'addr', hash),
+    /** The new faults one address added in an hour (`crash:add:<hash>`, kv-core, a fixed window; the same hash). */
+    crashAdded: (hash: string) => k('crash', 'add', hash),
     /** Every crash report taken in an hour (`crash:all`, kv-core, a fixed window). */
     crashAll: () => k('crash', 'all'),
     /** The reports of new faults in ten minutes (`crash:new:<slot>`, kv-core hash faultId → reports, 2 hours; slot: ten-minute periods since 1970). */
