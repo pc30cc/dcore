@@ -1,13 +1,14 @@
 import { ownValue, type ControlId, type ControlScreen, type ControlValues } from '@app/shared';
 import { useContext, useEffect, useRef, type MouseEvent } from 'react';
-import { amount as amountOf, screenName } from '@/components/control/words';
+import { amount as amountOf, screenName, type NumberControlId } from '@/components/control/words';
 import { Segmented } from '@/components/ui/segmented';
 import { useI18n } from '@/i18n/useI18n';
 import { cn } from '@/lib/utils';
 import { effectsOf } from './effects';
 import { lookStyle, type LookName } from './look';
-import { BadgesContext, LookedContext, type Looked } from './looked';
+import { BadgesContext, callShown, LookedContext, type Looked } from './looked';
 import './preview.css';
+import { CallScene } from './screens/CallScene';
 import { ChatListScene, ThreadScene } from './screens/ChatScenes';
 import { DiscoverScene } from './screens/DiscoverScene';
 import { HomeScene } from './screens/HomeScene';
@@ -44,6 +45,8 @@ export function PhonePreview({ screen, values, looked, look, onLook, onPick, cla
   const { t } = useI18n();
   const glass = useRef<HTMLDivElement>(null);
   const place = looked ? `${looked.id}/${looked.part ?? ''}` : null;
+  const call = screen === 'chats' ? callShown(looked, values) : null;
+  const amount = (id: NumberControlId) => amountOf(t, id, numberOf(values, id));
 
   // What is being looked at comes into the phone's own view.
   useEffect(() => {
@@ -79,10 +82,11 @@ export function PhonePreview({ screen, values, looked, look, onLook, onPick, cla
             <div ref={glass} lang="fa" dir="rtl" onClick={pick} data-screen={screen} data-effects={effectsOf(values)} className="absolute top-0 right-0 overflow-hidden text-start select-none" style={{ ...lookStyle(look), width: WIDTH, height: HEIGHT, transform: 'scale(var(--phone))', transformOrigin: 'top right', background: 'var(--l-bg)' }}>
               <LookedContext value={looked}>
                 <BadgesContext value={values['profile.face_check'] === true}>
-                  <Scene screen={screen} values={values} look={look} amount={(id) => amountOf(t, id, numberOf(values, id))} />
+                  <Scene screen={screen} values={values} look={look} amount={amount} />
+                  {call && <CallScene shown={call} values={values} amount={amount} />}
                 </BadgesContext>
               </LookedContext>
-              <StatusBar light={screen === 'discover' || screen === 'profile' || screen === 'money' || (screen === 'signup' && signupPage(values, looked) === 'ready') || (screen === 'everywhere' && looked?.id !== 'brand.links' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
+              <StatusBar light={call !== null || screen === 'discover' || screen === 'profile' || screen === 'money' || (screen === 'signup' && signupPage(values, looked) === 'ready') || (screen === 'everywhere' && looked?.id !== 'brand.links' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
             </div>
           </div>
         </div>

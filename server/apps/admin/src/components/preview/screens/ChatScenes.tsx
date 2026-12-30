@@ -248,7 +248,7 @@ function Couplet() {
 }
 
 /** What the phone itself does not say: a control's number, beside the thing it is about. */
-function Note({ children }: { children: ReactNode }) {
+export function Note({ children }: { children: ReactNode }) {
   return (
     <span className="flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5" style={{ background: 'var(--l-tintsand)', color: 'var(--l-tintsand-ink)' }}>
       <Glyph name="clock" size={14} />

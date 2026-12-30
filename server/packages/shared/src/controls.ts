@@ -176,6 +176,10 @@ export const controls = {
   // ─── Calls and chats ─────────────────────────────────────────────────────
   'calls.voice': { kind: 'switch', screen: 'chats', takes: 'now', own: true, setting: { key: 'calls.enabled', at: 'audio' } },
   'calls.video': { kind: 'switch', screen: 'chats', takes: 'now', own: true, setting: { key: 'calls.enabled', at: 'video' } },
+  /** After how many seconds the buttons of a video call leave the picture free. */
+  'calls.video_buttons_seconds': { kind: 'number', screen: 'chats', takes: 'now', own: 4, min: 3, max: 15, under: 'calls.video' },
+  /** The three messages to answer a ring with instead of picking up. */
+  'calls.replies': { kind: 'sentences', screen: 'chats', takes: 'now', content: true, min: 3, max: 3, length: 80 },
   'chat.gif': { kind: 'switch', screen: 'chats', takes: 'now', own: false, setting: { key: 'chat.gif', at: 'enabled' } },
   'chat.view_once_days': { kind: 'number', screen: 'chats', takes: 'now', own: 14, min: 1, max: 30, setting: { key: 'chat.view_once_days' } },
   'chat.nudge': { kind: 'switch', screen: 'chats', takes: 'now', own: true, setting: { key: 'chat.nudge', at: 'enabled' } },

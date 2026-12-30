@@ -3,6 +3,7 @@ package app.core.feature.call
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.click
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -72,6 +74,18 @@ class CallChatPartsTest {
     }
 
     @Test
+    fun switchedOffByThePanelThereIsNoButtonAndNothingToAgreeOn() {
+        val off = CallSwitches(audio = false, video = false)
+        show {
+            Row {
+                CallHeaderButtons(CallHeaderState("Negar", both = true, switches = off, active = true), onCall = {}, onOpenSettings = {})
+                CallHeaderButtons(CallHeaderState("Negar", both = false, switches = off, active = true), onCall = {}, onOpenSettings = {})
+            }
+        }
+        compose.onAllNodes(hasClickAction()).assertCountEquals(0)
+    }
+
+    @Test
     fun withoutBothConsentsTheHeaderOpensTheSettings() {
         show { CallHeaderButtons(CallHeaderState("Negar", both = false, switches = on, active = true), onCall = { calls += it.wire }, onOpenSettings = { calls += "settings" }) }
         compose.onNodeWithContentDescription("Calls are off with \u2068Negar\u2069. Tap to change.").performClick()
@@ -90,7 +104,7 @@ class CallChatPartsTest {
 
     @Test
     fun theSwitchSaysWhereItStandsForBoth() {
-        show { CallSettingsContent(settings(allowMe = true, allowPeer = false), onToggle = { calls += "toggle:$it" }, onCall = {}, onEnableNotifications = {}, onAllowFullScreen = {}, onDismiss = {}) }
+        show { CallSettingsContent(settings(allowMe = true, allowPeer = false), onToggle = { calls += "toggle:$it" }, onCall = {}, onEnableNotifications = {}, onAllowFullScreen = {}) }
         compose.onNodeWithTag(CallTags.CONSENT).assertIsOn()
         compose.onNodeWithText("\u2068Negar\u2069 hasn't allowed calls yet.").assertIsDisplayed()
         compose.onNodeWithTag(CallTags.CONSENT).performClick()
@@ -99,14 +113,14 @@ class CallChatPartsTest {
 
     @Test
     fun turnedOffItAsksToTurnItOn() {
-        show { CallSettingsContent(settings(allowMe = false, allowPeer = true), onToggle = { calls += "toggle:$it" }, onCall = {}, onEnableNotifications = {}, onAllowFullScreen = {}, onDismiss = {}) }
+        show { CallSettingsContent(settings(allowMe = false, allowPeer = true), onToggle = { calls += "toggle:$it" }, onCall = {}, onEnableNotifications = {}, onAllowFullScreen = {}) }
         compose.onNodeWithTag(CallTags.CONSENT).assertIsOff()
         compose.onNodeWithText("Turn this on so you can call each other.").assertIsDisplayed()
     }
 
     @Test
     fun bothOnOffersTheCallsThemselves() {
-        show { CallSettingsContent(settings(allowMe = true, allowPeer = true), onToggle = {}, onCall = { calls += it.wire }, onEnableNotifications = {}, onAllowFullScreen = {}, onDismiss = {}) }
+        show { CallSettingsContent(settings(allowMe = true, allowPeer = true), onToggle = {}, onCall = { calls += it.wire }, onEnableNotifications = {}, onAllowFullScreen = {}) }
         compose.onNodeWithText("You can call each other.").assertIsDisplayed()
         compose.onNodeWithText("Video call").performClick()
         assertEquals(listOf("video"), calls)
@@ -114,20 +128,20 @@ class CallChatPartsTest {
 
     @Test
     fun savingAndAFailedSaveAreShown() {
-        show { CallSettingsContent(settings(allowMe = true, allowPeer = true, saving = true), onToggle = {}, onCall = {}, onEnableNotifications = {}, onAllowFullScreen = {}, onDismiss = {}) }
+        show { CallSettingsContent(settings(allowMe = true, allowPeer = true, saving = true), onToggle = {}, onCall = {}, onEnableNotifications = {}, onAllowFullScreen = {}) }
         compose.onNodeWithText("Saving…").assertIsDisplayed()
         compose.onNodeWithTag(CallTags.CONSENT).assertIsNotEnabled()
     }
 
     @Test
     fun aFailedSaveSaysSo() {
-        show { CallSettingsContent(settings(allowMe = false, allowPeer = true, failed = true), onToggle = {}, onCall = {}, onEnableNotifications = {}, onAllowFullScreen = {}, onDismiss = {}) }
+        show { CallSettingsContent(settings(allowMe = false, allowPeer = true, failed = true), onToggle = {}, onCall = {}, onEnableNotifications = {}, onAllowFullScreen = {}) }
         compose.onNodeWithText("Couldn't save that. Check your connection and try again.").assertIsDisplayed()
     }
 
     @Test
     fun whatAPhoneStillNeedsForARingIsOffered() {
-        show { CallSettingsContent(settings(allowMe = true, allowPeer = true, readiness = CallReadiness(notifications = false, fullScreen = false)), onToggle = {}, onCall = {}, onEnableNotifications = { calls += "notifications" }, onAllowFullScreen = {}, onDismiss = {}) }
+        show { CallSettingsContent(settings(allowMe = true, allowPeer = true, readiness = CallReadiness(notifications = false, fullScreen = false)), onToggle = {}, onCall = {}, onEnableNotifications = { calls += "notifications" }, onAllowFullScreen = {}) }
         compose.onNodeWithText("Turn on notifications so calls can ring.").assertIsDisplayed()
         compose.onNodeWithText("Turn on").performClick()
         assertEquals(listOf("notifications"), calls)
@@ -135,7 +149,7 @@ class CallChatPartsTest {
 
     @Test
     fun fullScreenRingsAreOfferedOnceNotificationsAreOn() {
-        show { CallSettingsContent(settings(allowMe = true, allowPeer = true, readiness = CallReadiness(notifications = true, fullScreen = false)), onToggle = {}, onCall = {}, onEnableNotifications = {}, onAllowFullScreen = { calls += "fullScreen" }, onDismiss = {}) }
+        show { CallSettingsContent(settings(allowMe = true, allowPeer = true, readiness = CallReadiness(notifications = true, fullScreen = false)), onToggle = {}, onCall = {}, onEnableNotifications = {}, onAllowFullScreen = { calls += "fullScreen" }) }
         compose.onNodeWithText("Allow").performClick()
         assertEquals(listOf("fullScreen"), calls)
     }

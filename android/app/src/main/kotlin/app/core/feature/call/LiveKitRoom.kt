@@ -82,6 +82,9 @@ class LiveKitRoom(private val context: Context) : CallRoom {
     private val _audioRoutes = MutableStateFlow(AudioRoutes())
     override val audioRoutes: StateFlow<AudioRoutes> = _audioRoutes.asStateFlow()
 
+    private val _voice = MutableStateFlow(0f)
+    override val voice: StateFlow<Float> = _voice.asStateFlow()
+
     private var room: Room? = null
     private var listening: Job? = null
 
@@ -228,6 +231,7 @@ class LiveKitRoom(private val context: Context) : CallRoom {
                 is RoomEvent.ParticipantDisconnected -> {
                     refreshTracks(room)
                     remoteWeak = false
+                    _voice.value = 0f
                     _events.tryEmit(CallRoom.Event.PeerPresence(present = room.remoteParticipants.isNotEmpty()))
                 }
 
@@ -243,6 +247,12 @@ class LiveKitRoom(private val context: Context) : CallRoom {
                     if (event.participant == room.localParticipant) localWeak = weak else remoteWeak = weak
                     val now = localWeak || remoteWeak
                     if (now != before) _events.tryEmit(CallRoom.Event.Quality(now))
+                }
+
+                // The media server names whoever speaks, louder first, and names nobody once it is quiet.
+                is RoomEvent.ActiveSpeakersChanged -> {
+                    val them = event.speakers.filter { it != room.localParticipant }
+                    _voice.value = them.maxOfOrNull { it.audioLevel }?.coerceIn(0f, 1f) ?: 0f
                 }
 
                 is RoomEvent.Disconnected -> {
@@ -280,10 +290,11 @@ class LiveKitRoom(private val context: Context) : CallRoom {
     private fun TrackPublication.liveVideo(): VideoTrack? =
         if (kind == Track.Kind.VIDEO && !muted) track as? VideoTrack else null
 
-    /** Nothing to draw once the room is gone: a track outlives its room as an object, not as a picture. */
+    /** Nothing to draw and nobody to hear once the room is gone: a track outlives its room as an object, not as a picture. */
     private fun clearTracks() {
         _remoteVideo.value = null
         _localVideo.value = null
+        _voice.value = 0f
     }
 
     override suspend fun setMicrophone(enabled: Boolean): Boolean {

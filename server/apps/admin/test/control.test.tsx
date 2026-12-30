@@ -47,7 +47,7 @@ describe('the control centre', () => {
   it('shows a place of the app at a time, and sends nothing before it is published', async () => {
     const api = controlsApi();
     renderPanel('/control/chats', api);
-    await screen.findByRole('tab', { name: 'Chats, 11 controls', selected: true });
+    await screen.findByRole('tab', { name: 'Chats, 13 controls', selected: true });
     expect(document.getElementById(rowId('seasons'))).toBeNull();
     expect(capsule()).toBeNull();
 
@@ -56,7 +56,7 @@ describe('the control centre', () => {
     expect(row('calls.video').getByText(/^On/).textContent).toBe('OnOff');
     expect(capsule()?.textContent).toContain('1 change');
     // A place with something waiting says so.
-    expect(screen.getByRole('tab', { name: 'Chats, 11 controls (not published yet)' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Chats, 13 controls (not published yet)' })).toBeTruthy();
     expect(api.sent()).toEqual([]);
 
     const dialog = await review();
@@ -347,6 +347,21 @@ describe('the phone beside the page', () => {
     // How many short facts stand together is said by the photo that shows them.
     fireEvent.pointerDown(row('discover.card_chips').getByRole('heading'));
     expect(marked()).toEqual([['discover.card_facts', 'facts']]);
+  });
+
+  it('gets a call while a control of the calls’ own is looked at, with the answers of this page', () => {
+    const spot = (values: Partial<Record<ControlId, ControlValue>>, id: ControlId, looked: ControlId = id) => {
+      const view = phone('chats', values, { id: looked });
+      const text = view.container.querySelector(`[data-control="${id}"]`)?.textContent ?? null;
+      view.unmount();
+      return text;
+    };
+    expect(spot({}, 'calls.replies')).toContain('می‌شه پیام بدی؟');
+    expect(spot({ 'calls.replies': ['تو جلسه‌ام', 'شب زنگ می‌زنم', 'پیام بده'] }, 'calls.replies')).toContain('تو جلسه‌امشب زنگ می‌زنمپیام بده');
+    // Nothing of it otherwise, and no call of a kind that is off.
+    expect(spot({}, 'calls.replies', 'chat.gif')).toBeNull();
+    expect(spot({ 'calls.video': false }, 'calls.video_buttons_seconds')).toBeNull();
+    expect(spot({ 'calls.voice': false, 'calls.video': false }, 'calls.replies')).toBeNull();
   });
 
   /** What a control changes shows in the scene as a whole, or only while it is looked at. */

@@ -193,3 +193,29 @@ class RecordingForeground : CallForeground {
         stopped++
     }
 }
+
+/** Every button of the call screen, by name as it is pressed; a finger that keeps the ended page up is in [holds]. */
+class RecordedActions : CallScreenActions {
+    val calls = mutableListOf<String>()
+    val holds = mutableListOf<Boolean>()
+    override fun answer() { calls += "answer" }
+    override fun answerVoiceOnly() { calls += "answerVoiceOnly" }
+    override fun decline() { calls += "decline" }
+    override fun hangUp() { calls += "hangUp" }
+    override fun toggleMute() { calls += "mute" }
+    override fun toggleCamera() { calls += "camera" }
+    override fun switchCamera() { calls += "flip" }
+    override fun toggleSpeaker() { calls += "speaker" }
+    override fun selectRoute(route: AudioRoute) { calls += "route:$route" }
+    override fun minimise() { calls += "minimise" }
+    override fun done() { calls += "done" }
+    override fun retry() { calls += "retry" }
+    override fun openSettings() { calls += "settings" }
+    override fun message() { calls += "message" }
+    override fun reply(text: String) { calls += "reply:$text" }
+    override fun report() { calls += "report" }
+    override fun block() { calls += "block" }
+    override fun safety() { calls += "safety" }
+    override fun seePlans() { calls += "plans" }
+    override fun hold(on: Boolean) { holds += on }
+}

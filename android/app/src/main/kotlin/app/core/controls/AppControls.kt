@@ -58,6 +58,12 @@ object AppControls {
     val CardFacts = OrderControl("discover.card_facts", PhotoWords.entries, later = true)
     val CardChips = NumberControl("discover.card_chips", own = 3, range = 1..3, later = true)
 
+    /** After how many seconds the name and the buttons leave a video call's picture. */
+    val CallVideoButtons = NumberControl("calls.video_buttons_seconds", 4, 3..15)
+
+    /** The short answers of «با یه پیام جواب بده» on a ringing call; none: the app's own three. */
+    val CallReplies = SentencesControl("calls.replies")
+
     /** First words offered where a first message is written, made from the two profiles (`feature/hints`). */
     val Hints = SwitchControl("chat.hints", own = true)
 
@@ -93,6 +99,7 @@ object AppControls {
     val all: List<Control<*>> = listOf(
         TabsOrder, TabsFirst, LookEffects, RatingAsk, BrandLinks,
         DiscoverButtons, DiscoverBigMiddle, DiscoverRewind, DiscoverBoost, CardLine, CardFacts, CardChips,
+        CallVideoButtons, CallReplies,
         Hints, HintsCount, HintsAgainHours, HintSentences,
         PaidBenefits,
         WelcomePages, AnswersSkip, AnswersReady,

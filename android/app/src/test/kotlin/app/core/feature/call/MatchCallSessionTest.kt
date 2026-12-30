@@ -816,6 +816,32 @@ class MatchCallSessionTest {
     }
 
     @Test
+    fun howLongTheyTalkedIsKnownOnceItIsOver() = runTest {
+        val r = liveRig()
+        advanceTimeBy(742_000)
+        runCurrent()
+        assertNull("not while they talk", r.session.talked.value)
+        r.update(CallState.Ended, outcome = CallOutcome.Completed)
+        runCurrent()
+        assertEquals(742L, r.session.talked.value)
+        // Another word about the same call changes nothing.
+        advanceTimeBy(5_000)
+        r.session.hangUp()
+        runCurrent()
+        assertEquals(742L, r.session.talked.value)
+        r.session.close()
+
+        val unanswered = Rig(this)
+        unanswered.session.place(peer, CallKind.Audio)
+        runCurrent()
+        unanswered.update(CallState.Missed, outcome = CallOutcome.Missed)
+        runCurrent()
+        assertNull("nobody talked", unanswered.session.talked.value)
+        unanswered.session.close()
+        runCurrent()
+    }
+
+    @Test
     fun theServerSayingTheyHungUpEndsAtOnce() = runTest {
         val r = liveRig()
         r.update(CallState.Ended, outcome = CallOutcome.Completed)

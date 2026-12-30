@@ -17,7 +17,7 @@
     <string name="call_peer_fallback">Your match</string>
 
     <!-- The call screen: notices -->
-    <string name="call_notice_weak">Weak connection</string>
+    <string name="call_notice_weak">The sound is weak. Give it a moment.</string>
     <string name="call_notice_on_hold">On hold while another call uses the audio</string>
     <string name="call_notice_relay">Your network may block calls. If it doesn\'t connect, try another network.</string>
     <string name="call_degraded_microphone">Your microphone isn\'t working, so you\'re muted.</string>
@@ -26,7 +26,8 @@
 
     <!-- The call screen: how it ended -->
     <string name="call_end_ended">Call ended</string>
-    <string name="call_end_declined">Declined</string>
+    <string name="call_end_declined">They can\'t talk right now</string>
+    <string name="call_end_declined_elsewhere">Declined on another device</string>
     <string name="call_end_cancelled">Call cancelled</string>
     <string name="call_end_no_answer">No answer</string>
     <string name="call_end_missed_audio">Missed voice call</string>
@@ -44,6 +45,19 @@
     <string name="call_end_connection_lost">Call dropped</string>
     <string name="call_end_failed">Couldn\'t connect the call</string>
     <string name="call_end_no_microphone_body">Allow the microphone in your phone’s settings, then call again.</string>
+    <!-- Under how it ended: one kind line, never a reproach -->
+    <string name="call_end_no_answer_body">They may be busy right now.</string>
+    <string name="call_end_declined_body">Try again another time.</string>
+    <string name="call_end_missed_body">No harm done. Call back whenever you like.</string>
+    <string name="call_end_needs_plan_audio_body">With a subscription you can call your matches.</string>
+    <string name="call_end_needs_plan_video_body">With a subscription you can video call your matches.</string>
+    <!-- How long the two talked, once it is over (%1$s the amount, %2$s the first name) -->
+    <string name="call_talked_seconds">%1$s-second call with %2$s</string>
+    <string name="call_talked_minutes">%1$s-minute call with %2$s</string>
+    <string name="call_talked_hours">%1$s-hour call with %2$s</string>
+    <string name="call_talked_hours_minutes">%1$s h %2$s min call with %3$s</string>
+    <string name="call_end_back">Back to the chat</string>
+    <string name="call_end_leave_message">Leave a message</string>
 
     <!-- The call screen: buttons -->
     <string name="call_action_answer">Answer</string>
@@ -65,6 +79,22 @@
     <string name="call_action_reply">Reply with a message</string>
     <string name="call_action_message">Message</string>
     <string name="call_mic_off">Your mic is off</string>
+    <!-- Under a round button: one short word -->
+    <string name="call_word_end">End</string>
+    <string name="call_word_flip">Flip</string>
+    <string name="call_word_sound">Sound</string>
+    <string name="call_word_more">More</string>
+    <!-- What TalkBack says a double tap on "More" does -->
+    <string name="call_more_label">report or block</string>
+    <!-- What a tap on the whole picture of a video call does -->
+    <string name="call_show_buttons">show the buttons</string>
+    <string name="call_hide_buttons">hide the buttons</string>
+    <!-- Short answers instead of picking up, sent to the chat as they are -->
+    <string name="call_reply_1">I can\'t talk right now. I\'ll call you later.</string>
+    <string name="call_reply_2">Can you text me?</string>
+    <string name="call_reply_3">Is ten minutes from now OK?</string>
+    <string name="call_reply_own">I\'ll write my own</string>
+    <string name="call_reply_sent">Your message is on its way</string>
 
     <!-- Where the sound goes -->
     <string name="call_route_title">Play the call on</string>
@@ -114,6 +144,14 @@
     <string name="call_ready_notifications_action">Turn on</string>
     <string name="call_ready_full_screen">Calls ring as a banner. Allow full-screen calls to see them on the lock screen.</string>
     <string name="call_ready_full_screen_action">Allow</string>
+
+    <!-- Before the phone asks for the microphone or the camera: a title, one line under it, and the button that goes on -->
+    <string name="call_need_microphone">You need your microphone to talk</string>
+    <string name="call_need_camera">A video call needs your camera</string>
+    <string name="call_need_both">A video call needs your microphone and camera</string>
+    <string name="call_need_one_body">It\'s on only during a call, and you can turn it off any time.</string>
+    <string name="call_need_both_body">They\'re on only during a call, and you can turn them off any time.</string>
+    <string name="call_need_action">OK, go on</string>
 
     <!-- The call in the chat -->
     <string name="call_line_audio">Voice call</string>

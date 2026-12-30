@@ -1,4 +1,4 @@
-import type { ControlId } from '@app/shared';
+import type { ControlId, ControlValues } from '@app/shared';
 import { createContext } from 'react';
 
 /** The control the page's attention is on, and the part of it when it is one part of an order. */
@@ -15,4 +15,15 @@ export const BadgesContext = createContext(true);
 /** Whether the spot of a control (or of one part of it) is the one being looked at. */
 export function isLooked(looked: Looked | null, id: ControlId, part?: string): boolean {
   return looked?.id === id && looked.part === part;
+}
+
+/**
+ * The call over the phone: only while a control of the calls' own is looked
+ * at, as a call comes over whatever a phone is doing, and only one of a kind
+ * that is on.
+ */
+export function callShown(looked: Looked | null, values: ControlValues): 'video' | 'ring' | null {
+  if (looked?.id === 'calls.video_buttons_seconds' && values['calls.video'] !== false) return 'video';
+  if (looked?.id === 'calls.replies' && (values['calls.voice'] !== false || values['calls.video'] !== false)) return 'ring';
+  return null;
 }
