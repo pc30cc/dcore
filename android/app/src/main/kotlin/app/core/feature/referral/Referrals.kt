@@ -27,8 +27,17 @@ sealed interface ClaimOutcome {
     /** The server will never take it (unknown, this account's own, too late, already invited). */
     data class Refused(val code: String) : ClaimOutcome
 
-    /** Not sent or not answered: worth another try. */
-    data object Offline : ClaimOutcome
+    /** Not taken this time: worth another try. */
+    sealed interface Later : ClaimOutcome
+
+    /** Not sent, or not answered. */
+    data object Offline : Later
+
+    /** Too many tries in a short time. */
+    data object TooFast : Later
+
+    /** The server is in trouble. */
+    data object Trouble : Later
 }
 
 /**
@@ -46,8 +55,44 @@ class Referrals(
 ) {
     private val lock = Mutex()
 
+    /** Another one after every sign-out ([clear]): an answer meant for the account before it is not kept for the next. */
+    @Volatile
+    private var account = Any()
+
+    /** Another one once no code can be given any more: an answer asked for before that does not know it yet. */
+    @Volatile
+    private var claims = Any()
+
+    private val _known = MutableStateFlow<ReferralInfo?>(null)
+
+    /** The last answer of [info]: null before the first, and after signing out. */
+    val known: StateFlow<ReferralInfo?> = _known.asStateFlow()
+
     /** The account's invite link and counts. */
-    suspend fun info(): ReferralInfo = api.referral()
+    suspend fun info(): ReferralInfo {
+        val asked = account to claims
+        return api.referral().also { info ->
+            lock.withLock {
+                if (account !== asked.first) return@withLock
+                _known.value = if (claims === asked.second) info else info.copy(claimUntil = null)
+                // While invites are closed the server names no end: it may open again.
+                if (info.enabled && info.claimUntil == null) store.write(CLAIM_OVER, "1")
+            }
+        }
+    }
+
+    /**
+     * Whether this account may still use somebody's code, asked once in a
+     * process, and never again on this phone once the answer was no: for
+     * whoever offers the field without having the ticket's page open.
+     * [ifUnknown] where the server cannot be asked.
+     */
+    suspend fun mayClaim(ifUnknown: Boolean = false): Boolean {
+        known.value?.let { return it.claimUntil != null }
+        if (lock.withLock { store.read(CLAIM_OVER) } != null) return false
+        val info = runCatchingUnlessCancelled { info() }.getOrNull() ?: return ifUnknown
+        return info.claimUntil != null
+    }
 
     /** Keeps the code of an invite link the app was opened with; true when [intent] was one. */
     suspend fun keepFrom(intent: Intent?): Boolean {
@@ -104,27 +149,50 @@ class Referrals(
     /** The code waiting to be claimed, if any. */
     suspend fun pending(): String? = lock.withLock { store.read(PENDING) }
 
-    /** Claims the waiting code, once sign-up is finished; null when there was none. */
-    suspend fun claimPending(): ClaimOutcome? {
-        val code = pending() ?: return null
-        return claim(code).also { outcome -> if (outcome !is ClaimOutcome.Offline) lock.withLock { store.remove(PENDING) } }
-    }
+    /** Forgets the waiting code: its owner was asked and has none. */
+    suspend fun drop() = lock.withLock { store.remove(PENDING) }
 
-    /** Sends [code] (as typed or kept). */
+    /** Claims the waiting code, once sign-up is finished; null when there was none. */
+    suspend fun claimPending(): ClaimOutcome? = pending()?.let { claim(it) }
+
+    /** Sends [code] (as typed or kept). An answer that is final for it, or for any code, forgets the one that waited. */
     suspend fun claim(code: String): ClaimOutcome {
         val normalized = ReferralCodes.normalize(code) ?: return ClaimOutcome.Refused(CODE_UNKNOWN)
-        val failure = runCatchingUnlessCancelled { api.claimReferral(normalized) }.exceptionOrNull() ?: return ClaimOutcome.Claimed
-        return when {
-            failure is ApiError.Http && failure.status in FINAL -> ClaimOutcome.Refused(failure.problem.code ?: CODE_UNKNOWN)
-            else -> {
-                diag.info(AREA, "invite code not claimed (${failure.javaClass.simpleName})")
-                ClaimOutcome.Offline
+        val asked = account
+        val outcome = outcomeOf(runCatchingUnlessCancelled { api.claimReferral(normalized) }.exceptionOrNull())
+        val over = outcome.endsClaims()
+        lock.withLock {
+            if (account !== asked) return@withLock
+            if (over || outcome !is ClaimOutcome.Later && store.read(PENDING) == normalized) store.remove(PENDING)
+            if (over) {
+                claims = Any()
+                store.write(CLAIM_OVER, "1")
+                _known.update { it?.copy(claimUntil = null) }
+            }
+        }
+        return outcome
+    }
+
+    private fun outcomeOf(failure: Throwable?): ClaimOutcome = when {
+        failure == null -> ClaimOutcome.Claimed
+        failure is ApiError.Http && failure.status in FINAL -> ClaimOutcome.Refused(failure.problem.code ?: CODE_UNKNOWN)
+        else -> {
+            diag.info(AREA, "invite code not claimed (${failure.javaClass.simpleName})")
+            when {
+                failure is ApiError.Network -> ClaimOutcome.Offline
+                failure is ApiError.Http && failure.status == TOO_MANY -> ClaimOutcome.TooFast
+                else -> ClaimOutcome.Trouble
             }
         }
     }
 
-    /** Signed out: a code kept for this account goes with it. */
-    suspend fun clear() = lock.withLock { store.remove(PENDING) }
+    /** Signed out: what was kept for this account goes with it. */
+    suspend fun clear() = lock.withLock {
+        account = Any()
+        _known.value = null
+        store.remove(PENDING)
+        store.remove(CLAIM_OVER)
+    }
 
     companion object {
         const val CODE_UNKNOWN = ProblemCodes.REFERRAL_CODE_UNKNOWN
@@ -132,9 +200,15 @@ class Referrals(
         const val TOO_LATE = ProblemCodes.REFERRAL_TOO_LATE
         const val SELF = ProblemCodes.REFERRAL_SELF
         private val FINAL = setOf(404, 409, 410, 422)
+        private const val TOO_MANY = 429
         private const val PENDING = "referral.pending"
+        private const val CLAIM_OVER = "referral.claimOver"
         private const val REFERRER_READ = "referral.referrerRead"
         private const val CAMPAIGN = "install.campaign"
         private const val AREA = "Referral"
     }
 }
+
+/** After this one no code can be given any more: one was taken, now or before, or the days for it are over. */
+internal fun ClaimOutcome.endsClaims(): Boolean =
+    this == ClaimOutcome.Claimed || this is ClaimOutcome.Refused && (code == Referrals.CLAIMED || code == Referrals.TOO_LATE)

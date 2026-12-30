@@ -189,8 +189,8 @@ class EmptyPagesTourTest {
             Page("empty-reports", str(R.string.my_reports_empty_title), null) { MyReportsScreen(MyReportsState(loaded = true), emptyList(), nothing, nothing) },
             Page("empty-blocked", str(R.string.blocked_empty_title), null) { BlockedScreen(BlockedState(loaded = true), nothing, nothing, {}) },
             Page("empty-standing", str(R.string.standing_good_title), null) { StandingScreen(StandingState(loaded = true), nothing, nothing, { _, _ -> }) },
-            Page("empty-invite", str(R.string.invite_closed), null) {
-                InviteScreen(InviteState(loading = false, info = ReferralInfo(enabled = false)), nothing, nothing, nothing, {}, {})
+            Page("empty-invite", str(R.string.invite_closed), null, Kind.Plain) {
+                InviteScreen(InviteState(loading = false, info = ReferralInfo(enabled = false)), nothing, nothing, { _, _ -> }, {}, nothing)
             },
         ) + listOfNotNull(
             tab("likes", R.drawable.empty_likes, tab = "tab_likes", title = "likes_empty_title", action = "likes_empty_action"),
@@ -226,7 +226,7 @@ class EmptyPagesTourTest {
             Page("wait-reports", str(R.string.my_reports_title), null, Kind.Waiting) { MyReportsScreen(MyReportsState(), emptyList(), nothing, nothing) },
             Page("wait-blocked", str(R.string.blocked_title), null, Kind.Waiting) { BlockedScreen(BlockedState(), nothing, nothing, {}) },
             Page("wait-standing", str(R.string.standing_title), null, Kind.Waiting) { StandingScreen(StandingState(), nothing, nothing, { _, _ -> }) },
-            Page("wait-invite", str(R.string.invite_title), null, Kind.Waiting) { InviteScreen(InviteState(), nothing, nothing, nothing, {}, {}) },
+            Page("wait-invite", str(R.string.invite_title), null, Kind.Waiting) { InviteScreen(InviteState(), nothing, nothing, { _, _ -> }, {}, nothing) },
             Page("wait-review", str(R.string.review_title), null, Kind.Plain) {
                 ReviewPage(review = null, loading = true, busy = false, error = null, onCheck = nothing, onEdit = nothing, onResubmit = nothing, onSignOut = nothing, onDelete = nothing)
             },

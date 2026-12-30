@@ -117,6 +117,8 @@ import app.core.feature.deck.SOCIAL_TAG as DECK_SOCIAL
 import app.core.feature.likes.LikesSeen
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallRequest
+import app.core.feature.referral.ASK_TAG as INVITE_ASK
+import app.core.feature.referral.CLAIM_TAG as INVITE_FIELD
 import app.core.feature.referral.CODE_TAG as INVITE_CODE
 import app.core.feature.safety.DATE_PLACE_TAG as DATE_PLACE
 import app.core.feature.safety.DATE_PLAN_TAG as DATE_PLAN
@@ -1792,9 +1794,9 @@ class ScreenTourTest {
     @Test @Config(qualifiers = "+en-night") fun inviteEnglishDark() = invite()
 
     /**
-     * Invite friends from the profile: the reward, the link and the counts;
-     * this account's own code typed in is refused, a friend's is taken once
-     * and the field goes away.
+     * Invite friends from the profile: the ticket with the code and how it
+     * went; on its sheet this account's own code is refused, a friend's is
+     * taken once, and the way to give one goes away.
      */
     private fun invite() {
         flow = "i"
@@ -1805,28 +1807,29 @@ class ScreenTourTest {
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
         compose.onNodeWithText(str(R.string.invite_row)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         waitFor(hasTestTag(INVITE_CODE), timeoutMs = 20_000)
-        compose.onNodeWithText("K7M2Q9TX").assertExists()
         compose.waitForIdle()
         capture("invite")
         captureRest("invite-end")
-        scrollToTop()
 
-        val field = hasSetTextAction() and hasContentDescription(str(R.string.invite_code_label))
-        compose.onNode(field).performScrollTo().performTextInput("k7m2-q9tx")
-        compose.onNodeWithText(str(R.string.invite_code_apply)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag(INVITE_ASK).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasTestTag(INVITE_FIELD), timeoutMs = 10_000)
+        compose.onNodeWithTag(INVITE_FIELD).performTextInput("k7m2-q9tx")
+        compose.onNodeWithText(str(R.string.invite_code_apply)).performSemanticsAction(SemanticsActions.OnClick)
         waitFor(hasText(str(R.string.invite_code_self)), timeoutMs = 10_000)
         compose.waitForIdle()
-        capture("invite-own-code")
+        captureWithSheet("invite-own-code")
         assertNull(server.referralClaimed)
 
-        compose.onNode(field).performTextClearance()
-        compose.onNode(field).performTextInput("H4WJ8NRB")
-        compose.onNodeWithText(str(R.string.invite_code_apply)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag(INVITE_FIELD).performTextClearance()
+        compose.onNodeWithTag(INVITE_FIELD).performTextInput("H4WJ8NRB")
+        compose.onNodeWithText(str(R.string.invite_code_apply)).performSemanticsAction(SemanticsActions.OnClick)
         waitFor(hasText(str(R.string.invite_claimed)), timeoutMs = 10_000)
         assertEquals("H4WJ8NRB", server.referralClaimed)
-        assertTrue(compose.onAllNodes(field).fetchSemanticsNodes().isEmpty())
         compose.waitForIdle()
-        capture("invite-claimed")
+        captureWithSheet("invite-claimed")
+        compose.onNodeWithText(str(R.string.action_ok)).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        assertTrue(compose.onAllNodes(hasTestTag(INVITE_ASK)).fetchSemanticsNodes().isEmpty())
     }
 
     @Test @Config(qualifiers = "+fa") fun socialPersianLight() = social()
@@ -2861,9 +2864,10 @@ class ScreenTourTest {
         // What the tour stages on the sample server, before the app reads anything.
         stage(graph.api as SampleApi)
         runBlocking {
-            // The preferences store outlives a test in this JVM: start each tour before the privacy notice.
+            // The preferences store outlives a test in this JVM: start each tour before the privacy notice, and before a friend's code was given.
             graph.secureStore.remove("legal.accepted")
             graph.preferences.rememberSignIn(null)
+            graph.referrals.clear()
             if (!signedIn) graph.api.logout(false)
         }
         // The welcome's pictures (the sample config hands them out, one list for every template).

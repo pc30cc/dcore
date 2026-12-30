@@ -4,13 +4,19 @@ import app.core.common.Diag
 import app.core.model.InstallCampaign
 import app.core.model.Problem
 import app.core.model.ReferralCodes
+import app.core.model.ReferralInfo
 import app.core.net.ApiError
 import app.core.net.ServerApi
 import app.core.storage.MemorySecretStore
 import app.core.store.InstallReferrer
 import app.core.testing.unsupportedApi
+import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,17 +24,25 @@ import org.junit.Test
 /**
  * Invite codes on the phone: read as the server makes them, kept from a link
  * or the store's referrer, claimed once the account exists, forgotten when
- * the server refuses them for good and tried again when it was not reached.
+ * the server refuses them for good and tried again when it was not reached;
+ * and whether one can still be given, asked no more often than it must be.
  */
 class ReferralsTest {
 
     private class ClaimApi : ServerApi by unsupportedApi() {
         val claims = mutableListOf<String>()
         var answer: (String) -> Unit = {}
+        var reads = 0
+        var info: suspend () -> ReferralInfo = { ReferralInfo(enabled = true) }
 
         override suspend fun claimReferral(code: String) {
             claims += code
             answer(code)
+        }
+
+        override suspend fun referral(): ReferralInfo {
+            reads++
+            return info()
         }
     }
 
@@ -104,11 +118,16 @@ class ReferralsTest {
             assertNull(code, referrals.pending())
         }
 
-        // A busy server is worth another try.
+        // A busy server, or too many tries in a short time, are worth another one.
         referrals.keep("H4WJ8NRB")
-        api.answer = { throw refused(503, "unavailable") }
-        assertEquals(ClaimOutcome.Offline, referrals.claimPending())
-        assertEquals("H4WJ8NRB", referrals.pending())
+        for ((status, outcome) in listOf(503 to ClaimOutcome.Trouble, 429 to ClaimOutcome.TooFast)) {
+            api.answer = { throw refused(status, "later") }
+            assertEquals(outcome, referrals.claimPending())
+            assertEquals("H4WJ8NRB", referrals.pending())
+        }
+        referrals.drop()
+        assertNull(referrals.pending())
+        referrals.keep("H4WJ8NRB")
 
         referrals.clear()
         assertNull(referrals.pending())
@@ -122,6 +141,68 @@ class ReferralsTest {
         assertTrue(api.claims.isEmpty())
         assertEquals(ClaimOutcome.Claimed, referrals.claim(" h4wj-8nrb "))
         assertEquals(listOf("H4WJ8NRB"), api.claims)
+    }
+
+    private val until = Instant.parse("2027-01-08T00:00:00Z")
+
+    @Test
+    fun whetherACodeCanBeGivenIsAskedOnceAndNeverAgainAfterANo() = runTest {
+        val api = ClaimApi()
+        val store = MemorySecretStore()
+        val referrals = Referrals(api, store, InstallReferrer.None, Diag.Silent)
+        api.info = { throw ApiError.Network(java.io.IOException("offline")) }
+        assertFalse(referrals.mayClaim())
+        assertTrue(referrals.mayClaim(ifUnknown = true))
+        api.info = { ReferralInfo(enabled = true, claimUntil = until) }
+        assertTrue(referrals.mayClaim())
+        assertTrue(referrals.mayClaim())
+        assertEquals(3, api.reads)
+
+        // They give one: that is a no from now on, on this phone and for later launches too.
+        referrals.claim("H4WJ8NRB")
+        assertFalse(referrals.mayClaim(ifUnknown = true))
+        assertNull(referrals.known.value?.claimUntil)
+        assertFalse(Referrals(api, store, InstallReferrer.None, Diag.Silent).mayClaim(ifUnknown = true))
+        assertEquals(3, api.reads)
+
+        // Another account on this phone is asked for itself.
+        referrals.clear()
+        assertTrue(referrals.mayClaim())
+        assertEquals(4, api.reads)
+    }
+
+    @Test
+    fun closedInvitesAreNotANoForLater() = runTest {
+        val api = ClaimApi()
+        val store = MemorySecretStore()
+        api.info = { ReferralInfo(enabled = false) }
+        assertFalse(Referrals(api, store, InstallReferrer.None, Diag.Silent).mayClaim(ifUnknown = true))
+        api.info = { ReferralInfo(enabled = true, claimUntil = until) }
+        assertTrue(Referrals(api, store, InstallReferrer.None, Diag.Silent).mayClaim())
+    }
+
+    @Test
+    fun anAnswerThatIsLateDoesNotUndoWhatHappenedMeanwhile() = runTest {
+        val api = ClaimApi()
+        val referrals = Referrals(api, MemorySecretStore(), InstallReferrer.None, Diag.Silent)
+        // Read before the code was given, answered after: no code can be given any more all the same.
+        val before = CompletableDeferred<ReferralInfo>()
+        api.info = { before.await() }
+        val read = async(start = CoroutineStart.UNDISPATCHED) { referrals.info() }
+        assertEquals(ClaimOutcome.Claimed, referrals.claim("H4WJ8NRB"))
+        before.complete(ReferralInfo(enabled = true, code = "K7M2Q9TX", claimUntil = until))
+        read.await()
+        assertEquals("K7M2Q9TX", referrals.known.value?.code)
+        assertNull(referrals.known.value?.claimUntil)
+
+        // Read by one account, answered to the next: not theirs.
+        val theirs = CompletableDeferred<ReferralInfo>()
+        api.info = { theirs.await() }
+        val late = async(start = CoroutineStart.UNDISPATCHED) { referrals.info() }
+        referrals.clear()
+        theirs.complete(ReferralInfo(enabled = true, code = "K7M2Q9TX"))
+        late.await()
+        assertNull(referrals.known.value)
     }
 
     @Test
