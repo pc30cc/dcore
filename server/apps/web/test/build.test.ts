@@ -2,11 +2,14 @@ import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { accountDeletionRoutes, locales, textDirection, type Locale } from '@app/shared';
 import { describe, expect, inject, it } from 'vitest';
+import { operatorTexts } from '../src/content/operator';
+import { ui } from '../src/content/ui';
 import { scriptHash } from '../src/lib/csp';
 import { appPageIds, documentSlugs, homePath, localeHomePath, pageIds, pagePath, unlistedPageIds, type PageId } from '../src/lib/i18n';
 import { INVITE_PATH } from '../src/lib/invite';
 import { PLAY_SUBSCRIPTIONS_URL } from '../src/lib/stores';
 import {
+  FIXTURE_ADDRESS,
   FIXTURE_API_ORIGIN,
   FIXTURE_APP_NAME,
   FIXTURE_BAZAAR_CERT,
@@ -16,6 +19,8 @@ import {
   FIXTURE_GRACE_DAYS,
   FIXTURE_GRADIENT,
   FIXTURE_HIGHLIGHT,
+  FIXTURE_LAW,
+  FIXTURE_OPERATOR,
   FIXTURE_PLAY_CERTS,
   FIXTURE_PLAY_LISTING,
   FIXTURE_PLAY_PACKAGE,
@@ -404,8 +409,30 @@ describe.each(builds)('the $name build', ({ site, appName, api, listings, live, 
   });
 });
 
+/** The pages that say of themselves whether they are in force. */
+const legalPages = ['privacy', 'terms', 'community-guidelines', 'child-safety', 'delete-account'] as const satisfies readonly PageId[];
+
 describe('the template build', () => {
   const site = builds[0]!.site;
+
+  it('says on every legal page that it is a draft, and that who runs the app is still to be written', () => {
+    for (const locale of locales) {
+      for (const id of legalPages) expect(textOf(site.page(pagePath(locale, id))), `${locale}/${id}`).toContain(ui[locale].draftBody);
+      expect(textOf(site.page(pagePath(locale, 'support'))), locale).not.toContain(ui[locale].draftBody);
+      for (const id of ['privacy', 'terms'] as const) {
+        expect(textOf(site.page(pagePath(locale, id))), `${locale}/${id}`).toContain(operatorTexts[locale].none.replaceAll('{appName}', 'App'));
+      }
+    }
+  });
+
+  it('names the server’s usual periods, in each language’s digits', () => {
+    const en = textOf(site.page('/en/privacy/'));
+    for (const said of ['Messages and the record of calls: 12 months.', '7 days after the end', '24 hours at most', '14 days if nobody opens it', '365 days after the report is closed', 'Backups of our database: 14 days.']) {
+      expect(en).toContain(said);
+    }
+    const fa = textOf(site.page('/fa/privacy/'));
+    for (const said of ['۱۲ ماه', '۷ روز پس از پایان آن', 'حداکثر ۲۴ ساعت', '۳۶۵ روز پس از بسته شدن گزارش', 'پایگاه داده: ۱۴ روز']) expect(fa).toContain(said);
+  });
 
   it('keeps closed support requests 730 days by default and shows the template’s neutral processor', () => {
     expect(textOf(site.page('/fa/privacy/'))).toContain('۷۳۰ روز');
@@ -421,6 +448,29 @@ describe('the template build', () => {
 
 describe('the fixture build', () => {
   const site = builds[1]!.site;
+
+  it('says who runs the app, where, by which law and since when the legal pages are in force', () => {
+    const since: Record<Locale, string> = { en: 'In force since 21 March 2027.', fa: 'از ۱ فروردین ۱۴۰۶ اجرایی است.', tr: '21 Mart 2027 tarihinden beri yürürlükte.' };
+    for (const locale of locales) {
+      for (const id of legalPages) {
+        const text = textOf(site.page(pagePath(locale, id)));
+        expect(text, `${locale}/${id}`).toContain(since[locale]);
+        expect(text, `${locale}/${id}`).not.toContain(ui[locale].draftBody);
+      }
+      for (const id of ['privacy', 'terms'] as const) {
+        const text = textOf(site.page(pagePath(locale, id)));
+        expect(text, `${locale}/${id}`).toContain(FIXTURE_OPERATOR[locale]);
+        expect(text, `${locale}/${id}`).toContain(FIXTURE_ADDRESS[locale]);
+      }
+      expect(textOf(site.page(pagePath(locale, 'terms'))), locale).toContain(FIXTURE_LAW[locale]);
+    }
+  });
+
+  it('names the periods the deployment changed, and the usual ones for the rest', () => {
+    const en = textOf(site.page('/en/privacy/'));
+    for (const said of ['Backups of our database: 21 days.', '9 days after the end', 'after 5 days at most', 'Messages and the record of calls: 12 months.']) expect(en).toContain(said);
+    expect(textOf(site.page('/fa/privacy/'))).toContain('پایگاه داده: ۲۱ روز');
+  });
 
   it('forwards the exact legal URLs the brand gave the stores', () => {
     for (const [urlPath, id] of [['/account/delete/', 'delete-account'], ['/rules/', 'community-guidelines'], ['/help/', 'support']] as const) {

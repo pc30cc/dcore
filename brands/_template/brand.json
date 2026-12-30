@@ -47,7 +47,7 @@
     "childSafetyUrl": "https://example.com/child-safety",
     "supportUrl": "https://example.com/support",
     "supportEmail": "support@example.com",
-    "$comment": "processors: the companies that store photos or database backups, as the privacy page lists them (name, country in every locale, encrypted: only encrypted copies, holds: photos and/or backups). Write the real ones in the deployment's own brand.json; left out, the page says they will be listed.",
+    "$comment": "processors: the companies that store photos or database backups or send the text messages, as the privacy page lists them (name, country in every locale, encrypted: only encrypted copies, holds: photos, backups and/or sms). Write the real ones in the deployment's own brand.json; left out, the page says they will be listed. Four more values belong there and are left out here, each text in every locale: operator (who runs the app, a person or a company), address (their postal address), law (one sentence on the law and the court of the terms; left out, the terms name none) and inForceSince (YYYY-MM-DD, the day the legal pages come into force: until it is set each page says it is a draft, and with it the website is only built when operator and processors are written too).",
     "processors": [
       {
         "name": "Storage provider",
