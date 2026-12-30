@@ -308,7 +308,8 @@ describe('the statistics page', () => {
     const [blob, name] = vi.mocked(saveBlob).mock.calls[0]!;
     expect(name).toBe(`stats-ltv-IRR-2026-10-28-${LAST_DAY}.csv`);
     const lines = new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer()).slice(3)).split('\r\n');
-    expect(lines[0]).toBe('Week from,Install source,Sign-ups,Within 7 days,Within 30 days,Within 90 days');
+    // The page says toman, the file rials: its columns say so.
+    expect(lines[0]).toBe('Week from,Install source,Sign-ups,Within 7 days (rial),Within 30 days (rial),Within 90 days (rial)');
     expect(lines).toContain('2026-11-13,Google Play,70,500000,,');
     expect(lines).toContain('2026-11-20,Google Play,70,,,');
     await userEvent.setup().selectOptions(within(ltvCard).getByRole('combobox', { name: 'Currency' }), 'USD');
@@ -333,7 +334,7 @@ describe('the statistics page', () => {
     const [blob, name] = vi.mocked(saveBlob).mock.calls[0]!;
     expect(name).toBe(`stats-arppu-IRR-2026-10-28-${LAST_DAY}.csv`);
     const lines = new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer()).slice(3)).split('\r\n');
-    expect(lines.slice(0, 2)).toEqual(['Month,Net,Paying people,Per paying person', '2026-11-01,150000000,100,1500000']);
+    expect(lines.slice(0, 2)).toEqual(['Month,Net (rial),Paying people,Per paying person (rial)', '2026-11-01,150000000,100,1500000']);
     // Another currency is shown from the same answer: the read names none.
     await userEvent.setup().selectOptions(within(arppuCard).getByRole('combobox', { name: 'Currency' }), 'USD');
     expect(figure(arppuCard, 'Per paying person')).toBe('$5.00');

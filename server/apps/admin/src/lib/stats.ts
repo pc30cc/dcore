@@ -26,6 +26,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 import { apiRequest } from './api';
 import type { CsvCell } from './csv';
 import { formatNumber, formatTime } from './format';
+import { addMicros, csvMoneyLabel, formatMoney, microsToUnits } from './money';
 
 /**
  * The dashboard's and the statistics page's reads (`GET /v1/admin/stats/*`)
@@ -420,87 +421,7 @@ export function monthlyChurn(data: Pick<AdminStatsRevenue, 'subscriptions' | 'ch
 
 // ─── Money ───────────────────────────────────────────────────────────────
 
-/** Decimal micros of a currency as an exact decimal string of units ("12345670" → "12.34567"). */
-export function microsToUnits(micros: string): string {
-  const negative = micros.startsWith('-');
-  const digits = (negative ? micros.slice(1) : micros).replace(/^0+(?=\d)/, '').padStart(7, '0');
-  const whole = digits.slice(0, -6).replace(/^0+(?=\d)/, '');
-  const fraction = digits.slice(-6).replace(/0+$/, '');
-  return `${negative ? '-' : ''}${whole}${fraction ? `.${fraction}` : ''}`;
-}
-
-/** The sum of decimal micros (exact). */
-export function addMicros(...values: readonly string[]): string {
-  return values.reduce((sum, value) => sum + BigInt(value), 0n).toString();
-}
-
-/** `a − b` of decimal micros (exact). */
-export function subMicros(a: string, b: string): string {
-  return (BigInt(a) - BigInt(b)).toString();
-}
-
-/** A word currency ("ریال", a code), as against a symbol ($, €). */
-const WORD_CURRENCY = /\p{L}{2,}/u;
-
-/**
- * An amount in its currency in the panel's language (Persian digits in
- * Persian); never converted. Persian writes a currency named by a word
- * after the amount («۱٬۹۹۰٬۰۰۰ ریال»), where Intl puts it first; a symbol
- * keeps Intl's place. The amount is an isolate, so its sign stays with it
- * in a right-to-left line.
- */
-export function formatMoney(micros: string, currency: string, locale: Locale): string {
-  try {
-    const format = new Intl.NumberFormat(locale, { style: 'currency', currency });
-    // A decimal string keeps every digit (Intl reads it exactly); rounding to the currency's own digits is Intl's.
-    const value = microsToUnits(micros) as `${number}`;
-    if (locale === 'fa') {
-      const parts = format.formatToParts(value);
-      const unit = parts.find((part) => part.type === 'currency')?.value ?? '';
-      if (WORD_CURRENCY.test(unit)) {
-        const amount = parts
-          .filter((part) => part.type !== 'currency' && !(part.type === 'literal' && part.value.trim() === ''))
-          .map((part) => part.value)
-          .join('')
-          .replace(/[\u200e\u200f]/g, '');
-        return `\u2066${amount}\u2069 ${unit}`;
-      }
-    }
-    return format.format(value);
-  } catch {
-    return `${microsToUnits(micros)} ${currency}`;
-  }
-}
-
-/** A short amount of units for an axis or a readout ("$1.2K"), in its currency. */
-export function formatUnitsShort(units: number, currency: string, locale: Locale): string {
-  try {
-    return new Intl.NumberFormat(locale, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 }).format(units);
-  } catch {
-    return `${formatCount(units, locale)} ${currency}`;
-  }
-}
-
-/** An axis label of units: two significant digits, as many as any tick has ("$0.25", never "$0.3"). */
-export function formatUnitsTick(units: number, currency: string, locale: Locale): string {
-  try {
-    return new Intl.NumberFormat(locale, { style: 'currency', currency, notation: 'compact', maximumSignificantDigits: 2 }).format(units);
-  } catch {
-    return `${formatCount(units, locale)} ${currency}`;
-  }
-}
-
-/** Decimal micros as a number of units, for drawing (exact enough for a chart, never for a sum). */
-export const unitsOf = (micros: string) => Number(microsToUnits(micros));
-
-/** A currency's name in the panel's language ("US dollar"); the code when the runtime does not know it. */
-export function currencyName(code: string, locale: Locale): string {
-  try {
-    return new Intl.DisplayNames(locale, { type: 'currency', fallback: 'code' }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
+export { addMicros, currencyName, formatMoney, formatUnitsShort, formatUnitsTick, microsToUnits, subMicros, unitsOf } from './money';
 
 // ─── The API's response time (`/`) ───────────────────────────────────────
 
@@ -756,7 +677,12 @@ export function statsCellText(value: StatsCellValue, column: StatsColumn, locale
 /** Bidirectional isolates (a text shown in a table is isolated; its CSV cell is not). */
 const ISOLATES = /[\u2066-\u2069]/g;
 
-/** The same rows for a CSV file: ISO days, plain numbers, ratios to 4 places, amounts in units, texts without isolates. */
+/** The columns' names in a CSV file: a money column says the unit of its amounts, which the page writes another way. */
+export function statsCsvHead(table: StatsTable, locale: Locale): string[] {
+  return table.columns.map((column) => (column.kind === 'money' && column.currency ? csvMoneyLabel(column.label, column.currency, locale) : column.label));
+}
+
+/** The same rows for a CSV file: ISO days, plain numbers, ratios to 4 places, amounts in the currency's own units, texts without isolates. */
 export function statsCsvRows(table: StatsTable): CsvCell[][] {
   return table.rows.map((row) =>
     row.map((value, i) => {

@@ -62,6 +62,7 @@ export const en = {
   'today.health.bad': 'has a problem',
   'today.health.idle': 'not used today',
   'money.toman': 'toman',
+  'money.rial': 'rial',
 
   'dashboard.today': 'Today (UTC)',
   'dashboard.updated': 'Updated {time}',

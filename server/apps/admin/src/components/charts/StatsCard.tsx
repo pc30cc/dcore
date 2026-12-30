@@ -11,7 +11,7 @@ import { TileValue, Wash } from '@/components/ui/tile';
 import { useI18n } from '@/i18n/useI18n';
 import { csvBlob } from '@/lib/csv';
 import { saveBlob } from '@/lib/download';
-import { statsCellText, statsCsvRows, type CardState, type StatsColumn, type StatsTable } from '@/lib/stats';
+import { statsCellText, statsCsvHead, statsCsvRows, type CardState, type StatsColumn, type StatsTable } from '@/lib/stats';
 import { cn } from '@/lib/utils';
 import { slotColor, type ChartSlot } from './slots';
 
@@ -56,12 +56,12 @@ export function StatsCard({
   className?: string | undefined;
   children?: ReactNode;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [showTable, setShowTable] = useState(false);
   const tableId = useId();
   const ready = !state.pending && !state.error && !empty;
   const shown = chartTable?.table ?? (tableOnly ? undefined : table);
-  const download = (what: StatsTable, name: string) => saveBlob(csvBlob(what.columns.map((c) => c.label), statsCsvRows(what)), name);
+  const download = (what: StatsTable, name: string) => saveBlob(csvBlob(statsCsvHead(what, locale), statsCsvRows(what)), name);
 
   const controls = (actions ?? (ready && (table ?? shown))) && (
     <>

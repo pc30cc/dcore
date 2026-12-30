@@ -63,6 +63,7 @@ export const tr = {
   'today.health.bad': 'sorun var',
   'today.health.idle': 'bugün kullanılmadı',
   'money.toman': 'tümen',
+  'money.rial': 'riyal',
 
   'dashboard.today': 'Bugün (UTC)',
   'dashboard.updated': 'Güncellendi {time}',

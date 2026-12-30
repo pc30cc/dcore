@@ -63,6 +63,7 @@ export const fa = {
   'today.health.bad': 'مشکل دارد',
   'today.health.idle': 'امروز استفاده نشده',
   'money.toman': 'تومان',
+  'money.rial': 'ریال',
 
   'dashboard.today': 'امروز (UTC)',
   'dashboard.updated': 'به‌روزرسانی {time}',
