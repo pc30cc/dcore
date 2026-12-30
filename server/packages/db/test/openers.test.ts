@@ -1,6 +1,7 @@
 import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -78,6 +79,28 @@ describe.skipIf(!hasDatabase)('migration 0084: profile_openers', () => {
       return undefined;
     } catch (error) {
       return (error as { constraint?: string }).constraint ?? (error as Error).message;
+    }
+  }
+
+  /** Runs `write` while `held` keeps its locks, lets `held` go on once the write waits for one of them, and answers the write. */
+  async function meanwhile<T>(held: () => Promise<unknown>, write: () => Promise<T>, then: () => Promise<unknown> = () => Promise.resolve()): Promise<T> {
+    await client.query('BEGIN');
+    try {
+      await held();
+      const writing = write();
+      // Looked at below; a write that fails early must not be an unhandled rejection meanwhile.
+      writing.catch(() => undefined);
+      const deadline = Date.now() + 10_000;
+      while (!(await value<boolean>(`SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid)))`))) {
+        if (Date.now() > deadline) throw new Error('the write never waited');
+        await sleep(10);
+      }
+      await then();
+      await client.query('COMMIT');
+      return await writing;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
     }
   }
 
@@ -217,6 +240,34 @@ describe.skipIf(!hasDatabase)('migration 0084: profile_openers', () => {
     expect(await version(uid)).toBeGreaterThan(v);
     expect(await deleteOpener(pool, uid)).toBe(false);
     expect(await ownOpener(pool, uid)).toBeNull();
+  });
+
+  it('waits for a decision on the same profile, and never blocks it from behind', async (ctx) => {
+    if (!ready) ctx.skip();
+    // As profile_text_decide() goes: the profile first, then the question.
+    const deciding = (uid: string) => [
+      () => client.query(`SELECT 1 FROM profiles WHERE user_id = $1 FOR UPDATE`, [uid]),
+      () => client.query(`UPDATE profile_openers SET status = 2 WHERE user_id = $1`, [uid]),
+    ] as const;
+    const changed = await person({ opener: QUESTION, status: 1 });
+    const [lock, decide] = deciding(changed);
+    expect(await meanwhile(lock, () => saveOpener(pool, changed, 'سؤال دوم؟', 1), decide)).toEqual({ text: 'سؤال دوم؟', status: 1, rejectReason: null });
+    expect(await ownOpener(pool, changed)).toMatchObject({ text: 'سؤال دوم؟', status: 1 });
+
+    const removed = await person({ opener: QUESTION, status: 1 });
+    const [hold, approve] = deciding(removed);
+    expect(await meanwhile(hold, () => deleteOpener(pool, removed), approve)).toBe(true);
+    expect(await ownOpener(pool, removed)).toBeNull();
+  });
+
+  it('answers what was saved when the same question arrives twice at once', async (ctx) => {
+    if (!ready) ctx.skip();
+    const uid = await person({ opener: QUESTION, status: 2 });
+    const first = () => client.query(`UPDATE profile_openers SET text = 'سؤال دوم؟', status = 1 WHERE user_id = $1`, [uid]);
+    expect(await meanwhile(first, () => saveOpener(pool, uid, 'سؤال دوم؟', 1))).toEqual({ text: 'سؤال دوم؟', status: 1, rejectReason: null });
+    const fresh = await person();
+    const insert = () => client.query(`INSERT INTO profile_openers (user_id, text, status) VALUES ($1, $2, 1)`, [fresh, QUESTION]);
+    expect(await meanwhile(insert, () => saveOpener(pool, fresh, QUESTION, 1))).toEqual({ text: QUESTION, status: 1, rejectReason: null });
   });
 
   it('shows an approved question to whoever may open the profile, and to nobody else', async (ctx) => {
