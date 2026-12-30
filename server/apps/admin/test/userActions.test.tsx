@@ -1,8 +1,15 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Call } from './panel';
-import { ADMIN, action, detail, emptyPhotos, fullAdmin, reasons, SARA } from './userFixtures';
+import { adminWith, owner, problem, renderPanel, resetPanel, signInAs, type Handler } from './panel';
+import { agent, replyOf, summaryOf } from './supportFixtures';
+import { ADMIN, action, chooseMore, detail, fullAdmin, openMore, personApi, SARA } from './userFixtures';
+
+/**
+ * What is done with a person from their page: the sheet behind «More» with
+ * its questions, the way back of each thing that stands against them, the
+ * decisions on their texts, and a message the team writes first.
+ */
 
 beforeEach(() => {
   resetPanel();
@@ -12,23 +19,50 @@ beforeEach(() => {
 const FA_SPAM = 'از حساب شما پیام‌های ناخواسته یا تبلیغاتی فرستاده شده است.';
 const FA_HARASS = 'شما دیگر کاربران را آزار داده‌اید یا مزاحمشان شده‌اید.';
 
-function api(extra: Record<string, (call: Call) => unknown> = {}) {
-  return fakeApi({
-    [`GET /v1/admin/users/${SARA}`]: () => detail({ standing: [action('51')] }),
-    [`GET /v1/admin/users/${SARA}/photos`]: () => emptyPhotos,
-    'GET /v1/admin/moderation/reasons': () => reasons,
-    ...extra,
-  });
-}
+const PERSON = `/v1/admin/users/${SARA}`;
+
+/** Somebody with a warning. */
+const api = (extra: Record<string, Handler> = {}) => personApi({ [`GET ${PERSON}`]: () => detail({ standing: [action('51')] }), ...extra });
 
 const result = (sideEffects: 'done' | 'failed' = 'done') => ({ user: detail(), action: action('60'), sideEffects });
 
+/** One thing of the sheet behind «More», with the dialog it asks in. */
 async function open(item: string) {
   const user = userEvent.setup();
-  await user.click(await screen.findByRole('button', { name: 'Actions' }));
-  await user.click(await screen.findByRole('menuitem', { name: item }));
-  return { user, dialog: await screen.findByRole(item === 'Sign out everywhere' || item === 'Delete account' ? 'alertdialog' : 'dialog') };
+  return { user, dialog: await chooseMore(user, item) };
 }
+
+describe('what stands behind «More»', () => {
+  it('says what each thing does to them before it is chosen, only what the role covers, the deletion last', async () => {
+    renderPanel(`/users/${SARA}`, api());
+    const more = await openMore(userEvent.setup());
+    expect(more.getAllByRole('button', { name: /[.]$/ }).map((button) => button.textContent)).toEqual([
+      'WarnThey read your message and lose nothing.',
+      'SuspendThey stay out of the app until the day you choose.',
+      'ShadowbanNobody sees them, and they are not told.',
+      'BanThey are out of the app until you let them back.',
+      'Sign out everywhereThey have to sign in again on every phone.',
+      'RenameTheir name changes, and they read why.',
+      'Delete accountThey can come back for some days; then everything is erased.',
+    ]);
+  });
+
+  it('is not there for a role that may do none of it', async () => {
+    signInAs(adminWith(['users.read', 'users.gift']));
+    renderPanel(`/users/${SARA}`, api());
+    const head = within((await screen.findByRole('heading', { level: 1, name: /Sara Ahmadi/ })).closest('header')!);
+    expect(head.getByRole('button', { name: 'Give a gift' })).toBeTruthy();
+    expect(head.queryByRole('button', { name: 'More' })).toBeNull();
+    expect(head.queryByRole('button', { name: 'Write to them' })).toBeNull();
+  });
+
+  it('gives the focus back to «More» once what was chosen there is closed', async () => {
+    renderPanel(`/users/${SARA}`, api());
+    const { user, dialog } = await open('Rename');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.activeElement).toBe(within(screen.getByRole('main')).getByRole('button', { name: 'More' })));
+  });
+});
 
 describe('action dialogs', () => {
   it('warns: the message follows the reason in the person’s language until edited, then the exact body is sent', async () => {
@@ -114,12 +148,30 @@ describe('action dialogs', () => {
     expect(within(dialog).queryByRole('checkbox', { name: 'Also ban phone, devices and Google account' })).toBeNull();
   });
 
-  it('lifts a standing action', async () => {
-    const fake = api({ [`POST /v1/admin/users/${SARA}/lift`]: () => result() });
+  it('takes back what stands with the button beside it, each its own', async () => {
+    const until = '2027-01-20T10:00:00.000Z';
+    const fake = api({
+      [`GET ${PERSON}`]: () => detail({ status: 'suspended', standing: [action('51'), action('53', { kind: 'suspension', reason: 'harassment', endsAt: until, admin: { id: '3', displayName: 'Mina' } })] }),
+      [`POST ${PERSON}/lift`]: () => result(),
+    });
     renderPanel(`/users/${SARA}`, fake);
-    const { user, dialog } = await open('Lift…');
+    const user = userEvent.setup();
+    const card = within(await screen.findByRole('region', { name: 'What stands against them now' }));
+    // The heavier one first, with why, until when and by whom.
+    expect(card.getAllByRole('listitem').map((row) => row.textContent)).toEqual(['SuspendedHarassment · until Jan 20, 2027 · by MinaEnd the suspension', 'Has a warningSpam · Nov 21, 2026 · by MinaTake the warning back']);
+    await user.click(card.getByRole('button', { name: 'End the suspension' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(fake.of(`POST ${PERSON}/lift`)).toHaveLength(0);
     await user.click(within(dialog).getByRole('button', { name: 'Lift' }));
-    await waitFor(() => expect(fake.of(`POST /v1/admin/users/${SARA}/lift`)[0]?.body).toEqual({ actionId: '51' }));
+    await waitFor(() => expect(fake.of(`POST ${PERSON}/lift`)[0]?.body).toEqual({ actionId: '53' }));
+  });
+
+  it('shows what stands, and no way back, to a role that may not take it', async () => {
+    signInAs(adminWith(['users.read', 'users.warn']));
+    renderPanel(`/users/${SARA}`, api());
+    const card = within(await screen.findByRole('region', { name: 'What stands against them now' }));
+    expect(card.getByText('Has a warning')).toBeTruthy();
+    expect(card.queryByRole('button')).toBeNull();
   });
 
   it('signs out everywhere and deletes after a question, with the note', async () => {
@@ -203,7 +255,9 @@ describe('action dialogs: review fixes', () => {
       [`POST /v1/admin/users/${SARA}/lift`]: () => result(),
     });
     renderPanel(`/users/${SARA}`, fake);
-    const { user, dialog } = await open('Lift…');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Show them again' }));
+    const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByLabelText(/Message to/)).toBeNull();
     const note = within(dialog).getByLabelText<HTMLTextAreaElement>(/Internal note/);
     expect(note.getAttribute('lang')).toBeNull();
@@ -225,7 +279,7 @@ describe('action dialogs: review fixes', () => {
     await waitFor(() => expect(fake.of(`POST /v1/admin/users/${SARA}/delete`)[0]?.body).toEqual({}));
   });
 
-  it('offers a deleted account no sign-out and no rename, and says until when it can be restored', async () => {
+  it('offers a deleted account nothing at all, and says until when it can be restored', async () => {
     renderPanel(
       `/users/${SARA}`,
       api({ [`GET /v1/admin/users/${SARA}`]: () => detail({ status: 'deleted', deletedAt: '2026-11-26T10:00:00.000Z', purgeAt: '2026-12-26T10:00:00.000Z' }) }),
@@ -233,7 +287,133 @@ describe('action dialogs: review fixes', () => {
     await screen.findByRole('heading', { name: /Sara Ahmadi/ });
     expect(screen.getByText(/^Restorable until /)).toBeTruthy();
     expect(screen.queryByText(/Deleted · /)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Actions' })).toBeNull();
+    for (const name of ['More', 'Give a gift', 'Write to them', 'Take the warning back']) expect(within(screen.getByRole('main')).queryByRole('button', { name }), name).toBeNull();
+  });
+});
+
+describe('the verified mark', () => {
+  const VERIFIER = adminWith([...ADMIN, 'users.verify'], ['admin']);
+  const REVOKE = `POST ${PERSON}/verified/revoke`;
+
+  it('is taken back with a reason, one press or their own words, and goes from the page', async () => {
+    signInAs(VERIFIER);
+    const fake = api({ [`GET ${PERSON}`]: () => detail({ verified: true, city: { en: 'Shiraz' } }), [REVOKE]: () => ({ user: detail({ verified: false }), sideEffects: 'done' }) });
+    renderPanel(`/users/${SARA}`, fake);
+    expect(await screen.findByText('Verified')).toBeTruthy();
+    const { user, dialog } = await open('Take the verified mark back');
+    expect(within(dialog).getByRole('heading', { name: 'Take the verified mark back from Sara Ahmadi?' })).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Take it back' }));
+    expect(within(dialog).getByText('Required.')).toBeTruthy();
+    expect(fake.of(REVOKE)).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'The photos have changed since' }));
+    expect(within(dialog).getByRole<HTMLTextAreaElement>('textbox', { name: 'Reason' }).value).toBe('The photos have changed since');
+    await user.click(within(dialog).getByRole('button', { name: 'Take it back' }));
+    await waitFor(() => expect(fake.of(REVOKE)[0]?.body).toEqual({ reason: 'The photos have changed since' }));
+    await waitFor(() => expect(screen.queryByText('Verified')).toBeNull());
+    // What a write's answer does not carry stays as it was read.
+    expect(screen.getByText('Shiraz')).toBeTruthy();
+  });
+
+  it('is offered only for somebody who has it, and only to a role that verifies', async () => {
+    for (const [me, verified] of [
+      [VERIFIER, false],
+      [fullAdmin, true],
+    ] as const) {
+      signInAs(me);
+      const { unmount } = renderPanel(`/users/${SARA}`, api({ [`GET ${PERSON}`]: () => detail({ verified }) }));
+      const more = await openMore(userEvent.setup());
+      expect(more.getByRole('button', { name: /^Rename/ })).toBeTruthy();
+      expect(more.queryByRole('button', { name: /verified mark/ })).toBeNull();
+      unmount();
+      resetPanel();
+    }
+  });
+
+  it('says somebody took it already, and reads the person again', async () => {
+    signInAs(VERIFIER);
+    let verified = true;
+    const fake = api({
+      [`GET ${PERSON}`]: () => detail({ verified }),
+      [REVOKE]: () => {
+        verified = false;
+        return problem(409, 'conflict', { reason: 'not_verified' });
+      },
+    });
+    renderPanel(`/users/${SARA}`, fake);
+    const { user, dialog } = await open('Take the verified mark back');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Reason' }), 'another face');
+    await user.click(within(dialog).getByRole('button', { name: 'Take it back' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Verified')).toBeNull());
+  });
+});
+
+describe('writing to them first', () => {
+  const START = `POST ${PERSON}/tickets`;
+  const talkApi = (extra: Record<string, Handler> = {}) =>
+    api({
+      [`GET ${PERSON}`]: () => detail({ locale: 'fa' }),
+      [`GET ${PERSON}/tickets`]: () => ({ items: [summaryOf('90', { status: 'closed' })] }),
+      'GET /v1/admin/support/replies': () => ({ items: [replyOf('5')] }),
+      'GET /v1/admin/support/tags': () => ({ items: [] }),
+      ...extra,
+    });
+
+  beforeEach(() => signInAs(agent));
+
+  it('begins a request with the message, a ready answer already in their language and with their name', async () => {
+    let sent = 0;
+    const fake = talkApi({
+      [START]: () => {
+        sent += 1;
+        return sent === 1 ? problem(503, 'unavailable') : [201, { ticket: summaryOf('700', { subject: null }), sideEffects: 'done' }];
+      },
+    });
+    const { router } = renderPanel(`/users/${SARA}`, fake);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Write to them' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Message to Sara Ahmadi' });
+    const send = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Send' });
+    expect(send.disabled).toBe(true);
+    await user.click(await within(dialog).findByRole('button', { name: 'Refund steps' }));
+    const text = within(dialog).getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    expect(text.value).toBe('سلام Sara Ahmadi، وجه ظرف سه روز بازگردانده می‌شود.');
+    expect(document.activeElement).toBe(text);
+    await user.click(send);
+    await waitFor(() => expect(fake.of(START)).toHaveLength(1));
+    // The answer was lost: the same message goes again under the same id, so it is there once.
+    await waitFor(() => expect(send.disabled).toBe(false));
+    await user.click(send);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/support/700'));
+    const [first, second] = fake.of(START).map((call) => call.body as { body: string; clientId: string });
+    expect(first!.body).toBe(text.value);
+    expect(second).toEqual(first);
+    expect(first!.clientId).toMatch(/^[0-9a-f-]{36}$/);
+    // The words are in no address.
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('opens the talk that is going on instead of a second one', async () => {
+    const fake = talkApi({ [`GET ${PERSON}/tickets`]: () => ({ items: [summaryOf('88', { status: 'answered', user: { id: SARA, name: 'Sara Ahmadi', status: 'active' } })] }) });
+    const { router } = renderPanel(`/users/${SARA}`, fake);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Write to them' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/support/88'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fake.of(START)).toHaveLength(0);
+  });
+
+  it('is not there for a role that reads the requests without answering them', async () => {
+    signInAs(adminWith(['users.read', 'support.read']));
+    renderPanel(`/users/${SARA}`, talkApi());
+    await screen.findByRole('heading', { level: 1, name: /Sara Ahmadi/ });
+    expect(screen.queryByRole('button', { name: 'Write to them' })).toBeNull();
+  });
+
+  it('stands between the gift and «More» for the owner, the gift first', async () => {
+    signInAs({ ...owner, permissions: [...ADMIN, 'users.gift', 'support.read', 'support.write'] });
+    renderPanel(`/users/${SARA}`, talkApi());
+    const head = within((await screen.findByRole('heading', { level: 1, name: /Sara Ahmadi/ })).closest('header')!);
+    expect(head.getAllByRole('button').map((button) => button.textContent).slice(-3)).toEqual(['Give a gift', 'Write to them', 'More']);
   });
 });
 
@@ -322,7 +502,7 @@ describe('text decisions', () => {
     const user = userEvent.setup();
     renderPanel(`/users/${SARA}`, fake);
     expect(await screen.findByText('Best tea of your life?')).toBeTruthy();
-    expect(screen.queryByText('No texts.')).toBeNull();
+    expect(screen.queryByText('Nothing written.')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reject texts' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getAllByRole('checkbox')).toHaveLength(1);
@@ -344,7 +524,7 @@ describe('text decisions', () => {
     signInAs(fullAdmin);
     const empty = detail();
     renderPanel(`/users/${SARA}`, api({ [`GET /v1/admin/users/${SARA}`]: () => ({ ...empty, profile: { ...empty.profile!, about: null, job: null, prompts: [] } }) }));
-    expect(await screen.findByText('No texts.')).toBeTruthy();
+    expect(await screen.findByText('Nothing written.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Reject texts' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Approve texts' })).toBeNull();
   });

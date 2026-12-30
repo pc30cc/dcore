@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { marketer, VERSION } from './growthFixtures';
 import { page } from './moderationFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Handler } from './panel';
-import { ADMIN, detail, readOnlyAdmin, SARA } from './userFixtures';
+import { ADMIN, personApi, readOnlyAdmin, SARA } from './userFixtures';
 
 /**
  * `/growth/social`: the settings (a save sends every value with the version
@@ -356,14 +356,7 @@ describe('a person’s social mode on their page', () => {
     requests: 5,
     ...overrides,
   });
-  const userApi = (handlers: Record<string, Handler> = {}) =>
-    fakeApi({
-      [`GET /v1/admin/users/${SARA}`]: () => detail(),
-      [`GET /v1/admin/users/${SARA}/photos`]: () => ({ items: [] }),
-      [`GET /v1/admin/users/${SARA}/social`]: () => social(),
-      'GET /v1/admin/social/settings': () => settingsOf(),
-      ...handlers,
-    });
+  const userApi = (handlers: Record<string, Handler> = {}) => personApi({ [`GET /v1/admin/users/${SARA}/social`]: () => social(), 'GET /v1/admin/social/settings': () => settingsOf(), ...handlers });
   const card = async () => (await screen.findByRole('heading', { name: 'Social mode' })).closest('section')!;
 
   it('shows a reader of people the mode, the line and the waves, the purposes by number without the growth pages', async () => {
@@ -378,7 +371,8 @@ describe('a person’s social mode on their page', () => {
     expect(within(section).getByText('4')).toBeTruthy();
     // Clearing is users.edit's.
     expect(within(section).queryByRole('button', { name: 'Clear the line' })).toBeNull();
-    expect(within(section).getByText('Plans hosted')).toBeTruthy();
+    // They host no plan, so none is spoken of.
+    expect(within(section).queryByText('Plans hosted')).toBeNull();
     expect(fake.of('GET /v1/admin/social/settings')).toHaveLength(0);
   });
 
@@ -392,6 +386,7 @@ describe('a person’s social mode on their page', () => {
       }),
     );
     const section = await card();
+    expect(await within(section).findByRole('heading', { name: 'Plans hosted' })).toBeTruthy();
     const open = (await within(section).findByText('Coffee by the river')).closest('li')!;
     expect(within(open).getByText('Open')).toBeTruthy();
     expect(within(open).getByText('Bring a book')).toBeTruthy();
@@ -402,13 +397,28 @@ describe('a person’s social mode on their page', () => {
     expect(within(section).queryByRole('button', { name: 'Remove the plan' })).toBeNull();
   });
 
-  it('says so for a person who never opened social mode', async () => {
+  it('has no card for a person who never touched social mode; one who only got a wave reads “Never opened”', async () => {
     signInAs(readOnlyAdmin);
-    renderPanel(`/users/${SARA}`, userApi({ [`GET /v1/admin/users/${SARA}/social`]: () => social({ profile: null, listed: false, wavesSent: 0, wavesReceived: 0 }) }));
+    const never = userApi({ [`GET /v1/admin/users/${SARA}/social`]: () => social({ profile: null, listed: false, wavesSent: 0, wavesReceived: 0 }) });
+    const { unmount } = renderPanel(`/users/${SARA}`, never);
+    await screen.findByRole('heading', { name: 'About them' });
+    await waitFor(() => expect(never.of(`GET /v1/admin/users/${SARA}/social`).length).toBeGreaterThan(0));
+    expect(screen.queryByRole('heading', { name: 'Social mode' })).toBeNull();
+    unmount();
+    resetPanel();
+    signInAs(readOnlyAdmin);
+    renderPanel(`/users/${SARA}`, userApi({ [`GET /v1/admin/users/${SARA}/social`]: () => social({ profile: null, listed: false, wavesSent: 0, wavesReceived: 1 }) }));
     const section = await card();
-    expect(await within(section).findByText('Never opened')).toBeTruthy();
+    expect(within(section).getByText('Never opened')).toBeTruthy();
     expect(within(section).queryByText('Line')).toBeNull();
   });
+
+  it('says that social mode could not be read, instead of looking like they never touched it', async () => {
+    signInAs(readOnlyAdmin);
+    renderPanel(`/users/${SARA}`, userApi({ [`GET /v1/admin/users/${SARA}/social`]: () => problem(500, 'internal') }));
+    const section = (await screen.findByRole('heading', { name: 'Social mode' }, { timeout: 8_000 })).closest('section')!;
+    expect(within(section).getByRole('button', { name: 'Try again' })).toBeTruthy();
+  }, 15_000);
 
   it('clears the line with the reason the person is given', async () => {
     signInAs(adminWith([...ADMIN, 'campaigns.read'], ['admin']));

@@ -90,7 +90,7 @@ describe('the lists on a phone', () => {
     signInAs(moderatorAdmin);
     renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: [], next: null }) }), { locale: 'fa' });
     const box = within(await screen.findByRole('search')).getByRole('textbox', { name: messages.fa['common.search'] });
-    expect(box.getAttribute('placeholder')).toBe('شناسه، شماره یا نام');
+    expect(box.getAttribute('placeholder')).toBe('نام، شماره یا سفارش');
     expect(box.getAttribute('aria-description')).toBe(messages.fa['users.search.placeholder']);
   });
 

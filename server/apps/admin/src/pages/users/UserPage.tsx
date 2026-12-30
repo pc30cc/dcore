@@ -6,19 +6,20 @@ import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Tabs, TabsContent, TabsList, TabsScroller, TabsTrigger } from '@/components/ui/tabs';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
+import { joinFacts } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { useUser } from '@/lib/queries';
 import { useRemembered } from '@/lib/recentPeople';
 import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
-import { personPlaceOf, personTabs, type PersonTab, type RecordPart } from '@/lib/users';
+import { openComplaints, personPlaceOf, personTabs, type PersonTab, type RecordPart } from '@/lib/users';
 import { PersonActions } from './PersonActions';
 import { BackToPeople, PersonHead, PersonHeadLoading } from './PersonHead';
 import { StandingCard } from './StandingCard';
 import { ActivityTab } from './tabs/ActivityTab';
 import { MoneyTab } from './tabs/MoneyTab';
 import { ProfileTab } from './tabs/ProfileTab';
-import { OpenComplaints, RecordTab } from './tabs/RecordTab';
+import { OpenComplaintsCount, RecordTab } from './tabs/RecordTab';
 
 /**
  * `/users/:id`: who somebody is, what is done with them, and all there is
@@ -61,7 +62,7 @@ export function UserPage() {
 }
 
 function Person({ user }: { user: AdminUserDetail }) {
-  const { t, dir } = useI18n();
+  const { t, dir, locale } = useI18n();
   const { me } = useSession();
   const [params, setParams] = useSearchParams();
   const { tab, part } = personPlaceOf(params);
@@ -93,12 +94,16 @@ function Person({ user }: { user: AdminUserDetail }) {
         <div className="sticky top-(--shell-head) z-20 -mx-4 bg-background/92 py-2 backdrop-blur-md sm:-mx-6 lg:-mx-10">
           <TabsScroller value={tab} className="mx-0 my-0 px-4 sm:px-6 lg:px-10">
             <TabsList className="max-sm:flex max-sm:w-full">
-              {personTabs.map((it) => (
-                <TabsTrigger key={it} value={it} className="h-9 px-4 text-sm max-sm:px-2">
-                  {t(`user.tab.${it}` as MessageKey)}
-                  {it === 'record' && user.openReports.count > 0 && can(me, 'reports.read') && <OpenComplaints user={user} short />}
-                </TabsTrigger>
-              ))}
+              {personTabs.map((it) => {
+                const name = t(`user.tab.${it}` as MessageKey);
+                const waiting = it === 'record' && user.openReports.count > 0 && can(me, 'reports.read');
+                return (
+                  <TabsTrigger key={it} value={it} className="h-9 px-4 text-sm max-sm:px-2" aria-label={waiting ? joinFacts([name, openComplaints(user, t)], locale) : undefined}>
+                    {name}
+                    {waiting && <OpenComplaintsCount user={user} />}
+                  </TabsTrigger>
+                );
+              })}
             </TabsList>
           </TabsScroller>
         </div>

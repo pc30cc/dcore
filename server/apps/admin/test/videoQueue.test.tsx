@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { configList, configSaved, item, v } from './appFixtures';
 import { moderator, page, queueVideo, reader, userVideo } from './moderationFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Call } from './panel';
-import { detail, reasons, SARA } from './userFixtures';
+import { personApi, reasons, SARA } from './userFixtures';
 
 /** The position as the live region says it. */
 const LIVE = { selector: 'p[aria-live]' };
@@ -137,12 +137,7 @@ describe('the video queue', () => {
 
 describe('the user page’s profile video', () => {
   function userApi(video: ReturnType<typeof userVideo> | null, extra: Record<string, (call: Call) => unknown> = {}) {
-    return fakeApi({
-      [`GET /v1/admin/users/${SARA}`]: () => detail(),
-      [`GET /v1/admin/users/${SARA}/photos`]: () => ({ items: [] }),
-      [`GET /v1/admin/users/${SARA}/video`]: () => ({ video }),
-      ...extra,
-    });
+    return personApi({ [`GET /v1/admin/users/${SARA}/video`]: () => ({ video }), ...extra });
   }
 
   const card = async () => (await screen.findByRole('heading', { name: 'Profile video' })).closest('section')!;
@@ -191,13 +186,25 @@ describe('the user page’s profile video', () => {
     expect(within(section).queryByRole('button', { name: 'Reject' })).toBeNull();
   });
 
-  it('says when there is none, and shows a reader no decisions', async () => {
+  it('has no card for somebody without a video, and shows a reader no decisions', async () => {
     signInAs(adminWith(['users.read', 'moderation.read'], ['support']));
-    renderPanel(`/users/${SARA}`, userApi(null));
-    const section = await card();
-    expect(await within(section).findByText('No profile video.')).toBeTruthy();
-    expect(within(section).queryByRole('button')).toBeNull();
+    const { unmount } = renderPanel(`/users/${SARA}`, userApi(userVideo('41')));
+    expect(within(await card()).queryByRole('button', { name: /Approve|Reject/ })).toBeNull();
+    unmount();
+    resetPanel();
+    signInAs(moderator);
+    const api = userApi(null);
+    renderPanel(`/users/${SARA}`, api);
+    await screen.findByRole('heading', { name: 'About them' });
+    await waitFor(() => expect(api.of(`GET /v1/admin/users/${SARA}/video`).length).toBeGreaterThan(0));
+    expect(screen.queryByRole('heading', { name: 'Profile video' })).toBeNull();
   });
+
+  it('says that the video could not be read, instead of looking like nobody has one', async () => {
+    renderPanel(`/users/${SARA}`, userApi(null, { [`GET /v1/admin/users/${SARA}/video`]: () => problem(500, 'internal') }));
+    const section = (await screen.findByRole('heading', { name: 'Profile video' }, { timeout: 8_000 })).closest('section')!;
+    expect(within(section).getByRole('button', { name: 'Try again' })).toBeTruthy();
+  }, 15_000);
 });
 
 describe('the profile video setting', () => {

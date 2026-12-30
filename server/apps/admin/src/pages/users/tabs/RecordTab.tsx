@@ -7,7 +7,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { formatNumber } from '@/lib/format';
 import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
-import { recordParts, type RecordPart } from '@/lib/users';
+import { openComplaints, recordParts, type RecordPart } from '@/lib/users';
 import { Fold, Folds } from '../Fold';
 import { Complaints } from '../record/Complaints';
 import { Consents } from '../record/Consents';
@@ -77,7 +77,7 @@ export function RecordTab({ user, part, onPart }: { user: AdminUserDetail; part:
             icon={icon}
             title={t(`user.record.${it}` as MessageKey)}
             hint={t(`user.record.${it}.hint` as MessageKey)}
-            aside={waiting && <OpenComplaints user={user} />}
+            aside={waiting && <Badge variant="destructive">{openComplaints(user, t)}</Badge>}
             open={open.has(it)}
             onToggle={() => toggle(it)}
           >
@@ -89,16 +89,12 @@ export function RecordTab({ user, part, onPart }: { user: AdminUserDetail; part:
   );
 }
 
-/** How many complaints about somebody nobody has answered yet; `short` shows the number alone (a screen reader hears the words). */
-export function OpenComplaints({ user, short = false }: { user: AdminUserDetail; short?: boolean }) {
+/** How many complaints wait for an answer, as a number alone: for a place whose own name says it in words (`openComplaints`). */
+export function OpenComplaintsCount({ user: { openReports } }: { user: AdminUserDetail }) {
   const { t, locale } = useI18n();
-  const { count, more } = user.openReports;
-  const words = t(more ? 'user.openReports.many' : 'user.openReports', { count });
-  if (!short) return <Badge variant="destructive">{words}</Badge>;
   return (
-    <Badge variant="destructive" className="px-1.5 tabular-nums">
-      <span aria-hidden="true">{more ? t('user.openReports.more', { count }) : formatNumber(count, locale)}</span>
-      <span className="sr-only">{words}</span>
+    <Badge variant="destructive" className="px-1.5 tabular-nums" aria-hidden="true">
+      {openReports.more ? t('user.openReports.more', { count: openReports.count }) : formatNumber(openReports.count, locale)}
     </Badge>
   );
 }

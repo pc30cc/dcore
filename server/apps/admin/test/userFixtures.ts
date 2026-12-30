@@ -1,5 +1,7 @@
-import type { AdminAction, AdminChatList, AdminChatMessage, AdminChatPage, AdminChatSummary, AdminReasons, AdminUserDetail, AdminUserSummary, Permission } from '@app/shared';
-import { adminWith } from './panel';
+import type { AdminAction, AdminChatList, AdminChatMessage, AdminChatPage, AdminChatPass, AdminChatSummary, AdminPerson, AdminReasons, AdminUserDetail, AdminUserDetails, AdminUserSummary, Permission } from '@app/shared';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
+import { adminWith, fakeApi, type Handler } from './panel';
 
 /** People and records as the admin API answers them, for the user pages' tests. */
 
@@ -25,6 +27,11 @@ export function summary(id: string, overrides: Partial<AdminUserSummary> = {}): 
     locale: 'en',
     ...overrides,
   };
+}
+
+/** Somebody as a row of the list has them: the summary, with their age, city, plan and last visit. */
+export function person(id: string, overrides: Partial<AdminPerson> = {}): AdminPerson {
+  return { ...summary(id), gender: 'woman', age: 29, city: { en: 'Shiraz', fa: 'شیراز', tr: 'Şiraz' }, plan: null, lastSeenAt: null, ...overrides };
 }
 
 export const SARA = 'saraaaaaaaaaa';
@@ -96,6 +103,83 @@ export const reasons: AdminReasons = {
 /** The empty tabs a page reads when it opens on the profile. */
 export const emptyPhotos = { items: [] };
 
+/** What somebody chose and set in the app, as the profile reads it. */
+export function details(overrides: Partial<AdminUserDetails> = {}): AdminUserDetails {
+  return {
+    preferences: {
+      interestedIn: ['man', 'nonbinary'],
+      ageMin: 24,
+      ageMax: 35,
+      maxDistanceKm: 40,
+      wholeCountry: false,
+      verifiedOnly: true,
+      intents: ['serious'],
+      activeWithinDays: 7,
+      filters: [
+        { key: 'height', label: { en: 'Height', fa: 'قد', tr: 'Boy' }, range: { min: 160, max: 185 }, unit: 'cm' },
+        { key: 'smoking', label: { en: 'Smoking', fa: 'سیگار', tr: 'Sigara' }, options: [{ id: 1, label: { en: 'Never', fa: 'هرگز', tr: 'Asla' } }] },
+      ],
+      hiddenFilters: 0,
+    },
+    place: {
+      home: { city: { en: 'Tehran', fa: 'تهران', tr: 'Tahran' }, country: 'IR', source: 'gps' },
+      travel: { city: { en: 'Istanbul', fa: 'استانبول', tr: 'İstanbul' }, country: 'TR', until: '2026-12-20T10:00:00.000Z' },
+    },
+    fields: {
+      items: [
+        { id: 7, key: 'height', label: { en: 'Height', fa: 'قد', tr: 'Boy' }, kind: 'number', public: true, sensitive: false, number: 172, unit: 'cm' },
+        { id: 8, key: 'religion', label: { en: 'Religion', fa: 'دین', tr: 'Din' }, kind: 'single', public: false, sensitive: true, options: [{ id: 3, label: { en: 'Other', fa: 'دیگر', tr: 'Diğer' } }] },
+      ],
+      hidden: 0,
+    },
+    settings: {
+      incognito: false,
+      hideAge: true,
+      hideDistance: false,
+      showOnline: true,
+      showBirthday: false,
+      acceptCalls: true,
+      modeRomance: true,
+      snoozed: false,
+      template: 'default',
+      notifications: { messages: true, matches: true, likes: false, calls: true, offers: false, previews: false },
+      language: 'fa',
+      distanceUnit: 'km',
+      hiddenContacts: 3,
+    },
+    ...overrides,
+  };
+}
+
+/** The API of one person's page: what it asks when it opens on the profile, and what a test adds or answers otherwise. */
+export function personApi(extra: Record<string, Handler> = {}) {
+  return fakeApi({
+    [`GET /v1/admin/users/${SARA}`]: () => detail(),
+    [`GET /v1/admin/users/${SARA}/photos`]: () => emptyPhotos,
+    [`GET /v1/admin/users/${SARA}/details`]: () => details(),
+    [`GET /v1/admin/users/${SARA}/video`]: () => ({ video: null }),
+    [`GET /v1/admin/users/${SARA}/social`]: () => ({ profile: null, listed: false, wavesSent: 0, wavesReceived: 0, plans: [] }),
+    'GET /v1/admin/moderation/reasons': () => reasons,
+    ...extra,
+  });
+}
+
+/** The sheet behind «More» at the end of a person's head (the frame has a «More» of its own). */
+export async function openMore(user: UserEvent) {
+  await user.click(await within(await screen.findByRole('main')).findByRole('button', { name: 'More' }));
+  return within(await screen.findByRole('dialog', { name: 'Other things to do with this account' }));
+}
+
+/** One thing of that sheet: pressed, and what it asks in a dialog of its own. */
+export async function chooseMore(user: UserEvent, item: string) {
+  const more = await openMore(user);
+  await user.click(more.getByRole('button', { name: new RegExp(`^${item}`) }));
+  await waitFor(() => {
+    if (screen.queryByRole('dialog', { name: 'Other things to do with this account' })) throw new Error('the sheet is still open');
+  });
+  return screen.findByRole(/^(Sign out|Delete|Export|Make)/.test(item) ? 'alertdialog' : 'dialog');
+}
+
 // ─── Chats ──────────────────────────────────────────────────────────────
 
 /** The admin role as seeded: the user page's chats come with users.chats (0033). */
@@ -103,6 +187,11 @@ export const CHATS_ADMIN: Permission[] = [...ADMIN, 'users.chats'];
 export const chatsAdmin = adminWith(CHATS_ADMIN, ['admin']);
 
 export const LEO = 'leooooooooooo';
+
+/** Nothing opens the chats yet: what would, by the owner's role and by the person's record. */
+export function chatPass(overrides: Partial<AdminChatPass> = {}): AdminChatPass {
+  return { until: null, mayWrite: false, reports: [], tickets: [], ...overrides };
+}
 
 export function chatSummary(id: string, overrides: Partial<AdminChatSummary> = {}): AdminChatSummary {
   return {

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { marketer, VERSION } from './growthFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Handler } from './panel';
-import { detail, readOnlyAdmin, SARA } from './userFixtures';
+import { personApi, readOnlyAdmin, SARA } from './userFixtures';
 
 /**
  * `/growth/referrals`: the settings (a save sends every value with the
@@ -210,13 +210,7 @@ describe('a person’s invites on their page', () => {
     rewarded: 4,
     ...overrides,
   });
-  const userApi = (handlers: Record<string, Handler> = {}) =>
-    fakeApi({
-      [`GET /v1/admin/users/${SARA}`]: () => detail(),
-      [`GET /v1/admin/users/${SARA}/photos`]: () => ({ items: [] }),
-      [`GET /v1/admin/users/${SARA}/referral`]: () => referral(),
-      ...handlers,
-    });
+  const userApi = (handlers: Record<string, Handler> = {}) => personApi({ [`GET /v1/admin/users/${SARA}/referral`]: () => referral(), ...handlers });
 
   it('shows the code, who invited them and how it stands, and how many they invited', async () => {
     signInAs(adminWith(['users.read', 'campaigns.read'], ['custom']));
@@ -239,18 +233,27 @@ describe('a person’s invites on their page', () => {
     expect(status.closest('dd')!.textContent).toMatch(/^Mina.*Refused.{0,3}Claimed/);
   });
 
-  it('says none for a person who never opened their invite and claimed no code', async () => {
+  it('has no card for a person who never opened their invite and claimed no code', async () => {
     signInAs(adminWith(['users.read', 'campaigns.read'], ['custom']));
-    renderPanel(`/users/${SARA}`, userApi({ [`GET /v1/admin/users/${SARA}/referral`]: () => referral({ code: null, invitedBy: null, invited: 0, rewarded: 0 }) }));
-    const card = (await screen.findByRole('heading', { name: 'Invites' })).closest('section')!;
-    await waitFor(() => expect(within(card).getAllByText('—')).toHaveLength(2));
+    const fake = userApi({ [`GET /v1/admin/users/${SARA}/referral`]: () => referral({ code: null, invitedBy: null, invited: 0, rewarded: 0 }) });
+    renderPanel(`/users/${SARA}`, fake);
+    await screen.findByRole('heading', { name: 'About them' });
+    await waitFor(() => expect(fake.of(`GET /v1/admin/users/${SARA}/referral`).length).toBeGreaterThan(0));
+    expect(screen.queryByRole('heading', { name: 'Invites' })).toBeNull();
   });
+
+  it('says that the invites could not be read, instead of looking like there are none', async () => {
+    signInAs(adminWith(['users.read', 'campaigns.read'], ['custom']));
+    renderPanel(`/users/${SARA}`, userApi({ [`GET /v1/admin/users/${SARA}/referral`]: () => problem(500, 'internal') }));
+    const card = (await screen.findByRole('heading', { name: 'Invites' }, { timeout: 8_000 })).closest('section')!;
+    expect(within(card).getByRole('button', { name: 'Try again' })).toBeTruthy();
+  }, 15_000);
 
   it('is not shown, nor asked for, without the growth pages’ permission', async () => {
     signInAs(readOnlyAdmin);
     const fake = userApi();
     renderPanel(`/users/${SARA}`, fake);
-    await screen.findByRole('heading', { name: 'Details' });
+    await screen.findByRole('heading', { name: 'About them' });
     expect(screen.queryByRole('heading', { name: 'Invites' })).toBeNull();
     expect(fake.of(`GET /v1/admin/users/${SARA}/referral`)).toHaveLength(0);
   });

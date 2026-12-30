@@ -5,12 +5,14 @@ import {
   type AdminAction,
   type AdminPenaltyKind,
   type AdminReasons,
+  type AdminUserDetail,
   type AdminUserFilter,
   type Locale,
   type ModerationReason,
   type SideEffects,
 } from '@app/shared';
 import type { MessageKey } from '@/i18n/messages';
+import type { Translate } from '@/i18n/translate';
 import { formatDate } from './format';
 import { showToast } from './toast';
 
@@ -37,6 +39,11 @@ export const statusTone: Readonly<Record<AccountStatus, 'green' | 'amber' | 'red
   deleted: 'gray',
   purged: 'gray',
 };
+
+/** How many complaints about somebody nobody has answered yet, in words. */
+export function openComplaints({ openReports: { count, more } }: Pick<AdminUserDetail, 'openReports'>, t: Translate): string {
+  return t(more ? 'user.openReports.many' : 'user.openReports', { count });
+}
 
 /** The language a person reads: the first two letters of their locale when the product ships it, else English (as the API decides). */
 export function personLocale(locale: string): Locale {
