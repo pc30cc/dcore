@@ -54,10 +54,12 @@ import app.core.net.ApiClient
 import app.core.net.Backend
 import app.core.net.ConfigRepository
 import app.core.net.HttpServerApi
+import app.core.net.Lines
 import app.core.net.ResponseCache
 import app.core.net.RoomResponseCache
 import app.core.net.ServerApi
 import app.core.net.SettingsTap
+import app.core.net.internetAvailability
 import app.core.net.origins.FileOriginsStore
 import app.core.net.origins.KtorOriginsTransport
 import app.core.net.origins.OriginsRepository
@@ -97,7 +99,6 @@ import app.core.sync.DeckRepository
 import app.core.sync.EntitlementRepository
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
-import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import app.core.feature.profile.OwnPhotos
@@ -111,6 +112,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -150,6 +154,9 @@ class AppGraph(private val app: Application) {
 
     private fun language(): String = AppLocales.current(app).tag
 
+    /** The connections the app holds open. */
+    private val lines = Lines(inFront = ::inFront)
+
     /**
      * The signed origins list (net/origins): where the API, realtime and the
      * website are now, cached, verified against the build's keys, followed
@@ -162,28 +169,41 @@ class AppGraph(private val app: Application) {
             compiledBootstrap = OriginsTrust.buildBootstrap(),
             // A fixed neutral name, never the brand's.
             store = FileOriginsStore(java.io.File(app.noBackupFilesDir, "origins.json")),
-            transport = KtorOriginsTransport(OkHttp.create()),
+            transport = KtorOriginsTransport(lines.other()),
             clock = clock,
             diag = diag,
         )
     }
 
-    /** The origins checks: now (the cold start, alongside the config), on every new config `v`, and every six hours in front. */
-    fun startOrigins() {
+    /**
+     * What keeps the way to the server open: the origins checks, now (the cold
+     * start, alongside the config), on every new config `v` and every six hours
+     * in front; and the lines that are no good any more, closed when the phone
+     * changes its network and when the app leaves the screen.
+     */
+    fun startNetwork() {
         if (Backend.isSample(app)) return
+        val state = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
         origins.start(
             scope = appScope,
-            foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow.map { it.isAtLeast(Lifecycle.State.STARTED) },
+            foreground = state.map { it.isAtLeast(Lifecycle.State.STARTED) },
             configVersions = config.config.map { it?.v },
         )
+        appScope.launch {
+            // The first value is the state at registration, not news.
+            app.internetAvailability().drop(1).collect { lines.renew() }
+        }
+        appScope.launch { state.map { inFront() }.distinctUntilChanged().filterNot { it }.collect { lines.renew() } }
     }
+
+    private fun inFront(): Boolean = ProcessLifecycleOwner.get().lifecycle.currentStateFlow.value.isAtLeast(Lifecycle.State.STARTED)
 
     private val http: ApiClient by lazy {
         ApiClient(
             baseUrl = AppBrand.apiBaseUrl,
             tokens = session,
             cache = responseCache,
-            engine = OkHttp.create(),
+            engine = lines.api(),
             clientHeader = ApiClient.clientHeader(AppBrand.store.id, BuildConfig.VERSION_CODE),
             language = ::language,
             diag = diag,
@@ -225,6 +245,7 @@ class AppGraph(private val app: Application) {
 
     init {
         ImageLoading.hosts = { origins.apiHosts }
+        ImageLoading.client = { lines.pictures() }
         appScope.launch { _unitChoice.value = UnitChoice.of(preferences.units()) }
     }
 
@@ -307,7 +328,7 @@ class AppGraph(private val app: Application) {
     val legal: LegalAcceptance by lazy { LegalAcceptance(secureStore, clock) }
 
     /** Where photo bytes go: the presigned URL, never the API (on the sample backend, the sample). */
-    val blobs: BlobTransport by lazy { (api as? BlobTransport) ?: HttpBlobTransport(OkHttp.create()) }
+    val blobs: BlobTransport by lazy { (api as? BlobTransport) ?: HttpBlobTransport(lines.other()) }
 
     val photoUploader: PhotoUploader by lazy { PhotoUploader(api, blobs, clock, diag) }
 

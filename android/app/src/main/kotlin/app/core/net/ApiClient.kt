@@ -97,7 +97,9 @@ class Answer<T>(val value: T, val status: Int, val headers: Headers) {
  * **Retries.** Only what cannot do something twice ([Idempotency]) is
  * retried, and only after no answer or a gateway failure ([RetryPolicy]). A
  * read is given up after [READ_BUDGET_MS] in all: a screen that says so and
- * offers another try is better than one that loads for ever.
+ * offers another try is better than one that loads for ever. A read that has
+ * not heard a single byte for [SILENCE_MS] is asked again sooner: most often
+ * the line it went over is dead ([Lines]), and a new one answers.
  *
  * **Threads.** A request is made, and its answer read, away from the
  * caller's thread, which is the screen's.
@@ -151,7 +153,7 @@ class ApiClient(
             // show a retry.
             requestTimeoutMillis = REQUEST_TIMEOUT_MS
             connectTimeoutMillis = CONNECT_TIMEOUT_MS
-            socketTimeoutMillis = 30_000
+            socketTimeoutMillis = REQUEST_TIMEOUT_MS
         }
         val sink = debugLog
         // BuildConfig.DEBUG is a constant: R8 drops this branch, and the
@@ -325,6 +327,8 @@ class ApiClient(
         val ifNoneMatch: String? = null,
         /** What one try may take. */
         val timeoutMs: Long = REQUEST_TIMEOUT_MS,
+        /** How long one try may hear nothing at all. A write waits longer: the server may be asking somebody else (a store, an SMS service). */
+        val silenceMs: Long = if (idempotency == Idempotency.SAFE) SILENCE_MS else REQUEST_TIMEOUT_MS,
         /** The API's refusals are handed back like its other answers, not thrown. */
         val refusalsToo: Boolean = false,
     )
@@ -359,14 +363,17 @@ class ApiClient(
                 transmit(base, out, session?.access, requestId, patience.nextTry())
             } catch (e: ApiError.Network) {
                 walk.failed(base)
+                // OkHttp asks a silent line whether it is there, and gives it a second: a try before that would go the same dead way.
+                val least = if (e.silent) SILENT_LINE_MS else 0
                 // Another host at once: what may be sent again, and anything
                 // at all that never left the phone.
-                if ((out.idempotency.retryable || e.unsent) && patience.allows() && walk.moveOn()) {
+                if ((out.idempotency.retryable || e.unsent) && patience.allows(least) && walk.moveOn()) {
                     diag.info(AREA, "${out.route}: no answer (${e.cause?.javaClass?.simpleName}); trying another host")
+                    if (least > 0) pause(least)
                     continue
                 }
                 failures++
-                val wait = if (out.idempotency.retryable) retry.delayBefore(failures, null, random) else null
+                val wait = if (out.idempotency.retryable) retry.delayBefore(failures, null, random)?.coerceAtLeast(least) else null
                 if (wait == null || !patience.allows(wait)) {
                     diag.info(AREA, "${out.route}: no answer (${e.cause?.javaClass?.simpleName}), not retried")
                     throw e
@@ -453,6 +460,7 @@ class ApiClient(
             authenticated = false,
             idempotency = Idempotency.KEYED,
             timeoutMs = RENEW_TIMEOUT_MS,
+            silenceMs = RENEW_SILENCE_MS,
             refusalsToo = true,
         )
         val reply = exchange(out)
@@ -535,7 +543,10 @@ class ApiClient(
         try {
             val response = http.request(url) {
                 method = out.method
-                timeout { requestTimeoutMillis = timeoutMs }
+                timeout {
+                    requestTimeoutMillis = timeoutMs
+                    socketTimeoutMillis = out.silenceMs
+                }
                 header(HttpHeaders.Accept, ContentType.Application.Json.toString())
                 header(HttpHeaders.AcceptLanguage, language())
                 header(CLIENT_HEADER, clientHeader)
@@ -629,6 +640,13 @@ class ApiClient(
 
         /** A refresh is small and everything waits for it: a try that hangs is soon another try. */
         private const val RENEW_TIMEOUT_MS = 8_000L
+        private const val RENEW_SILENCE_MS = 5_000L
+
+        /** A read that hears nothing for this long is asked again. */
+        const val SILENCE_MS = 7_000L
+
+        /** A little more than the second OkHttp gives a silent line to answer. */
+        const val SILENT_LINE_MS = 1_200L
 
         /** A read is given up after this long, whatever tries it had left. */
         const val READ_BUDGET_MS = 24_000L

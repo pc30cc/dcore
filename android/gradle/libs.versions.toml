@@ -13,6 +13,8 @@ activityCompose = "1.13.0"
 lifecycle = "2.11.0"
 datastore = "1.2.1"
 ktor = "3.6.0"
+# What Ktor and Coil bring themselves; named for the tests' server only.
+okhttp = "5.5.0"
 serialization = "1.11.0"
 coroutines = "1.11.0"
 robolectric = "4.17"
@@ -123,6 +125,7 @@ ktor-client-content-negotiation = { group = "io.ktor", name = "ktor-client-conte
 ktor-serialization-kotlinx-json = { group = "io.ktor", name = "ktor-serialization-kotlinx-json", version.ref = "ktor" }
 ktor-client-logging = { group = "io.ktor", name = "ktor-client-logging", version.ref = "ktor" }
 ktor-client-mock = { group = "io.ktor", name = "ktor-client-mock", version.ref = "ktor" }
+okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver3", version.ref = "okhttp" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serialization" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 

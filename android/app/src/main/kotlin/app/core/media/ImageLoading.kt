@@ -78,18 +78,21 @@ object ImageLoading {
     /** The API hosts the panel's pictures come from ([LibraryPicture]), set by the graph and read at the first such picture. */
     @Volatile var hosts: (() -> ApiHosts)? = null
 
+    /** What the pictures are fetched with ([Lines]), set by the graph. */
+    @Volatile var client: (() -> OkHttpClient)? = null
+
     fun loader(context: Context): ImageLoader =
         loader ?: synchronized(this) {
             loader ?: build(context.applicationContext).also { loader = it }
         }
 
     private fun build(context: Context): ImageLoader {
-        val client = OkHttpClient.Builder().build()
+        val calls = client?.invoke() ?: OkHttpClient()
         return ImageLoader.Builder(context)
             .components {
                 add(LibraryPictureKeyer)
                 add(LibraryPictureFetcher.Factory { hosts?.invoke() })
-                add(OkHttpNetworkFetcherFactory(callFactory = { client }))
+                add(OkHttpNetworkFetcherFactory(callFactory = { calls }))
                 // Animated WebP and GIF (chat GIFs). Below Android 9 a WebP decodes as its first frame.
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) add(AnimatedImageDecoder.Factory()) else add(GifDecoder.Factory())
             }

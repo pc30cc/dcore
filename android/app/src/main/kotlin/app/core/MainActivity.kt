@@ -142,8 +142,8 @@ class MainActivity : ComponentActivity() {
 
     /** Everything that works behind the screens; each starts once, however often the activity does. [restored]: the screens that were open come back. */
     private fun startBehind(graph: AppGraph, restored: Boolean) {
-        // The origins list is checked alongside the config.
-        graph.startOrigins()
+        // The origins list is checked alongside the config, and dead lines are closed.
+        graph.startNetwork()
         // Realtime follows the app to the front and the account in; push
         // registers the device for whoever signs in.
         graph.chat.start()
