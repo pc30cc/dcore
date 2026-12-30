@@ -58,11 +58,12 @@ fun <T> FoldingRows(items: List<T>, id: (T) -> Any, row: @Composable (item: T, f
         folds += next
     }
     val here = items.mapTo(HashSet(), id)
+    val top = folds.indexOfFirst { it.id in here }
     Column {
         folds.forEachIndexed { index, fold ->
             key(fold.id) {
                 AnimatedVisibility(fold.shown, enter = unfold(still), exit = foldAway(still)) {
-                    row(fold.item, folds.take(index).none { it.id in here }, fold.id !in here)
+                    row(fold.item, top < 0 || index <= top, fold.id !in here)
                 }
                 if (fold.shown.isIdle && !fold.shown.currentState) LaunchedEffect(fold) { folds.remove(fold) }
             }
@@ -72,17 +73,18 @@ fun <T> FoldingRows(items: List<T>, id: (T) -> Any, row: @Composable (item: T, f
 
 /** The rows once the list is [items]: those in its order, and each one that is going still under the row it stood under. */
 private fun <T> List<Fold<T>>.following(items: List<T>, id: (T) -> Any): List<Fold<T>> {
-    val before = toList()
+    val before = associateBy { it.id }
     val next = items.mapTo(mutableListOf()) { item ->
-        val known = before.firstOrNull { it.id == id(item) } ?: Fold(id(item), item, there = false)
-        known.item = item
-        known.shown.targetState = true
-        known
+        (before[id(item)] ?: Fold(id(item), item, there = false)).also {
+            it.item = item
+            it.shown.targetState = true
+        }
     }
-    before.forEachIndexed { i, fold ->
-        if (fold in next) return@forEachIndexed
+    val here = next.mapTo(HashSet()) { it.id }
+    forEachIndexed { i, fold ->
+        if (fold.id in here) return@forEachIndexed
         fold.shown.targetState = false
-        next.add(if (i == 0) 0 else next.indexOf(before[i - 1]) + 1, fold)
+        next.add(if (i == 0) 0 else next.indexOf(this[i - 1]) + 1, fold)
     }
     return next
 }
