@@ -144,6 +144,8 @@ class MainActivity : ComponentActivity() {
     private fun startBehind(graph: AppGraph, restored: Boolean) {
         // The origins list is checked alongside the config.
         graph.startOrigins()
+        // Whether crash reports are kept, and how many go out a day, is the panel's word.
+        (application as CoreApp).crashes.follow(graph.config.config, graph.appScope)
         // Realtime follows the app to the front and the account in; push
         // registers the device for whoever signs in.
         graph.chat.start()

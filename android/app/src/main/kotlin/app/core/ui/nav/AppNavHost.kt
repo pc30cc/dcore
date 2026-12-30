@@ -32,6 +32,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import app.core.LocalAppGraph
+import app.core.crash.CrashPlace
 import app.core.feature.announce.AnnouncementPrompt
 import app.core.feature.auth.AuthRoute
 import app.core.feature.auth.DeleteAccountRoute
@@ -283,6 +284,7 @@ fun AppNavHost(config: Config?) {
     // opened over the tabs, or a restored stack, is on top without the tabs ever being drawn.
     val top = backStack.lastOrNull()
     if (top != null && top != SplashKey && top != MainKey) ReportDrawn()
+    CrashPlace(top)
 
     // The paywall and the packs sheets open over whatever screen asked for them; the store's prompts ride along.
     val bottomBar = remember { BottomBarRoom() }

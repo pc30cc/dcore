@@ -69,7 +69,7 @@ import java.io.IOException
 object ImageLoading {
 
     /** A fixed neutral folder name under the app's cache directory. */
-    private const val DISK_FOLDER = "images"
+    internal const val DISK_FOLDER = "images"
     private const val DISK_BYTES = 256L * 1024 * 1024
     private const val MEMORY_SHARE = 0.20
 

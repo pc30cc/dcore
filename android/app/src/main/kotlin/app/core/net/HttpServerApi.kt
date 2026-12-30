@@ -870,12 +870,7 @@ class HttpServerApi(
         client.sendNoContent("events", HttpMethod.Post, "v1/events", EventsRequest(events), EventsRequest.serializer(), Idempotency.NONE)
     }
 
-    override suspend fun sendCrash(report: CrashReport) =
-        client.sendNoContent(
-            "events.crash", HttpMethod.Post, "v1/events/crash", report, CrashReport.serializer(),
-            // Counted each time it arrives: whoever keeps the report decides when to try again.
-            Idempotency.NONE, authenticated = false,
-        )
+    override suspend fun sendCrash(report: CrashReport) = client.sendCrash(report)
 
     // content
 
@@ -1014,3 +1009,13 @@ class HttpServerApi(
         private const val STATUS_OK = 200
     }
 }
+
+/**
+ * `POST /v1/events/crash`: the one route asked without the app around it
+ * ([app.core.crash.Crashes]), which is why it stands on the client itself.
+ */
+internal suspend fun ApiClient.sendCrash(report: CrashReport) = sendNoContent(
+    "events.crash", HttpMethod.Post, "v1/events/crash", report, CrashReport.serializer(),
+    // Counted each time it arrives: whoever keeps the report decides when to try again.
+    Idempotency.NONE, authenticated = false,
+)
