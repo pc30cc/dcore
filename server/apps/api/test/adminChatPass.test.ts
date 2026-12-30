@@ -193,6 +193,30 @@ describe.skipIf(!hasInfrastructure)("admin: the pass to a person's chats", () =>
     }
   });
 
+  it('opens them only from what the role may read itself', async () => {
+    const { subject, matchId } = await pair('Half');
+    const reportId = await complaint(subject);
+    const ticketId = await ticket(subject);
+    const taken = await db.sql.query<{ role_id: number; permission: string }>(
+      `DELETE FROM admin_role_permissions p USING admin_roles r WHERE r.id = p.role_id AND r.key = 'admin' AND p.permission LIKE 'reports.%' RETURNING p.role_id, p.permission`,
+    );
+    expect(taken.rows.length).toBeGreaterThan(0);
+    await h.app.adminAuth.roles.reload();
+    try {
+      // The door names no complaint to who reads none, and its number opens nothing either.
+      expect(passOf(await send(adminRole, door(subject)))).toMatchObject({ reports: [], tickets: [{ id: ticketId }] });
+      const no = await send(adminRole, door(subject), { why: 'report', ref: reportId });
+      expect([no.statusCode, no.json<{ reason: string }>().reason]).toEqual([403, 'role']);
+      await refused(adminRole, subject, matchId, 'after a complaint they do not read');
+      expect(await auditRows(db, { action: 'user.view_chats', targetType: USER, targetId: subject.id })).toEqual([]);
+      expect((await send(adminRole, door(subject), { why: 'ticket', ref: ticketId })).statusCode).toBe(201);
+    } finally {
+      for (const grant of taken.rows) await db.sql.query(`INSERT INTO admin_role_permissions (role_id, permission) VALUES ($1, $2)`, [grant.role_id, grant.permission]);
+      await h.app.adminAuth.roles.reload();
+    }
+    expect((await send(adminRole, door(subject), { why: 'report', ref: reportId })).statusCode).toBe(201);
+  });
+
   it('leaves neither who was opened nor why in the request log, and is counted', async () => {
     const { subject } = await pair('Quiet');
     const session = await adminAs(h, 'superadmin');

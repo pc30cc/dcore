@@ -170,6 +170,10 @@ export const adminUserChatRoutes: FastifyPluginAsyncZod<AdminUserChatRoutesOptio
       if (body.why === 'reason' && !isOwnerSession(request.principal?.kind === 'admin' ? request.principal.roles : [])) {
         throw adminForbidden('owner_only', 'Only the owner may open chats with a written reason.');
       }
+      // A complaint or a request opens them for a role that reads those, as the door shows them.
+      if (body.why !== 'reason' && !callerMay(app, request, body.why === 'report' ? 'reports.read' : 'support.read')) {
+        throw adminForbidden('role', 'Your role does not read what would open these chats.');
+      }
       const ticket = await takeAdminLimit(app, request, 'chat-pass', CHAT_PASSES_PER_HOUR);
       try {
         await adminWrite(app, request, async (tx, trail) => {
