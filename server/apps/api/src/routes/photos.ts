@@ -15,6 +15,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { dbErrorInfo, scrubbed, withoutRowData } from '../lib/dbErrors.js';
 import { HttpProblem } from '../lib/problem.js';
+import { refuseUploadWhileClosed } from '../services/brakes.js';
 import { PHOTOS_MIN } from '../services/cfg.js';
 import { JobsUnavailableError } from '../services/jobs.js';
 import { ownProfileOf } from '../services/me.js';
@@ -122,6 +123,7 @@ export const photoRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (request, reply) => {
       const session = sessionOf(app, request);
+      await refuseUploadWhileClosed(app, request, session.userId);
       const store = media();
       const { position, mime, bytes } = request.body;
       if (!ACCEPTED_PHOTO_MIMES.has(mime)) {

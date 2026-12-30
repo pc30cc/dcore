@@ -7,7 +7,8 @@ import type { Locale } from '@app/shared';
  * overrides any of them per brand and locale with an i18n string
  * (`catalog.intention.<key>`, `catalog.report.<key>`,
  * `catalog.deletion.<key>`, `catalog.support.<key>`, `photo.reject.<code>`, `video.reject.<code>`, `face.reject.<code>`,
- * `text.reject.<code>`, `moderation.reason.<code>`).
+ * `text.reject.<code>`, `moderation.reason.<code>`), and so of what the app
+ * says while the team holds one part of it closed (`paused.<part>`).
  */
 
 type Texts = Readonly<Record<Locale, string>>;
@@ -164,6 +165,30 @@ export const moderationReasonLabels: Readonly<Record<number, Texts>> = {
   },
   99: { en: 'Your account broke our community guidelines.', fa: 'حساب شما قوانین جامعه را نقض کرده است.', tr: 'Hesabınız topluluk kurallarımızı ihlal etti.' },
 };
+
+/** What a person reads where a part of the app is closed for a while (the problem `paused`, `GET /v1/config` `paused`, the store's page). */
+export const pausedLabels = {
+  signups: {
+    en: 'We are not taking new sign-ups right now. Please try again a little later.',
+    fa: 'الان ثبت‌نام تازه نداریم. کمی بعد دوباره امتحان کن.',
+    tr: 'Şu anda yeni kayıt almıyoruz. Biraz sonra yeniden dene.',
+  },
+  uploads: {
+    en: 'New photos and videos can’t be added right now. Please try again a little later.',
+    fa: 'الان نمی‌شود عکس و ویدیوی تازه گذاشت. کمی بعد دوباره امتحان کن.',
+    tr: 'Şu anda yeni fotoğraf ve video eklenemiyor. Biraz sonra yeniden dene.',
+  },
+  letters: {
+    en: 'Writing before a match is closed right now. Please try again a little later.',
+    fa: 'الان نمی‌شود پیش از مچ پیام داد. کمی بعد دوباره امتحان کن.',
+    tr: 'Eşleşmeden önce mesaj yazmak şu anda kapalı. Biraz sonra yeniden dene.',
+  },
+  sales: {
+    en: 'Buying opens again a little later. What you have paid for is yours.',
+    fa: 'خرید کمی بعد باز می‌شود. هر چه پولش را داده‌ای سر جایش است.',
+    tr: 'Satın alma biraz sonra yeniden açılır. Ödediğin her şey yerinde duruyor.',
+  },
+} as const satisfies Readonly<Record<string, Texts>>;
 
 export function label(texts: Texts | undefined, locale: Locale, fallback: string): string {
   return texts?.[locale] ?? texts?.en ?? fallback;

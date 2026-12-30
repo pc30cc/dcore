@@ -18,6 +18,7 @@ import { IdGeneratorUnavailableError, announceTestAccount, forgetNews, hashDomai
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { HttpProblem } from '../lib/problem.js';
 import { endRealtime } from '../realtime/end.js';
+import { refuseWhileClosed } from '../services/brakes.js';
 import { installCampaignOf, installSourceCode } from './installSource.js';
 import type { SessionScope } from './tokens.js';
 
@@ -235,6 +236,8 @@ export async function signIn(
   let created: CreatedSession | null = null;
   let isNew = false;
   if (identity === null) {
+    // While sign-ups are closed a right code opens only the accounts there are; the stores' review numbers get in.
+    if (!subject.testAccount) refuseWhileClosed(app, request, 'open.signups');
     const userId = nextId(app);
     try {
       created = await withTransaction(app.pg, (tx) =>

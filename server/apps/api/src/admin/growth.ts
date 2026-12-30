@@ -185,7 +185,8 @@ export function campaignOf(row: CampaignRow, live: LiveResults | null, hold: Cam
     createdBy: adminRefOf(row.createdBy),
     updatedBy: adminRefOf(row.updatedBy),
     ...(row.cancelledBy ? { cancelledBy: adminRefOf(row.cancelledBy) } : {}),
-    ...(hold && row.status === campaignStatus.code('scheduled') ? { hold } : {}),
+    // A start waits for many reasons; a campaign on its way stands still only where a brake stopped it.
+    ...(hold && (row.status === campaignStatus.code('scheduled') || (hold === 'paused' && row.status === campaignStatus.code('sending'))) ? { hold } : {}),
     results: resultsOf(row, live),
   };
 }

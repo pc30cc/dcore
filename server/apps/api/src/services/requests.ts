@@ -49,6 +49,7 @@ import { z } from 'zod';
 import { nextId } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
 import type { ActiveAccount } from './active.js';
+import { refuseWhileClosed, salesOpen } from './brakes.js';
 import { cardAge, cardDistance } from './cards.js';
 import { ConversationService, type ListedPeer, type PeerPresence } from './conversations.js';
 import { gifOriginOf } from './gif/index.js';
@@ -196,6 +197,7 @@ export class RequestService {
       if (prior.to.id !== body.to) throw new HttpProblem('conflict', { detail: 'This clientId belongs to a request to someone else; use a new one.' });
       return { request: prior, replayed: true };
     }
+    refuseWhileClosed(app, this.request, 'open.first_messages');
     const { flags, patterns } = this.screen(body.body);
     const requestId = nextId(app);
     const { outcome, base } = await this.spend(account, (use) =>
@@ -227,6 +229,7 @@ export class RequestService {
       if (prior.id !== requestId) throw new HttpProblem('conflict', { detail: 'This clientId belongs to another request; use a new one.' });
       return { request: prior, replayed: true };
     }
+    refuseWhileClosed(app, this.request, 'open.first_messages');
     const { flags, patterns } = this.screen(body.body);
     const textId = nextId(app);
     const { outcome, base } = await this.spend(account, (use) => addRequestText(app.pg, { ...use, textId, requestId, fromId: userId, body: body.body, flags, max: REQUEST_TEXTS_MAX, clientId: body.clientId }));
@@ -319,7 +322,7 @@ export class RequestService {
       if (outcome.outcome === 'already_requested') throw new HttpProblem('already_requested');
       if (outcome.outcome === 'full') throw new HttpProblem('limit_reached', { extensions: { limit: REQUEST_TEXTS_MAX + 1 } });
       if (outcome.outcome === 'no_balance') {
-        throw new HttpProblem('quota_exceeded', { extensions: { feature: 'dm', resetsAt: wireTime(nextUtcMidnight(now)), canBuy: true } });
+        throw new HttpProblem('quota_exceeded', { extensions: { feature: 'dm', resetsAt: wireTime(nextUtcMidnight(now)), canBuy: salesOpen(cfg) } });
       }
     }
     return { outcome, base };

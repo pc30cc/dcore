@@ -44,6 +44,7 @@ import {
   campaignStatus,
   campaignTextNamesStore,
   inQuietWindow,
+  isClosed,
   locales,
   minuteOfDay,
   wallTime,
@@ -57,7 +58,7 @@ import {
   type CampaignTiming,
   type Locale,
 } from '@app/shared';
-import { CAMPAIGN_WORK_TTL_SECONDS, jobId, zonedInstant } from '@app/shared/server';
+import { CAMPAIGN_WORK_TTL_SECONDS, campaignBrakes, jobId, resumeCampaign, zonedInstant } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -94,6 +95,7 @@ import { HttpProblem } from '../lib/problem.js';
  *   GET   /v1/admin/campaigns/{id}/audience      campaigns.write  about how many people (30 an hour per admin)
  *   POST  /v1/admin/campaigns/{id}/schedule      campaigns.send   the draft is checked whole and scheduled
  *   POST  /v1/admin/campaigns/{id}/cancel        campaigns.send   scheduled or sending: nothing more goes
+ *   POST  /v1/admin/campaigns/{id}/resume        campaigns.send   one that a brake stopped goes on
  *   POST  /v1/admin/campaigns/{id}/test          campaigns.write  one push to a test account (20 an hour)
  *   GET   /v1/admin/campaign-settings            campaigns.read
  *   PUT   /v1/admin/campaign-settings            campaigns.send   (the rate also needs config.write)
@@ -535,6 +537,42 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
       );
       const { live } = await liveOf(app, out);
       return { campaign: campaignOf(out, live, null, cityNamer(app, request.locale)), sideEffects };
+    },
+  );
+
+  app.post(
+    '/v1/admin/campaigns/:id/resume',
+    {
+      preHandler: send,
+      // The locked read, the audit row.
+      config: { pgBudget: 2 },
+      schema: { tags, summary: 'Let a campaign that a brake stopped go on', params: adminCampaignParamsSchema, body: adminCampaignRevSchema, response: { 200: adminCampaignResultSchema } },
+    },
+    async (request) => {
+      const { row, goes } = await adminWrite(app, request, async (tx, trail) => {
+        const row = await adminCampaignForUpdate(tx, campaignId(request.params.id));
+        if (!row) throw notFound();
+        if (row.status !== campaignStatus.code('scheduled') && row.status !== campaignStatus.code('sending')) throw locked();
+        if (row.rev !== request.body.baseRev) throw stale();
+        const { controls } = app.cfg.get();
+        if (campaignBrakes.some((id) => isClosed(id, controls))) throw adminConflict('brake_closed', 'The brake that stopped it is still closed; open it first.');
+        if ((await app.redis.hget(app.keys.campaignHold(), row.id)) !== 'paused') {
+          // Somebody let it go on already.
+          trail.unchanged();
+          return { row, goes: false };
+        }
+        trail.record({ action: 'campaign.resume', target: 'campaign', targetId: row.id, detail: { from: campaignStatus.name(row.status) } });
+        return { row, goes: true };
+      });
+      if (goes) {
+        try {
+          await resumeCampaign(app.redis, app.keys, row.id, row.status === campaignStatus.code('sending'), Date.now());
+        } catch (error) {
+          throw new HttpProblem('service_unavailable', { detail: 'The campaign could not be let go on; try again.', headers: { 'retry-after': '30' }, cause: error });
+        }
+      }
+      const { live, hold } = await liveOf(app, row);
+      return { campaign: campaignOf(row, live, hold, cityNamer(app, request.locale)) };
     },
   );
 

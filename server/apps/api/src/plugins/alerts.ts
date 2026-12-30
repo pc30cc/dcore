@@ -1,4 +1,5 @@
 import { alertReads, createAlertReadPool } from '@app/db';
+import { closedBrakes } from '@app/shared';
 import { AlertChecker, alertDbReadsOf, queuePrefix, type Fetch } from '@app/shared/server';
 import fp from 'fastify-plugin';
 
@@ -47,6 +48,10 @@ export const alertsPlugin = fp<AlertsPluginOptions>(
       queuePrefix: queuePrefix(app.config.redis.keyPrefix),
       role: 'api',
       readDb: async (nowMs) => alertDbReadsOf(await alertReads(pool, nowMs)),
+      brakes: () => {
+        const cfg = app.cfg.peek();
+        return cfg && closedBrakes(cfg.controls, cfg.ends);
+      },
       log: app.log.child({ component: 'alerts' }),
       fetch: options.fetch,
       now: options.now,

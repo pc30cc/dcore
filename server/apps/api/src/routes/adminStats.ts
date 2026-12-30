@@ -23,6 +23,7 @@ import {
   adminStatsRevenueSchema,
   adminStatsSeriesSchema,
   adminStatsSourcesSchema,
+  closedBrakes,
   providerHealth,
   providerHealthNames,
   signupStages,
@@ -226,6 +227,12 @@ async function live(app: FastifyInstance, request: FastifyRequest, now: number):
       failed: counters.get(providerHealth[name].failed) ?? 0,
     })),
   };
+  // From the configuration in memory, as it counts at this moment.
+  const cfg = app.cfg.peek();
+  if (cfg) {
+    answer.closed = closedBrakes(cfg.controls, cfg.ends).map(({ id, untilMs }) => ({ id, until: untilMs === null ? null : wireTime(untilMs) }));
+    answer.unread = [...cfg.unread];
+  }
   if (owner) {
     const alert = parseStorageAlert((replies[7]?.[1] as Record<string, string> | null) ?? {});
     const members = app.storagePool.current()?.members ?? [];

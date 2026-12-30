@@ -1,4 +1,4 @@
-import { configValueForUpdate, configValueSave, configValues, picturesForSetting, type ConfigValueRow } from '@app/db';
+import { configValueSave, configValues, configValuesDelete, configValuesForUpdate, picturesForSetting, type ConfigValueRow } from '@app/db';
 import {
   adminConfigItemSchema,
   adminConfigKeyList,
@@ -21,6 +21,7 @@ import {
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { actorOf, adminWrite } from '../admin/audit.js';
 import { checkConfigRules, parseConfigValue, settingsVersion, stableJson } from '../admin/configRules.js';
+import { endKeysOf, endsGone, settingNow } from '../admin/controlWrites.js';
 import { adminConflict, adminForbidden, fieldInvalid } from '../admin/problems.js';
 import { adminRefOf } from '../admin/refs.js';
 import { HttpProblem } from '../lib/problem.js';
@@ -83,6 +84,12 @@ export const adminConfigRoutes: FastifyPluginAsyncZod = async (app) => {
   const tags = ['admin'];
   const configRead = app.requirePermission('config.read');
   const contentRead = app.requirePermission('content.read');
+  /** The rows of `keys`; a switch in them that was set for a time that is over has gone back. */
+  const rowsNow = async (keys: readonly AdminConfigKey[]): Promise<Map<string, ConfigValueRow>> => {
+    const rows = await configValues(app.pg, [...keys, ...keys.flatMap(endKeysOf)]);
+    const stored = Object.fromEntries(rows.map((row) => [row.key, row.value]));
+    return new Map(rows.map((row) => [row.key, { ...row, value: settingNow(row.key, stored) }]));
+  };
 
   app.get(
     '/v1/admin/config',
@@ -108,7 +115,7 @@ export const adminConfigRoutes: FastifyPluginAsyncZod = async (app) => {
         }
         keys = named;
       }
-      const rows = new Map((await configValues(app.pg, keys)).map((row) => [row.key, row]));
+      const rows = await rowsNow(keys);
       reply.header('cache-control', 'no-store');
       return { items: keys.map((key) => itemOf(key, rows.get(key))) };
     },
@@ -118,8 +125,8 @@ export const adminConfigRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/config/:key',
     {
       preHandler: app.requirePermission('config.read'),
-      // The locked read, the pictures it names (if it names any), the value, the audit row.
-      config: { pgBudget: 4 },
+      // The locked read, the pictures it names (if it names any), the value, the end of a switch it moves (if it has one), the audit row.
+      config: { pgBudget: 5 },
       schema: { tags, summary: 'Change one app setting', params: adminConfigParamsSchema, body: adminConfigUpdateSchema, response: { 200: adminConfigResultSchema } },
     },
     async (request, reply) => {
@@ -137,7 +144,8 @@ export const adminConfigRoutes: FastifyPluginAsyncZod = async (app) => {
       const value = parseConfigValue(key, request.body.value);
       const production = app.config.env === 'production';
       const outcome = await adminWrite(app, request, async (tx, trail) => {
-        const stored = await configValueForUpdate(tx, key);
+        const rows = Object.fromEntries(await configValuesForUpdate(tx, [key, ...endKeysOf(key)]));
+        const stored = { exists: Object.hasOwn(rows, key), value: settingNow(key, rows) ?? null };
         if (settingsVersion(stored.exists ? stored.value : undefined) !== request.body.baseVersion) {
           throw adminConflict('settings_changed', 'The setting was changed meanwhile; load it again and save from there.');
         }
@@ -155,6 +163,8 @@ export const adminConfigRoutes: FastifyPluginAsyncZod = async (app) => {
         }
         const saved = await configValueSave(tx, key, value, actorOf(request).adminId, stored.exists);
         if (!saved) throw adminConflict('settings_changed', 'The setting was changed meanwhile; load it again and save from there.');
+        const gone = endsGone(key, rows, stored.exists ? stored.value : undefined, value);
+        if (gone.length > 0) await configValuesDelete(tx, gone);
         trail.record({ action: 'config.update', target: 'config', detail: { key, before: stored.exists ? stored.value : null, after: value } });
         return { changed: true as const, row: saved };
       });
@@ -163,8 +173,7 @@ export const adminConfigRoutes: FastifyPluginAsyncZod = async (app) => {
         request.log.info({ key }, 'config: setting saved');
         return { item: itemOf(key, outcome.row) };
       }
-      const rows = await configValues(app.pg, [key]);
-      return { item: itemOf(key, rows[0]) };
+      return { item: itemOf(key, (await rowsNow([key])).get(key)) };
     },
   );
 };
