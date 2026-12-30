@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -190,9 +191,7 @@ fun AppTextField(
     val isError = error != null
     val textStyle = t.type.field.copy(color = t.colors.text).let { style ->
         if (keyboardOptions.keyboardType in DigitKeyboards) {
-            // Digits read left to right («۰۹۱۲ ۳۴۵») and stay on the field's start side.
-            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-            style.copy(textDirection = TextDirection.Ltr, textAlign = if (rtl) TextAlign.Right else TextAlign.Left)
+            style.ofDigits(LocalLayoutDirection.current)
         } else {
             style
         }
@@ -335,6 +334,10 @@ fun keepTyped(next: String, current: String, limit: Int): String = when {
     else -> current
 }
 
+/** Digits read left to right («۰۹۱۲ ۳۴۵») and stay on the start side of a field on a page in [direction]. */
+private fun TextStyle.ofDigits(direction: LayoutDirection): TextStyle =
+    copy(textDirection = TextDirection.Ltr, textAlign = if (direction == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left)
+
 /** Keyboards whose text is figures only: laid out left to right in every language. */
 private val DigitKeyboards = setOf(KeyboardType.Phone, KeyboardType.Number, KeyboardType.NumberPassword, KeyboardType.Decimal)
 
@@ -343,6 +346,8 @@ private val DigitKeyboards = setOf(KeyboardType.Phone, KeyboardType.Number, Keyb
  * pill first (44 dp, `--r-sm`, `--surface-1`; a 48 dp target that opens the
  * country list), the digits in the reader's numerals («۹۱۲ ۳۴۵ ۶۷۸۹»
  * through [visualTransformation]), the clear button at the far right.
+ * Without a [dialCode] (an app for one country) there is no pill: the number
+ * as it is written at home, on the start side like any other field's words.
  * [errorFrame] draws the error border (by default whenever there is an
  * [error] line; off for an error about something other than the number);
  * [fieldModifier] reaches the text field itself (focus, autofill).
@@ -351,7 +356,7 @@ private val DigitKeyboards = setOf(KeyboardType.Phone, KeyboardType.Number, Keyb
 fun PhoneField(
     value: String,
     onValueChange: (String) -> Unit,
-    dialCode: String,
+    dialCode: String?,
     onCountryClick: () -> Unit,
     contentDescription: String,
     modifier: Modifier = Modifier,
@@ -368,11 +373,10 @@ fun PhoneField(
 ) {
     val t = AppTheme.template
     val focused by interactionSource.collectIsFocusedAsState()
-    val textStyle = t.type.field.copy(color = t.colors.text)
-    val countryLabel = brandString(R.string.ui_country_code, dialCode)
-    val pill = RoundedCornerShape(t.radii.sm)
+    val direction = if (dialCode == null) LocalLayoutDirection.current else LayoutDirection.Ltr
+    val textStyle = t.type.field.copy(color = t.colors.text).ofDigits(direction)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        CompositionLocalProvider(LocalLayoutDirection provides direction) {
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
@@ -393,31 +397,13 @@ fun PhoneField(
                             .fillMaxWidth()
                             .heightIn(min = 60.dp)
                             .fieldFrame(t.radii.field, focused, errorFrame)
-                            .padding(start = 8.dp, end = 6.dp),
+                            .padding(start = if (dialCode == null) 18.dp else 8.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            Modifier
-                                .minimumInteractiveComponentSize()
-                                .heightIn(min = 48.dp)
-                                .clip(pill)
-                                .clickable(role = Role.Button, onClick = onCountryClick)
-                                .semantics { this.contentDescription = countryLabel },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.height(44.dp).background(t.colors.surface1, pill).padding(start = 12.dp, end = 10.dp),
-                            ) {
-                                flag()
-                                Text(dialCode, style = t.type.labelSm, color = t.colors.text)
-                                Icon(AppIcons.ChevronDown, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                        Box(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
+                        if (dialCode != null) CountryPill(dialCode, onCountryClick, flag)
+                        Box(Modifier.weight(1f).padding(start = if (dialCode == null) 0.dp else 12.dp, end = 4.dp)) {
                             if (value.isEmpty() && placeholder != null) {
-                                Text(placeholder, style = t.type.fieldPlaceholder, color = t.colors.text3, maxLines = 1)
+                                Text(placeholder, style = t.type.fieldPlaceholder.ofDigits(direction), color = t.colors.text3, maxLines = 1, modifier = Modifier.fillMaxWidth())
                             }
                             inner()
                         }
@@ -429,6 +415,33 @@ fun PhoneField(
         when {
             error != null -> HelperLine(error, error = true)
             helper != null -> HelperLine(helper)
+        }
+    }
+}
+
+/** The number's calling code with its [flag]; a tap opens the countries. */
+@Composable
+private fun CountryPill(dialCode: String, onClick: () -> Unit, flag: @Composable () -> Unit) {
+    val t = AppTheme.template
+    val label = brandString(R.string.ui_country_code, dialCode)
+    val pill = RoundedCornerShape(t.radii.sm)
+    Box(
+        Modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 48.dp)
+            .clip(pill)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.height(44.dp).background(t.colors.surface1, pill).padding(start = 12.dp, end = 10.dp),
+        ) {
+            flag()
+            Text(dialCode, style = t.type.labelSm, color = t.colors.text)
+            Icon(AppIcons.ChevronDown, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(16.dp))
         }
     }
 }

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The choice of a province or a city: where somebody lives, travels to or is from. -->
+    <string name="places_search">City or province</string>
+    <string name="places_search_city">City</string>
+    <string name="places_now">Chosen now</string>
+    <string name="places_clear">Remove</string>
+    <string name="places_big">Big cities</string>
+    <string name="places_provinces">Provinces</string>
+    <string name="places_province">%1$s Province</string>
+    <string name="places_back">All provinces</string>
+    <string name="places_capital">Capital</string>
+    <string name="places_bigger">Bigger ones</string>
+    <string name="places_all">All cities</string>
+    <string name="places_cities">Cities</string>
+    <string name="places_whole">I’d rather not say the city</string>
+    <string name="places_none">No city by that name</string>
+    <string name="places_none_hint">Try the nearest bigger city.</string>
+    <string name="places_outside">You seem to be outside Iran right now. Choose your own city.</string>
+    <plurals name="places_count">
+        <item quantity="one">%1$s city</item>
+        <item quantity="other">%1$s cities</item>
+    </plurals>
+</resources>

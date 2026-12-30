@@ -1,6 +1,7 @@
 package app.core.feature.card
 
 import app.core.model.Catalog
+import app.core.model.FieldDef
 import app.core.model.Intention
 import app.core.model.OwnProfile
 import app.core.model.ProfileFieldValue
@@ -202,5 +203,19 @@ class ProfileSectionsTest {
         assertEquals(listOf(1f, 1f, 1f), bars(2f))
         // From the last to the first: the first stays full, the others run out together.
         assertEquals(listOf(1f, 0.75f, 0.75f), bars(2.25f))
+    }
+
+    /** Somebody from a province or a city: its name on their page, never its code, and marked where the reader is from there too. */
+    @Test
+    fun whereTheyAreFromIsNamedAndSharedByItsCode() {
+        val catalog = ScreenTestData.catalog.copy(fields = ScreenTestData.catalog.fields + FieldDef(40, "origin", "Originally from", "place"))
+        val from = ProfileFieldValue(40, text = "p:17", place = "Fars")
+        val card = ScreenTestData.negar.copy(fields = ScreenTestData.negar.fields + from)
+        assertEquals("Fars", fieldLines(card, catalog).single { it.fieldId == 40 }.value)
+        val unnamed = card.copy(fields = listOf(from.copy(place = null)))
+        assertEquals("a name that did not come: nothing, not a code", emptyList<FieldLine>(), fieldLines(unnamed, catalog))
+        fun shares(code: String) = 40 in sharedFacts(card, ownAnswers(OwnProfile("me", fields = listOf(ProfileFieldValue(40, text = code, place = "x"))), card))
+        assertTrue(shares("p:17"))
+        assertTrue("a city of it is another answer", !shares("c:115019"))
     }
 }

@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { androidApplicationId, toPublicBrand } from '@app/shared';
+import { androidApplicationId, brandServes, searchedCountries, toPublicBrand } from '@app/shared';
 import { BrandError, TEMPLATE_BRAND_ID, findBrandsDir, loadBrand } from '../src/index.js';
 
 const brandsDir = findBrandsDir(import.meta.dirname);
@@ -46,6 +46,27 @@ describe('loadBrand', () => {
     expect(message).toMatch(/defaultLocale/);
     expect(message).toMatch(/colors\.brand\.light: must be #RRGGBB/);
     expect(message).toMatch(/colors\.onBrand/);
+  });
+
+  it('serves the countries it names, and every country when it names none', () => {
+    const everywhere = loadBrand({ brandId: TEMPLATE_BRAND_ID, brandsDir });
+    expect(toPublicBrand(everywhere)).not.toHaveProperty('countries');
+    expect(brandServes(everywhere, 'TR')).toBe(true);
+    expect(searchedCountries(everywhere, undefined)).toBeUndefined();
+    expect(searchedCountries(everywhere, 'TR')).toEqual(['TR']);
+
+    writeBrand('one-country', { ...readTemplate(), id: 'one-country', countries: ['IR'] });
+    const iran = loadBrand({ brandId: 'one-country', brandsDir: tmp });
+    expect(toPublicBrand(iran).countries).toEqual(['IR']);
+    expect([brandServes(iran, 'IR'), brandServes(iran, 'TR')]).toEqual([true, false]);
+    expect(searchedCountries(iran, undefined)).toEqual(['IR']);
+    expect(searchedCountries(iran, 'IR')).toEqual(['IR']);
+    expect(searchedCountries(iran, 'TR')).toEqual([]);
+
+    for (const [i, countries] of [[], ['iran'], ['IR', 'IR']].entries()) {
+      writeBrand(`countries-${i}`, { ...readTemplate(), id: `countries-${i}`, countries });
+      expect(() => loadBrand({ brandId: `countries-${i}`, brandsDir: tmp }), JSON.stringify(countries)).toThrow(/countries/);
+    }
   });
 
   it('rejects a brand whose id does not match its folder', () => {

@@ -2,6 +2,7 @@ package app.core.feature.onboarding
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.core.brand.Market
 import app.core.common.Clock
 import app.core.common.Diag
 import app.core.common.runCatchingUnlessCancelled
@@ -92,6 +93,9 @@ sealed interface LocationPhase {
 
     /** The phone could not tell (no provider, no fix in time): the city list is the way. */
     data object Unavailable : LocationPhase
+
+    /** The phone is outside the one country the app is for (somebody abroad): the list of its cities is the way. */
+    data object Outside : LocationPhase
     data object Saving : LocationPhase
     data class Set(val city: City?, val country: String?) : LocationPhase
 }
@@ -160,6 +164,7 @@ class OnboardingViewModel(
     private var guests: List<GuestStop> = emptyList(),
     /** Where the pictures' copies on this phone are read and removed. */
     io: CoroutineContext = Dispatchers.IO,
+    private val market: Market = Market.ofBuild,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(OnboardingUiState())
@@ -726,14 +731,16 @@ class OnboardingViewModel(
                 .onFailure { e ->
                     // A refusal puts the step back where it was (a device fix that failed: the city list). A fix the
                     // server placed in a country closed to sign-up was found: the step says so, no city list opens.
+                    // An app for one country says nothing of countries: its own cities are offered instead.
                     val closed = e is ApiError.Http && e.code == ProblemCodes.COUNTRY_NOT_SUPPORTED
-                    val back = when (before) {
-                        is LocationPhase.Set -> before
-                        LocationPhase.Locating -> if (closed) LocationPhase.Idle else LocationPhase.Unavailable
-                        else -> before
+                    val back = when {
+                        before != LocationPhase.Locating -> before
+                        !closed -> LocationPhase.Unavailable
+                        market.only != null -> LocationPhase.Outside
+                        else -> LocationPhase.Idle
                     }
                     _state.update { it.copy(busy = false, location = back) }
-                    failed(e)
+                    if (back != LocationPhase.Outside) failed(e)
                 }
         }
     }

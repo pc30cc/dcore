@@ -12,7 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The one true line about two people: what they both like, else the city, else what they look for; nothing made up. */
+/** The one true line about two people: what they both like, else where they are from, else the city, else what they look for; nothing made up. */
 class SharedLineTest {
 
     private val catalog = Catalog(
@@ -20,6 +20,7 @@ class SharedLineTest {
             FieldDef(7, "interests", "Interests", "multi", options = listOf(FieldOption(71, "Mountains"), FieldOption(72, "Cinema"), FieldOption(73, "Books"))),
             FieldDef(8, "food", "Food", "multi", options = listOf(FieldOption(81, "Coffee"))),
             FieldDef(9, "religion", "Religion", "single", options = listOf(FieldOption(91, "Rather not say"))),
+            FieldDef(10, "origin", "Originally from", "place"),
         ),
     )
     private val tehran = City(112931, "Tehran", "IR")
@@ -54,6 +55,15 @@ class SharedLineTest {
     @Test
     fun anAnswerThatIsNotALikingIsNeverTheLine() {
         assertNull(shared(mine(ProfileFieldValue(9, options = listOf(91))), theirs(ProfileFieldValue(9, options = listOf(91))), catalog))
+    }
+
+    @Test
+    fun fromTheSamePlaceComesBeforeTheCityTheyLiveIn() {
+        fun from(code: String, name: String) = ProfileFieldValue(10, text = code, place = name)
+        assertEquals(Shared.SameOrigin("Shiraz"), shared(mine(from("c:115019", "Shiraz"), city = tehran), theirs(from("c:115019", "Shiraz"), city = tehran), catalog))
+        // A city and its province are two answers.
+        assertEquals(Shared.SameCity("Tehran"), shared(mine(from("p:17", "Fars"), city = tehran), theirs(from("c:115019", "Shiraz"), city = tehran), catalog))
+        assertNull(shared(mine(), theirs(from("c:115019", "Shiraz")), catalog))
     }
 
     @Test

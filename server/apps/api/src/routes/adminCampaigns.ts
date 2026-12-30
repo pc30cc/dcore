@@ -46,6 +46,7 @@ import {
   inQuietWindow,
   locales,
   minuteOfDay,
+  searchedCountries,
   wallTime,
   wireTime,
   type AdminCampaignSettings,
@@ -265,7 +266,7 @@ async function liveOf(app: FastifyInstance, row: CampaignRow): Promise<{ live: L
 function cityNamer(app: FastifyInstance, locale: Locale): CityNamer {
   return (id) => {
     const city = app.cities.get(id);
-    return city ? { id: city.id, name: app.cities.nameOf(city, locale), country: city.country } : null;
+    return city ? app.cities.hitOf(city, locale) : null;
   };
 }
 
@@ -586,7 +587,7 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
       await takeAdminLimit(app, request, 'campaign-cities', CAMPAIGN_LIMITS.citySearchesPerMinute, 60_000);
       const { q, country } = request.query;
       reply.header('cache-control', 'no-store');
-      return { items: app.cities.search(q, request.locale, country) };
+      return { items: app.cities.search(q, request.locale, searchedCountries(app.brand, country)) };
     },
   );
 
@@ -606,7 +607,7 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
         .within(city, CAMPAIGN_LIMITS.nearbyKm)
         .filter((near) => near.city.id !== city.id && near.city.country === city.country)
         .slice(0, CAMPAIGN_LIMITS.nearbyMax)
-        .map((near) => ({ id: near.city.id, name: app.cities.nameOf(near.city, request.locale), country: near.city.country, km: Math.round(near.km) }));
+        .map((near) => ({ ...app.cities.hitOf(near.city, request.locale), km: Math.round(near.km) }));
       reply.header('cache-control', 'no-store');
       return { items };
     },

@@ -10,6 +10,8 @@
     <string name="hint_language_both">İkimiz de %1$s biliyoruz! En sevdiğin kelimesi ne?</string>
     <string name="hint_language_theirs">%1$s biliyormuşsun! Bana güzel bir cümle öğretir misin?</string>
     <string name="hint_month">İkimiz de %1$s burcuyuz! Kalabalık doğum günü mü, baş başa mı?</string>
+    <string name="hint_origin_both">İkimiz de %1$s kökenliyiz! En çok nesini seviyorsun?</string>
+    <string name="hint_origin_theirs">%1$s kökenlisin! Orada mutlaka ne tatmalıyım?</string>
     <string name="hint_city_both">İkimiz de aynı şehirdeyiz: %1$s! En sevdiğin yer neresi?</string>
     <string name="hint_city_both_2">İkimiz de aynı şehirdeyiz: %1$s! En sevdiğin kafe hangisi?</string>
     <string name="hint_city_theirs">Bir gün %1$s tarafına gelirsem önce nereye gideyim?</string>

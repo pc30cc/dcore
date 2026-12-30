@@ -17,6 +17,8 @@ export * from './pagination.js';
 export * from './permissions.js';
 export * from './photoRules.js';
 export * from './pictures.js';
+export * from './places.js';
+export * from './provinceOutlines.js';
 export * from './plans.js';
 export * from './problem.js';
 export * from './poems.js';

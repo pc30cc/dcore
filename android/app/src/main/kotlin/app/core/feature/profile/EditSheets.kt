@@ -60,6 +60,7 @@ import app.core.feature.onboarding.atChoiceLimit
 import app.core.feature.onboarding.choicesHint
 import app.core.feature.onboarding.numberText
 import app.core.feature.onboarding.withinLimit
+import app.core.feature.places.PlaceSheet
 import app.core.i18n.AppLanguage
 import app.core.i18n.Countries
 import app.core.i18n.JobTitles
@@ -74,6 +75,7 @@ import app.core.model.FieldOption
 import app.core.model.Intention
 import app.core.model.OwnProfile
 import app.core.model.ProfileFieldValue
+import app.core.places.Province
 import app.core.ui.components.AppBottomSheet
 import app.core.ui.components.AppTextArea
 import app.core.ui.components.AppTextField
@@ -82,6 +84,7 @@ import app.core.ui.components.ChoiceChip
 import app.core.ui.components.ChoiceKind
 import app.core.ui.components.HelperLine
 import app.core.ui.components.SheetBody
+import app.core.ui.components.SoftSearch
 import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
 import app.core.ui.components.keepTyped
@@ -99,6 +102,8 @@ internal fun fieldValueText(field: FieldDef, value: ProfileFieldValue?, language
     "single" -> field.options.firstOrNull { it.id == value?.option }?.label
     "multi" -> value?.options.orEmpty().mapNotNull { id -> field.options.firstOrNull { it.id == id }?.label }.takeIf { it.isNotEmpty() }?.joinToString(separator)
     "country" -> value?.text?.takeIf { it.isNotBlank() }?.let { Countries.name(it, language) }
+    // «استان اصفهان» and «اصفهان» are two answers.
+    "place" -> value?.place?.let { if (value.text?.startsWith(Province.CODE) == true) brandString(R.string.places_province, it) else it }
     else -> value?.text?.takeIf { it.isNotBlank() }
 }
 
@@ -372,9 +377,33 @@ private fun ConsentSheet(title: String, body: String, action: String, saving: Bo
     }
 }
 
+/** Where somebody is from: a province or a city from the app's one list ([PlaceSheet]). A tap saves it. */
+@Composable
+private fun PlaceFieldSheet(field: FieldDef, value: ProfileFieldValue?, saving: Boolean, error: String?, onDismiss: () -> Unit, onSave: (FieldAnswer) -> Unit) {
+    var picked by rememberSaveable(field.id) { mutableStateOf<String?>(null) }
+    val save = { code: String ->
+        picked = code
+        onSave(FieldAnswer(text = code))
+    }
+    PlaceSheet(
+        title = field.label,
+        onDismiss = onDismiss,
+        onTown = { save(it.code) },
+        chosen = value?.text,
+        saving = picked.takeIf { saving },
+        error = error,
+        onProvince = { save(it.code) },
+        onClear = { save("") },
+    )
+}
+
 /** One catalogue field: a ruler for a number, chips for choices (several for a multiple one), a searched list for one choice of many, a field for a text; «ذخیره». */
 @Composable
 private fun FieldSheet(field: FieldDef, value: ProfileFieldValue?, saving: Boolean, error: String?, onDismiss: () -> Unit, onSave: (FieldAnswer) -> Unit) {
+    if (field.kind == "place") {
+        PlaceFieldSheet(field, value, saving, error, onDismiss, onSave)
+        return
+    }
     val language = screenLanguage()
     val separator = brandString(R.string.profile_list_separator)
     // The ruler always stands at a number, and what it shows is what is saved.
@@ -615,12 +644,7 @@ private fun OneOfMany(field: FieldDef, selected: Int?, language: AppLanguage, on
 @Composable
 private fun SearchedList(query: String, onQuery: (String) -> Unit, placeholder: String, none: String, rows: List<Pair<String, String>>, selected: String?, onChange: (String?) -> Unit) {
     val t = AppTheme.template
-    AppTextField(
-        value = query,
-        onValueChange = onQuery,
-        placeholder = placeholder,
-        modifier = Modifier.fillMaxWidth().padding(bottom = EditSheetLayout.hintBottom),
-    )
+    SoftSearch(query, onQuery, placeholder, Modifier.fillMaxWidth().padding(bottom = EditSheetLayout.hintBottom), clearable = true)
     LazyColumn(Modifier.fillMaxWidth().height(EditSheetLayout.countryList).softFoot(), contentPadding = PaddingValues(bottom = EditSheetLayout.listFoot)) {
         items(rows, key = { it.first }) { (id, name) ->
             val on = id == selected

@@ -224,6 +224,21 @@ class HintsTest {
     }
 
     @Test
+    fun whereTheyAreFromWhenItIsNotWhereTheyLive() {
+        val catalog = ServerFiles.catalog(AppLanguage.FA)
+        val from = catalog.fields.first { it.key == "origin" }.id
+        fun of(code: String, name: String) = listOf(ProfileFieldValue(from, text = code, place = name))
+        fun said(their: ProfileCard, mine: OwnProfile) = hints(source(their, mine, catalog)).filter { it.frame == R.string.hint_origin_both || it.frame == R.string.hint_origin_theirs }.map { it.text }
+        assertEquals(listOf("سوغات شیراز چیه که حتماً باید امتحانش کنم؟"), said(card("a", of("c:115019", "شیراز")), OwnProfile("me")))
+        assertEquals("a province too", listOf("سوغات گیلان چیه که حتماً باید امتحانش کنم؟"), said(card("a", of("p:25", "گیلان"), city = tehran), OwnProfile("me", fields = of("c:115019", "شیراز"))))
+        assertEquals(listOf("هر دومون اهل گیلان هستیم! کجاش رو از همه بیشتر دوست داری؟"), said(card("a", of("p:25", "گیلان"), city = tehran), OwnProfile("me", fields = of("p:25", "گیلان"))))
+        // They live there: the city is what is said, not both.
+        assertEquals(emptyList<String>(), said(card("a", of("c:115019", "شیراز"), city = shiraz), OwnProfile("me", city = tehran)))
+        // An answer whose name did not come says nothing, and never its code.
+        assertEquals(emptyList<String>(), said(card("a", listOf(ProfileFieldValue(from, text = "c:115019"))), OwnProfile("me")))
+    }
+
+    @Test
     fun theirWorkWhereItIsOne() {
         val catalog = ServerFiles.catalog(AppLanguage.FA)
         fun work(job: String) = hints(source(card("a", job = job), OwnProfile("me"), catalog)).firstOrNull { it.frame !in PLAIN }?.text
@@ -302,6 +317,12 @@ class HintsTest {
             R.string.hint_month -> assertTrue(text, thing in both("birth_month"))
             R.string.hint_city_both, R.string.hint_city_both_2 -> assertTrue(text, thing == their.city?.name && their.city?.id == source.mine?.city?.id && !their.traveling && !source.mine!!.traveling)
             R.string.hint_city_theirs -> assertTrue(text, thing == their.city?.name && their.city?.id != source.mine?.city?.id && !their.traveling && !source.mine!!.traveling)
+            R.string.hint_origin_both, R.string.hint_origin_theirs -> {
+                val field = catalog.fields.first { it.key == "origin" }.id
+                val origin = their.fields.first { it.fieldId == field }
+                val same = source.mine!!.fields.any { it.fieldId == field && it.text == origin.text }
+                assertTrue(text, thing == origin.place && same == (hint.frame == R.string.hint_origin_both) && origin.text != "c:${their.city?.id}")
+            }
             R.string.hint_job -> assertEquals(their.job, thing)
             R.string.hint_job_student -> assertTrue(text, their.job in setOf("دانشجو", "Student", "Öğrenci"))
             R.string.hint_wrote -> assertTrue("$text: their words", thing == their.job || their.prompts.any { thing.removeSuffix("…") in it.answer.orEmpty() })
@@ -351,6 +372,7 @@ class HintsTest {
 
     private fun randomFields(dice: Random, catalog: Catalog): List<ProfileFieldValue> = catalog.fields.mapNotNull { field ->
         when {
+            field.kind == "place" -> ORIGINS.random(dice)?.let { (code, name) -> ProfileFieldValue(field.id, text = code, place = name) }
             field.options.isEmpty() || dice.nextInt(3) == 0 -> null
             field.kind == "single" -> ProfileFieldValue(field.id, option = field.options.random(dice).id)
             else -> ProfileFieldValue(field.id, options = field.options.shuffled(dice).take(1 + dice.nextInt(4)).map { it.id })
@@ -376,6 +398,7 @@ class HintsTest {
         )
         val PEOPLE = (1..40).map { "person$it" }
         val CITIES = listOf(null, City(112931, "تهران", "IR"), City(115019, "شیراز", "IR"), City(745044, "İstanbul", "TR"), City(2643743, "London", "GB"))
+        val ORIGINS = listOf(null, "c:112931" to "تهران", "c:115019" to "شیراز", "p:25" to "گیلان", "p:9" to "چهارمحال و بختیاری")
         val JOBS = listOf(null, "", "معمار", "مهندس نرم‌افزار", "دانشجو", "Student", "Öğrenci", "Architect", "بیکار", "مدیر یه کافه‌ی کوچیک", "به تو چه", "Yazılımcı")
         val ANSWERS = listOf(
             "دماوند، تابستون پارسال", "یه سفر بی‌برنامه به شمال", "صبحونهٔ مفصل جمعه", "چای و نون سنگک", "کتاب‌فروشی‌های انقلاب و یه چای داغ",

@@ -3,6 +3,7 @@ package app.core.ui.components
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -55,6 +56,22 @@ fun Modifier.softEdges(scroll: ScrollState, into: Color, reach: Dp = 0.dp): Modi
         val left = if (scroll.maxValue == Int.MAX_VALUE) 0f else (scroll.maxValue - scroll.value) / band
         if (gone > 0f) drawRect(above, Offset(-past, 0f), edge, alpha = gone.coerceAtMost(1f))
         if (left > 0f) drawRect(below, Offset(-past, size.height - band), edge, alpha = left.coerceAtMost(1f))
+    }
+}
+
+/** [softEdges] for a list that only lays out the rows on screen. It goes on the list itself. */
+fun Modifier.softEdges(list: LazyListState, into: Color, reach: Dp = 0.dp): Modifier = drawWithCache {
+    val band = SOFT_EDGE.toPx()
+    val past = reach.toPx()
+    val edge = Size(size.width + past * 2, band)
+    val clear = into.copy(alpha = 0f)
+    val above = Brush.verticalGradient(listOf(into, clear), startY = 0f, endY = band)
+    val below = Brush.verticalGradient(listOf(clear, into), startY = size.height - band, endY = size.height)
+    onDrawWithContent {
+        drawContent()
+        val gone = if (list.firstVisibleItemIndex > 0) 1f else (list.firstVisibleItemScrollOffset / band).coerceAtMost(1f)
+        if (gone > 0f) drawRect(above, Offset(-past, 0f), edge, alpha = gone)
+        if (list.canScrollForward) drawRect(below, Offset(-past, size.height - band), edge)
     }
 }
 

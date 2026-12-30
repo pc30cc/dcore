@@ -10,6 +10,7 @@ import app.core.model.OtpChannel
 import app.core.model.PhoneStartRequest
 import app.core.net.SampleApi
 import app.core.net.ServerApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -93,6 +94,76 @@ class PhoneChangeModelTest {
         runCurrent()
         assertTrue(model.state.value.done)
         assertEquals("+989127654321", model.state.value.current)
+        model.viewModelScope.cancel()
+    }
+
+    /** [sample] on a slow line: it does what it is asked at once, and its answer waits for [arrive]. */
+    private class Slow(private val sample: SampleApi) : ServerApi by sample {
+        private val line = mutableListOf<CompletableDeferred<Unit>>()
+
+        /** Whether answers wait at all. */
+        var slow = false
+
+        fun arrive() = line.onEach { it.complete(Unit) }.clear()
+
+        private suspend fun <T> late(answer: suspend () -> T): T {
+            val result = runCatching { answer() }
+            if (slow) CompletableDeferred<Unit>().also { line += it }.await()
+            return result.getOrThrow()
+        }
+
+        override suspend fun startPhoneChange(request: PhoneStartRequest): OtpChallenge = late { sample.startPhoneChange(request) }
+
+        override suspend fun verifyPhoneChange(challengeId: String, code: String) = late { sample.verifyPhoneChange(challengeId, code) }
+    }
+
+    @Test
+    fun aCodeSentAgainWhileTheNumberIsBeingCorrectedDoesNotBringTheOldOneBack() = runTest(dispatcher) {
+        val api = Slow(SampleApi(clock = clock))
+        val model = model(api)
+        model.phoneChanged("09127654321")
+        model.sendCode()
+        runCurrent()
+        clock.advance(61_000)
+        api.slow = true
+        model.resend()
+        runCurrent()
+        assertTrue(model.state.value.otp.sending)
+        assertTrue(model.back())
+        model.phoneChanged("09351112233")
+        api.arrive()
+        runCurrent()
+        assertFalse(model.state.value.otp.onCodeStep)
+        assertEquals("09351112233", model.state.value.otp.phoneInput)
+        assertTrue(model.state.value.otp.canSend)
+        api.slow = false
+        model.sendCode()
+        runCurrent()
+        assertEquals("+989351112233", model.state.value.otp.challenge?.e164)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun aLateRefusalSaysNothingAboutTheNextNumbersCode() = runTest(dispatcher) {
+        val api = Slow(SampleApi(clock = clock))
+        val model = model(api)
+        model.phoneChanged("09127654321")
+        model.sendCode()
+        runCurrent()
+        api.slow = true
+        model.codeChanged("000000")
+        runCurrent()
+        assertTrue(model.back())
+        api.slow = false
+        model.phoneChanged("09351112233")
+        model.sendCode()
+        runCurrent()
+        model.codeChanged("12")
+        api.arrive()
+        runCurrent()
+        assertTrue(model.state.value.otp.onCodeStep)
+        assertNull(model.state.value.otp.codeError)
+        assertEquals("12", model.state.value.otp.code)
         model.viewModelScope.cancel()
     }
 

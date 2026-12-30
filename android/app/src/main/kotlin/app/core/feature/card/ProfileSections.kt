@@ -7,6 +7,7 @@ import app.core.model.Intention
 import app.core.model.OwnProfile
 import app.core.model.Photo
 import app.core.model.ProfileCard
+import app.core.model.ProfileFieldValue
 import app.core.model.ProfilePrompt
 
 /** One part of a profile's page, after its first screen (the photos, the name and the line). */
@@ -137,7 +138,7 @@ fun fieldLines(
         .mapNotNull { value ->
             val def = defs[value.fieldId] ?: return@mapNotNull null
             if (def.isPrivate) return@mapNotNull null
-            val text = fieldValue(def, value.option, value.options, value.number, value.text, number, separator, country) ?: return@mapNotNull null
+            val text = fieldValue(def, value, number, separator, country) ?: return@mapNotNull null
             FieldLine(def.id, def.label, text)
         }
         .sortedBy { order[it.fieldId] ?: Int.MAX_VALUE }
@@ -161,36 +162,36 @@ fun chipSections(card: ProfileCard, catalog: Catalog): List<ProfileSection.Chips
 fun sharedOptions(section: ProfileSection.Chips, ownFields: Map<Int, Set<Int>>): Set<Int> =
     ownFields[section.fieldId]?.let { mine -> section.options.mapNotNullTo(HashSet()) { o -> o.id.takeIf { it in mine } } }.orEmpty()
 
-/** The reader's own answers, as far as two people can have them in common. */
-data class OwnAnswers(val options: Map<Int, Set<Int>> = emptyMap(), val intention: Intention? = null)
+/** The reader's own answers, as far as two people can have them in common; [places] by their codes. */
+data class OwnAnswers(val options: Map<Int, Set<Int>> = emptyMap(), val intention: Intention? = null, val places: Map<Int, String> = emptyMap())
 
 /** What [own], the reader's profile, may share with [card]; nothing when it is their own card, or not known. */
 fun ownAnswers(own: OwnProfile?, card: ProfileCard): OwnAnswers {
     if (own == null || own.id == card.id) return OwnAnswers()
-    return OwnAnswers(own.fields.associate { field -> field.fieldId to (field.options.orEmpty() + listOfNotNull(field.option)).toSet() }, own.intention)
+    return OwnAnswers(
+        own.fields.associate { field -> field.fieldId to (field.options.orEmpty() + listOfNotNull(field.option)).toSet() },
+        own.intention,
+        own.fields.mapNotNull { field -> field.placeCode?.let { field.fieldId to it } }.toMap(),
+    )
 }
 
-/** The fields of one choice where [card] and the reader ([own]) chose the same. */
+/** The fields of one choice, or of a place, where [card] and the reader ([own]) chose the same. */
 fun sharedFacts(card: ProfileCard, own: OwnAnswers): Set<Int> =
-    card.fields.mapNotNullTo(HashSet()) { field -> field.fieldId.takeIf { field.option != null && field.option in own.options[it].orEmpty() } }
+    card.fields.mapNotNullTo(HashSet()) { field ->
+        field.fieldId.takeIf { (field.option != null && field.option in own.options[it].orEmpty()) || (field.placeCode != null && field.placeCode == own.places[it]) }
+    }
 
-private fun fieldValue(
-    def: FieldDef,
-    option: Int?,
-    options: List<Int>?,
-    number: Int?,
-    text: String?,
-    format: (Int) -> String,
-    separator: String,
-    country: (String) -> String,
-): String? {
+private fun fieldValue(def: FieldDef, value: ProfileFieldValue, format: (Int) -> String, separator: String, country: (String) -> String): String? {
     fun label(id: Int) = def.options.firstOrNull { it.id == id }?.label
+    val text = value.text?.trim()?.takeIf { it.isNotEmpty() }
     return when (def.kind) {
-        "single" -> option?.let(::label)
-        "multi" -> options?.mapNotNull(::label)?.takeIf { it.isNotEmpty() }?.joinToString(separator)
-        "number" -> number?.let { n -> if (def.unit.isNullOrBlank()) format(n) else "${format(n)} ${def.unit}" }
-        "text" -> text?.trim()?.takeIf { it.isNotEmpty() }
-        "country" -> text?.trim()?.takeIf { it.isNotEmpty() }?.let(country)
-        else -> option?.let(::label) ?: number?.let(format) ?: text?.trim()?.takeIf { it.isNotEmpty() }
+        "single" -> value.option?.let(::label)
+        "multi" -> value.options?.mapNotNull(::label)?.takeIf { it.isNotEmpty() }?.joinToString(separator)
+        "number" -> value.number?.let { n -> if (def.unit.isNullOrBlank()) format(n) else "${format(n)} ${def.unit}" }
+        "text" -> text
+        "country" -> text?.let(country)
+        // Its name, never its code.
+        "place" -> value.place?.takeIf { it.isNotBlank() }
+        else -> value.option?.let(::label) ?: value.number?.let(format) ?: text
     }
 }

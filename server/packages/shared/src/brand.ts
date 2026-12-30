@@ -174,6 +174,18 @@ export const brandSchema = z
     id: z.string().regex(/^[a-z0-9_][a-z0-9_-]{0,39}$/),
     appName: z.string().min(1).max(30),
     shortName: z.string().min(1).max(12),
+    /**
+     * The countries the brand is for (ISO 3166-1 alpha-2). With one, nobody is
+     * asked for a country anywhere: the app and the panel speak of its
+     * provinces and cities, and a position or a city elsewhere is answered
+     * `country_not_supported`. Absent: every country.
+     */
+    countries: z
+      .array(z.string().regex(/^[A-Z]{2}$/, 'must be an ISO 3166-1 alpha-2 code'))
+      .min(1)
+      .max(250)
+      .refine((codes) => new Set(codes).size === codes.length, 'lists a country more than once')
+      .optional(),
     /** The one-line pitch on the website's home page. */
     tagline: localizedText.optional(),
     /** The website's meta description, and what the app is on its home page. */
@@ -245,6 +257,17 @@ export const brandSchema = z
 
 export type Brand = z.infer<typeof brandSchema>;
 
+/** Whether the brand is for people in `country`; every country when it names none. */
+export function brandServes(brand: Pick<Brand, 'countries'>, country: string | null | undefined): boolean {
+  return brand.countries === undefined || (country !== null && country !== undefined && brand.countries.includes(country));
+}
+
+/** The countries a search of cities keeps to: the brand's own, and the one asked for among them. Absent: all. */
+export function searchedCountries(brand: Pick<Brand, 'countries'>, asked?: string): readonly string[] | undefined {
+  if (asked === undefined) return brand.countries;
+  return brandServes(brand, asked) ? [asked] : [];
+}
+
 const publicStoreSchema = z.object({
   listingUrl: z.string().optional(),
   live: z.boolean(),
@@ -275,6 +298,8 @@ export const publicBrandSchema = z.object({
   apiDomain: z.string(),
   defaultLocale: localeSchema,
   locales: z.array(localeSchema),
+  /** The countries the brand is for; absent: every country. */
+  countries: z.array(z.string()).optional(),
 });
 
 export type PublicBrand = z.infer<typeof publicBrandSchema>;
@@ -313,6 +338,7 @@ export function toPublicBrand(brand: Brand): PublicBrand {
     apiDomain: brand.domains.api,
     defaultLocale: brand.defaultLocale,
     locales: [...brand.locales],
+    ...(brand.countries === undefined ? {} : { countries: [...brand.countries] }),
   };
 }
 

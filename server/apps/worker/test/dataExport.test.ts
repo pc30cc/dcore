@@ -591,6 +591,9 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
       [me, CELL],
     );
     await db.admin.query(`INSERT INTO social_profiles (user_id, purposes, on_map, line) VALUES ($1, 3, false, 'Coffee after work?')`, [me]);
+    // Where the person is from: kept as a code, handed over as a name.
+    const { rows: origins } = await db.admin.query<{ id: number }>(`INSERT INTO profile_field_defs (type, key, i18n) VALUES (6, 'origin', '{"en": "From"}'), (5, 'homeland', '{"en": "Country"}') RETURNING id`);
+    await db.admin.query(`INSERT INTO profile_field_values (user_id, field_id, txt) VALUES ($1, $2, 'p:4'), ($1, $3, 'IR')`, [me, origins[0]!.id, origins[1]!.id]);
 
     // A warning, a suspension, a ban lifted on appeal, and a shadowban (never shown).
     const action = async (kind: number, reason: string, extra = '') => {
@@ -644,6 +647,10 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
     for (const purpose of social.purposes) expect(typeof purpose.label, String(purpose.id)).toBe('string');
     expect(Object.keys(social).sort()).toEqual(['line', 'onMap', 'purposes', 'updatedAt']);
 
+    expect((parsed(entries, 'profile.json') as { fields: unknown }).fields).toEqual([
+      { field: 'origin', place: 'Isfahan' },
+      { field: 'homeland', text: 'IR' },
+    ]);
     expect(parsed(entries, 'profile.json')).toMatchObject({ homeCity: 'Tehran', travelCity: { name: 'Istanbul', until: new Date(untilMs).toISOString() } });
 
     const moderation = parsed(entries, 'moderation.json') as { kind: string; reason: string; startsAt: string; endsAt?: string; liftedAt?: string; appeals: unknown[] }[];

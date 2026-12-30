@@ -3,6 +3,7 @@ import {
   accountStatus,
   appealStatus,
   idTime,
+  isLocale,
   messageKind,
   moderationKind,
   myReportState,
@@ -22,6 +23,7 @@ import {
   verificationStatus,
   VIEW_ONCE_DAYS,
   wireTime,
+  type Locale,
 } from '@app/shared';
 import {
   ADMIN_EXPORT_KEEP_SECONDS,
@@ -47,6 +49,7 @@ import {
   exportReadyValue,
   isViewOnce,
   photoVariantKey,
+  placeNameOf,
   PROFILE_VIDEO_SERVED_MAX_BYTES,
   profileVideoKey,
   readViewOnceMarks,
@@ -436,15 +439,21 @@ function openerOf(data: Record<string, unknown>): Record<string, unknown> | null
   };
 }
 
+/** The answers as `profile.json` keeps them: a place by its name in the account's language, not by its code. */
+function fieldsOf(data: Record<string, unknown>, locale: Locale): unknown {
+  const fields = (data['fields'] as (Record<string, unknown> & { place?: string })[] | undefined) ?? [];
+  return fields.map((field) => (field.place === undefined ? field : { ...field, place: placeNameOf(field.place, locale) ?? field.place }));
+}
+
 /** `profile.json`: the profile, its fields and prompts (with the file of a prompt's recording), the opening question, the video, and the city names. */
-function profileOf(data: Record<string, unknown>, recordings: ReadonlyMap<number, string>, cities: ExportCities | undefined, videoFile: string | null): Record<string, unknown> {
+function profileOf(data: Record<string, unknown>, recordings: ReadonlyMap<number, string>, cities: ExportCities | undefined, videoFile: string | null, locale: string): Record<string, unknown> {
   const prompts = ((data['prompts'] as (Record<string, unknown> & { position?: number })[] | undefined) ?? []).map((p) => {
     const recording = p.position === undefined ? undefined : recordings.get(p.position);
     return recording ? { ...p, recording } : p;
   });
   return {
     profile: data['profile'] ?? null,
-    fields: data['fields'],
+    fields: fieldsOf(data, isLocale(locale) ? locale : 'en'),
     prompts,
     opener: openerOf(data),
     video: videoOf(data, videoFile),
@@ -489,7 +498,7 @@ async function build(
     name: 'account.json',
     data: json({ account: { ...accountData, status }, preferences: data['preferences'] ?? null, consents: data['consents'], faceChecks: faceChecksOf(data) }),
   });
-  archive.add({ name: 'profile.json', data: json(profileOf(data, recordings, cities, videoFile)) });
+  archive.add({ name: 'profile.json', data: json(profileOf(data, recordings, cities, videoFile, locale)) });
   archive.add({ name: 'social.json', data: json(socialOf(data, locale)) });
   archive.add({ name: 'moderation.json', data: json(moderationOf(data)) });
   archive.add({ name: 'blocks.json', data: json(blocksOf(data, locale)) });

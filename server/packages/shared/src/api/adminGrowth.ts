@@ -109,11 +109,12 @@ export const campaignAudienceSchema = z.strictObject({
 });
 export type CampaignAudience = z.infer<typeof campaignAudienceSchema>;
 
-/** A city as the panel draws it: its name in the admin's language (else English) and its country. */
+/** A city as the panel draws it: its name in the admin's language (else English), its country and, where the table knows one, its province. */
 export const campaignCitySchema = z.object({
   id: campaignCityIdSchema,
   name: z.string().min(1),
   country: countrySchema,
+  region: z.string().min(1).optional(),
 });
 export type CampaignCity = z.infer<typeof campaignCitySchema>;
 

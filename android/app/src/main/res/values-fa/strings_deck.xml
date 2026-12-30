@@ -27,7 +27,7 @@
     <string name="deck_widen_distance">تا %1$s کیلومتر بگرد</string>
     <string name="deck_widen_distance_mi">تا %1$s مایل بگرد</string>
     <string name="deck_widen_distance_generic">دورتر بگرد</string>
-    <string name="deck_widen_country">کل کشور رو بگرد</string>
+    <string name="deck_widen_country">همه‌ی ایران رو بگرد</string>
     <string name="deck_widen_age">سن رو %1$s تا %2$s کن</string>
     <string name="deck_widen_age_generic">بازه‌ی سن رو بیشتر کن</string>
     <string name="deck_widen_active">همه رو نشون بده</string>
@@ -105,6 +105,8 @@
     <string name="profile_goal_shared">تو هم دنبال همینی</string>
     <string name="profile_fact_city">شهر</string>
     <string name="profile_fact_labelled">%1$s: %2$s</string>
+    <!-- A profile's chip: where somebody is from. -->
+    <string name="profile_fact_from">اهل %1$s</string>
     <string name="profile_fact_cm">%1$s سانت</string>
     <string name="profile_fact_ft_in">%1$s فوت و %2$s اینچ</string>
     <string name="profile_view_intention_serious">رابطه‌ی جدی</string>
@@ -128,6 +130,7 @@
     <string name="match_title">تو و %1$s مچ شدین!</string>
     <string name="match_shared_like">هر دوتون %1$s رو دوست دارین</string>
     <string name="match_shared_like_two">هر دوتون %1$s و %2$s رو دوست دارین</string>
+    <string name="match_shared_origin">هر دوتون اهل %1$s هستین</string>
     <string name="match_shared_city">هر دوتون توی %1$s هستین</string>
     <string name="match_shared_goal">هر دوتون دنبال یه چیزین: %1$s</string>
     <string name="match_composer">یه پیام بفرست…</string>
@@ -167,7 +170,7 @@
     <string name="filters_distance_value_mi">تا %1$s مایل</string>
     <!-- %1$s: the account's country, named in the app's language. -->
     <string name="filters_anywhere_in">هر جای %1$s</string>
-    <string name="filters_anywhere">هر جای کشور</string>
+    <string name="filters_anywhere">همه جای ایران</string>
     <!-- A range filter's value in centimetres (height). -->
     <string name="filters_cm_range">%1$s تا %2$s سانت</string>
     <string name="filters_age">سن</string>

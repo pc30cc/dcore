@@ -122,6 +122,9 @@ describe.skipIf(!hasDatabase)('content catalogue (migration 0040)', () => {
     expect(await sqlState(insert('type, key, unit', `4, 'r5', 'kg'`))).toBe('23514');
     expect(await sqlState(insert('type, key, is_required, is_sensitive, is_public', `3, 'r6', true, true, false`))).toBe('23514');
     expect(await sqlState(insert('type, key, is_required', `5, 'r7', true`))).toBe('23514');
+    // A place (0109) is asked at sign-up no more than a country is, and there is no kind after it.
+    expect(await sqlState(insert('type, key, is_required', `6, 'r16', true`))).toBe('23514');
+    expect(await sqlState(insert('type, key', `7, 'r17'`))).toBe('23514');
     expect(await sqlState(insert('type, key, is_public', `3, 'r8', true`))).toBe('23514');
     expect(await sqlState(insert('type, key, options, is_filterable, is_public', `1, 'r9', '[]', true, false`))).toBe('23514');
     expect(await sqlState(insert('type, key, is_filterable', `4, 'r10', true`))).toBe('23514');
@@ -135,6 +138,7 @@ describe.skipIf(!hasDatabase)('content catalogue (migration 0040)', () => {
     await insert('type, key, num_min, num_max, unit, discovery_column, is_filterable', `4, 'ok_height', 120, 230, 'cm', 'height_cm', true`);
     await insert('type, key, options, is_filterable, is_premium_filter, filter_slot', `1, 'ok_choice', '[]', true, true, 9`);
     await insert('type, key, is_public', `3, 'ok_text', false`);
+    await insert('type, key', `6, 'ok_place'`);
     await insert('type, key, options, is_sensitive', `1, 'ok_sensitive', '[]', true`);
     // One height column.
     expect(await sqlState(insert('type, key, num_min, num_max, discovery_column', `4, 'height_two', 100, 200, 'height_cm'`))).toBe('23505');

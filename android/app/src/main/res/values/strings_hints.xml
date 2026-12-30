@@ -11,6 +11,8 @@
     <string name="hint_language_both">We both speak %1$s! What’s your favourite word in it?</string>
     <string name="hint_language_theirs">You speak %1$s! Will you teach me a lovely line?</string>
     <string name="hint_month">We’re both %1$s! Big birthday party or just two?</string>
+    <string name="hint_origin_both">We’re both from %1$s! What do you love most about it?</string>
+    <string name="hint_origin_theirs">You’re from %1$s! What do I have to taste there?</string>
     <string name="hint_city_both">We’re both in %1$s! Where’s your favourite spot?</string>
     <string name="hint_city_both_2">We’re both in %1$s! Which café do you like best?</string>
     <string name="hint_city_theirs">If I ever come to %1$s, where should I go first?</string>

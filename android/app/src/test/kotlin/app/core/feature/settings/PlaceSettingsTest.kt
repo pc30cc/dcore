@@ -1,6 +1,7 @@
 package app.core.feature.settings
 
 import app.core.R
+import app.core.brand.Market
 import app.core.feature.onboarding.CoarseFix
 import app.core.feature.paywall.PaywallEntry
 import app.core.model.AccountLocation
@@ -78,10 +79,10 @@ class PlaceSettingsTest {
         }
     }
 
-    private class Harness(scope: TestScope, val api: PlaceApi = PlaceApi()) {
+    private class Harness(scope: TestScope, val api: PlaceApi = PlaceApi(), market: Market = Market()) {
         val events = mutableListOf<SettingsEvent>()
         var changed = 0
-        val place = PlaceSettings(api, scope.backgroundScope, emit = { events += it }, onChanged = { changed++ })
+        val place = PlaceSettings(api, scope.backgroundScope, emit = { events += it }, onChanged = { changed++ }, market = market)
     }
 
     private fun http(status: Int, code: String, retryAfter: Long? = null) =
@@ -115,6 +116,36 @@ class PlaceSettingsTest {
         assertEquals(0, h.changed)
         assertEquals(listOf<SettingsEvent>(SettingsEvent.Notice(R.string.settings_location_weekly)), h.events)
         assertFalse(h.place.state.value.busy)
+    }
+
+    /** Somebody who reads the app abroad: the home stays, no country is spoken of, and the list of cities comes with a word about it. */
+    @Test
+    fun aPhoneOutsideTheOneCountryKeepsTheHomeAndOffersItsCities() = runTest {
+        val h = Harness(this, market = Market(listOf("IR")))
+        h.api.cities += tehran
+        h.place.read(AccountLocation(tehran, "IR", LocationSource.City))
+        h.api.fail = http(403, ProblemCodes.COUNTRY_NOT_SUPPORTED)
+        h.place.locate { CoarseFix(41.0, 29.0, 900, fromGps = true) }
+        runCurrent()
+        val now = h.place.state.value
+        assertEquals(tehran, now.location?.city)
+        assertTrue(now.outside)
+        assertFalse(now.busy)
+        assertEquals(listOf<SettingsEvent>(SettingsEvent.PickCity), h.events)
+        assertEquals(0, h.changed)
+        // A city that is kept ends it.
+        h.place.setHome(tehran)
+        runCurrent()
+        assertFalse(h.place.state.value.outside)
+        assertEquals(1, h.changed)
+        // An app for several countries says it did not save, as before.
+        val many = Harness(this)
+        many.api.cities += tehran
+        many.api.fail = http(403, ProblemCodes.COUNTRY_NOT_SUPPORTED)
+        many.place.locate { CoarseFix(41.0, 29.0, 900, fromGps = true) }
+        runCurrent()
+        assertEquals(listOf<SettingsEvent>(SettingsEvent.Notice(R.string.settings_save_failed)), many.events)
+        assertFalse(many.place.state.value.outside)
     }
 
     @Test

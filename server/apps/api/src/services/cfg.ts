@@ -476,6 +476,8 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
   const gif: Config['gif'] = gifInUse ? { enabled: true, attribution: GIF_ATTRIBUTION[gifInUse] } : { enabled: false };
   const effective = effectiveBrand(brand, rows.brand, log);
   const strings = mergeStrings(rows.strings, rows.brand?.id);
+  // A brand of one country asks nobody for a country: such a field is off, whatever the catalogue says.
+  const asksCountry = brand.countries?.length !== 1;
   const fields: FieldDefinition[] = rows.fields.map((f) => ({
     id: f.id,
     key: f.key,
@@ -483,7 +485,7 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
     sort: f.sort,
     filterSlot: f.filterSlot,
     maxChoices: f.maxChoices,
-    active: f.active,
+    active: f.active && (asksCountry || fieldType.name(f.type) !== 'country'),
     required: f.required,
     public: f.public,
     filterable: f.filterable,

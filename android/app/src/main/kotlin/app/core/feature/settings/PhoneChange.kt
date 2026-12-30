@@ -22,6 +22,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.brand.Market
 import app.core.common.Clock
 import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.auth.CodeError
@@ -83,12 +84,16 @@ class PhoneChangeModel(
     current: suspend () -> String?,
     /** Keeps the new number (Settings, and the sign-in shown when that was a number). */
     private val remember: suspend (String) -> Unit,
+    private val market: Market = Market.ofBuild,
 ) : ViewModel(), OtpSteps {
 
     private val _state = MutableStateFlow(PhoneChangeUi(otp = OtpFlow.start(defaultCountry, clock.nowMillis())))
     val state: StateFlow<PhoneChangeUi> = _state.asStateFlow()
 
     private var ticker: Job? = null
+
+    /** The code asked for last, until the server has answered. */
+    private var sending: Job? = null
 
     init {
         viewModelScope.launch {
@@ -102,7 +107,7 @@ class PhoneChangeModel(
         }
     }
 
-    override fun phoneChanged(input: String) = updateOtp { OtpFlow.phoneChanged(it, input) }
+    override fun phoneChanged(input: String) = updateOtp { OtpFlow.phoneChanged(it, input, oneCountry = market.only != null) }
 
     override fun countryChanged(country: DialCountry) = updateOtp { OtpFlow.countryChanged(it, country) }
 
@@ -119,7 +124,7 @@ class PhoneChangeModel(
     }
 
     private fun runSend(effect: OtpEffect.Send) {
-        viewModelScope.launch {
+        sending = viewModelScope.launch {
             val hash = runCatchingUnlessCancelled { appHash() }.getOrNull()
             val request = PhoneStartRequest(phone = effect.e164, locale = locale(), channel = effect.channel, smsAppHash = hash)
             runCatchingUnlessCancelled { api.startPhoneChange(request) }
@@ -160,7 +165,8 @@ class PhoneChangeModel(
                 .onSuccess { finished(e164) }
                 .onFailure { error ->
                     val now = clock.nowMillis()
-                    updateOtp { OtpFlow.verifyFailed(it, error, now, reason = refusal(error, now)) }
+                    // A refusal is said under the code it is for, not under the next number's.
+                    updateOtp { if (it.challenge?.id == effect.challengeId) OtpFlow.verifyFailed(it, error, now, reason = refusal(error, now)) else it }
                 }
         }
     }
@@ -177,6 +183,8 @@ class PhoneChangeModel(
     /** Back from the code to the number; false on the number (the page closes). */
     override fun back(): Boolean {
         if (!_state.value.otp.onCodeStep || _state.value.success) return false
+        // A second code still on its way is for the number being corrected: nobody waits for it here.
+        sending?.cancel()
         updateOtp { OtpFlow.changeNumber(it) }
         stopTicker()
         if (_state.value.otp.sendBlocked) startTicker()

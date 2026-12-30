@@ -77,7 +77,8 @@ export const exportAccount = defineQuery({ name: 'dataExport.account', statement
                                 'updatedAt', p.updated_at))
                                FROM profiles p WHERE p.user_id = u.id),
                  'fields', (SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
-                                'field', d.key, 'number', v.num, 'option', v.opt, 'options', to_jsonb(v.opts), 'text', v.txt)) ORDER BY v.field_id), '[]'::jsonb)
+                                'field', d.key, 'number', v.num, 'option', v.opt, 'options', to_jsonb(v.opts),
+                                'text', CASE WHEN d.type <> 6 THEN v.txt END, 'place', CASE WHEN d.type = 6 THEN v.txt END)) ORDER BY v.field_id), '[]'::jsonb)
                               FROM profile_field_values v JOIN profile_field_defs d ON d.id = v.field_id WHERE v.user_id = u.id),
                  'prompts', (SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
                                 'position', x.position, 'prompt', x.prompt_id, 'answer', x.answer, 'audioMs', x.audio_ms, 'status', x.status)) ORDER BY x.position), '[]'::jsonb)

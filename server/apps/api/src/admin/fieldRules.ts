@@ -124,7 +124,7 @@ export function checkFieldRules(next: FieldState): void {
   if (next.unit !== null && next.kind !== 'number') throw fieldInvalid('/unit', 'unit_kind', 'Only number fields have a unit.');
   if (next.heightFilter && next.kind !== 'number') throw fieldInvalid('/heightFilter', 'height_kind', 'The height filter reads a number field.');
   if (next.heightFilter && next.sensitive) throw fieldInvalid('/heightFilter', 'height_sensitive', 'The height filter is never a sensitive field.');
-  if (next.required && (next.sensitive || next.kind === 'country')) throw fieldInvalid('/required', 'required_rule', 'A field asked at sign-up is neither sensitive nor a country.');
+  if (next.required && (next.sensitive || next.kind === 'country' || next.kind === 'place')) throw fieldInvalid('/required', 'required_rule', 'A field asked at sign-up is neither sensitive nor a country or a place.');
   if (next.kind === 'text' && next.public) throw fieldInvalid('/public', 'text_must_be_private', 'Short-text answers stay private.');
   if (next.filterable && !(choice(next.kind) || (next.kind === 'number' && next.heightFilter))) {
     throw fieldInvalid('/filterable', 'filter_kind', 'Filters are choice fields and the height field.');

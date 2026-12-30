@@ -27,15 +27,15 @@ data class DialCountry(
     val flag: String
         get() = iso.uppercase().map { Character.toChars(0x1F1E6 + (it - 'A')).concatToString() }.joinToString("")
 
-    /** An example of a national number, for the field's hint (digits only). */
+    /** A number of it as an example, written as at home: `0912 345 6789`. */
     val example: String
-        get() = buildString {
-            append(mobileStart ?: '1')
-            var next = 2
-            while (length < nationalLengths.last.coerceAtMost(10)) {
-                append(('0' + next % 10))
-                next++
+        get() {
+            val digits = buildString {
+                mobileStart?.let(::append)
+                var next = 1
+                while (length < nationalLengths.last) append('0' + next++ % 10)
             }
+            return (if (trunkZero) "0" else "") + PhoneNumbers.group(this, digits)
         }
 }
 
@@ -188,6 +188,13 @@ object PhoneNumbers {
         return null to afterPlus
     }
 
+    /** A whole number of [country] typed with its code, as it is written at home (`+989121234567` is `09121234567`); anything else as it is. */
+    fun atHome(country: DialCountry, input: String): String {
+        val (named, rest) = international(input) ?: return input
+        if (named?.iso != country.iso || parse(country, input) !is PhoneParse.Valid) return input
+        return (if (country.trunkZero) "0" else "") + rest.trimStart('0')
+    }
+
     /** The national digits a person typed, without the trunk `0`. */
     fun national(input: String): String = digits(input).removePrefix("+").let { it.trimStart('0') }
 
@@ -255,8 +262,8 @@ object PhoneNumbers {
     }
 
     /**
-     * The country to start the picker on: the store's home for the Bazaar
-     * build, else the SIM's or network's country, else the language's.
+     * The country to start the picker on: the home of the store or of the
+     * app, else the SIM's or network's country, else the language's.
      */
     fun defaultCountry(storeDefault: String?, simIso: String?, networkIso: String?, language: String?): DialCountry =
         country(storeDefault)

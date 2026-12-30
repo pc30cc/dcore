@@ -1,10 +1,10 @@
 import { writeHomeLocation } from '@app/db';
-import { accountStatus, citiesQuerySchema, cityListSchema, locationResultSchema, locationSource, locationUpdateSchema, signupAllowed } from '@app/shared';
+import { accountStatus, brandServes, citiesQuerySchema, cityListSchema, locationResultSchema, locationSource, locationUpdateSchema, searchedCountries, signupAllowed } from '@app/shared';
 import { cellCentre, dropPrepared, homeCell } from '@app/shared/server';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { scrubbed } from '../lib/dbErrors.js';
 import { HttpProblem } from '../lib/problem.js';
-import { CITY_RADIUS_KM, COUNTRY_RADIUS_KM, type CityRecord } from '../services/cities.js';
+import { COUNTRY_RADIUS_KM, type CityRecord } from '../services/cities.js';
 import { requireScope, sessionOf } from '../services/session.js';
 
 /**
@@ -59,13 +59,16 @@ export const locationRoutes: FastifyPluginAsyncZod = async (app) => {
       const cell = homeCell(position);
       const centre = cellCentre(cell);
       if (body.source !== 'city') {
-        const nearest = cities.nearest(centre, COUNTRY_RADIUS_KM);
-        if (!nearest) throw new HttpProblem('field_invalid', { detail: 'This place is not served.' });
-        country = nearest.city.country;
-        if (nearest.km <= CITY_RADIUS_KM) city = nearest.city;
+        // A brand for some countries only names their cities: across a border a town of theirs a few kilometres off is still near.
+        city = cities.cityAt(centre, app.brand.countries);
+        const near = city ?? cities.nearest(centre, COUNTRY_RADIUS_KM)?.city;
+        if (!near) throw new HttpProblem('field_invalid', { detail: 'This place is not served.' });
+        country = near.country;
       } else {
         country = (city!).country;
       }
+      // The brand is not for people there: the home stays what it was, and the app offers the list of cities instead.
+      if (!brandServes(app.brand, country)) throw new HttpProblem('country_not_supported', { detail: 'This place is outside the countries served.' });
       // Sign-up is closed in some countries (app_config signup.countries): an account still signing up cannot place
       // itself there. An account that finished sign-up is never held back (the view is read only for a closed country).
       if (!signupAllowed(app.cfg.get().app['signup.countries'], country)) {
@@ -139,7 +142,7 @@ export const locationRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (request) => {
       const { q, country } = request.query;
-      return { items: app.cities.search(q, request.locale, country) };
+      return { items: app.cities.search(q, request.locale, searchedCountries(app.brand, country)) };
     },
   );
 };

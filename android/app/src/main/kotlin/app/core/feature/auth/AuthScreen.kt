@@ -49,6 +49,7 @@ import app.core.BuildConfig
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.brand.AppBrand
+import app.core.brand.Market
 import app.core.controls.AppControls
 import app.core.controls.rememberControl
 import app.core.feature.auth.welcome.BrandWelcome
@@ -201,11 +202,11 @@ internal fun installerOf(context: Context): String? = runCatching {
     }
 }.getOrNull()
 
-/** The country the number field starts on: the store's, else the SIM's or the network's, else the language's. */
+/** The country the number field starts on: the one the app is for or the store's, else the SIM's or the network's, else the language's. */
 internal fun defaultCountry(context: Context, language: AppLanguage): DialCountry {
     val telephony = context.getSystemService(TelephonyManager::class.java)
     return PhoneNumbers.defaultCountry(
-        storeDefault = if (AppBrand.store == Store.BAZAAR) "IR" else null,
+        storeDefault = Market.ofBuild.only ?: if (AppBrand.store == Store.BAZAAR) "IR" else null,
         simIso = runCatching { telephony?.simCountryIso }.getOrNull(),
         networkIso = runCatching { telephony?.networkCountryIso }.getOrNull(),
         language = language.tag,

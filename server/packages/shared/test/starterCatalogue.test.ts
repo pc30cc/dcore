@@ -13,8 +13,7 @@ const NON_JOINER = '\u200C';
 
 const OPTION_COUNTS: Record<string, number> = {
   education: 6,
-  birth_country: 0,
-  origin_province: 31,
+  origin: 0,
   languages: 16,
   religion: 10,
   height: 0,
@@ -73,12 +72,13 @@ describe('the starter list', () => {
     expect(STARTER_FIELDS.filter((field) => field.active === false)).toEqual([]);
   });
 
-  it('asks about marital status, province and plans to move, never about drinking, smoking or cannabis', () => {
+  it('asks about marital status, where the family is from and plans to move, never about a country, drinking, smoking or cannabis', () => {
     const persian = (key: string) => STARTER_FIELDS.find((field) => field.key === key)!;
     expect(persian('marital_status')).toMatchObject({ kind: 'single', labels: { fa: 'وضعیت تأهل' }, filterable: true });
     expect(persian('marital_status').options!.map((option) => option.labels.fa)).toEqual(['مجرد', 'جدا شده', 'همسرم فوت شده']);
-    expect(persian('origin_province')).toMatchObject({ kind: 'single', labels: { fa: 'اصالتاً اهل' } });
-    expect(persian('origin_province').filterable).toBeUndefined();
+    expect(persian('origin')).toMatchObject({ kind: 'place', labels: { fa: 'اصالتاً اهل' } });
+    expect(persian('origin').filterable).toBeUndefined();
+    expect(STARTER_FIELDS.filter((field) => field.kind === 'country')).toEqual([]);
     expect(persian('migration_plan')).toMatchObject({ kind: 'single', labels: { fa: 'قصد مهاجرت' }, filterable: true });
     expect(persian('migration_plan').options!.map((option) => option.labels.fa)).toEqual(['می\u200cمونم', 'تو فکرشم', 'دارم می\u200cرم', 'خارج از ایرانم']);
     for (const { where, text } of everyText()) expect(/الکل|سیگار|حشیش|ماریجوانا|alcohol|drink|smok|cannabis|weed|alkol|sigara|kenevir/i.test(text), `${where}: ${text}`).toBe(false);

@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.brand.LocalMarket
 import app.core.feature.onboarding.LineLink
 import app.core.feature.onboarding.LinkedLine
 import app.core.feature.onboarding.StepOpening
@@ -124,8 +125,8 @@ internal fun PhoneStep(state: AuthUiState, model: AuthViewModel, language: AppLa
 
 /**
  * The number: the title (and [lead] under it, when there is one), the field
- * (country pill, the number left to right, the clear button) and «کد رو
- * بفرست». Where there is another way in ([alternative]) the button follows
+ * (country pill, the number left to right, the clear button; no country in
+ * an app for one) and «کد رو بفرست». Where there is another way in ([alternative]) the button follows
  * the field, then that; otherwise the button is docked above the keyboard,
  * which comes up at once.
  */
@@ -146,6 +147,8 @@ internal fun NumberPage(
     val t = AppTheme.template
     var picking by rememberSaveable { mutableStateOf(false) }
     val home = remember { otp.country }
+    // Every number is of the one country the app is for: nothing to choose, and nothing said about it.
+    val oneCountry = LocalMarket.current.only != null
     val haptics = rememberHaptics()
     // A refusal that is there when the page is made again was felt before.
     val known = remember { arrayOf(otp.sendError) }
@@ -198,8 +201,9 @@ internal fun NumberPage(
             PhoneField(
                 value = otp.phoneInput,
                 onValueChange = steps::phoneChanged,
-                dialCode = Digits.localize("+${otp.country.dialCode}", language),
+                dialCode = if (oneCountry) null else Digits.localize("+${otp.country.dialCode}", language),
                 onCountryClick = { picking = true },
+                placeholder = if (oneCountry) Digits.localize(home.example, language) else null,
                 contentDescription = brandString(R.string.auth_phone_label),
                 flag = { CountryFlag(otp.country) },
                 error = message,
@@ -471,7 +475,7 @@ internal fun SendError?.waitLabel(nowMillis: Long): String? {
 @Composable
 internal fun sendErrorText(error: SendError): String = when (error) {
     SendError.Invalid -> brandString(R.string.auth_error_phone_invalid)
-    SendError.NotAllowed -> brandString(R.string.auth_error_phone_not_allowed)
+    SendError.NotAllowed -> brandString(if (LocalMarket.current.iran) R.string.auth_error_phone_iran else R.string.auth_error_phone_not_allowed)
     SendError.Banned -> brandString(R.string.auth_error_banned)
     // The time itself is on the button or the line under the cells, never twice.
     is SendError.RateLimited -> brandString(R.string.auth_error_rate_limited)

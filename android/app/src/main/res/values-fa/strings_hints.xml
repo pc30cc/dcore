@@ -10,6 +10,8 @@
     <string name="hint_language_both">هر دومون %1$s بلدیم! کلمه‌ی محبوبت توش چیه؟</string>
     <string name="hint_language_theirs">گفتی %1$s بلدی؛ یه جمله‌ی قشنگ یادم می‌دی؟</string>
     <string name="hint_month">هر دومون متولد %1$s هستیم! تولد شلوغ یا دونفره؟</string>
+    <string name="hint_origin_both">هر دومون اهل %1$s هستیم! کجاش رو از همه بیشتر دوست داری؟</string>
+    <string name="hint_origin_theirs">سوغات %1$s چیه که حتماً باید امتحانش کنم؟</string>
     <string name="hint_city_both">هر دومون توی %1$s هستیم! پاتوقت کجاست؟</string>
     <string name="hint_city_both_2">هر دومون توی %1$s هستیم! کدوم کافه رو بیشتر دوست داری؟</string>
     <string name="hint_city_theirs">اگه یه روز بیام %1$s، اول کجا برم؟</string>

@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
+import { findBrandsDir, loadBrand, TEMPLATE_BRAND_ID } from '@app/config';
 import { BROADCAST_CHANNEL, cityListSchema, locationResultSchema, meSchema, PUBLIC_UID_PATTERN, realtimeTokenSchema, travelResultSchema } from '@app/shared';
-import { cellCentre, haversineKm, homeCell } from '@app/shared/server';
+import { cellCentre, haversineKm, homeCell, IRAN_CITIES } from '@app/shared/server';
 import { jwtVerify } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { CityIndex, foldName } from '../src/services/cities.js';
+import { CityIndex, foldName, iranCities } from '../src/services/cities.js';
 import { hasInfrastructure } from './support.js';
 import { REALTIME_SECRET, call, migratedDatabase, problemExt, row, rows, seedUser, setAppConfig, startHarness, statements, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
 
@@ -14,14 +15,43 @@ describe('city table', () => {
 
   it('finds cities by any of their names, best match first', () => {
     expect(cities.size).toBeGreaterThan(30_000);
-    expect(cities.search('tehr', 'en')[0]).toEqual({ id: 112931, name: 'Tehran', country: 'IR' });
-    expect(cities.search('تهر', 'fa')[0]).toEqual({ id: 112931, name: 'تهران', country: 'IR' });
+    expect(cities.search('tehr', 'en')[0]).toEqual({ id: 112931, name: 'Tehran', country: 'IR', region: 'Tehran' });
+    expect(cities.search('تهر', 'fa')[0]).toEqual({ id: 112931, name: 'تهران', country: 'IR', region: 'تهران' });
     expect(cities.search('istanbul', 'tr')[0]).toEqual({ id: 745044, name: 'İstanbul', country: 'TR' });
     expect(cities.search('İstanbul', 'en')[0]?.id).toBe(745044);
     expect(cities.search('استانبول', 'fa')[0]?.name).toBe('استانبول');
-    expect(cities.search('a', 'en', 'TR').every((c) => c.country === 'TR')).toBe(true);
+    expect(cities.search('a', 'en', ['TR']).every((c) => c.country === 'TR')).toBe(true);
     expect(cities.search('a', 'en')).toHaveLength(20);
     expect(cities.search('zzzzqqq', 'en')).toEqual([]);
+  });
+
+  it('holds Iran’s cities once, each with its province, found by an older or another name too', () => {
+    const iran = iranCities();
+    expect(iran).toHaveLength(IRAN_CITIES.length);
+    expect(iran.every((city) => cities.get(city.id)?.province === city.province)).toBe(true);
+    // The other countries' table holds none of them a second time.
+    expect(cities.search('شیراز', 'fa', ['IR']).filter((c) => c.name === 'شیراز')).toHaveLength(1);
+    expect(cities.search('کاشان', 'fa', ['IR'])[0]).toMatchObject({ name: 'کاشان', region: 'اصفهان' });
+    expect(cities.search('kashan', 'tr', ['IR'])[0]).toMatchObject({ name: 'Kashan', region: 'İsfahan' });
+    expect(cities.search('باختران', 'fa', ['IR'])[0]).toMatchObject({ name: 'کرمانشاه', region: 'کرمانشاه' });
+    expect(cities.search('istanbul', 'fa', ['IR'])).toEqual([]);
+    expect(cities.search('istanbul', 'fa', [])).toEqual([]);
+  });
+
+  it('gives a point the city its people would name: a capital reaches over the small towns behind it, and they keep their own streets', () => {
+    const named = (lat: number, lng: number, countries?: string[]) => cities.cityAt({ lat, lng }, countries)?.fa;
+    // The south, the north, the west and the east of Tehran.
+    for (const [lat, lng] of [[35.592, 51.436], [35.804, 51.434], [35.745, 51.2], [35.735, 51.545]] as const) expect(named(lat, lng), `${lat} ${lng}`).toBe('تهران');
+    expect(named(35.93, 51.525)).toBe('فشم');
+    expect(named(35.846, 50.94)).toBe('کرج');
+    expect(named(36.31, 59.37)).toBe('طرقبه');
+    expect(named(29.8, 52.5)).toBe('صدرا');
+    // Every city's own middle is its own.
+    expect(iranCities().filter((city) => cities.cityAt(city, ['IR'])?.id !== city.id)).toEqual([]);
+    // A desert is in no city, and a town across the border is nobody's when only Iran is served.
+    expect(named(33.6, 54.6, ['IR'])).toBeUndefined();
+    expect(cities.cityAt({ lat: 41.01, lng: 28.95 }, ['IR'])).toBeUndefined();
+    expect(cities.cityAt({ lat: 41.01, lng: 28.95 })?.country).toBe('TR');
   });
 
   it('folds case, diacritics and Arabic letter forms', () => {
@@ -334,7 +364,7 @@ describe.skipIf(!hasInfrastructure)('location, devices and the realtime token', 
       expect(res.statusCode).toBe(200);
       expect(statements(res)).toBe(0);
       const list = cityListSchema.strict().parse(res.json());
-      expect(list.items[0]).toEqual({ id: 113646, name: 'تبریز', country: 'IR' });
+      expect(list.items[0]).toEqual({ id: 113646, name: 'تبریز', country: 'IR', region: 'آذربایجان شرقی' });
       expect(cityListSchema.parse((await call(h, '/v1/cities?q=a&country=TR', { token: user.token })).json()).items.every((c) => c.country === 'TR')).toBe(true);
       expect((await call(h, '/v1/cities?q=', { token: user.token })).statusCode).toBe(400);
     });
@@ -437,5 +467,75 @@ describe.skipIf(!hasInfrastructure)('location, devices and the realtime token', 
       // Only JSON lines, each with a level.
       for (const line of h.logs) expect(z.object({ level: z.number() }).safeParse(JSON.parse(line)).success).toBe(true);
     });
+  });
+});
+
+/** A brand for one country: nobody is asked for a country, and nobody lives or travels outside it. */
+describe.skipIf(!hasInfrastructure)('a brand for Iran alone', () => {
+  const ISTANBUL = 745044;
+  let db: TestDatabase;
+  let h: Harness;
+
+  beforeAll(async () => {
+    db = await migratedDatabase();
+    const brand = { ...loadBrand({ brandId: TEMPLATE_BRAND_ID, brandsDir: findBrandsDir(import.meta.dirname) }), countries: ['IR'] };
+    h = await startHarness(db, {}, { accountServices: { brand } });
+  }, 60_000);
+  afterAll(async () => {
+    await h?.close();
+    await db?.drop();
+  });
+
+  const put = (user: SeededUser, url: string, body: unknown) => call(h, url, { method: 'PUT', token: user.token, body, headers: { 'accept-language': 'fa' } });
+  const home = (user: SeededUser) => rows<{ home_city_id: number | null; country: string }>(db, 'SELECT home_city_id, country FROM user_locations WHERE user_id = $1', [user.id]);
+
+  it('finds only its own cities, with their provinces', async () => {
+    const user = await seedUser(h, { name: 'Ida' });
+    const list = async (query: string) => cityListSchema.strict().parse((await call(h, `/v1/cities?q=${encodeURIComponent(query)}`, { token: user.token, headers: { 'accept-language': 'fa' } })).json()).items;
+    expect((await list('رشت'))[0]).toMatchObject({ name: 'رشت', country: 'IR', region: 'گیلان' });
+    expect(await list('استانبول')).toEqual([]);
+    expect(cityListSchema.parse((await call(h, '/v1/cities?q=a&country=TR', { token: user.token })).json()).items).toEqual([]);
+  });
+
+  it('keeps a home inside the country and answers country_not_supported outside it, at sign-up and after', async () => {
+    for (const status of [1, 3]) {
+      const user = await seedUser(h, { name: 'Sam', country: null, status });
+      const abroad = await put(user, '/v1/me/location', { lat: 41.01, lng: 28.95, source: 'gps' });
+      expect(abroad.statusCode, abroad.body).toBe(403);
+      expect(abroad.json()).toMatchObject({ code: 'country_not_supported' });
+      expect((await put(user, '/v1/me/location', { source: 'city', cityId: ISTANBUL })).json()).toMatchObject({ code: 'country_not_supported' });
+      expect(await home(user)).toEqual([]);
+      const here = await put(user, '/v1/me/location', { lat: 35.592, lng: 51.436, source: 'gps' });
+      expect(here.json()).toEqual({ city: { id: 112931, name: 'تهران' }, country: 'IR' });
+      expect(await home(user)).toEqual([{ home_city_id: 112931, country: 'IR' }]);
+    }
+  });
+
+  it('names no city in a desert of the country, and the nearest of its own beside a border', async () => {
+    const desert = await seedUser(h, { name: 'Dar', country: null });
+    expect((await put(desert, '/v1/me/location', { lat: 33.6, lng: 54.6, source: 'gps' })).json()).toEqual({ country: 'IR' });
+    // Eleven kilometres from a town across the border, twenty from one on this side.
+    const border = await seedUser(h, { name: 'Baz', country: null });
+    expect((await put(border, '/v1/me/location', { lat: 39.5, lng: 44.2, source: 'gps' })).json()).toMatchObject({ country: 'IR', city: { name: 'آواجیق' } });
+  });
+
+  it('lets nobody travel to a city outside it', async () => {
+    const user = await seedUser(h, { name: 'Tia' });
+    expect((await put(user, '/v1/me/location', { source: 'city', cityId: 112931 })).statusCode).toBe(200);
+    await db.sql.query(
+      `INSERT INTO subscriptions (user_id, started_at, expires_at, plan_id, store, status)
+       SELECT $1, now(), now() + interval '30 days', id, 0, 4 FROM plans WHERE key = 'premium'`,
+      [user.id],
+    );
+    expect((await put(user, '/v1/me/travel', { cityId: ISTANBUL })).json()).toMatchObject({ code: 'country_not_supported' });
+    const shiraz = h.app.cities.search('شیراز', 'fa', ['IR'])[0]!;
+    expect((await put(user, '/v1/me/travel', { cityId: shiraz.id })).json()).toMatchObject({ travel: { city: { id: shiraz.id, name: 'شیراز' } } });
+  });
+
+  it('asks for no country: a country field is off whatever the catalogue says, a place field stands', async () => {
+    await db.sql.query(`INSERT INTO profile_field_defs (type, key, i18n) VALUES (5, 'birth_country', '{"en": "Country of birth"}'), (6, 'origin', '{"en": "From"}')`);
+    await h.app.cfg.reload();
+    const config = (await call(h, '/v1/config?store=bazaar&locale=en')).json<{ catalog: { fields: { key: string; kind: string }[] } }>();
+    expect(config.catalog.fields.map((field) => [field.key, field.kind])).toEqual([['origin', 'place']]);
   });
 });

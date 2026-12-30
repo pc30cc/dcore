@@ -248,6 +248,7 @@ export const fieldType = codes('profile_field_defs', 'type', {
   text: [3, 'short text'],
   number: [4, 'number'],
   country: [5, 'country'],
+  place: [6, 'place'],
 });
 export type FieldType = (typeof fieldType.names)[number];
 

@@ -78,6 +78,7 @@ import app.core.model.ProfileLinksConfig
 import app.core.model.ProfileVideoConfig
 import app.core.model.RealtimeEvent
 import app.core.model.TextState
+import app.core.places.ReadPlacesAhead
 import app.core.ui.components.AppBarTitle
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppSnackbar
@@ -320,6 +321,7 @@ internal fun EditorBody(
     val photos by model.photos.state.collectAsStateWithLifecycle()
     var failedToOpen by remember { mutableStateOf(false) }
     val questions = questionsOf(model, catalog)
+    if (model.fields().any { it.kind == "place" }) ReadPlacesAhead()
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize()) {
         PhotoPicking(model.photos, onOpenFailed = { failedToOpen = it }, add = model::addPhoto) { pick ->

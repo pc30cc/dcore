@@ -63,8 +63,10 @@ describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by de
     await define('nickname', { type: 3, sort: 4, is_public: false, i18n: { en: 'Nickname' } });
     await define('faith', { type: 1, sort: 5, is_sensitive: true, is_filterable: true, i18n: { en: 'Faith' }, options: [option(1, { en: 'Some' })] });
     await define('origin', { type: 5, sort: 6, i18n: { en: 'From' } });
+    await define('roots', { type: 6, sort: 7, i18n: { en: 'Roots' } });
+    await define('gone', { type: 6, sort: 8, i18n: { en: 'Gone' } });
     // Made sensitive while answered: the answers of people without the consent are still being deleted.
-    await define('diet', { type: 1, sort: 7, is_sensitive: true, purge_unconsented: true, i18n: { en: 'Diet' }, options: [option(1, { en: 'Plain' })] });
+    await define('diet', { type: 1, sort: 9, is_sensitive: true, purge_unconsented: true, i18n: { en: 'Diet' }, options: [option(1, { en: 'Plain' })] });
     await reloadConfig(h);
 
     nia = await seedUser(h, { name: 'Nia' });
@@ -84,8 +86,8 @@ describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by de
       `INSERT INTO profile_field_values (user_id, field_id, opt, opts, num, txt) VALUES
          ($1, $2, 2, NULL, NULL, NULL), ($1, $3, NULL, '{3,1}', NULL, NULL), ($1, $4, NULL, NULL, 172, NULL),
          ($1, $5, NULL, NULL, NULL, 'Nini'), ($1, $6, 1, NULL, NULL, NULL), ($1, $7, NULL, NULL, NULL, 'TR'),
-         ($1, $8, 1, NULL, NULL, NULL)`,
-      [nia.id, fields.kids, fields.tongues, fields.height, fields.nickname, fields.faith, fields.origin, fields.diet],
+         ($1, $8, 1, NULL, NULL, NULL), ($1, $9, NULL, NULL, NULL, 'p:4'), ($1, $10, NULL, NULL, NULL, 'c:9')`,
+      [nia.id, fields.kids, fields.tongues, fields.height, fields.nickname, fields.faith, fields.origin, fields.diet, fields.roots, fields.gone],
     );
     await db.sql.query(
       `INSERT INTO user_locations (user_id, home_h3, home_city_id, source, country, home_geo, travel_until, travel_h3, travel_city_id, travel_country, travel_geo)
@@ -172,6 +174,9 @@ describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by de
             { id: fields.nickname, key: 'nickname', label: { en: 'Nickname' }, kind: 'text', public: false, sensitive: false, text: 'Nini' },
             { id: fields.faith, key: 'faith', label: { en: 'Faith' }, kind: 'single', public: true, sensitive: true, options: [{ id: 1, label: { en: 'Some' } }] },
             { id: fields.origin, key: 'origin', label: { en: 'From' }, kind: 'country', public: true, sensitive: false, country: 'TR' },
+            { id: fields.roots, key: 'roots', label: { en: 'Roots' }, kind: 'place', public: true, sensitive: false, place: { fa: 'اصفهان', en: 'Isfahan', tr: 'İsfahan' } },
+            // A place the tables no longer hold: its field without a name.
+            { id: fields.gone, key: 'gone', label: { en: 'Gone' }, kind: 'place', public: true, sensitive: false },
           ],
           hidden: 0,
         },
@@ -222,7 +227,7 @@ describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by de
 
     it('leaves private answers, sensitive fields and filters on them out for a role without moderation.read, counting them', async () => {
       const { value } = await details(nia, 'support');
-      expect(value.fields.items.map((f) => f.key)).toEqual(['kids', 'tongues', 'height', 'origin']);
+      expect(value.fields.items.map((f) => f.key)).toEqual(['kids', 'tongues', 'height', 'origin', 'roots', 'gone']);
       expect(value.fields.hidden).toBe(2);
       // What a person asks for tells their own answer: a filter on a sensitive field is hidden like the answer.
       expect(value.preferences?.filters.map((f) => f.key)).toEqual(['kids', 'height']);

@@ -34,6 +34,7 @@ export const appTextGroups = [
   'hide',
   'hints',
   'invite',
+  'places',
   'push',
   'lists',
   'reasons',

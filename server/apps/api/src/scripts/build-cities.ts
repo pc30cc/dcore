@@ -7,7 +7,10 @@
  *   alternateNamesV2.txt  names per language (fa, tr, en are kept)
  *
  *   pnpm --filter @app/api exec tsx --conditions=@app/source src/scripts/build-cities.ts \
- *     --dir /path/to/dumps [--dense IR,TR] [--out data/cities.json.gz]
+ *     --dir /path/to/dumps [--dense TR] [--out data/cities.json.gz]
+ *
+ * Iran is left out: its cities, with their provinces, are the table of
+ * `@app/shared` (`src/server/places/iran.ts`).
  *
  * The output is a gzipped JSON document `{ source, built, columns, rows }`
  * where each row is `[id, lat, lng, country, population, name, fa, tr, en]`
@@ -27,7 +30,7 @@ interface Args {
 
 function parseArgs(argv: string[]): Args {
   let dir = '';
-  let dense = 'IR,TR';
+  let dense = 'TR';
   let out = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../data/cities.json.gz');
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -61,7 +64,7 @@ function readCities(file: string, only?: Set<string>): City[] {
     const c = line.split('\t');
     const [id, name, , , lat, lng, , code, country, , , , , , population] = c;
     if (!id || !name || !code || !country || !KEPT.has(code)) continue;
-    if (only && !only.has(country)) continue;
+    if (country === 'IR' || (only && !only.has(country))) continue;
     out.push({ id: Number(id), lat: Number(lat), lng: Number(lng), country, population: Number(population) || 0, name });
   }
   return out;

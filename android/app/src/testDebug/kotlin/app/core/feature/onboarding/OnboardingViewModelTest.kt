@@ -1,5 +1,6 @@
 package app.core.feature.onboarding
 
+import app.core.brand.Market
 import app.core.common.Diag
 import app.core.common.FakeClock
 import app.core.feature.auth.AuthGate
@@ -132,7 +133,7 @@ class OnboardingViewModelTest {
         }
     }
 
-    private fun TestScope.model(s: Setup, askable: Boolean = false, api: ServerApi = s.api): OnboardingViewModel {
+    private fun TestScope.model(s: Setup, askable: Boolean = false, api: ServerApi = s.api, market: Market = Market()): OnboardingViewModel {
         val model = OnboardingViewModel(
             api = api, gate = s.gate, legal = s.legal, clock = clock, diag = Diag.Silent,
             drafts = SignUpDrafts(MemorySecretStore()),
@@ -142,6 +143,7 @@ class OnboardingViewModelTest {
             notificationsAskable = { askable },
             zone = { ZoneOffset.UTC },
             io = dispatcher,
+            market = market,
         )
         models += model
         runCurrent()
@@ -616,6 +618,25 @@ class OnboardingViewModelTest {
         // Not "we couldn't find you": the step is back to its button, with the country line on it.
         assertEquals(LocationPhase.Idle, model.state.value.location)
         assertNull(stored(s.api).location?.city)
+    }
+
+    @Test
+    fun `in an app for one country a phone abroad gets that country's cities and hears of no country`() = vmTest {
+        val s = newAccount()
+        val model = model(s, market = Market(listOf("IR")))
+        reachLocation(model)
+        s.api.closeSignUp("TR")
+        val (lat, lng) = SampleData.cityCentres.getValue(745044)
+        launch { model.locate { CoarseFix(lat, lng, 3_000, fromGps = true) } }
+        runCurrent()
+        assertEquals(LocationPhase.Outside, model.state.value.location)
+        assertNull(model.state.value.error)
+        assertEquals(OnboardingStep.Location, model.state.value.step)
+        // The city they choose is kept, and the step is passed.
+        model.cityPicked(SampleData.city(112931))
+        runCurrent()
+        assertEquals(112931, (model.state.value.location as LocationPhase.Set).city?.id)
+        assertEquals(112931, stored(s.api).location?.city?.id)
     }
 
     @Test

@@ -1,5 +1,5 @@
-import { deckFilterOf, filterApplies, gender, intention, isBirthday, type DeckFilter, type DeckFilterField, type Locale, type ProfileCard } from '@app/shared';
-import { photoVariantUrl, profileVideoUrls, shownDistance, voicePromptKey, type CardSource, type MediaStore, type PublicIds } from '@app/shared/server';
+import { deckFilterOf, filterApplies, gender, intention, isBirthday, type DeckFilter, type DeckFilterField, type FieldType, type Locale, type ProfileCard } from '@app/shared';
+import { photoVariantUrl, placeNameOf, profileVideoUrls, shownDistance, voicePromptKey, type CardSource, type MediaStore, type PublicIds } from '@app/shared/server';
 import type { CityIndex } from './cities.js';
 
 /**
@@ -42,7 +42,7 @@ export interface CardExtras {
  * the consent (`purge`, until the worker deleted them).
  */
 export interface CardCatalogue {
-  fieldsById: ReadonlyMap<number, { active: boolean; public: boolean; purge?: boolean | undefined }>;
+  fieldsById: ReadonlyMap<number, { active: boolean; public: boolean; purge?: boolean | undefined; kind?: FieldType | undefined }>;
   promptsById: ReadonlyMap<number, { active: boolean }>;
   /** The switches a card follows; without them no video is shown. */
   app?: { readonly 'profile.video': { readonly enabled: boolean } } | undefined;
@@ -142,13 +142,21 @@ export function renderCard(
         const def = deps.catalogue.fieldsById.get(f.f);
         return def !== undefined && def.active && def.public && def.purge !== true;
       })
-      .map((f) => ({
-      fieldId: f.f,
-      ...(f.o !== undefined ? { option: f.o } : {}),
-      ...(f.os !== undefined ? { options: f.os } : {}),
-      ...(f.n !== undefined ? { number: f.n } : {}),
-      ...(f.t !== undefined ? { text: f.t } : {}),
-    })),
+      .flatMap((f) => {
+        // A place is a code in the card and a name for its reader; one the table no longer holds says nothing.
+        const place = f.t !== undefined && deps.catalogue?.fieldsById.get(f.f)?.kind === 'place' ? placeNameOf(f.t, locale) : undefined;
+        if (place === null) return [];
+        return [
+          {
+            fieldId: f.f,
+            ...(f.o !== undefined ? { option: f.o } : {}),
+            ...(f.os !== undefined ? { options: f.os } : {}),
+            ...(f.n !== undefined ? { number: f.n } : {}),
+            ...(f.t !== undefined ? { text: f.t } : {}),
+            ...(place !== undefined ? { place } : {}),
+          },
+        ];
+      }),
   };
 }
 

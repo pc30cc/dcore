@@ -458,7 +458,7 @@ describe.skipIf(!hasInfrastructure)('admin: dashboard and statistics', () => {
   });
 
   it('lists places with their names, withheld cells as null (Other’s too), the rest under Other', async () => {
-    const city = h.app.cities.search('Tehran', 'en', 'IR')[0]!;
+    const city = h.app.cities.search('Tehran', 'en', ['IR'])[0]!;
     await put([
       ['active_city', back(1), `${city.id}:1`, 7],
       ['active_city', back(1), `${city.id}:2`, 6],

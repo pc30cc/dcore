@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The choice of a province or a city: where somebody lives, travels to or is from. -->
+    <string name="places_search">Şehir veya eyalet</string>
+    <string name="places_search_city">Şehir</string>
+    <string name="places_now">Şimdiki seçim</string>
+    <string name="places_clear">Kaldır</string>
+    <string name="places_big">Büyük şehirler</string>
+    <string name="places_provinces">Eyaletler</string>
+    <string name="places_province">%1$s eyaleti</string>
+    <string name="places_back">Bütün eyaletler</string>
+    <string name="places_capital">Merkez</string>
+    <string name="places_bigger">Büyükler</string>
+    <string name="places_all">Bütün şehirler</string>
+    <string name="places_cities">Şehirler</string>
+    <string name="places_whole">Şehrini söylemeyeceğim</string>
+    <string name="places_none">Bu adda bir şehir yok</string>
+    <string name="places_none_hint">En yakın daha büyük şehri yaz.</string>
+    <string name="places_outside">Şu an İran dışında görünüyorsun. Kendi şehrini seç.</string>
+    <plurals name="places_count">
+        <item quantity="one">%1$s şehir</item>
+        <item quantity="other">%1$s şehir</item>
+    </plurals>
+</resources>
