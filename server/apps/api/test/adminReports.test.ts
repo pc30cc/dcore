@@ -712,7 +712,7 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
       expect(adminReportCloseSchema.parse(other.json()).items.map((r) => [r.id, r.resolution])).toEqual([[stillOpen, 'other_action']]);
     });
 
-    it('fills the actions of a report up to their limit for a role that may not see shadowbans', async () => {
+    it('fills the actions and the record of a report up to their limit for a role that may not see shadowbans', async () => {
       await db.sql.query(`INSERT INTO admin_roles (id, key, names) VALUES (44, 'report_reader', '{"en": "Report reader"}') ON CONFLICT (key) DO NOTHING`);
       await db.sql.query(`INSERT INTO admin_role_permissions (role_id, permission) VALUES (44, 'users.read'), (44, 'reports.read') ON CONFLICT DO NOTHING`);
       await h.app.adminAuth.roles.reload();
@@ -727,6 +727,12 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
       const actions = async (role: string) => adminReportDetailSchema.parse((await get(`/v1/admin/reports/${report}`, role)).json()).actions.map((a) => a.id);
       expect(await actions('report_reader')).toEqual([...recent, oldest]);
       expect(await actions('moderator')).toEqual([...recent, shadow]);
+      // What was decided besides, on the page of another report: one line fewer would say that something is hidden.
+      const again = await seedAction(h, u.id, 4, 'Spam again.');
+      const other = await seedReport(h, { targetId: u.id });
+      const record = async (role: string) => adminReportDetailSchema.parse((await get(`/v1/admin/reports/${other}`, role)).json()).record!.map((a) => a.id);
+      expect(await record('report_reader')).toEqual(recent.slice(0, 10));
+      expect(await record('moderator')).toEqual([again, ...recent.slice(0, 9)]);
     });
 
     it('tells the reporter of a person’s report once, after the commit, whether something was done; nobody for a duplicate or a detector’s report', async () => {
