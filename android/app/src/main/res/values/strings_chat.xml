@@ -10,28 +10,39 @@
     <string name="chat_list_loading">Loading conversations</string>
     <string name="chats_search">Search</string>
     <string name="chats_search_none">No one by that name</string>
+    <string name="chats_draft">Draft:</string>
     <string name="chats_filter_unread">Unread</string>
     <string name="chats_new_match">You matched</string>
     <string name="chats_unread_none">No unread messages</string>
-    <string name="chat_requests">Requests</string>
     <string name="chat_status_offline">You’re offline.</string>
     <string name="chat_status_reconnecting">Reconnecting…</string>
     <string name="chat_status_connecting">Connecting…</string>
     <string name="chat_push_missing_title">Notifications can’t reach this phone</string>
     <string name="chat_push_missing_body">Google Play services aren’t on this phone, so new messages arrive only while the app is open.</string>
     <string name="chat_typing">typing…</string>
+    <!-- The same where the line has no room for it. -->
+    <string name="chat_typing_least">typing</string>
     <string name="chat_typing_a11y">%1$s is typing</string>
     <string name="chat_online">Online</string>
     <string name="chat_seen_today">last seen today at %1$s</string>
     <string name="chat_seen_yesterday">last seen yesterday at %1$s</string>
     <string name="chat_seen_day_time">last seen %1$s at %2$s</string>
     <string name="chat_seen_day">last seen %1$s</string>
+    <string name="chat_seen_least">seen %1$s</string>
+    <string name="chat_seen_when_yesterday">yesterday</string>
     <string name="chat_unread_count">%1$s unread</string>
     <string name="chat_muted">Muted</string>
     <!-- The other person wrote last and it is read: the viewer's turn to answer. -->
     <string name="chat_your_turn">Your turn</string>
     <string name="chat_day_today">Today</string>
     <string name="chat_day_yesterday">Yesterday</string>
+
+    <string name="chats_tray_matches">New matches</string>
+    <string name="chats_tray_likes">They like you</string>
+    <string name="chats_filter_my_turn">Your turn</string>
+    <string name="chats_my_turn_none">You’ve answered everyone.</string>
+    <string name="chats_none_written">No messages yet. Say hi to one of your matches.</string>
+    <string name="chat_row_actions">Chat options</string>
 
     <!-- Previews in the list -->
     <string name="chat_preview_you">You: %1$s</string>
@@ -88,7 +99,6 @@
     <string name="chat_voice_cancel">Delete recording</string>
     <string name="chat_voice_send">Send voice message</string>
     <string name="chat_voice_recording">Recording, %1$s</string>
-    <string name="chat_voice_recording_hint">Recording…</string>
     <string name="chat_voice_failed">This voice message couldn’t be played. Try again.</string>
     <string name="chat_voice_too_short">Too short to send. Tap the microphone and speak.</string>
     <string name="chat_voice_mic_busy">The microphone is in use. Try again in a moment.</string>
@@ -107,6 +117,27 @@
     <string name="chat_not_sent_photo_unreadable">Not sent: this photo couldn’t be read. Try another one.</string>
     <string name="chat_message_actions">Message options</string>
     <string name="chat_list_separator">", "</string>
+
+    <string name="chat_attach">Photo, GIF and more</string>
+    <string name="chat_voice_slide_cancel">Slide to cancel</string>
+    <string name="chat_voice_speed">Playback speed: %1$s×</string>
+    <string name="chat_voice_forward">Skip ahead</string>
+    <string name="chat_voice_back">Go back</string>
+    <string name="chat_link_title">Open this link?</string>
+    <string name="chat_link_open">Open link</string>
+
+    <!-- A thread nobody has written in yet: what the two share, and words to begin with -->
+    <string name="chat_shared_into">You’re both into %1$s</string>
+    <string name="chat_shared_food">Same favourite food: %1$s</string>
+    <string name="chat_shared_pet">You both have a pet: %1$s</string>
+    <string name="chat_shared_language">You both speak %1$s</string>
+    <string name="chat_shared_month">You’re both %1$s</string>
+    <string name="chat_shared_city">You both live in %1$s</string>
+    <string name="chat_shared_intention">You’re both looking for the same thing: %1$s</string>
+    <string name="chat_shared_two">%1$s and %2$s</string>
+    <string name="chat_start_profile">See their profile</string>
+    <string name="chat_opener_weekend">What are you up to this weekend?</string>
+    <string name="chat_opener_song">What are you listening to lately?</string>
 
     <!-- Message actions -->
     <string name="chat_action_copy">Copy</string>
@@ -169,6 +200,9 @@
     <!-- Message requests -->
     <string name="requests_accept">Accept</string>
     <string name="requests_decline">Decline</string>
+    <string name="first_not_matched">You haven\'t matched yet</string>
+    <string name="first_answer_matches">Answer, and it\'s a match.</string>
+    <string name="first_answered_matches">If they answer, it\'s a match.</string>
     <string name="first_left">%1$s messages left</string>
     <string name="first_none_left">No messages left</string>
     <string name="first_withdraw">Take back</string>

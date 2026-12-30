@@ -84,6 +84,28 @@ class MatchMomentTest {
         assertEquals(1, opened)
     }
 
+    /** An empty thread says what the two share: the card is handed on when they meet, so no profile is read for it (a visit the other hears about). */
+    @Test
+    fun theChatIsToldWhoWasMet() {
+        val met = mutableListOf<ProfileCard>()
+        val chat = object : MatchMessages {
+            override fun send(conversationId: Id, text: String) = Unit
+
+            override fun met(their: ProfileCard) {
+                met += their
+            }
+        }
+        compose.setContent {
+            AppTheme(template = Templates.White) {
+                CompositionLocalProvider(LocalRemoteImages provides false, LocalReducedMotion provides true, LocalMatchMessages provides chat) {
+                    MatchMomentDialog(ScreenTestData.negar, myPhoto = null, onSendMessage = {}, onDismiss = {}, conversationId = "777")
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(listOf(ScreenTestData.negar), met)
+    }
+
     @Test
     fun aLongMessageGrowsTheComposerInsteadOfHidingItsStart() {
         show("777", emptyList())

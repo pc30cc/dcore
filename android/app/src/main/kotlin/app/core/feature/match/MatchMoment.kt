@@ -23,9 +23,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -76,6 +78,9 @@ import app.core.ui.theme.rememberHaptics
  */
 fun interface MatchMessages {
     fun send(conversationId: Id, text: String)
+
+    /** The two met: what the card says of [their] is known to the empty thread from now on, without reading the profile again (a read is a visit they hear about). */
+    fun met(their: ProfileCard) = Unit
 }
 
 val LocalMatchMessages = staticCompositionLocalOf<MatchMessages?> { null }
@@ -93,6 +98,8 @@ fun MatchMomentDialog(
     conversationId: Id? = null,
     openers: List<String> = emptyList(),
 ) {
+    val messages by rememberUpdatedState(LocalMatchMessages.current)
+    LaunchedEffect(their.id) { messages?.met(their) }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),

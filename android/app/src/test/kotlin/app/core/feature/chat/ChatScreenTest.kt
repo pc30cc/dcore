@@ -69,6 +69,7 @@ import app.core.ui.components.ticksTag
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -187,6 +188,36 @@ class ChatScreenTest {
         compose.onNodeWithText("Bye").assertIsDisplayed()
         compose.onNodeWithText("This conversation has ended").assertIsDisplayed()
         compose.onNode(hasSetTextAction()).assertDoesNotExist()
+    }
+
+    /** A thread whose newest [count] messages of theirs waited unread when it was opened. */
+    private fun unreadThread(count: Int): ChatUiState {
+        val read = (1L..3L).map { row(it, mine = false, body = "Read $it") }
+        val rows = (read + (1L..count).map { row(3 + it, mine = false, body = "New $it") }).reversed()
+        return thread(rows).let { it.copy(items = withUnread(it.items, UnreadAtOpen(count, after = 3), ChatTestData.zone)) }
+    }
+
+    @Test
+    fun aThreadOpensWhereALongUnreadBegins() {
+        show(unreadThread(40))
+        compose.waitForIdle()
+        compose.onNodeWithText("40 unread").assertIsDisplayed()
+        compose.onNode(bubble("Read 3")).assertIsDisplayed()
+        compose.onNode(bubble("New 1,")).assertIsDisplayed()
+        compose.onNode(bubble("New 40")).assertDoesNotExist()
+        // The way down says how many wait there.
+        compose.onNodeWithContentDescription("Go to the newest message").performClick()
+        compose.waitForIdle()
+        compose.onNode(bubble("New 40")).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Go to the newest message").assertDoesNotExist()
+    }
+
+    @Test
+    fun aFewUnreadAreAllThereAtTheNewest() {
+        show(unreadThread(2))
+        compose.onNodeWithText("2 unread").assertIsDisplayed()
+        compose.onNode(bubble("New 2")).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Go to the newest message").assertDoesNotExist()
     }
 
     /** An ended thread, with the call buttons another feature adds to the bar. */
@@ -436,6 +467,14 @@ class ChatScreenTest {
     }
 
     @Test
+    fun aMessageWithNothingToDoHasNoMenu() {
+        show(thread(rows = listOf(row(70, mine = true, body = "Never mind")), marks = listOf(row(72, mine = true, kind = MessageKind.Unsend, body = null, refId = 70))))
+        val gone = compose.onNode(bubble("You, You unsent this message")).fetchSemanticsNode().config
+        assertNull(gone.getOrNull(SemanticsActions.OnLongClick))
+        assertTrue(gone.getOrNull(SemanticsActions.CustomActions).orEmpty().isEmpty())
+    }
+
+    @Test
     fun unsentAndRemovedMessagesKeepNoText() {
         show(
             thread(
@@ -642,8 +681,8 @@ class ChatScreenTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun theCallBackButtonShowsOnlyWhileBothAllowCalls() {
-        // An answered call of one's own: nothing else on the line is drawn in the accent.
-        val rows = listOf(row(93, mine = true, kind = MessageKind.Call, body = null, call = callLine(93, ME, CallOutcome.Completed, seconds = 65)))
+        // An answered call of theirs: nothing else in it is drawn in the accent (the account's own stand on it).
+        val rows = listOf(row(93, mine = false, kind = MessageKind.Call, body = null, sender = NEGAR, call = callLine(93, NEGAR, CallOutcome.Completed, seconds = 65)))
         var state by mutableStateOf(thread(rows, conversation = conversation(callsAllowed = CallsAllowed(me = true, peer = true))))
         compose.setContent {
             AppTheme(template = Templates.of(Templates.WHITE)) {

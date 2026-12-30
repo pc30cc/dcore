@@ -4,9 +4,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.LocalResources
 import app.core.R
+import app.core.feature.call.callDuration
 import app.core.feature.call.callLinePreview
+import app.core.feature.call.rememberLanguage
 import app.core.feature.card.currentLocale
 import app.core.feature.card.isolate
 import app.core.i18n.AppLanguage
@@ -18,13 +20,16 @@ import app.core.model.ConversationState
 import app.core.model.ItemKind
 import app.core.model.Message
 import app.core.model.MessageKind
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /**
  * How the chat writes times and days for the reader: Persian digits and the
@@ -129,6 +134,19 @@ fun lastSeenText(clock: ChatClockText, at: Instant, today: LocalDate): String {
     }
 }
 
+/** [lastSeenText], then the shorter ways to say it for a line with less room: «آخرین بازدید ۸:۲۳», «بازدید ۸:۲۳». */
+@Composable
+internal fun lastSeenWays(clock: ChatClockText, at: Instant, today: LocalDate): List<String> {
+    val date = clock.date(at)
+    val whenShort = when {
+        !date.isBefore(today) -> clock.time(at)
+        date == today.minusDays(1) -> brandString(R.string.chat_seen_when_yesterday)
+        date.isAfter(today.minusDays(7)) -> clock.weekday(date)
+        else -> clock.day(date, today)
+    }
+    return listOf(lastSeenText(clock, at, today), brandString(R.string.chat_seen_day, whenShort), brandString(R.string.chat_seen_least, whenShort)).distinct()
+}
+
 /**
  * A list row's time (`time.now`, `time.yesterday`, `time.daysAgo`): «الان»
  * within the minute before [now], the time today (or, with [hoursToday],
@@ -138,9 +156,9 @@ fun lastSeenText(clock: ChatClockText, at: Instant, today: LocalDate): String {
 @Composable
 fun listTime(clock: ChatClockText, at: Instant, today: LocalDate, now: Instant? = null, hoursToday: Boolean = false): String {
     val date = clock.date(at)
-    val days = java.time.temporal.ChronoUnit.DAYS.between(date, today)
-    val resources = androidx.compose.ui.platform.LocalResources.current
-    val ago = now?.let { java.time.Duration.between(at, it) }
+    val days = ChronoUnit.DAYS.between(date, today)
+    val resources = LocalResources.current
+    val ago = now?.let { Duration.between(at, it) }
     return when {
         ago != null && !ago.isNegative && ago < JUST_NOW -> brandString(R.string.chat_time_now)
         days == 0L && hoursToday && ago != null && ago.toHours() >= 1 ->
@@ -152,7 +170,7 @@ fun listTime(clock: ChatClockText, at: Instant, today: LocalDate, now: Instant? 
     }
 }
 
-private val JUST_NOW: java.time.Duration = java.time.Duration.ofMinutes(1)
+private val JUST_NOW: Duration = Duration.ofMinutes(1)
 
 /** A chat's time in the list, as messengers write it: the time today, «دیروز», the weekday within the week, else a short date. */
 @Composable
@@ -219,7 +237,7 @@ fun previewText(message: Message?, me: String?, spoken: Boolean = false, liked: 
         MessageKind.LikeNote -> return likeNotePreview(message.body?.takeIf { it.isNotBlank() }, liked, mine)
         MessageKind.Image -> brandString(if (message.media?.viewOnce == true) R.string.chat_preview_view_once else R.string.chat_preview_photo)
         MessageKind.Voice -> message.media?.durationMs?.takeIf { it > 0 }
-            ?.let { brandString(R.string.chat_preview_voice_length, app.core.feature.call.callDuration((it + 999) / 1000, app.core.feature.call.rememberLanguage())) }
+            ?.let { brandString(R.string.chat_preview_voice_length, callDuration((it + 999) / 1000, rememberLanguage())) }
             ?: brandString(R.string.chat_preview_voice)
         MessageKind.Call -> message.call?.let { callLinePreview(it, me, spoken) } ?: brandString(R.string.chat_preview_call)
         MessageKind.Unsend -> return brandString(if (mine) R.string.chat_preview_you_unsent else R.string.chat_preview_unsent)

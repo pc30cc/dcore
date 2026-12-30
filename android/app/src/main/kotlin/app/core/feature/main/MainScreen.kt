@@ -32,6 +32,7 @@ import app.core.LocalAppGraph
 import app.core.R
 import app.core.feature.card.rememberNumbers
 import app.core.feature.chat.ConversationsRoute
+import app.core.feature.chat.KnownCards
 import app.core.feature.deck.DeckRoute
 import app.core.feature.deck.DiscoverHeader
 import app.core.feature.explore.ExploreRoute
@@ -44,6 +45,7 @@ import app.core.feature.settings.SettingsLinks
 import app.core.feature.settings.SettingsRoute
 import app.core.i18n.brandString
 import app.core.model.Id
+import app.core.model.ProfileCard
 import app.core.sync.firstTalks
 import app.core.ui.components.AppTabBar
 import app.core.ui.components.LocalBottomBarRoom
@@ -193,7 +195,15 @@ fun MainRoute(
         TabItem(brandString(item.label), item.icon, item.selectedIcon, badge)
     }
     val messages = remember(graph) {
-        MatchMessages { conversationId, text -> graph.appScope.launch { graph.chat.sync.send(conversationId, text) } }
+        object : MatchMessages {
+            override fun send(conversationId: Id, text: String) {
+                graph.appScope.launch { graph.chat.sync.send(conversationId, text) }
+            }
+
+            override fun met(their: ProfileCard) {
+                graph.chat.sync.account.value?.let { me -> KnownCards.shared.keep(me, their) }
+            }
+        }
     }
 
     // What floats over the tabs from outside (the store's prompts) keeps above the bar.

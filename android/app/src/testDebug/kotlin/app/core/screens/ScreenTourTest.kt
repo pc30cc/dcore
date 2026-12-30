@@ -104,6 +104,7 @@ import app.core.feature.call.ProvideCallsToChat
 import app.core.feature.card.LocalOwnProfile
 import app.core.feature.chat.GIF_SEARCH_TAG as CHAT_GIF_SEARCH
 import app.core.feature.chat.GIF_TAG as CHAT_GIF
+import app.core.feature.chat.MORE_TAG as CHAT_MORE
 import app.core.feature.chat.GIF_TILE_PREFIX as CHAT_GIF_ITEM
 import app.core.feature.chat.VIEW_ONCE_BUBBLE_TAG as CHAT_VIEW_ONCE
 import app.core.feature.chat.VIEW_ONCE_VIEWER_TAG as CHAT_VIEW_ONCE_VIEWER
@@ -150,6 +151,7 @@ import app.core.model.AnnouncementKind
 import app.core.model.AnnouncementLink
 import app.core.model.CallKind
 import app.core.model.Id
+import app.core.model.MessageKind
 import app.core.model.PlanRequestStatus
 import app.core.model.PlanStatus
 import app.core.model.ReportContext
@@ -1801,8 +1803,11 @@ class ScreenTourTest {
         waitFor(hasText(str(R.string.chat_matched_today)), timeoutMs = 20_000)
         capture("thread-sent")
 
-        // A GIF: the picker opens on trending, a search narrows it (once typing pauses), a tap sends one.
+        // A GIF, from the composer's "+": the picker opens on trending, a search narrows it (once typing pauses), a tap sends one.
         val sample = app.graph.api as SampleApi
+        compose.onNodeWithTag(CHAT_MORE).performClick()
+        waitFor(hasTestTag(CHAT_GIF))
+        capture("thread-attach")
         compose.onNodeWithTag(CHAT_GIF).performClick()
         val tile = { id: String -> compose.onAllNodes(hasTestTag(CHAT_GIF_ITEM + id), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         pump(20_000) { tile("sa:g02") }
@@ -1819,7 +1824,7 @@ class ScreenTourTest {
         capture("thread-gif")
 
         // A view-once photo from them: a card, opened once full screen (kept out of screenshots), then "opened".
-        assertTrue(runBlocking { sample.stageViewOnce() } != null)
+        val thread = checkNotNull(runBlocking { sample.stageViewOnce() })
         val tapToView = hasText(str(R.string.chat_view_once_tap))
         waitFor(tapToView, timeoutMs = 20_000)
         compose.waitForIdle()
@@ -1867,8 +1872,12 @@ class ScreenTourTest {
 
         compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
         compose.onNodeWithText(str(R.string.tab_chats)).performClick()
-        // The row previews the thread's newest message: their view-once photo.
-        waitFor(hasContentDescription(str(R.string.chat_preview_view_once), substring = true), timeoutMs = 20_000)
+        // The row previews the thread's newest message: their view-once photo, or their answer to the GIF when it came after it.
+        pump(20_000) {
+            val newest = runBlocking { sample.conversations() }.value.items.first { it.id == thread }.lastMessage
+            val preview = newest?.body?.takeIf { newest.kind == MessageKind.Text } ?: str(R.string.chat_preview_view_once)
+            compose.onAllNodes(hasContentDescription(preview, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.waitForIdle()
         capture("chats")
 

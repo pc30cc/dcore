@@ -5,28 +5,39 @@
     <string name="chat_list_loading">در حال بارگذاری گفتگوها</string>
     <string name="chats_search">جستجو</string>
     <string name="chats_search_none">کسی با این اسم نیست</string>
+    <string name="chats_draft">پیش‌نویس:</string>
     <string name="chats_filter_unread">خوانده‌نشده</string>
     <string name="chats_new_match">با هم مچ شدید</string>
     <string name="chats_unread_none">پیام نخونده‌ای نداری</string>
-    <string name="chat_requests">درخواست‌ها</string>
     <string name="chat_status_offline">اینترنت قطعه.</string>
     <string name="chat_status_reconnecting">دوباره داره وصل می‌شه…</string>
     <string name="chat_status_connecting">داره وصل می‌شه…</string>
     <string name="chat_push_missing_title">اعلان‌ها به این گوشی نمی‌رسن</string>
     <string name="chat_push_missing_body">سرویس‌های گوگل‌پلی روی این گوشی نیست؛ پیام‌های تازه فقط وقتی اپ بازه می‌رسن.</string>
     <string name="chat_typing">داره می‌نویسه…</string>
+    <!-- The same where the line has no room for it. -->
+    <string name="chat_typing_least">می‌نویسه</string>
     <string name="chat_typing_a11y">%1$s داره می‌نویسه</string>
     <string name="chat_online">آنلاین</string>
     <string name="chat_seen_today">آخرین بازدید امروز ساعت %1$s</string>
     <string name="chat_seen_yesterday">آخرین بازدید دیروز ساعت %1$s</string>
     <string name="chat_seen_day_time">آخرین بازدید %1$s ساعت %2$s</string>
     <string name="chat_seen_day">آخرین بازدید %1$s</string>
+    <string name="chat_seen_least">بازدید %1$s</string>
+    <string name="chat_seen_when_yesterday">دیروز</string>
     <string name="chat_unread_count">%1$s پیام نخونده</string>
     <string name="chat_muted">بی‌صدا</string>
     <!-- The other person wrote last and it is read: the viewer's turn to answer. -->
     <string name="chat_your_turn">نوبت توئه</string>
     <string name="chat_day_today">امروز</string>
     <string name="chat_day_yesterday">دیروز</string>
+
+    <string name="chats_tray_matches">مچ‌های تازه</string>
+    <string name="chats_tray_likes">لایکت کردن</string>
+    <string name="chats_filter_my_turn">نوبت تو</string>
+    <string name="chats_my_turn_none">به همه جواب دادی.</string>
+    <string name="chats_none_written">هنوز پیامی نیست. به یکی از مچ‌هات سلام کن.</string>
+    <string name="chat_row_actions">گزینه‌های گفتگو</string>
 
     <!-- Previews in the list -->
     <string name="chat_preview_you">تو: %1$s</string>
@@ -83,7 +94,6 @@
     <string name="chat_voice_cancel">حذف صدای ضبط‌شده</string>
     <string name="chat_voice_send">فرستادن پیام صوتی</string>
     <string name="chat_voice_recording">در حال ضبط، %1$s</string>
-    <string name="chat_voice_recording_hint">در حال ضبط…</string>
     <string name="chat_voice_failed">این پیام صوتی پخش نشد. دوباره امتحان کن.</string>
     <string name="chat_voice_too_short">خیلی کوتاه بود. میکروفون رو بزن و حرف بزن.</string>
     <string name="chat_voice_mic_busy">میکروفون دست یه برنامهٔ دیگه‌ست. یه کم بعد دوباره امتحان کن.</string>
@@ -102,6 +112,27 @@
     <string name="chat_not_sent_photo_unreadable">فرستاده نشد: این عکس خونده نشد. یه عکس دیگه رو امتحان کن.</string>
     <string name="chat_message_actions">گزینه‌های پیام</string>
     <string name="chat_list_separator">"، "</string>
+
+    <string name="chat_attach">عکس، گیف و بیشتر</string>
+    <string name="chat_voice_slide_cancel">برای لغو بکش</string>
+    <string name="chat_voice_speed">سرعت پخش: %1$s برابر</string>
+    <string name="chat_voice_forward">جلوتر برو</string>
+    <string name="chat_voice_back">عقب‌تر برو</string>
+    <string name="chat_link_title">این لینک باز بشه؟</string>
+    <string name="chat_link_open">باز کردن لینک</string>
+
+    <!-- A thread nobody has written in yet: what the two share, and words to begin with -->
+    <string name="chat_shared_into">هر دوتون اهل %1$s هستین</string>
+    <string name="chat_shared_food">غذای محبوب هر دوتون یکیه: %1$s</string>
+    <string name="chat_shared_pet">هر دوتون %1$s دارین</string>
+    <string name="chat_shared_language">هر دوتون %1$s بلدین</string>
+    <string name="chat_shared_month">هر دوتون متولد %1$s هستین</string>
+    <string name="chat_shared_city">هر دوتون توی %1$s زندگی می‌کنین</string>
+    <string name="chat_shared_intention">هر دوتون دنبال یه چیزین: %1$s</string>
+    <string name="chat_shared_two">%1$s و %2$s</string>
+    <string name="chat_start_profile">پروفایلش رو ببین</string>
+    <string name="chat_opener_weekend">آخر هفته چی‌کاره‌ای؟</string>
+    <string name="chat_opener_song">این روزا چی گوش می‌دی؟</string>
 
     <!-- Message actions -->
     <string name="chat_action_copy">کپی</string>
@@ -164,6 +195,9 @@
     <!-- Message requests -->
     <string name="requests_accept">قبول</string>
     <string name="requests_decline">رد</string>
+    <string name="first_not_matched">هنوز مچ نشدین</string>
+    <string name="first_answer_matches">اگه جوابش رو بدی، مچ می‌شین.</string>
+    <string name="first_answered_matches">اگه جوابت رو بده، مچ می‌شین.</string>
     <string name="first_left">%1$s پیام دیگه داری</string>
     <string name="first_none_left">پیام‌هات تموم شد</string>
     <string name="first_withdraw">پس گرفتن پیام</string>

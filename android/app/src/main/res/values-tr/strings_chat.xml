@@ -5,28 +5,39 @@
     <string name="chat_list_loading">Sohbetler yükleniyor</string>
     <string name="chats_search">Ara</string>
     <string name="chats_search_none">Bu isimde kimse yok</string>
+    <string name="chats_draft">Taslak:</string>
     <string name="chats_filter_unread">Okunmamış</string>
     <string name="chats_new_match">Eşleştiniz</string>
     <string name="chats_unread_none">Okunmamış mesaj yok</string>
-    <string name="chat_requests">İstekler</string>
     <string name="chat_status_offline">İnternet yok.</string>
     <string name="chat_status_reconnecting">Yeniden bağlanıyor…</string>
     <string name="chat_status_connecting">Bağlanıyor…</string>
     <string name="chat_push_missing_title">Bildirimler bu telefona ulaşamıyor</string>
     <string name="chat_push_missing_body">Bu telefonda Google Play hizmetleri yok; yeni mesajlar yalnızca uygulama açıkken gelir.</string>
     <string name="chat_typing">yazıyor…</string>
+    <!-- The same where the line has no room for it. -->
+    <string name="chat_typing_least">yazıyor</string>
     <string name="chat_typing_a11y">%1$s yazıyor</string>
     <string name="chat_online">Çevrimiçi</string>
     <string name="chat_seen_today">son görülme bugün %1$s</string>
     <string name="chat_seen_yesterday">son görülme dün %1$s</string>
     <string name="chat_seen_day_time">son görülme %1$s %2$s</string>
     <string name="chat_seen_day">son görülme %1$s</string>
+    <string name="chat_seen_least">en son %1$s</string>
+    <string name="chat_seen_when_yesterday">dün</string>
     <string name="chat_unread_count">%1$s okunmamış</string>
     <string name="chat_muted">Sessiz</string>
     <!-- The other person wrote last and it is read: the viewer's turn to answer. -->
     <string name="chat_your_turn">Sıra sende</string>
     <string name="chat_day_today">Bugün</string>
     <string name="chat_day_yesterday">Dün</string>
+
+    <string name="chats_tray_matches">Yeni eşleşmeler</string>
+    <string name="chats_tray_likes">Seni beğenenler</string>
+    <string name="chats_filter_my_turn">Sıra sende</string>
+    <string name="chats_my_turn_none">Herkese cevap verdin.</string>
+    <string name="chats_none_written">Henüz mesaj yok. Eşleşmelerinden birine selam ver.</string>
+    <string name="chat_row_actions">Sohbet seçenekleri</string>
 
     <!-- Previews in the list -->
     <string name="chat_preview_you">Sen: %1$s</string>
@@ -83,7 +94,6 @@
     <string name="chat_voice_cancel">Kaydı sil</string>
     <string name="chat_voice_send">Sesli mesajı gönder</string>
     <string name="chat_voice_recording">Kaydediliyor, %1$s</string>
-    <string name="chat_voice_recording_hint">Kaydediliyor…</string>
     <string name="chat_voice_failed">Bu sesli mesaj oynatılamadı. Tekrar dene.</string>
     <string name="chat_voice_too_short">Göndermek için çok kısa. Mikrofona dokun ve konuş.</string>
     <string name="chat_voice_mic_busy">Mikrofon kullanımda. Biraz sonra tekrar dene.</string>
@@ -102,6 +112,27 @@
     <string name="chat_not_sent_photo_unreadable">Gönderilemedi: bu fotoğraf okunamadı. Başka bir tane dene.</string>
     <string name="chat_message_actions">Mesaj seçenekleri</string>
     <string name="chat_list_separator">", "</string>
+
+    <string name="chat_attach">Fotoğraf, GIF ve dahası</string>
+    <string name="chat_voice_slide_cancel">İptal için kaydır</string>
+    <string name="chat_voice_speed">Oynatma hızı: %1$s×</string>
+    <string name="chat_voice_forward">İleri sar</string>
+    <string name="chat_voice_back">Geri sar</string>
+    <string name="chat_link_title">Bu bağlantı açılsın mı?</string>
+    <string name="chat_link_open">Bağlantıyı aç</string>
+
+    <!-- A thread nobody has written in yet: what the two share, and words to begin with -->
+    <string name="chat_shared_into">İkiniz de seviyorsunuz: %1$s</string>
+    <string name="chat_shared_food">En sevdiğiniz mutfak aynı: %1$s</string>
+    <string name="chat_shared_pet">İkinizin de evcil hayvanı var: %1$s</string>
+    <string name="chat_shared_language">İkiniz de %1$s biliyorsunuz</string>
+    <string name="chat_shared_month">İkiniz de %1$s burcusunuz</string>
+    <string name="chat_shared_city">Aynı şehirdesiniz: %1$s</string>
+    <string name="chat_shared_intention">İkiniz de aynı şeyi arıyorsunuz: %1$s</string>
+    <string name="chat_shared_two">%1$s ve %2$s</string>
+    <string name="chat_start_profile">Profiline bak</string>
+    <string name="chat_opener_weekend">Hafta sonu ne yapıyorsun?</string>
+    <string name="chat_opener_song">Bu aralar ne dinliyorsun?</string>
 
     <!-- Message actions -->
     <string name="chat_action_copy">Kopyala</string>
@@ -164,6 +195,9 @@
     <!-- Message requests -->
     <string name="requests_accept">Kabul et</string>
     <string name="requests_decline">Reddet</string>
+    <string name="first_not_matched">Henüz eşleşmediniz</string>
+    <string name="first_answer_matches">Cevap verirsen eşleşirsiniz.</string>
+    <string name="first_answered_matches">Cevap verirse eşleşirsiniz.</string>
     <string name="first_left">%1$s mesajın kaldı</string>
     <string name="first_none_left">Mesajın kalmadı</string>
     <string name="first_withdraw">Geri al</string>
