@@ -27,7 +27,7 @@ const catalogue = (plans: AdminPlan[] = all, handlers: Record<string, Handler> =
 const realMatchMedia = window.matchMedia;
 /** The window as wide as a desk's; without it the tests see a phone. */
 function wide(): void {
-  window.matchMedia = ((query: string) => ({ ...realMatchMedia(query), matches: query.includes('min-width') })) as typeof window.matchMedia;
+  window.matchMedia = ((query: string) => ({ ...realMatchMedia(query), matches: query.includes('min-width') }));
 }
 
 beforeEach(() => {

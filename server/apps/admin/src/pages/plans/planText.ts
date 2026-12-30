@@ -115,6 +115,6 @@ export function planLook(plan: AdminPlan, plans: readonly AdminPlan[]): PlanLook
     const at = sold.findIndex((other) => other.key === key);
     return at < 0 ? null : row[Math.min(at, row.length - 1)]!;
   };
-  if (plan.archivedAt !== null) return { icon: (plan.replacedBy !== null && of(plan.replacedBy)?.icon) || Crown };
+  if (plan.archivedAt !== null) return { icon: plan.replacedBy === null ? Crown : (of(plan.replacedBy)?.icon ?? Crown) };
   return of(waitsFor(plan, plans)?.key ?? plan.key) ?? { icon: plan.key === FREE_PLAN_KEY ? UserRound : Crown };
 }

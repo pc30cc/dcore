@@ -1,4 +1,4 @@
-import { FREE_PLAN_KEY, PLAN_DESCRIPTION_MAX, PLAN_NAME_MAX, type AdminPlan, type AdminProductList, type PlanFlag } from '@app/shared';
+import { FREE_PLAN_KEY, PLAN_DESCRIPTION_MAX, PLAN_NAME_MAX, type AdminPlan, type AdminProductList } from '@app/shared';
 import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, Hourglass, Languages, Lock, ShoppingBag, Star, Store, Wrench } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -9,7 +9,6 @@ import { LoadError } from '@/components/QueryState';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import { EmptyState } from '@/components/ui/empty-state';
 import { IconChip } from '@/components/ui/icon-chip';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -63,23 +62,25 @@ export function PlanPage() {
   const plans = usePlans();
   const shop = useShop();
   const failed = plans.isError ? plans : shop.isError ? shop : null;
-  if (failed && (!plans.data || !shop.data)) return <LoadError error={failed.error} onRetry={() => void failed.refetch()} />;
-  if (!plans.data || !shop.data) return <PlanSkeleton />;
-  const plan = plans.data.items.find((item) => item.key === key);
-  if (!plan) {
-    return (
-      <EmptyState
-        icon={Star}
-        title={t('plan.notFound')}
-        action={
-          <Button asChild variant="outline">
-            <Link to="/revenue/plans">{t('plans.title')}</Link>
-          </Button>
-        }
-      />
-    );
-  }
-  return <Plan key={plan.key} plan={plan} list={plans.data} shop={shop.data} />;
+  const plan = plans.data?.items.find((item) => item.key === key);
+  if (plan && plans.data && shop.data) return <Plan key={plan.key} plan={plan} list={plans.data} shop={shop.data} />;
+  const missing = plans.data !== undefined && !plan;
+  return (
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
+      <PageHeader eyebrow={<BackToPlans />} title={missing ? t('plan.notFound') : failed ? t('plans.title') : <Skeleton className="h-9 w-40" aria-hidden="true" />} />
+      {missing ? null : failed ? <LoadError error={failed.error} onRetry={() => void failed.refetch()} /> : <PlanSkeleton />}
+    </div>
+  );
+}
+
+/** The way back to all plans, over a plan's name. */
+export function BackToPlans() {
+  const { t } = useI18n();
+  return (
+    <Link to="/revenue/plans" className="hover:text-foreground hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:items-center">
+      {t('plans.title')}
+    </Link>
+  );
 }
 
 function Plan({ plan, list, shop }: { plan: AdminPlan; list: PlanList; shop: AdminProductList }) {
@@ -97,7 +98,7 @@ function Plan({ plan, list, shop }: { plan: AdminPlan; list: PlanList; shop: Adm
   const free = plan.key === FREE_PLAN_KEY;
   const archived = plan.archivedAt !== null;
   const name = planName(plan, locale);
-  const off = new Set(list.catalog.flags.filter((flag) => flag.off).map((flag) => flag.key as PlanFlag));
+  const off = new Set(list.catalog.flags.filter((flag) => flag.off).map((flag) => flag.key));
   const changes = planChanges(plan, draft);
   const others = beside.filter((item) => item.key !== plan.key);
   const problems = planProblems(plan, draft);
@@ -106,11 +107,7 @@ function Plan({ plan, list, shop }: { plan: AdminPlan; list: PlanList; shop: Adm
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 pb-28">
       <PageHeader
         crumb={name}
-        eyebrow={
-          <Link to="/revenue/plans" className="hover:text-foreground hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:items-center">
-            {t('plans.title')}
-          </Link>
-        }
+        eyebrow={<BackToPlans />}
         title={
           <span className="flex min-w-0 items-center gap-3">
             <PlanMark look={planLook(plan, plans)} className="shadow-none" />
@@ -455,16 +452,13 @@ function PutAway({ plan, name }: { plan: AdminPlan; name: string }) {
 }
 
 /** As tall as what comes, so nothing jumps. */
-export function PlanSkeleton() {
+function PlanSkeleton() {
   const { t } = useI18n();
   return (
-    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6" aria-busy="true">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px]" aria-busy="true">
       <span className="sr-only">{t('common.loading')}</span>
-      <Skeleton className="h-24 rounded-2xl" />
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <Skeleton className="h-[720px] rounded-2xl" />
-        <Skeleton className="h-64 rounded-2xl max-lg:order-first" />
-      </div>
+      <Skeleton className="h-[720px] rounded-2xl" />
+      <Skeleton className="h-64 rounded-2xl max-lg:order-first" />
     </div>
   );
 }

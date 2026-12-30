@@ -6,7 +6,7 @@ import { Switch } from '@/components/ui/switch';
 import type { Translate } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { factsOf } from '@/lib/format';
-import { changePlan, planName, planValue, UNLIMITED, type PlanChange, type PlanDraft, type PlanField, type PlanValue } from '@/lib/plans';
+import { changePlan, planName, planValue, UNLIMITED, type PlanChange, type PlanDraft, type PlanValue } from '@/lib/plans';
 import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
@@ -118,7 +118,7 @@ export function GiveRow({ plan, give, draft, others, off, locked }: { plan: Admi
   const less = value !== from && (quota ? value !== UNLIMITED && (from === UNLIMITED || value < (from as number)) : value === false);
   const Chevron = dir === 'rtl' ? ChevronLeft : ChevronRight;
   const start = others.map((other) => planValue(other, give)).filter((n): n is number => typeof n === 'number' && n > 0);
-  const change = (to: PlanValue) => changePlan(plan, give as PlanField, to);
+  const change = (to: PlanValue) => changePlan(plan, give, to);
 
   return (
     <PlanRow

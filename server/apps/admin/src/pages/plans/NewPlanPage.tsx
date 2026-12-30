@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
 import { Worded } from '@/i18n/Worded';
@@ -20,7 +21,7 @@ import { problemText } from '@/lib/problemText';
 import { storePlan, usePlans } from '@/lib/queries';
 import { cn } from '@/lib/utils';
 import { PlanMark } from './PlanMark';
-import { PlanSkeleton } from './PlanPage';
+import { BackToPlans } from './PlanPage';
 import { planLook } from './planText';
 
 /**
@@ -31,21 +32,19 @@ import { planLook } from './planText';
 export function NewPlanPage() {
   const { t } = useI18n();
   const plans = usePlans();
-  if (plans.isError) return <LoadError error={plans.error} onRetry={() => void plans.refetch()} />;
-  if (!plans.data) return <PlanSkeleton />;
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
-      <PageHeader
-        crumb={t('plans.new')}
-        eyebrow={
-          <Link to="/revenue/plans" className="hover:text-foreground hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:items-center">
-            {t('plans.title')}
-          </Link>
-        }
-        title={t('plans.new')}
-        description={t('plan.new.intro')}
-      />
-      <NewPlan plans={plans.data.items} />
+      <PageHeader crumb={t('plans.new')} eyebrow={<BackToPlans />} title={t('plans.new')} description={t('plan.new.intro')} />
+      {plans.data ? (
+        <NewPlan plans={plans.data.items} />
+      ) : plans.isError ? (
+        <LoadError error={plans.error} onRetry={() => void plans.refetch()} />
+      ) : (
+        <div aria-busy="true">
+          <span className="sr-only">{t('common.loading')}</span>
+          <Skeleton className="h-96 max-w-2xl rounded-2xl" />
+        </div>
+      )}
     </div>
   );
 }

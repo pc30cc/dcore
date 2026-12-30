@@ -118,7 +118,7 @@ export function PlanReview({ open, onOpenChange, plan, plans, draft }: { open: b
 
         <ul className="-mx-6 grid max-h-[min(20rem,40dvh)] divide-y overflow-y-auto border-y">
           {changes.map((change) => (
-            <Change key={change.field} change={change} problem={problems[change.field] === undefined ? null : t(problems[change.field]!)} refused={kept && change.less} disabled={busy} onTake={() => dropPlanDraft(plan.key, [change.field])} />
+            <Change key={change.field} icon={iconOf(change.field)} change={change} problem={problems[change.field] === undefined ? null : t(problems[change.field]!)} refused={kept && change.less} disabled={busy} onTake={() => dropPlanDraft(plan.key, [change.field])} />
           ))}
         </ul>
 
@@ -184,9 +184,8 @@ function Point({ children }: { children: string }) {
 }
 
 /** One change: from what to what, and the way to take it out again. */
-function Change({ change, problem, refused, disabled, onTake }: { change: PlanChange; problem: string | null; refused: boolean; disabled: boolean; onTake: () => void }) {
+function Change({ icon: Icon, change, problem, refused, disabled, onTake }: { icon: LucideIcon; change: PlanChange; problem: string | null; refused: boolean; disabled: boolean; onTake: () => void }) {
   const { t, locale } = useI18n();
-  const Icon = iconOf(change.field);
   const title = t(fieldTitle(change.field));
   return (
     <li className="flex items-start gap-3 px-6 py-3" data-refused={refused || problem !== null ? '' : undefined}>
