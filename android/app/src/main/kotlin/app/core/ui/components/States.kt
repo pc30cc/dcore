@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.i18n.Numerals
@@ -280,6 +282,24 @@ fun Modifier.skeleton(shape: Shape = RoundedCornerShape(AppTheme.template.radii.
         )
         drawContent()
     }
+}
+
+/** A line of words that is not here yet, where it will be. */
+@Composable
+fun SkeletonLine(width: Dp, height: Dp = 14.dp, modifier: Modifier = Modifier) {
+    Box(modifier.size(width, height).skeleton(CircleShape))
+}
+
+/** A face, or anything else round, of [size] that is not here yet. */
+@Composable
+fun SkeletonDisc(size: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.size(size).skeleton(CircleShape))
+}
+
+/** An [IconTile] of [size] that is not here yet. */
+@Composable
+fun SkeletonTile(size: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.size(size).skeleton(RoundedCornerShape(size * 0.34f)))
 }
 
 /**

@@ -77,6 +77,10 @@ import app.core.ui.components.AppSnackbar
 import app.core.ui.components.AvatarFocus
 import app.core.ui.components.IconTile
 import app.core.ui.components.PersonSilhouette
+import app.core.ui.components.SettingsGroup
+import app.core.ui.components.SkeletonDisc
+import app.core.ui.components.SkeletonLine
+import app.core.ui.components.SkeletonTile
 import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
 import app.core.ui.components.evenLines
@@ -384,6 +388,49 @@ internal fun StepsCard(steps: List<StateStep>, modifier: Modifier = Modifier) {
     }
 }
 
+/** The card of [StepsCard] before it is known what is on it: three marks, and their words as shapes. */
+@Composable
+internal fun WaitingSteps(modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().templateCard(RoundedCornerShape(AppTheme.template.radii.card)).padding(StatePageLayout.stepsPad)) {
+        repeat(3) {
+            Row(
+                Modifier.padding(horizontal = StatePageLayout.stepSide, vertical = StatePageLayout.stepTop),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.md),
+            ) {
+                SkeletonDisc(StatePageLayout.mark)
+                WaitingWords(StatePageLayout.stepWait, StatePageLayout.stepLineWait)
+            }
+        }
+    }
+}
+
+/** A group of [FactRow]s before it is read. */
+@Composable
+internal fun WaitingFacts(modifier: Modifier = Modifier) {
+    SettingsGroup(modifier) {
+        repeat(2) {
+            Row(
+                Modifier.padding(vertical = StatePageLayout.factPad),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.md),
+            ) {
+                SkeletonTile(StatePageLayout.factIcon)
+                WaitingWords(StatePageLayout.factLabelWait, StatePageLayout.stepWait)
+            }
+        }
+    }
+}
+
+/** Two lines of words that are not here yet. */
+@Composable
+private fun WaitingWords(first: Dp, second: Dp) {
+    Column(verticalArrangement = Arrangement.spacedBy(StatePageLayout.wordsGapWait)) {
+        SkeletonLine(first)
+        SkeletonLine(second, StatePageLayout.smallWait)
+    }
+}
+
 @Composable
 private fun StepRow(step: StateStep, after: StateStep?, last: Boolean) {
     val t = AppTheme.template
@@ -415,7 +462,7 @@ private fun StepRow(step: StateStep, after: StateStep?, last: Boolean) {
         Column(Modifier.weight(1f).heightIn(min = StatePageLayout.mark), verticalArrangement = Arrangement.Center) {
             Text(
                 step.title,
-                style = t.type.bodyStrong,
+                style = t.type.bodyStrong.evenLines(),
                 color = if (step.stands == StepStands.Next && step.tint == null) t.colors.text2 else t.colors.text,
             )
             if (step.line != null) {
@@ -501,7 +548,7 @@ internal fun FactRow(icon: ImageVector, tint: Tint, label: String, value: String
         IconTile(icon, tint, size = StatePageLayout.factIcon)
         Column(Modifier.weight(1f)) {
             Text(label, style = t.type.section, color = t.colors.text3)
-            Text(value, style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.padding(top = StatePageLayout.noteGap))
+            Text(value, style = t.type.bodyStrong.evenLines(), color = t.colors.text, modifier = Modifier.padding(top = StatePageLayout.noteGap))
         }
     }
 }
@@ -549,6 +596,13 @@ internal object StatePageLayout {
     val noteGap = 2.dp
     val factIcon = 36.dp
     val factPad = 12.dp
+
+    /** The shapes of a card that is not here yet. */
+    val stepWait = 132.dp
+    val stepLineWait = 188.dp
+    val factLabelWait = 64.dp
+    val wordsGapWait = 8.dp
+    val smallWait = 12.dp
 }
 
 /** Where on the ring the light's tail begins and its head ends, in degrees. */

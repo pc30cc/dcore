@@ -4,10 +4,12 @@ package app.core.feature.safety
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -65,7 +67,10 @@ import app.core.ui.components.IconTile
 import app.core.ui.components.LocalSheetClose
 import app.core.ui.components.SecondaryButton
 import app.core.ui.components.SheetBody
+import app.core.ui.components.SkeletonLine
+import app.core.ui.components.SkeletonTile
 import app.core.ui.components.evenLines
+import app.core.ui.components.skeleton
 import app.core.ui.components.templateCard
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
@@ -186,7 +191,7 @@ fun StandingScreen(
         offline = state.offline,
         onBack = onBack,
         onRetry = onRetry,
-        waiting = listOf(StandingLayout.card),
+        waiting = { WaitingAction() },
         under = { scroll.value > 0 },
     ) {
         if (state.items.isEmpty()) {
@@ -287,6 +292,26 @@ private fun ActionCard(action: ModerationAction, now: Instant, onAppeal: () -> U
     }
 }
 
+/** One of them before it is read, as shapes. */
+@Composable
+private fun WaitingAction() {
+    val t = AppTheme.template
+    Column(
+        Modifier.fillMaxWidth().templateCard(RoundedCornerShape(t.radii.card)).padding(StandingLayout.cardPad),
+        verticalArrangement = Arrangement.spacedBy(StandingLayout.gap),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            SkeletonTile(SupportLayout.tile)
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                SkeletonLine(StandingLayout.waitKind)
+                SkeletonLine(StandingLayout.waitDates, SupportLayout.waitSmall)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(StandingLayout.waitReason).skeleton(RoundedCornerShape(t.radii.tile)))
+        SkeletonLine(StandingLayout.waitNews, SupportLayout.waitSmall)
+    }
+}
+
 /** Where the action's appeal stands, or that the team took the action back; null while there is nothing to say. */
 @Composable
 private fun appealNews(action: ModerationAction): Pair<String, Look>? {
@@ -330,11 +355,16 @@ private const val APPEAL_MAX = 2000
 
 /** The page's layout on the design's phone (dp). */
 private object StandingLayout {
-    val card = 180.dp
     val cardPad = 16.dp
     val gap = 12.dp
     val quotePad = 12.dp
     val newsGap = 8.dp
     val newsIcon = 16.dp
     val errorTop = 8.dp
+
+    /** The shapes on a card that is not here yet. */
+    val waitKind = 76.dp
+    val waitDates = 108.dp
+    val waitReason = 50.dp
+    val waitNews = 148.dp
 }

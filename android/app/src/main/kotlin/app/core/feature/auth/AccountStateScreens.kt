@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.SnackbarHostState
@@ -37,7 +36,6 @@ import app.core.R
 import app.core.billing.storePlan
 import app.core.brand.AppBrand
 import app.core.common.runCatchingUnlessCancelled
-import app.core.feature.onboarding.Skeleton
 import app.core.feature.onboarding.StepError
 import app.core.feature.onboarding.formatDate
 import app.core.feature.profile.mainPhoto
@@ -477,7 +475,7 @@ fun RestrictedPage(
     ) {
         if (!lifted) {
             if (loading) {
-                Skeleton(Modifier.padding(top = StatePageLayout.overCard).fillMaxWidth().height(StateLayout.skeleton))
+                WaitingFacts(Modifier.padding(top = StatePageLayout.overCard))
             } else if (reason != null || until != null) {
                 SettingsGroup(Modifier.padding(top = StatePageLayout.overCard)) {
                     if (reason != null) FactRow(AppIcons.Quote, tints.rose, brandString(R.string.restricted_reason), reason, divider = false)
@@ -524,7 +522,7 @@ private fun AppealCard(text: String, onText: (String) -> Unit, onSend: () -> Uni
     val shape = RoundedCornerShape(t.radii.card)
     val field = remember { FocusRequester() }
     Column(Modifier.padding(top = StatePageLayout.betweenCards).fillMaxWidth().templateCard(shape).padding(Space.lg)) {
-        Text(brandString(R.string.restricted_appeal_title), style = t.type.h3, color = t.colors.text, modifier = Modifier.padding(bottom = StateLayout.labelBottom))
+        Text(brandString(R.string.restricted_appeal_title), style = t.type.h3.evenLines(), color = t.colors.text, modifier = Modifier.padding(bottom = StateLayout.labelBottom))
         AppTextArea(
             value = text,
             onValueChange = onText,
@@ -552,7 +550,7 @@ private fun PlanDuringThis(renewing: Boolean, onManage: () -> Unit) {
             IconTile(AppIcons.Crown, t.tints.sand, size = StatePageLayout.factIcon)
             Column(Modifier.weight(1f)) {
                 if (renewing) {
-                    Text(brandString(R.string.restricted_billing), style = t.type.bodyStrong, color = t.colors.text)
+                    Text(brandString(R.string.restricted_billing), style = t.type.bodyStrong.evenLines(), color = t.colors.text)
                     Text(
                         brandString(R.string.manage_subscription),
                         style = t.type.link,
@@ -788,7 +786,7 @@ fun ReviewPage(
         leaving = { LeavingRow(onSignOut, onDelete) },
     ) {
         when {
-            unread -> Skeleton(Modifier.padding(top = StatePageLayout.overCard).fillMaxWidth().height(StateLayout.stepsWait))
+            unread -> WaitingSteps(Modifier.padding(top = StatePageLayout.overCard))
             waiting -> StepsCard(reviewSteps(), Modifier.padding(top = StatePageLayout.overCard))
             message != null -> TeamNote(
                 brandString(if (state == ReviewState.NeedsChanges) R.string.review_changes_label else R.string.restricted_reason),
@@ -875,10 +873,6 @@ private fun stepErrorTextLocal(error: StepError?): String? = when (error) {
 private object StateLayout {
     /** The picture of a page that has much to say under it. */
     const val SMALLER = 0.78f
-    val skeleton: Dp = 120.dp
-
-    /** The three steps' card while it is not known whether they are shown. */
-    val stepsWait: Dp = 212.dp
     val labelBottom: Dp = 10.dp
     val buttonTop: Dp = 12.dp
     val betweenButtons: Dp = 8.dp

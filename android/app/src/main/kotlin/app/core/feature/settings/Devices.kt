@@ -1,7 +1,6 @@
 package app.core.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -41,9 +39,11 @@ import app.core.ui.components.FoldingRows
 import app.core.ui.components.IconTile
 import app.core.ui.components.QuietAction
 import app.core.ui.components.SheetBody
+import app.core.ui.components.SkeletonLine
 import app.core.ui.components.SkeletonSwap
+import app.core.ui.components.SkeletonTile
+import app.core.ui.components.evenLines
 import app.core.ui.components.rowLine
-import app.core.ui.components.skeleton
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
@@ -181,10 +181,11 @@ private fun DeviceRow(
     ) {
         IconTile(PageIcons.Phone, if (device.current) t.tints.violet else t.tints.sky, size = DevicesLayout.tile)
         Column(Modifier.weight(1f)) {
-            Text(deviceName(device), style = t.type.bodyStrong, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Its whole name, on two lines where the letters are large: it is what a phone is known by.
+            Text(deviceName(device), style = t.type.bodyStrong.evenLines(), color = t.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 if (device.current) brandString(R.string.devices_this) else brandString(R.string.devices_last_used, lastUsed(device.lastUsedAt)),
-                style = t.type.bodySm,
+                style = t.type.bodySm.evenLines(),
                 color = if (device.current) t.colors.primary else t.colors.text3,
             )
         }
@@ -207,10 +208,10 @@ private fun WaitingDevices() {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.md),
             ) {
-                Box(Modifier.size(DevicesLayout.tile).skeleton(CircleShape))
+                SkeletonTile(DevicesLayout.tile)
                 Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
-                    Box(Modifier.size(140.dp, 14.dp).skeleton(CircleShape))
-                    Box(Modifier.size(96.dp, 12.dp).skeleton(CircleShape))
+                    SkeletonLine(140.dp)
+                    SkeletonLine(96.dp, 12.dp)
                 }
             }
         }

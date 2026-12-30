@@ -138,7 +138,7 @@ fun SupportScreen(
         offline = state.offline,
         onBack = actions::back,
         onRetry = actions::retry,
-        waiting = List(SKELETON_CARDS) { SupportLayout.card },
+        waiting = { WaitingCards() },
         under = { list.canScrollBackward },
     ) {
         if (state.items.isEmpty()) {
@@ -230,8 +230,6 @@ private fun MoreTickets(state: SupportListState, actions: SupportListActions) {
     }
 }
 
-private const val SKELETON_CARDS = 3
-
 /** The support screens' layout on the design's phone (dp). */
 internal object SupportLayout {
     val listTop = 8.dp
@@ -246,4 +244,13 @@ internal object SupportLayout {
     val dot = 10.dp
     val noteIcon = 20.dp
     val buttonBottom = 16.dp
+
+    /** The shapes on a card that is not here yet. */
+    val waitTop = 5.dp
+    val waitGap = 10.dp
+    val waitTitle = 148.dp
+    val waitLine = 88.dp
+    val waitStatus = 72.dp
+    val waitSmall = 12.dp
+    val waitPill = 22.dp
 }

@@ -37,6 +37,7 @@ import app.core.feature.support.PageNote
 import app.core.feature.support.SentCard
 import app.core.feature.support.StandTints
 import app.core.feature.support.SupportLayout
+import app.core.feature.support.WaitingCards
 import app.core.i18n.brandString
 import app.core.model.CatalogEntry
 import app.core.model.MyReport
@@ -140,7 +141,7 @@ fun MyReportsScreen(
         offline = state.offline,
         onBack = onBack,
         onRetry = onRetry,
-        waiting = List(SKELETON_CARDS) { SupportLayout.card },
+        waiting = { WaitingCards() },
         under = { list.canScrollBackward },
     ) {
         if (state.items.isEmpty()) {
@@ -244,8 +245,6 @@ internal fun reportStateText(state: ReportState): String = brandString(
         else -> R.string.my_reports_state_open
     },
 )
-
-private const val SKELETON_CARDS = 3
 
 /** The notes under the cards (dp). */
 private object MyReportsLayout {

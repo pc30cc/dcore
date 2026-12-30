@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.Lifecycle
@@ -96,6 +97,7 @@ import app.core.ui.components.FailedState
 import app.core.ui.components.IconTile
 import app.core.ui.components.PushedAppBar
 import app.core.ui.components.SecondaryButton
+import app.core.ui.components.SkeletonDisc
 import app.core.ui.components.SkeletonSwap
 import app.core.ui.components.SpotArt
 import app.core.ui.components.TextAction
@@ -256,7 +258,8 @@ fun SupportThreadScreen(state: SupportThreadState, catalog: List<CatalogEntry>, 
             }
             Box(Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
                 when {
-                    state.missing || state.ticket == null -> Unit
+                    state.missing -> Unit
+                    state.ticket == null -> if (state.loading) WaitingComposer()
                     // Words the request did not take (refused when it closed, or left in the composer) go into the new one.
                     state.closed -> {
                         val carried = state.unsent ?: draft.trim().takeIf { it.isNotEmpty() }
@@ -500,7 +503,7 @@ private fun ClosedBar(kept: Boolean, onNew: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
             IconTile(AppIcons.CheckBold, t.tints.mint)
             Column(Modifier.weight(1f)) {
-                Text(brandString(R.string.support_closed_notice), style = t.type.bodyStrong, color = t.colors.text)
+                Text(brandString(R.string.support_closed_notice), style = t.type.bodyStrong.evenLines(), color = t.colors.text)
                 if (kept) Text(brandString(R.string.support_closed_kept), style = t.type.bodySm.evenLines(), color = t.colors.text2)
             }
         }
@@ -522,12 +525,8 @@ private fun Composer(text: String, onText: (String) -> Unit, onSend: () -> Unit)
     val filled = animateFloatAsState(if (canSend) 1f else 0f, tween(if (LocalReducedMotion.current) 0 else Motion.SHORT_MS, easing = Motion.Standard), label = "send")
     val writing = remember { MutableInteractionSource() }
     val focused by writing.collectIsFocusedAsState()
-    val density = LocalDensity.current
-    val navigation = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-    val keyboard = WindowInsets.ime.getBottom(density) > 0
-    val bottom = if (keyboard) ThreadLayout.composerMinBottom else maxOf(ThreadLayout.composerMinBottom, ThreadLayout.composerBottom - navigation)
     val max = NewRequestModel.BODY_MAX
-    Column(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, top = ThreadLayout.composerTop, bottom = bottom)) {
+    Column(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, top = ThreadLayout.composerTop, bottom = underComposer())) {
         if (text.length >= max - COUNTER_AT) {
             Text(
                 number(text.length) + " / " + number(max),
@@ -581,6 +580,28 @@ private fun Composer(text: String, onText: (String) -> Unit, onSend: () -> Unit)
                 Icon(AppIcons.Forward, contentDescription = null, tint = if (canSend) t.colors.onPrimary else t.colors.text3, modifier = Modifier.size(ThreadLayout.sendIcon))
             }
         }
+    }
+}
+
+/** The room under the composer: what the bar of the phone leaves of its own, less over the keyboard. */
+@Composable
+private fun underComposer(): Dp {
+    val density = LocalDensity.current
+    val navigation = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+    val keyboard = WindowInsets.ime.getBottom(density) > 0
+    return if (keyboard) ThreadLayout.composerMinBottom else maxOf(ThreadLayout.composerMinBottom, ThreadLayout.composerBottom - navigation)
+}
+
+/** The composer's place before the request is here: the talk over it does not move when it comes. */
+@Composable
+private fun WaitingComposer() {
+    val t = AppTheme.template
+    Row(
+        Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, top = ThreadLayout.composerTop, bottom = underComposer()),
+        horizontalArrangement = Arrangement.spacedBy(ThreadLayout.composerGap),
+    ) {
+        Box(Modifier.weight(1f).height(ThreadLayout.composer).skeleton(RoundedCornerShape(min(t.radii.button, ThreadLayout.composer / 2))))
+        SkeletonDisc(ThreadLayout.composer)
     }
 }
 

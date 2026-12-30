@@ -92,7 +92,9 @@ import app.core.ui.components.QuietActions
 import app.core.ui.components.SectionLabel
 import app.core.ui.components.SettingsGroup
 import app.core.ui.components.SheetBody
+import app.core.ui.components.SkeletonLine
 import app.core.ui.components.SkeletonSwap
+import app.core.ui.components.SkeletonTile
 import app.core.ui.components.Unfolding
 import app.core.ui.components.evenLines
 import app.core.ui.components.pressScale
@@ -204,7 +206,7 @@ private fun Questions(document: HelpDocument, list: LazyListState, onContact: ()
                 Column(Modifier.padding(horizontal = Space.gutter)) {
                     Text(
                         brandString(R.string.help_ask),
-                        style = t.type.h1,
+                        style = t.type.h1.evenLines(),
                         color = t.colors.text,
                         modifier = Modifier.padding(bottom = HelpLayout.askBottom).semantics { heading() },
                     )
@@ -380,7 +382,7 @@ private fun ArticleRow(article: HelpArticle, expanded: Boolean, divider: Boolean
         ) {
             Text(
                 article.question,
-                style = t.type.bodyStrong.copy(textDirection = TextDirection.Content),
+                style = t.type.bodyStrong.copy(textDirection = TextDirection.Content).evenLines(),
                 color = t.colors.text,
                 modifier = Modifier.weight(1f),
             )
@@ -413,7 +415,7 @@ internal fun TeamCard(title: String, line: String, action: String, onAction: () 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
             TeamAvatar(HelpLayout.team)
             Column(Modifier.weight(1f)) {
-                Text(title, style = t.type.h3, color = t.colors.text)
+                Text(title, style = t.type.h3.evenLines(), color = t.colors.text)
                 Text(line, style = t.type.bodySm.evenLines(), color = t.colors.text2)
             }
         }
@@ -424,19 +426,45 @@ internal fun TeamCard(title: String, line: String, action: String, onAction: () 
 @Composable
 private fun SkeletonHelp() {
     val t = AppTheme.template
-    val loading = brandString(R.string.help_title)
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(start = Space.gutter, end = Space.gutter, top = HelpLayout.top)
-            .clearAndSetSemantics { contentDescription = loading },
-    ) {
-        Box(Modifier.size(HelpLayout.askWait, HelpLayout.askHeight).skeleton())
-        Box(Modifier.padding(top = HelpLayout.askBottom).fillMaxWidth().height(HelpLayout.row).skeleton(RoundedCornerShape(t.radii.field)))
-        Row(Modifier.padding(top = HelpLayout.sectionTop * 2), horizontalArrangement = Arrangement.spacedBy(Space.md)) {
-            repeat(2) { Box(Modifier.weight(1f).height(HelpLayout.startWait).skeleton(RoundedCornerShape(t.radii.card))) }
+    val title = brandString(R.string.help_title)
+    val card = RoundedCornerShape(t.radii.card)
+    Column(Modifier.fillMaxSize().padding(top = HelpLayout.top).clearAndSetSemantics { contentDescription = title }) {
+        Column(Modifier.padding(horizontal = Space.gutter)) {
+            SkeletonLine(HelpLayout.askWait, HelpLayout.askHeight, Modifier.padding(vertical = HelpLayout.lineGapWait))
+            Box(Modifier.padding(top = HelpLayout.askBottom).fillMaxWidth().height(HelpLayout.searchWait).skeleton(RoundedCornerShape(t.radii.field)))
+            SkeletonLine(HelpLayout.startLabelWait, HelpLayout.smallWait, Modifier.padding(top = HelpLayout.sectionTop + HelpLayout.labelEdgeWait, bottom = HelpLayout.labelBottom + HelpLayout.labelEdgeWait))
         }
-        Box(Modifier.padding(top = HelpLayout.topicTop).fillMaxWidth().height(HelpLayout.row * 3).skeleton(RoundedCornerShape(t.radii.card)))
+        // As wide as the cards themselves, so the next one looks in at the edge here too.
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState(), enabled = false).padding(horizontal = Space.gutter),
+            horizontalArrangement = Arrangement.spacedBy(Space.md),
+        ) {
+            repeat(3) {
+                Column(
+                    Modifier.size(HelpLayout.start, HelpLayout.startWait).templateCard(card).padding(Space.lg),
+                    verticalArrangement = Arrangement.spacedBy(HelpLayout.lineGapWait),
+                ) {
+                    SkeletonTile(HelpLayout.startTile, Modifier.padding(bottom = HelpLayout.lineGapWait))
+                    SkeletonLine(HelpLayout.questionWait)
+                    SkeletonLine(HelpLayout.questionEndWait)
+                }
+            }
+        }
+        Column(Modifier.padding(horizontal = Space.gutter)) {
+            Row(
+                Modifier.padding(top = HelpLayout.topicTop, bottom = HelpLayout.labelBottom),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(HelpLayout.titleGap),
+            ) {
+                SkeletonTile(HelpLayout.topicTile)
+                SkeletonLine(HelpLayout.topicWait)
+            }
+            SettingsGroup {
+                for (question in listOf(HelpLayout.rowWait, HelpLayout.rowLongWait, HelpLayout.rowWait)) {
+                    Box(Modifier.height(HelpLayout.row), contentAlignment = Alignment.CenterStart) { SkeletonLine(question) }
+                }
+            }
+        }
     }
 }
 
@@ -499,7 +527,7 @@ internal object HelpLayout {
     val bottom = 24.dp
     val askBottom = 14.dp
     val askWait = 210.dp
-    val askHeight = 26.dp
+    val askHeight = 28.dp
     val sectionTop = 22.dp
     val topicTop = 26.dp
     val labelBottom = 10.dp
@@ -514,6 +542,18 @@ internal object HelpLayout {
     val contactTop = 28.dp
     val start = 178.dp
     val startTile = 36.dp
-    val startWait = 124.dp
+    val startWait = 128.dp
     val team = 48.dp
+
+    /** The shapes of a page that is not here yet. */
+    val searchWait = 60.dp
+    val smallWait = 12.dp
+    val lineGapWait = 8.dp
+    val labelEdgeWait = 4.dp
+    val startLabelWait = 92.dp
+    val questionWait = 112.dp
+    val questionEndWait = 72.dp
+    val topicWait = 64.dp
+    val rowWait = 156.dp
+    val rowLongWait = 196.dp
 }

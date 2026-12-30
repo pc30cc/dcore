@@ -104,9 +104,12 @@ import app.core.ui.components.RowEnd
 import app.core.ui.components.SecondaryButton
 import app.core.ui.components.SettingsGroup
 import app.core.ui.components.SettingsRow
+import app.core.ui.components.SkeletonDisc
+import app.core.ui.components.SkeletonLine
 import app.core.ui.components.aurora
 import app.core.ui.components.evenLines
 import app.core.ui.components.passingLight
+import app.core.ui.components.skeleton
 import app.core.ui.components.templateCard
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
@@ -217,7 +220,7 @@ fun InviteScreen(
         offline = false,
         onBack = onBack,
         onRetry = onRetry,
-        waiting = listOf(InviteLayout.waitTicket, InviteLayout.waitFriends),
+        waiting = { WaitingInvitation() },
         under = { scroll.value > 0 },
     ) {
         when {
@@ -336,6 +339,24 @@ private fun Ticket(info: ReferralInfo, copied: Boolean, onCopy: () -> Unit) {
                 Crossfade(copied, animationSpec = tween(Motion.SHORT_MS), label = "copied") { done ->
                     Icon(if (done) AppIcons.CheckBold else PageIcons.Copy, contentDescription = null, tint = Color.White, modifier = Modifier.size(InviteLayout.copyIcon))
                 }
+            }
+        }
+    }
+}
+
+/** The page before its first answer: the ticket, the way to send it, and the friends' places, as shapes. */
+@Composable
+private fun WaitingInvitation() {
+    val t = AppTheme.template
+    val shape = remember { TicketShape(InviteLayout.corner, InviteLayout.notch, InviteLayout.stub) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(InviteLayout.gap), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth().height(InviteLayout.waitTicket).skeleton(shape))
+        Box(Modifier.fillMaxWidth().height(t.sizes.buttonH).skeleton(RoundedCornerShape(t.radii.button)))
+        SkeletonLine(InviteLayout.waitLink, InviteLayout.waitLinkHeight, Modifier.padding(vertical = InviteLayout.waitLinkPad))
+        SettingsGroup {
+            SkeletonLine(InviteLayout.waitJoined, modifier = Modifier.padding(top = InviteLayout.friendsPad + InviteLayout.waitLinkPad))
+            Row(Modifier.fillMaxWidth().padding(vertical = InviteLayout.friendsPad), horizontalArrangement = Arrangement.SpaceBetween) {
+                repeat(PLACES) { SkeletonDisc(InviteLayout.friend) }
             }
         }
     }
@@ -530,6 +551,11 @@ private object InviteLayout {
     val friend = 48.dp
     val friendIcon = 22.dp
     val placeIcon = 18.dp
-    val waitTicket = 244.dp
-    val waitFriends = 190.dp
+
+    /** The shapes of a page that is not here yet. */
+    val waitTicket = 252.dp
+    val waitLink = 108.dp
+    val waitLinkHeight = 40.dp
+    val waitLinkPad = 4.dp
+    val waitJoined = 124.dp
 }

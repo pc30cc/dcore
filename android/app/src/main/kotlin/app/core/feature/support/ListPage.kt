@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,15 +29,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import app.core.ui.components.AppBarTitle
 import app.core.ui.components.FailedState
 import app.core.ui.components.IconTile
 import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.PushedAppBar
+import app.core.ui.components.SkeletonLine
 import app.core.ui.components.SkeletonSwap
+import app.core.ui.components.SkeletonTile
 import app.core.ui.components.evenLines
-import app.core.ui.components.skeleton
 import app.core.ui.components.templateCard
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
@@ -44,11 +45,11 @@ import app.core.ui.theme.Tint
 
 /**
  * A page that lists something of the account's (its requests to the team,
- * its reports, who it blocked, where it stands): the bar; a skeleton of
- * [waiting] until the first answer; [content], the list or what an empty
- * one says over its photograph; and, when there is nothing to show because
- * the read [failed], why, with the way to try again. [under] says that the
- * list lies under the bar.
+ * its reports, who it blocked, where it stands): the bar; [waiting] until
+ * the first answer, the cards that are coming with shapes for what is on
+ * them; [content], the list or what an empty one says over its photograph;
+ * and, when there is nothing to show because the read [failed], why, with
+ * the way to try again. [under] says that the list lies under the bar.
  */
 @Composable
 internal fun ListPage(
@@ -58,7 +59,7 @@ internal fun ListPage(
     offline: Boolean,
     onBack: () -> Unit,
     onRetry: () -> Unit,
-    waiting: List<Dp>,
+    waiting: @Composable ColumnScope.() -> Unit,
     under: () -> Boolean = { false },
     content: @Composable () -> Unit,
 ) {
@@ -78,20 +79,42 @@ internal fun PageMiddle(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) { content() }
 }
 
-/** The list's cards before they are here, as tall as they will be. */
+/** What is coming, each shape where it will be; for TalkBack only the page's name. */
 @Composable
-private fun Waiting(title: String, cards: List<Dp>) {
-    val shape = RoundedCornerShape(AppTheme.template.radii.card)
+private fun Waiting(title: String, shapes: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
             .padding(start = Space.gutter, end = Space.gutter, top = SupportLayout.listTop)
             .clearAndSetSemantics { contentDescription = title },
         verticalArrangement = Arrangement.spacedBy(SupportLayout.cardGap),
-    ) {
-        for (height in cards) Box(Modifier.fillMaxWidth().height(height).skeleton(shape))
+        content = shapes,
+    )
+}
+
+/** A few [SentCard]s before they are here: on each its tile, its two lines and where it stands. */
+@Composable
+internal fun WaitingCards() {
+    repeat(WAITING_CARDS) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .templateCard(RoundedCornerShape(AppTheme.template.radii.card))
+                .height(SupportLayout.card)
+                .padding(SupportLayout.rowPad),
+            horizontalArrangement = Arrangement.spacedBy(Space.md),
+        ) {
+            SkeletonTile(SupportLayout.tile)
+            Column(Modifier.padding(top = SupportLayout.waitTop), verticalArrangement = Arrangement.spacedBy(SupportLayout.waitGap)) {
+                SkeletonLine(SupportLayout.waitTitle)
+                SkeletonLine(SupportLayout.waitLine, SupportLayout.waitSmall)
+                SkeletonLine(SupportLayout.waitStatus, SupportLayout.waitPill)
+            }
+        }
     }
 }
+
+private const val WAITING_CARDS = 3
 
 /**
  * Something that went to the team, in such a list: what it is about ([look]

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -60,6 +61,8 @@ import app.core.ui.components.EmptyState
 import app.core.ui.components.FoldingRows
 import app.core.ui.components.LocalRowReach
 import app.core.ui.components.SettingsGroup
+import app.core.ui.components.SkeletonDisc
+import app.core.ui.components.SkeletonLine
 import app.core.ui.components.reaching
 import app.core.ui.components.rowLine
 import app.core.ui.icons.AppIcons
@@ -175,7 +178,7 @@ fun BlockedScreen(
         offline = state.offline,
         onBack = onBack,
         onRetry = onRetry,
-        waiting = listOf(BlockedLayout.row * 3),
+        waiting = { WaitingPeople() },
         under = { scroll.value > 0 },
     ) {
         val ms = if (LocalReducedMotion.current) Motion.REDUCED_MS else Motion.MEDIUM_MS
@@ -284,6 +287,27 @@ private fun PersonRow(blocked: BlockedUser, since: String, enabled: Boolean, div
     }
 }
 
+/** The card before it is read: three people, as shapes. */
+@Composable
+private fun WaitingPeople() {
+    SettingsGroup {
+        repeat(3) {
+            Row(
+                Modifier.fillMaxWidth().height(BlockedLayout.row),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.md),
+            ) {
+                SkeletonDisc(BlockedLayout.face)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                    SkeletonLine(BlockedLayout.waitName)
+                    SkeletonLine(BlockedLayout.waitSince, BlockedLayout.waitSmall)
+                }
+                SkeletonLine(BlockedLayout.waitAct, BlockedLayout.waitActHeight)
+            }
+        }
+    }
+}
+
 /** An unblock on its way: the row waits. */
 private const val BUSY_ALPHA = 0.45f
 
@@ -293,4 +317,11 @@ private object BlockedLayout {
     val face = 48.dp
     val actPadH = 16.dp
     val actPadV = 8.dp
+
+    /** The shapes of a row that is not here yet. */
+    val waitName = 84.dp
+    val waitSince = 116.dp
+    val waitSmall = 12.dp
+    val waitAct = 66.dp
+    val waitActHeight = 36.dp
 }
