@@ -98,12 +98,13 @@ class CallWalkTest {
         }
     }
 
-    /** What a conversation has of calls: the buttons in its header, and "call back" on the line of a past video call. */
+    /** What a conversation has of calls: the buttons in its header, and "call back" on the lines of past calls. */
     @Composable
     private fun Chat() {
         Column {
             Row { LocalChatHeaderActions.current(this, conversation) }
-            LocalChatCallBack.current?.let { back -> BasicText(CALL_LINE, Modifier.clickable { back(conversation, CallKind.Video) }) }
+            LocalChatCallBack.current(CallKind.Video)?.let { back -> BasicText(VIDEO_LINE, Modifier.clickable { back(conversation) }) }
+            LocalChatCallBack.current(CallKind.Audio)?.let { back -> BasicText(VOICE_LINE, Modifier.clickable { back(conversation) }) }
         }
     }
 
@@ -381,19 +382,25 @@ class CallWalkTest {
         compose.onNodeWithTag(CallTags.HEADER_VIDEO).assertDoesNotExist()
         compose.onNodeWithTag(CallTags.HEADER_AUDIO).assertIsDisplayed()
         // The line of a video call from before is called back by voice.
-        compose.onNodeWithText(CALL_LINE).performClick()
+        compose.onNodeWithText(VIDEO_LINE).performClick()
         until("the voice call is placed") { "calls.place" in asked() && controller.session.value?.kind == CallKind.Audio }
         hangUp()
+        // The line of a voice call never becomes a video call.
+        panelHas(CallSwitches(audio = false, video = true))
+        compose.onNodeWithTag(CallTags.HEADER_AUDIO).assertDoesNotExist()
+        compose.onNodeWithText(VIDEO_LINE).assertIsDisplayed()
+        compose.onNodeWithText(VOICE_LINE).assertDoesNotExist()
         panelHas(CallSwitches(audio = false, video = false))
         listOf(CallTags.HEADER_VIDEO, CallTags.HEADER_AUDIO, CallTags.HEADER_SETTINGS).forEach { compose.onNodeWithTag(it).assertDoesNotExist() }
-        compose.onNodeWithText(CALL_LINE).assertDoesNotExist()
+        listOf(VIDEO_LINE, VOICE_LINE).forEach { compose.onNodeWithText(it).assertDoesNotExist() }
         // And on again, without opening anything anew.
         panelHas(CallSwitches(audio = true, video = true))
-        compose.onNodeWithTag(CallTags.HEADER_VIDEO).assertIsDisplayed()
-        compose.onNodeWithText(CALL_LINE).assertIsDisplayed()
+        listOf(CallTags.HEADER_VIDEO, CallTags.HEADER_AUDIO).forEach { compose.onNodeWithTag(it).assertIsDisplayed() }
+        listOf(VIDEO_LINE, VOICE_LINE).forEach { compose.onNodeWithText(it).assertIsDisplayed() }
     }
 
     private companion object {
-        const val CALL_LINE = "Video call, 5 minutes"
+        const val VIDEO_LINE = "Video call, 5 minutes"
+        const val VOICE_LINE = "Voice call, 3 minutes"
     }
 }

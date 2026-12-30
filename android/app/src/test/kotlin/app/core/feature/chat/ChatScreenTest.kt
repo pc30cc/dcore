@@ -689,13 +689,14 @@ class ChatScreenTest {
     @Test
     fun aCallLineCallsBackWithItsKindWhileBothAllowCalls() {
         val back = mutableListOf<String>()
+        var on by mutableStateOf(true)
         val rows = listOf(row(92, mine = false, kind = MessageKind.Call, body = null, sender = NEGAR, call = callLine(92, NEGAR, CallOutcome.Missed, kind = CallKind.Video)))
         var state by mutableStateOf(thread(rows, conversation = conversation(callsAllowed = CallsAllowed(me = true, peer = true))))
         compose.setContent {
             AppTheme(template = Templates.of(Templates.WHITE)) {
                 CompositionLocalProvider(
                     LocalRemoteImages provides false,
-                    LocalChatCallBack provides { conversation, kind -> back += "${conversation.id}:${kind.wire}" },
+                    LocalChatCallBack provides { kind -> { conversation: Conversation -> back += "${conversation.id}:${kind.wire}" }.takeIf { on } },
                 ) {
                     ChatScreen(state, actions, messageMax = 2_000, catalog = ScreenTestData.catalog)
                 }
@@ -703,6 +704,12 @@ class ChatScreenTest {
         }
         compose.onNodeWithTag("call.line.92").assert(hasClickAction()).performClick()
         assertEquals(listOf("${ChatTestData.CONVERSATION}:video"), back)
+
+        // The panel has calls of this kind off: the line is only a record.
+        on = false
+        compose.onNodeWithTag("call.line.92").assert(hasClickAction().not())
+        on = true
+        compose.onNodeWithTag("call.line.92").assert(hasClickAction())
 
         // Calls switched off by one of them: the line is only a record.
         state = thread(rows, conversation = conversation(callsAllowed = CallsAllowed(me = true, peer = false)))
@@ -717,7 +724,7 @@ class ChatScreenTest {
         var state by mutableStateOf(thread(rows, conversation = conversation(callsAllowed = CallsAllowed(me = true, peer = true))))
         compose.setContent {
             AppTheme(template = Templates.of(Templates.WHITE)) {
-                CompositionLocalProvider(LocalRemoteImages provides false, LocalChatCallBack provides { _, _ -> }) {
+                CompositionLocalProvider(LocalRemoteImages provides false, LocalChatCallBack provides { { } }) {
                     ChatScreen(state, actions, messageMax = 2_000, catalog = ScreenTestData.catalog)
                 }
             }

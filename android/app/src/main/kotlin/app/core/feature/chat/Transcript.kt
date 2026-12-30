@@ -468,8 +468,8 @@ internal fun matchedAgo(clock: ChatClockText, at: Instant, now: Instant): String
 private fun callsBack(item: ChatItem.Call, state: ChatUiState): (() -> Unit)? {
     val call = item.message.call ?: return null
     val conversation = state.conversation ?: return null
-    val callBack = LocalChatCallBack.current ?: return null
-    return if (conversation.callsAllowed.both && !state.ended) ({ callBack(conversation, call.kind) }) else null
+    val callBack = LocalChatCallBack.current(call.kind) ?: return null
+    return if (conversation.callsAllowed.both && !state.ended) ({ callBack(conversation) }) else null
 }
 
 /** They are typing: a small bubble that grows from its tail, its three dots hopping one after the other. */

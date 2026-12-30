@@ -143,6 +143,8 @@ class CallRulesTest {
         assertEquals("video was turned off since", CallKind.Audio, CallSwitches(audio = true, video = false).callBack(CallKind.Video))
         assertEquals(CallKind.Audio, CallSwitches(audio = true, video = false).callBack(CallKind.Audio))
         assertNull(CallSwitches(audio = false, video = false).callBack(CallKind.Audio))
+        assertEquals(CallKind.Video, CallSwitches(audio = false, video = true).callBack(CallKind.Video))
+        assertNull("voice was turned off since: nobody asked for a camera", CallSwitches(audio = false, video = true).callBack(CallKind.Audio))
     }
 
     @Test

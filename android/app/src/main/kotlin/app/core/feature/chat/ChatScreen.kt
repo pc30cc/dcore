@@ -103,8 +103,8 @@ import kotlinx.coroutines.launch
  */
 val LocalChatHeaderActions = staticCompositionLocalOf<@Composable RowScope.(Conversation) -> Unit> { {} }
 
-/** A tap on a call line ("call back"); the call layer provides it. Null: the line is not tappable. */
-val LocalChatCallBack = staticCompositionLocalOf<((Conversation, CallKind) -> Unit)?> { null }
+/** What a tap on the line of a call of this kind does ("call back"); the call layer provides it. Null: the line is not tappable. */
+val LocalChatCallBack = staticCompositionLocalOf<(CallKind) -> ((Conversation) -> Unit)?> { { null } }
 
 /**
  * Where a photo message's picture is on this phone (its own file on the way,
