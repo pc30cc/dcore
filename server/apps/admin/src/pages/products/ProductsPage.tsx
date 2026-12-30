@@ -2,6 +2,7 @@ import type { AdminPlan, AdminProductItem, AdminProductList, AppStore } from '@a
 import { ChevronDown, Layers, MessageCircle, Plus, ShoppingBag, Sparkles, Star, TriangleAlert, Zap, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { RowSwitch } from '@/components/form/RowSwitch';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError } from '@/components/QueryState';
 import { Badge } from '@/components/ui/badge';
@@ -10,7 +11,6 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { IconChip } from '@/components/ui/icon-chip';
 import { Segmented } from '@/components/ui/segmented';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Switch } from '@/components/ui/switch';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { formatNumber } from '@/lib/format';
@@ -206,7 +206,7 @@ function Row({ item, list, plans, mayChange, onOpen, onSwitch }: { item: AdminPr
       </p>
       <div className="relative max-sm:col-start-3 max-sm:row-start-1 sm:row-span-2 sm:self-center">
         {/* A tap beside the switch is still a tap on it, not on the row under it. */}
-        {mayChange ? <Switch checked={item.active} onCheckedChange={onSwitch} aria-label={t('product.switch', { name })} className="relative before:absolute before:-inset-x-3 before:-inset-y-2.5" /> : <span className="text-[0.8125rem] leading-8 text-secondary-foreground">{t(item.active ? 'controls.on' : 'controls.off')}</span>}
+        {mayChange ? <RowSwitch checked={item.active} onCheckedChange={onSwitch} aria-label={t('product.switch', { name })} /> : <span className="text-[0.8125rem] leading-8 text-secondary-foreground">{t(item.active ? 'controls.on' : 'controls.off')}</span>}
       </div>
       <p className="flex items-start gap-2 text-[0.8125rem] leading-[1.7] text-muted-foreground max-sm:col-span-2 max-sm:col-start-2 max-sm:row-start-3 sm:col-start-2 sm:row-start-2">
         <span aria-hidden="true" className={cn('mt-[7px] size-1.5 shrink-0 rounded-full', dot[seen.tone])} />

@@ -2,7 +2,7 @@ import { type AdminPlan, type Locale, type PlanFlag } from '@app/shared';
 import { ArrowRight, ChevronLeft, ChevronRight, Lock, type LucideIcon } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { Switch } from '@/components/ui/switch';
+import { RowSwitch } from '@/components/form/RowSwitch';
 import type { Translate } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { factsOf } from '@/lib/format';
@@ -152,7 +152,7 @@ export function GiveRow({ plan, give, draft, others, off, locked }: { plan: Admi
       ) : quota ? (
         <QuotaPart field={give} value={value} onChange={change} start={typeof from === 'number' && from > 0 ? from : (start.at(-1) ?? 1)} labelledBy={`${id}-title`} />
       ) : (
-        <Switch id={`${id}-hand`} checked={value === true} onCheckedChange={change} />
+        <RowSwitch id={`${id}-hand`} checked={value === true} onCheckedChange={change} />
       )}
     </PlanRow>
   );

@@ -4,6 +4,7 @@ import { useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { SaveCapsule } from '@/components/control/SaveCapsule';
 import { Field } from '@/components/form/Field';
+import { RowSwitch } from '@/components/form/RowSwitch';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError } from '@/components/QueryState';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -12,7 +13,6 @@ import { Button } from '@/components/ui/button';
 import { IconChip } from '@/components/ui/icon-chip';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Switch } from '@/components/ui/switch';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
 import { Worded } from '@/i18n/Worded';
@@ -200,7 +200,7 @@ function SwitchRow({ plan, field, draft, help, icon, locked }: { plan: AdminPlan
   const value = draft.get(field) ?? from;
   return (
     <PlanRow icon={icon} title={t(fieldTitle(field))} titleId={`${id}-title`} handId={locked ? undefined : `${id}-hand`} help={help} change={value !== from && <FromTo change={{ field, from, to: value }} />}>
-      {locked ? <Locked>{valueWords(t, locale, field, value)}</Locked> : <Switch id={`${id}-hand`} checked={value === true} onCheckedChange={(on) => changePlan(plan, field, on)} />}
+      {locked ? <Locked>{valueWords(t, locale, field, value)}</Locked> : <RowSwitch id={`${id}-hand`} checked={value === true} onCheckedChange={(on) => changePlan(plan, field, on)} />}
     </PlanRow>
   );
 }

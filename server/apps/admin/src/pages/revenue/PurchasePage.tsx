@@ -44,7 +44,7 @@ function BackToPurchases({ store = mainStore }: { store?: AdminPurchaseDetail['s
   const { t } = useI18n();
   const from = useFromList();
   return (
-    <Link to={`/revenue/purchases${from || (store === 'play' ? '?store=play' : '')}`} className="hover:text-foreground hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:items-center">
+    <Link to={`/revenue/purchases${from || (store === 'play' ? '?store=play' : '')}`} className="hover:text-foreground hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:min-w-10 max-sm:items-center">
       {t('purchases.title')}
     </Link>
   );

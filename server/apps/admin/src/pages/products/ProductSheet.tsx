@@ -1,10 +1,10 @@
 import type { AdminPlan, AdminProductItem } from '@app/shared';
 import { ChevronDown, TriangleAlert } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
+import { RowSwitch } from '@/components/form/RowSwitch';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Switch } from '@/components/ui/switch';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
 import { Worded } from '@/i18n/Worded';
@@ -107,7 +107,7 @@ export function ProductSheet({ product, items, plans, onClose }: { product: Admi
                 </label>
                 <p className="text-[0.8125rem] leading-[1.7] text-muted-foreground">{t(product.kind === 'subscription' ? 'product.offered.about' : 'product.offered.aboutPack')}</p>
               </div>
-              <Switch id={`${id}-offered`} checked={offered} onCheckedChange={setOffered} disabled={busy} />
+              <RowSwitch id={`${id}-offered`} checked={offered} onCheckedChange={setOffered} disabled={busy} />
             </div>
           )}
 

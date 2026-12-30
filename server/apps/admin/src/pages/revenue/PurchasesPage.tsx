@@ -263,7 +263,7 @@ function PersonPurchases({ id }: { id: string }) {
       <PageHeader
         crumb={name ?? undefined}
         eyebrow={
-          <Link to="/revenue/purchases" className="hover:text-foreground hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:items-center">
+          <Link to="/revenue/purchases" className="hover:text-foreground hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:min-w-10 max-sm:items-center">
             {t('purchases.title')}
           </Link>
         }
