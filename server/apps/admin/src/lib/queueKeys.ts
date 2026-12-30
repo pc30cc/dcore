@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { singleKeysOn } from '@/lib/singleKeys';
 
 /**
@@ -37,9 +37,9 @@ export function queueKeyIgnored(event: KeyboardEvent): boolean {
 }
 
 export function useQueueKeys(handlers: QueueKeyHandlers): void {
-  // The latest handlers, without adding and removing the listener on every render.
+  // The latest handlers, without adding and removing the listener on every render: what the page shows, its key does at the same moment.
   const latest = useRef(handlers);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = handlers;
   });
   useEffect(() => {
