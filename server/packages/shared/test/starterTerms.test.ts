@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { STARTER_INSULT_PLACES, STARTER_REFUSED_PLACES, STARTER_SCAM_PLACES, STARTER_TERMS, adminBannedTermCreateSchema } from '../src/index.js';
 
@@ -71,5 +72,54 @@ describe('the starter terms', () => {
     // The non-joiner is written as an escape in the source, never as the character.
     const source = readFileSync(new URL('../src/starterTerms.ts', import.meta.url), 'utf8');
     expect(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/.test(source)).toBe(false);
+  });
+});
+
+/** The app is not for what these words name, so none of our own pages, texts or settings says one of them. */
+describe('the refused words in our own texts', () => {
+  const server = path.resolve(import.meta.dirname, '..', '..', '..');
+  const refused = STARTER_TERMS.filter((term) => term.places === STARTER_REFUSED_PLACES);
+  /** A source may write a character as an escape: read those, then drop case, half spaces and marks between words. */
+  const plain = (text: string): string =>
+    ` ${text
+      .replace(/\\u\{?([0-9A-Fa-f]{4})\}?/g, (_all, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
+      .normalize('NFKC')
+      .toLowerCase()
+      .replaceAll('\u200C', ' ')
+      .replace(/[^\p{L}\p{N}\n]+/gu, ' ')
+      .replaceAll('\n', ' \n ')} `;
+  const said = (text: string): string[] => {
+    const folded = plain(text);
+    return refused.filter((term) => folded.includes(term.match === 'word' ? plain(term.term) : plain(term.term).trim())).map((term) => term.term);
+  };
+
+  function sources(folder: string): string[] {
+    return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+      if (entry.name === 'node_modules' || entry.name === 'dist') return [];
+      const file = path.join(folder, entry.name);
+      if (entry.isDirectory()) return sources(file);
+      return /\.(ts|tsx|astro|sql|json)$/.test(entry.name) ? [file] : [];
+    });
+  }
+
+  it('would be found, however they are written', () => {
+    expect(said("body: ['\u0635\u06CC\u063A\u0647\u200C\u06CC \u0645\u0648\u0642\u062A']")).not.toEqual([]);
+    expect(said("fa: '\\u0647\\u0645\\u0633\\u0631\\u06CC\\u0627\\u0628\\u06CC'")).not.toEqual([]);
+    expect(said('A place for a Sugar-Daddy.')).not.toEqual([]);
+    expect(said('آشنایی و دوست‌یابی، بدون هیچ قولی درباره‌ی ازدواج')).toEqual([]);
+  });
+
+  it('are in no page of the website, no text of the app, the panel or the server, and no brand file', () => {
+    const folders = [
+      ...['api', 'worker', 'admin', 'web'].map((app) => path.join(server, 'apps', app, 'src')),
+      ...['shared', 'db', 'config'].map((name) => path.join(server, 'packages', name, 'src')),
+      path.join(server, 'packages', 'db', 'migrations'),
+      path.join(server, '..', 'brands'),
+    ];
+    for (const folder of folders) expect(existsSync(folder), folder).toBe(true);
+    const files = folders.flatMap(sources).filter((file) => path.basename(file) !== 'starterTerms.ts');
+    expect(files.length).toBeGreaterThan(500);
+    const found = files.flatMap((file) => said(readFileSync(file, 'utf8')).map((term) => `${path.relative(server, file)}: ${term}`));
+    expect(found).toEqual([]);
   });
 });
