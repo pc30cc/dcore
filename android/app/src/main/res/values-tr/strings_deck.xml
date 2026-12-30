@@ -131,8 +131,6 @@
     <string name="match_send">Gönder</string>
     <string name="match_later">Sonra</string>
     <string name="match_announcement">%1$s ile eşleştin</string>
-    <!-- Openers: a first message built from one of their answers (or its question), %1$s. -->
-    <string name="match_opener_plain">Çay mı, kahve mi?</string>
 
     <!-- Older states the likes list still shows -->
     <string name="deck_loading">Senin için insanlar bulunuyor</string>

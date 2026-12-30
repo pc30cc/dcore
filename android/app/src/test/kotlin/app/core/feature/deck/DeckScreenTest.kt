@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -941,15 +943,18 @@ class DeckScreenTest {
         compose.onNodeWithText("Send a super like").performScrollTo().assertIsDisplayed()
     }
 
+    /** Three first words made of their profile; the one that is tapped is written, and only the send sends it. */
     @Test
-    fun theMatchMomentOffersOpenersBuiltFromAnswers() {
+    fun theMatchMomentOffersFirstWordsMadeOfTheirProfile() {
         show(ready(ScreenTestData.elif).copy(match = MatchUi(ScreenTestData.negar, "777", myPhoto = null)))
-        val opener = "A trip north with no plan?"
-        compose.onNodeWithText(opener).assertIsDisplayed()
-        compose.onNodeWithText("A long Friday breakfast?").assertIsDisplayed()
-        compose.onNodeWithText(opener).performClick()
+        val words = compose.onAllNodes(SemanticsMatcher("is a first word") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Put it in my message" })
+        words.assertCountEquals(3)
+        val said = words.fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].single().text }
+        assertTrue("$said", said.any { "breakfast" in it || "trip north" in it })
+        words[0].performClick()
+        assertEquals(emptyList<Any>(), sent)
         compose.onNodeWithContentDescription("Send").performClick()
-        assertEquals(listOf("777" to opener), sent)
+        assertEquals(listOf("777" to said[0]), sent)
         assertEquals(listOf("dismissMatch", "chat:777"), actions.calls)
     }
 

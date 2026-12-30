@@ -136,8 +136,6 @@
     <string name="match_send">Send</string>
     <string name="match_later">Later</string>
     <string name="match_announcement">It’s a match with %1$s</string>
-    <!-- Openers: a first message built from one of their answers (or its question), %1$s. -->
-    <string name="match_opener_plain">Tea or coffee?</string>
 
     <!-- Older states the likes list still shows -->
     <string name="deck_loading">Finding people for you</string>

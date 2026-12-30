@@ -302,6 +302,7 @@ internal fun QuoteCard(
     answer: String,
     tint: Tint,
     modifier: Modifier = Modifier,
+    style: TextStyle = answerStyle(answer),
     below: (@Composable () -> Unit)? = null,
     corner: @Composable () -> Unit,
 ) {
@@ -318,7 +319,7 @@ internal fun QuoteCard(
             Row(Modifier.padding(top = CardLayout.answerTop), horizontalArrangement = Arrangement.spacedBy(CardLayout.answerGap), verticalAlignment = Alignment.Bottom) {
                 Text(
                     answer,
-                    style = answerStyle(answer).copy(textDirection = TextDirection.Content),
+                    style = style.copy(textDirection = TextDirection.Content),
                     color = t.colors.text,
                     // The whole width, so a Persian answer in an English page starts at the right, as it reads.
                     modifier = Modifier.weight(1f).heightIn(min = CardLayout.heart),
@@ -332,7 +333,7 @@ internal fun QuoteCard(
 
 /** A few words are said large, a story in type that reads on. */
 @Composable
-private fun answerStyle(answer: String): TextStyle {
+internal fun answerStyle(answer: String): TextStyle {
     val type = AppTheme.template.type
     return when {
         answer.length <= CardLayout.FEW -> type.h1

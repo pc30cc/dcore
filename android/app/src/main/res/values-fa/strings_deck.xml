@@ -131,8 +131,6 @@
     <string name="match_send">بفرست</string>
     <string name="match_later">بعداً</string>
     <string name="match_announcement">با %1$s مچ شدی</string>
-    <!-- Openers: a first message built from one of their answers (or its question), %1$s. -->
-    <string name="match_opener_plain">چای یا قهوه؟</string>
 
     <!-- Older states the likes list still shows -->
     <string name="deck_loading">در حال پیدا کردن آدم‌ها برای شما</string>

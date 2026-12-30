@@ -121,7 +121,7 @@
     <string name="chat_link_title">Bu bağlantı açılsın mı?</string>
     <string name="chat_link_open">Bağlantıyı aç</string>
 
-    <!-- A thread nobody has written in yet: what the two share, and words to begin with -->
+    <!-- A thread nobody has written in yet: what the two share -->
     <string name="chat_shared_into">İkiniz de seviyorsunuz: %1$s</string>
     <string name="chat_shared_food">En sevdiğiniz mutfak aynı: %1$s</string>
     <string name="chat_shared_pet">İkinizin de evcil hayvanı var: %1$s</string>
@@ -131,8 +131,6 @@
     <string name="chat_shared_intention">İkiniz de aynı şeyi arıyorsunuz: %1$s</string>
     <string name="chat_shared_two">%1$s ve %2$s</string>
     <string name="chat_start_profile">Profiline bak</string>
-    <string name="chat_opener_weekend">Hafta sonu ne yapıyorsun?</string>
-    <string name="chat_opener_song">Bu aralar ne dinliyorsun?</string>
 
     <!-- Message actions -->
     <string name="chat_action_copy">Kopyala</string>
@@ -207,8 +205,6 @@
     <string name="request_send_title">%1$s kişisine yaz</string>
     <string name="request_send_hint">Mesajını yaz</string>
     <string name="letter_opener">Selam %1$s! %2$s</string>
-    <string name="letter_opener_like">%1$s merakın nasıl başladı?</string>
-    <string name="letter_opener_plain">Hafta sonun nasıl geçiyor?</string>
     <plurals name="letter_left">
         <item quantity="one">%1$s mesajın kaldı</item>
         <item quantity="other">%1$s mesajın kaldı</item>

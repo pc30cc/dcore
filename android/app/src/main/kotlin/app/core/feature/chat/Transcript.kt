@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -70,9 +71,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.core.R
+import app.core.feature.hints.TheirQuestion
 import app.core.feature.poem.SharedCoupletCard
 import app.core.i18n.brandString
 import app.core.media.VoicePlayback
@@ -115,6 +118,8 @@ internal fun Transcript(
     playback: VoicePlayback? = null,
     pace: Float? = null,
     now: Instant = rememberMinuteNow(),
+    /** «جواب بده» under the other's question: to the composer. */
+    onAnswer: () -> Unit = {},
 ) {
     val list = rememberLazyListState()
     val clock = rememberChatClock()
@@ -175,8 +180,11 @@ internal fun Transcript(
                     is ChatItem.NewFrom -> UnreadLine(item.count, clock, ink, threadLine())
                     is ChatItem.Intro -> Column(threadLine().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         DayCapsule(introWords(item, clock, now), ink)
+                        // What the other asked stays over what was answered.
+                        val asked = state.begins.question
+                        if (asked != null) TheirQuestion(state.conversation?.peer?.name.orEmpty(), asked, Modifier.padding(bottom = Space.md).widthIn(max = StartLayout.widest))
                         // The two of them have one couplet, from the match to the end.
-                        SharedCoupletCard(state.couplet, Modifier.padding(start = Space.lg, end = Space.lg, bottom = Space.md))
+                        SharedCoupletCard(state.couplet, Modifier.padding(start = Space.lg, end = Space.lg, bottom = Space.md).widthIn(max = if (asked == null) Dp.Unspecified else smallCouplet()))
                     }
                 }
             }
@@ -198,7 +206,7 @@ internal fun Transcript(
                 }
             }
         }
-        StartFades(starts) { if (intro != null) ThreadStart(intro, state, catalog, room, actions::openProfile, now) }
+        StartFades(starts) { if (intro != null) ThreadStart(intro, state, catalog, room, actions::openProfile, now, onAnswer) }
         FloatingDay(day, today, clock, ink)
         ToNewest(!atNewest, unseen(left, items, atNewest), list, room, clock)
     }
