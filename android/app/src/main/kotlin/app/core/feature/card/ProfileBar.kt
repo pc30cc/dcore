@@ -36,9 +36,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.core.R
+import app.core.feature.verify.SignButton
 import app.core.i18n.brandString
 import app.core.model.ProfileCard
 import app.core.ui.components.GlassBackdrop
@@ -96,7 +99,7 @@ internal class NameWay(private val travel: Float) {
  * the window's bottom, with [aside] (the super like) at their end. The name
  * does not leave with the photo: it goes into the bar, small and in ink
  * ([bar], 0 to 1). [shift] (px) is how far they still are from their place
- * as the page comes.
+ * as the page comes. A tap on the badge asks what it says ([onBadge]).
  */
 @Composable
 internal fun ProfileWords(
@@ -110,22 +113,27 @@ internal fun ProfileWords(
     shift: () -> Float,
     modifier: Modifier = Modifier,
     aside: (@Composable () -> Unit)? = null,
+    onBadge: (() -> Unit)? = null,
 ) {
     val c = AppTheme.template.colors
     val type = AppTheme.template.type
     val inBar by remember(way) { derivedStateOf { way.atBar(scrolled()) } }
     val whole = nameAndAge(card, number)
     val spoken = cardDescription(card, number)
+    val about = brandString(R.string.verify_about_open)
+    val asks = onBadge?.let { listOf(CustomAccessibilityAction(about) { it(); true }) }.orEmpty()
     // On the photo the name says the whole first screen; in the bar only whose page this is.
     val said = if (inBar) {
         Modifier.clearAndSetSemantics {
             text = AnnotatedString(whole)
             heading()
+            customActions = asks
         }
     } else {
         Modifier.clearAndSetSemantics {
             contentDescription = spoken
             heading()
+            customActions = asks
         }
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -141,7 +149,10 @@ internal fun ProfileWords(
                     modifier = Modifier.weight(1f, fill = false),
                     ageStyle = type.namePhotoAge,
                 )
-                if (card.verified) VerifiedBadge(BarLayout.badge, Modifier.padding(start = BarLayout.badgeGap))
+                if (card.verified) {
+                    val beside = Modifier.padding(start = BarLayout.badgeGap)
+                    if (onBadge != null) SignButton(BarLayout.badge, about, onBadge, beside) { VerifiedBadge(BarLayout.badge) } else VerifiedBadge(BarLayout.badge, beside)
+                }
             }
             Box(Modifier.clearAndSetSemantics { }) { QuietLine(card, number) }
             Box { aside?.invoke() }

@@ -248,6 +248,11 @@ class Notifications(private val context: Context) : NotificationSink {
         runCatching { manager.cancel("support:$ticketId", ID) }
     }
 
+    /** The face check's page is on screen: the notification of its answer goes. */
+    fun clearVerification() {
+        runCatching { manager.cancel("verification", ID) }
+    }
+
     /** Every notification of this app (a sign-out). */
     fun clearAll() {
         runCatching { manager.cancelAll() }

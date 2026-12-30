@@ -3,7 +3,7 @@ import { useContext, useId, useLayoutEffect, useRef, type CSSProperties, type Re
 import { cn } from '@/lib/utils';
 import { glyphs, type GlyphName, type GlyphShape } from './glyphs';
 import { glyphStops, type LookName } from './look';
-import { isLooked, LookedContext, type Looked } from './looked';
+import { BadgesContext, isLooked, LookedContext, type Looked } from './looked';
 
 /** One of the app's icons, in the ink of the words round it or a gradient of the look. */
 export function Glyph({ name, size = 24, paint, className, style }: { name: GlyphName; size?: number; paint?: { look: LookName; token: 'tabactiveicon' | 'verified' }; className?: string; style?: CSSProperties }) {
@@ -54,12 +54,16 @@ export function Disc({ glyph, size = 44, icon = 22, className, style }: { glyph:
   );
 }
 
-/** The verified mark behind a name. */
-export function Verified({ look, size = 20 }: { look: LookName; size?: number }) {
+const SEAL = 'M12 1.8l2.7 2 3.4-.1 1 3.2 2.8 1.9-1.1 3.2 1.1 3.2-2.8 1.9-1 3.2-3.4-.1-2.7 2-2.7-2-3.4.1-1-3.2-2.8-1.9 1.1-3.2-1.1-3.2 2.8-1.9 1-3.2 3.4.1z';
+
+/** The verified mark behind a name; with a white `edge` it lies on a photo. Nothing while the face check is off, as in the app. */
+export function Verified({ look, size = 20, edge = false }: { look: LookName; size?: number; edge?: boolean }) {
+  const shown = useContext(BadgesContext);
+  if (!shown) return null;
   const [first, last] = [glyphStops(look, 'verified')[0]!.colour, glyphStops(look, 'verified').at(-1)!.colour];
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" className="shrink-0">
-      <path d="M12 1.8l2.7 2 3.4-.1 1 3.2 2.8 1.9-1.1 3.2 1.1 3.2-2.8 1.9-1 3.2-3.4-.1-2.7 2-2.7-2-3.4.1-1-3.2-2.8-1.9 1.1-3.2-1.1-3.2 2.8-1.9 1-3.2 3.4.1z" fill={`color-mix(in oklab, ${first}, ${last})`} />
+      <path d={SEAL} fill={`color-mix(in oklab, ${first}, ${last})`} {...(edge && { stroke: '#fff', strokeWidth: 2.4, strokeLinejoin: 'round', paintOrder: 'stroke' })} />
       <path d="M7.8 12.2l2.9 2.9 5.6-6" fill="none" stroke="#fff" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );

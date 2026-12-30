@@ -6,7 +6,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { cn } from '@/lib/utils';
 import { effectsOf } from './effects';
 import { lookStyle, type LookName } from './look';
-import { LookedContext, type Looked } from './looked';
+import { BadgesContext, LookedContext, type Looked } from './looked';
 import './preview.css';
 import { ChatListScene, ThreadScene } from './screens/ChatScenes';
 import { DiscoverScene } from './screens/DiscoverScene';
@@ -77,7 +77,9 @@ export function PhonePreview({ screen, values, looked, look, onLook, onPick, cla
           >
             <div ref={glass} lang="fa" dir="rtl" onClick={pick} data-screen={screen} data-effects={effectsOf(values)} className="absolute top-0 right-0 overflow-hidden text-start select-none" style={{ ...lookStyle(look), width: WIDTH, height: HEIGHT, transform: 'scale(var(--phone))', transformOrigin: 'top right', background: 'var(--l-bg)' }}>
               <LookedContext value={looked}>
-                <Scene screen={screen} values={values} look={look} amount={(id) => amountOf(t, id, numberOf(values, id))} />
+                <BadgesContext value={values['profile.face_check'] === true}>
+                  <Scene screen={screen} values={values} look={look} amount={(id) => amountOf(t, id, numberOf(values, id))} />
+                </BadgesContext>
               </LookedContext>
               <StatusBar light={screen === 'discover' || screen === 'profile' || screen === 'money' || (screen === 'everywhere' && looked?.id !== 'brand.links' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
             </div>

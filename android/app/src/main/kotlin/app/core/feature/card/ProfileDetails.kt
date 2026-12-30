@@ -67,6 +67,8 @@ import androidx.compose.ui.zIndex
 import app.core.R
 import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.requests.MessageLetter
+import app.core.feature.verify.BadgeSheet
+import app.core.feature.verify.LocalFaceCheckWay
 import app.core.i18n.Countries
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
@@ -93,6 +95,7 @@ import app.core.ui.components.LocalTabBarSpace
 import app.core.ui.components.PhotoInFlight
 import app.core.ui.components.RowEnd
 import app.core.ui.components.SettingsRow
+import app.core.ui.components.badgeShown
 import app.core.ui.components.glassSource
 import app.core.ui.components.rememberGlassBackdrop
 import app.core.ui.theme.AppTheme
@@ -219,7 +222,14 @@ fun ProfileDetails(
     val acts = rememberPageActs(card, if (own?.id == card.id) DetailsSource.Preview else source, onPass, onLike, onSuperlike, onMessage, onLikeItem, middle, scope, snackbar)
     // Only the deck offers a super like: its card is this page's first screen already.
     val fromDeck = source == DetailsSource.Deck && onSuperlike != null
-    val door = rememberProfileDoor(fromCard = fromDeck, writing = writing, onGone = onDismiss)
+    // What the badge says, and whether the reader wants one too: the way there opens once this page is gone.
+    var badge by rememberSaveable(card.id) { mutableStateOf(false) }
+    var mine by remember { mutableStateOf(false) }
+    val toFaceCheck = LocalFaceCheckWay.current
+    val door = rememberProfileDoor(fromCard = fromDeck, writing = writing, onGone = {
+        onDismiss()
+        if (mine) toFaceCheck()
+    })
     val photos = rememberProfilePhotos(card, startPhoto, onPhoto)
     if (notice != null) {
         LaunchedEffect(notice.id) {
@@ -251,6 +261,7 @@ fun ProfileDetails(
                 superlikesLeft = superlikesLeft,
                 onReport = onReport,
                 onBlock = onBlock,
+                onBadge = if (badgeShown(card.verified)) ({ badge = true }) else null,
                 onMore = if (onReport != null || onBlock != null || report != null) {
                     {
                         morePhoto = photos.picture?.photo?.id?.takeIf { !place.inBar }
@@ -264,6 +275,13 @@ fun ProfileDetails(
         }
     }
 
+    if (badge) {
+        val wants = {
+            mine = true
+            door.leave()
+        }
+        BadgeSheet(onMine = wants.takeIf { !acts.preview && own?.verified != true }, onDismiss = { badge = false })
+    }
     if (more) {
         MoreSheet(
             card = card,
@@ -377,6 +395,7 @@ private fun ProfilePage(
     superlikesLeft: Int?,
     onReport: (() -> Unit)?,
     onBlock: (() -> Unit)?,
+    onBadge: (() -> Unit)?,
     onMore: (() -> Unit)?,
     /** The message sheet over the page, given what its glass blurs. */
     writing: (@Composable (GlassBackdrop) -> Unit)?,
@@ -438,6 +457,7 @@ private fun ProfilePage(
             bar = bar,
             shift = wordsAway,
             aside = acts.onSuperlike?.takeIf { DeckAction.SuperLike !in middle.actions }?.let { superlike -> { Superlike(superlike, superlikesLeft, number, photoGlass) } },
+            onBadge = onBadge,
         )
         SnackbarHost(
             snackbar,

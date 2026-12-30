@@ -89,6 +89,7 @@ import app.core.ui.components.PhotoOrigin
 import app.core.ui.components.PhotoPill
 import app.core.ui.components.Pill
 import app.core.ui.components.VerifiedBadge
+import app.core.ui.components.badgeShown
 import app.core.ui.components.glassSource
 import app.core.ui.components.photoOrigin
 import app.core.ui.components.pressScale
@@ -376,6 +377,7 @@ internal fun startsRightToLeft(text: String): Boolean {
 @Composable
 internal fun TileName(name: String, age: Int?, number: (Int) -> String, verified: Boolean, online: Boolean) {
     val t = AppTheme.template
+    val badged = badgeShown(verified)
     val style = t.type.h3
     val color = t.colors.onPhoto
     val comma = if (screenLanguage() == AppLanguage.FA) "، " else ", "
@@ -386,7 +388,7 @@ internal fun TileName(name: String, age: Int?, number: (Int) -> String, verified
                 Text(comma, style = style, color = color, maxLines = 1, softWrap = false)
                 Text(number(age), style = style, color = color, maxLines = 1, softWrap = false)
             }
-            if (verified) VerifiedBadge(PersonTileLayout.badge)
+            if (badged) VerifiedBadge(PersonTileLayout.badge)
             if (online) Box(Modifier.size(PersonTileLayout.onlineDot).background(OnlineOnPhoto, CircleShape))
         },
     ) { measurables, constraints ->
@@ -396,7 +398,7 @@ internal fun TileName(name: String, age: Int?, number: (Int) -> String, verified
         val rest = measurables.drop(1).map { it.measure(free) }
         val commaBox = if (age != null) rest[0] else null
         val ageBox = if (age != null) rest[1] else null
-        val badge = if (verified) rest[if (age != null) 2 else 0] else null
+        val badge = if (badged) rest[if (age != null) 2 else 0] else null
         val dot = if (online) rest.last() else null
         val natural = measurables[0].maxIntrinsicWidth(Constraints.Infinity)
         val marks = badge?.let { gap + it.width } ?: 0

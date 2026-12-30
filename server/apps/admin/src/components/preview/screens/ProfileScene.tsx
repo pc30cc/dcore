@@ -1,14 +1,27 @@
 import type { ControlValues } from '@app/shared';
+import { useContext } from 'react';
 import person from '@/assets/preview/person.webp';
 import second from '@/assets/preview/page.webp';
 import third from '@/assets/preview/door.webp';
 import type { GlyphName } from '../glyphs';
 import type { LookName } from '../look';
+import { LookedContext } from '../looked';
 import { Disc, Flow, Glyph, Shot, Spot, Verified, Words } from '../pieces';
 import { app, digits, sample } from '../words';
+import { FaceCheckScene } from './FaceCheckScene';
 
-/** Somebody's profile: the photo with its short film, what they say of themselves, and the links they may put on it. */
+/**
+ * Somebody's profile: the photo with its short film, what they say of
+ * themselves, and the links they may put on it. What belongs to the face
+ * check itself shows on its own page, while it is looked at.
+ */
 export function ProfileScene({ values, look }: { values: ControlValues; look: LookName }) {
+  const looked = useContext(LookedContext);
+  if (values['profile.face_check'] === true && (looked?.id === 'profile.face_check_gift' || looked?.id === 'verify.seconds')) return <FaceCheckScene values={values} look={look} film={looked.id === 'verify.seconds'} />;
+  return <Profile values={values} look={look} />;
+}
+
+function Profile({ values, look }: { values: ControlValues; look: LookName }) {
   const film = values['profile.video'] === true;
   const seconds = typeof values['profile.video_seconds'] === 'number' ? values['profile.video_seconds'] : 15;
   const links: { id: 'profile.instagram' | 'profile.spotify'; glyph: GlyphName; name: string; line: string; plain?: true }[] = [];
@@ -33,7 +46,11 @@ export function ProfileScene({ values, look }: { values: ControlValues; look: Lo
           <span>
             <span className="flex items-center gap-2">
               <Words role="namephoto" ink="onphoto">{`${sample.her}، ${digits(sample.herAge)}`}</Words>
-              <Verified look={look} size={21} />
+              {values['profile.face_check'] === true && (
+                <Spot id="profile.face_check" round={11} reach={4}>
+                  <Verified look={look} size={21} />
+                </Spot>
+              )}
             </span>
             <Words role="bodysm" ink="onphoto2">
               {sample.herPlace}

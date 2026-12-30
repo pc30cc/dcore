@@ -55,6 +55,7 @@ import app.core.ui.components.RowTicks
 import app.core.ui.components.UnreadCount
 import app.core.ui.components.VerifiedBadge
 import app.core.ui.components.badgeCount
+import app.core.ui.components.badgeShown
 import app.core.ui.components.skeleton
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
@@ -96,7 +97,7 @@ internal fun ConversationLine(
     val myTurn = !typing && isMyTurn(conversation)
     val said = buildList {
         add(conversation.peer.name)
-        if (conversation.peer.verified) add(brandString(R.string.deck_verified))
+        if (badgeShown(conversation.peer.verified)) add(brandString(R.string.deck_verified))
         if (conversation.peer.online) add(brandString(R.string.chat_online))
         if (unread > 0) add(brandString(R.string.chat_unread_count, number(unread)))
         if (spoken.isNotEmpty()) add(spoken)
@@ -143,7 +144,7 @@ internal fun FirstTalkLine(
     val time = chatTime(clock, talk.last.at, today)
     val said = buildList {
         add(peer.name)
-        if (peer.verified) add(brandString(R.string.deck_verified))
+        if (badgeShown(peer.verified)) add(brandString(R.string.deck_verified))
         if (peer.online) add(brandString(R.string.chat_online))
         if (unread > 0) add(brandString(R.string.chat_unread_count, number(unread)))
         add(if (mine) brandString(R.string.chat_preview_you, text) else text)

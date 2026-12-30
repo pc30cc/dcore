@@ -48,9 +48,15 @@ import app.core.feature.card.rememberMiddle
 import app.core.feature.card.spotifyKindText
 import app.core.feature.onboarding.PhotoGuide
 import app.core.feature.onboarding.PhotoPicking
+import app.core.feature.onboarding.PhotoTile
 import app.core.feature.onboarding.PhotosState
 import app.core.feature.onboarding.photosErrorText
 import app.core.feature.onboarding.stepErrorText
+import app.core.feature.verify.FaceCard
+import app.core.feature.verify.FaceCheckUi
+import app.core.feature.verify.LocalFaceCheckWay
+import app.core.feature.verify.rememberFaceCard
+import app.core.feature.verify.rememberMainPhotoGuard
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
@@ -79,6 +85,7 @@ import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
 import kotlinx.coroutines.flow.filterIsInstance
+import java.time.Instant
 
 /** The sheet open over the editor (by what it edits), kept across a configuration change. */
 internal sealed interface EditSheet : java.io.Serializable {
@@ -158,6 +165,7 @@ fun EditProfileRoute(onBack: () -> Unit) {
     val origins = LocalPhotoOrigins.current
     val t = AppTheme.template
     val profile = state.profile
+    val face = rememberFaceCard(profile, onStale = model::refresh)
     val catalog = config?.catalog ?: Catalog()
     // A moderation result for the account (a photo, the video): read the profile again.
     LaunchedEffect(model) { graph.realtime.events.filterIsInstance<RealtimeEvent.ProfileModerated>().collect { model.refresh() } }
@@ -188,6 +196,8 @@ fun EditProfileRoute(onBack: () -> Unit) {
                     clips = graph.videoClips,
                     playVideo = !preview && sheet == null,
                     main = main,
+                    face = face,
+                    now = graph.clock.now(),
                     onOpen = { sheet = it },
                 )
                 state.loading -> EditorSkeleton()
@@ -257,6 +267,9 @@ internal fun EditorBody(
     playVideo: Boolean = true,
     /** The main photo's place, for the page that opens out of it. */
     main: PhotoOrigin? = null,
+    /** How the face check stands [now]; null while it is off. */
+    face: FaceCheckUi? = null,
+    now: Instant = Instant.now(),
     onOpen: (EditSheet) -> Unit,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -278,7 +291,8 @@ internal fun EditorBody(
                     Spacer(Modifier.height(EditorLayout.gap))
                     RenamedCard(profile.name, reason) { onOpen(EditSheet.Name) }
                 }
-                PhotosPart(photos, model, failedToOpen, main, pick)
+                PhotosPart(photos, model, failedToOpen, main, face, pick)
+                if (face != null) FaceCard(face, now, LocalFaceCheckWay.current, Modifier.padding(top = EditLayout.cardsTop))
                 Spacer(Modifier.height(EditLayout.cardsTop))
                 ChoiceCards(profile.intention, state.meets, catalog, onGoal = { onOpen(EditSheet.Goal) }, onMeets = { onOpen(EditSheet.Meets) })
                 AboutPart(profile, model.fields(), onOpen)
@@ -321,6 +335,8 @@ private fun stepAction(step: NextStep?, model: EditProfileModel, profile: OwnPro
         NextStep.Kind.Fields -> firstOpenField(profile, model.fields())?.let { EditSheet.Field(it.id) }
         NextStep.Kind.Intention -> EditSheet.Goal
         NextStep.Kind.Photo -> return pick
+        // Its own card stands under the photos.
+        NextStep.Kind.Face -> null
         NextStep.Kind.Prompt -> questions.next()
         NextStep.Kind.Job -> EditSheet.Job
     }
@@ -335,14 +351,23 @@ internal fun firstOpenField(profile: OwnProfile, fields: List<FieldDef>): FieldD
 
 /** The photos with their count, what is wrong with one, and the line that says what a good one is. */
 @Composable
-private fun PhotosPart(photos: PhotosState, model: EditProfileModel, failedToOpen: Boolean, main: PhotoOrigin?, pick: () -> Unit) {
+private fun PhotosPart(photos: PhotosState, model: EditProfileModel, failedToOpen: Boolean, main: PhotoOrigin?, face: FaceCheckUi?, pick: () -> Unit) {
     val language = screenLanguage()
+    val guard = rememberMainPhotoGuard(face)
+    val first = photos.tiles.firstOrNull { it is PhotoTile.Uploaded }?.key
     EditorHeading(
         brandString(R.string.edit_photos),
         end = brandString(R.string.edit_count, Numerals.format(photos.uploaded.size, language), Numerals.format(photos.max, language)),
         note = brandString(R.string.edit_photos_hint).takeIf { photos.uploaded.size > 1 },
     )
-    PhotoMosaic(photos, onAdd = pick, onRetry = model.photos::retry, onMove = model.photos::move, onRemove = model.photos::remove, main = main)
+    PhotoMosaic(
+        photos,
+        onAdd = pick,
+        onRetry = model.photos::retry,
+        onMove = { from, to -> if (from == 0 || to == 0) guard { model.photos.move(from, to) } else model.photos.move(from, to) },
+        onRemove = { key -> if (key == first) guard { model.photos.remove(key) } else model.photos.remove(key) },
+        main = main,
+    )
     val error = if (failedToOpen) brandString(R.string.onboarding_photos_open_failed) else photosErrorText(photos)
     if (error != null) HelperLine(error, Modifier.padding(top = EditLayout.errorTop), error = true)
     PhotoGuide(Modifier.padding(top = EditLayout.guideTop))

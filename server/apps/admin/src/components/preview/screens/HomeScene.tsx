@@ -8,6 +8,7 @@ import faceD from '@/assets/preview/small-d.webp';
 import faceE from '@/assets/preview/small-e.webp';
 import faceF from '@/assets/preview/small-f.webp';
 import { middleOf, type Middle } from '../buttons';
+import type { GlyphName } from '../glyphs';
 import { auroraStyle, type LookName } from '../look';
 import { Disc, Flow, Glyph, Shot, Spot, Words } from '../pieces';
 import { TabBar, type Tab } from '../TabBar';
@@ -59,7 +60,7 @@ function PartSpot({ part, children }: { part: HomePart; children: ReactNode }) {
 const drawn: Readonly<Record<HomePart, (look: LookName, values: ControlValues) => ReactNode>> = {
   season: () => <SeasonHead />,
   poster: () => <Poster />,
-  next_step: () => <NextStep />,
+  next_step: (_, values) => <NextStep face={values['profile.face_check'] === true && values['verify.home'] !== false} />,
   interests: () => <Interests />,
   poem: (look) => <Poem look={look} />,
   shelf: () => <Shelf />,
@@ -111,17 +112,27 @@ function Poster() {
   );
 }
 
-function NextStep() {
+/** What would do the profile the most good next; the face check, where Home offers it, with a cross that sends it away. */
+function NextStep({ face }: { face: boolean }) {
+  if (!face) return <Step glyph="rows" title={app.me_step_fields} line={said.home_step_gain(79)} />;
+  return (
+    <Spot id="verify.home" also={{ id: 'verify.home_days' }} round={22}>
+      <Step glyph="seal" title={app.verify_title} line={app.verify_home_line} closable />
+    </Spot>
+  );
+}
+
+function Step({ glyph, title, line, closable = false }: { glyph: GlyphName; title: string; line: string; closable?: boolean }) {
   return (
     <div className="flex min-h-16 items-center gap-3 px-3" style={{ borderRadius: 'var(--l-rcard)', background: 'var(--l-tintviolet)', color: 'var(--l-tintviolet-ink)' }}>
-      <Disc glyph="rows" size={42} icon={21} style={{ background: 'var(--l-tintviolet-ink)', color: 'var(--l-tintviolet)' }} />
+      <Disc glyph={glyph} size={42} icon={21} style={{ background: 'var(--l-tintviolet-ink)', color: 'var(--l-tintviolet)' }} />
       <span className="min-w-0 flex-1">
-        <Words role="bodystrong">{app.me_step_fields}</Words>
+        <Words role="bodystrong">{title}</Words>
         <Words role="caption" ink="text2" style={{ font: '400 12px/19px var(--font-ui)' }}>
-          {said.home_step_gain(79)}
+          {line}
         </Words>
       </span>
-      <Glyph name="chevron" size={20} />
+      {closable ? <Glyph name="close" size={18} /> : <Glyph name="chevron" size={20} />}
     </div>
   );
 }

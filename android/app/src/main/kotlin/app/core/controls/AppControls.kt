@@ -62,10 +62,17 @@ object AppControls {
     /** Home under its greeting. A part that is on and has nothing to show is not drawn. */
     val HomeParts = OrderControl("home.parts", HomePart.entries, later = true)
 
+    /** How long each movement of the face check is filmed, in seconds. */
+    val FaceSeconds = NumberControl("verify.seconds", own = 4, range = 3..5)
+
+    /** Whether Home offers the face check as the next step, and after how many days again once it was sent away. */
+    val FaceHome = SwitchControl("verify.home", own = true)
+    val FaceHomeDays = NumberControl("verify.home_days", own = 7, range = 1..60)
+
     val all: List<Control<*>> = listOf(
         TabsOrder, TabsFirst, LookEffects, RatingAsk, BrandLinks,
         DiscoverButtons, DiscoverBigMiddle, DiscoverRewind, DiscoverBoost, CardLine, CardFacts, CardChips,
         PaidBenefits,
-        HomeParts,
+        HomeParts, FaceSeconds, FaceHome, FaceHomeDays,
     )
 }

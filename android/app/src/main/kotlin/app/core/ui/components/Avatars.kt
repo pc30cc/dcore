@@ -17,6 +17,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -329,36 +331,51 @@ private val DASH_ON = 4.5.dp
 private val DASH_OFF = 3.dp
 
 /**
+ * Whether the verified badge stands for anything: only while the face check
+ * is on (`config.verification.enabled`). Off, nobody can earn it and nobody
+ * wears it. This is the one place of that rule: [VerifiedBadge] draws
+ * nothing then, and what leaves room for the badge, or says it aloud, asks
+ * [badgeShown]. No screen has to know the switch.
+ */
+val LocalVerifiedBadges = staticCompositionLocalOf { true }
+
+/** Whether somebody who is [verified] is shown, and called, so. */
+@Composable
+@ReadOnlyComposable
+fun badgeShown(verified: Boolean): Boolean = verified && LocalVerifiedBadges.current
+
+/**
  * The verified mark (`#vf`): the design's 12-bump seal in the verified
  * violet, 1.2 to 22.8 of its 24 box, with the check (2.4 wide) in
  * `--on-verified` (4.52:1); 16 / 20 / 24 / 26 / 28 dp. The same on a photo
- * and on the page. TalkBack reads it as «تأییدشده».
+ * and on the page. TalkBack reads it as «تأییدشده». Nothing where the badge
+ * is not in use ([LocalVerifiedBadges]).
  */
 @Composable
 fun VerifiedBadge(size: Dp, modifier: Modifier = Modifier) {
+    if (!LocalVerifiedBadges.current) return
     val label = brandString(R.string.ui_verified)
     val template = AppTheme.template
     val fill = template.paints.verified
     val check = template.colors.onVerified
     Canvas(modifier.size(size).semantics { contentDescription = label }) {
-        scale(this.size.minDimension / VERIFIED_BOX, pivot = Offset.Zero) {
-            drawPath(VerifiedSeal, fill, style = Fill)
-            drawPath(VerifiedCheck, check, style = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        scale(this.size.minDimension / VerifiedMark.BOX, pivot = Offset.Zero) {
+            drawPath(VerifiedMark.seal, fill, style = Fill)
+            drawPath(VerifiedMark.check, check, style = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
 }
 
-private const val VERIFIED_BOX = 24f
-
-/** `#vf`'s seal and check, in its 24 box. */
-private val VerifiedSeal: Path by lazy {
-    PathParser().parsePathString(
-        "M10.81 2.16Q12.00 1.20 13.19 2.16Q14.38 3.11 15.89 2.88Q17.40 2.65 17.95 4.07Q18.51 5.49 19.93 6.05" +
-            "Q21.35 6.60 21.12 8.11Q20.89 9.62 21.84 10.81Q22.80 12.00 21.84 13.19Q20.89 14.38 21.12 15.89" +
-            "Q21.35 17.40 19.93 17.95Q18.51 18.51 17.95 19.93Q17.40 21.35 15.89 21.12Q14.38 20.89 13.19 21.84" +
-            "Q12.00 22.80 10.81 21.84Q9.62 20.89 8.11 21.12Q6.60 21.35 6.05 19.93Q5.49 18.51 4.07 17.95" +
-            "Q2.65 17.40 2.88 15.89Q3.11 14.38 2.16 13.19Q1.20 12.00 2.16 10.81Q3.11 9.62 2.88 8.11" +
-            "Q2.65 6.60 4.07 6.05Q5.49 5.49 6.05 4.07Q6.60 2.65 8.11 2.88Q9.62 3.11 10.81 2.16Z",
-    ).toPath()
+/** `#vf`'s seal and check in their box, for [VerifiedBadge] and for what only has its shape: its white edge where it is large, its empty place. */
+internal object VerifiedMark {
+    const val BOX = 24f
+    const val SEAL = "M10.81 2.16Q12.00 1.20 13.19 2.16Q14.38 3.11 15.89 2.88Q17.40 2.65 17.95 4.07Q18.51 5.49 19.93 6.05" +
+        "Q21.35 6.60 21.12 8.11Q20.89 9.62 21.84 10.81Q22.80 12.00 21.84 13.19Q20.89 14.38 21.12 15.89" +
+        "Q21.35 17.40 19.93 17.95Q18.51 18.51 17.95 19.93Q17.40 21.35 15.89 21.12Q14.38 20.89 13.19 21.84" +
+        "Q12.00 22.80 10.81 21.84Q9.62 20.89 8.11 21.12Q6.60 21.35 6.05 19.93Q5.49 18.51 4.07 17.95" +
+        "Q2.65 17.40 2.88 15.89Q3.11 14.38 2.16 13.19Q1.20 12.00 2.16 10.81Q3.11 9.62 2.88 8.11" +
+        "Q2.65 6.60 4.07 6.05Q5.49 5.49 6.05 4.07Q6.60 2.65 8.11 2.88Q9.62 3.11 10.81 2.16Z"
+    const val CHECK = "m8 12.2 2.8 2.8 5.4-5.6"
+    val seal: Path by lazy { PathParser().parsePathString(SEAL).toPath() }
+    val check: Path by lazy { PathParser().parsePathString(CHECK).toPath() }
 }
-private val VerifiedCheck: Path by lazy { PathParser().parsePathString("m8 12.2 2.8 2.8 5.4-5.6").toPath() }

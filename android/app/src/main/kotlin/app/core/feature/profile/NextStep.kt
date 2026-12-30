@@ -13,9 +13,9 @@ import app.core.model.PhotoStatus
 import app.core.model.TextState
 import kotlin.math.roundToInt
 
-/** What adds the most to the profile's completeness next, and by how many points. */
+/** What adds the most to the profile's completeness next, and by how many points. [Kind.Face] adds a badge instead, and no points. */
 data class NextStep(val kind: Kind, val gain: Int) {
-    enum class Kind { About, Fields, Intention, Photo, Prompt, Job }
+    enum class Kind { About, Fields, Intention, Photo, Face, Prompt, Job }
 }
 
 /**
@@ -24,8 +24,12 @@ data class NextStep(val kind: Kind, val gain: Int) {
  * each photo 5 up to 6, each prompt 5 up to 3, the catalogue's fields 15 in
  * all); ties go in [NextStep.Kind]'s order. Null when nothing is left.
  * Rejected photos and prompts do not count, as on the server.
+ *
+ * [face]: the face check may be offered (it has its main photo). It gives no
+ * points; it comes after what makes a page say something at all, and before
+ * one photo or one answer more.
  */
-fun nextStep(profile: OwnProfile, fields: List<FieldDef>): NextStep? {
+fun nextStep(profile: OwnProfile, fields: List<FieldDef>, face: Boolean = false): NextStep? {
     val photos = profile.photos.count { it.status != PhotoStatus.Rejected }
     val prompts = profile.prompts.count { it.status != TextState.Rejected }
     val answered = profile.fields.map { it.fieldId }.toSet()
@@ -39,7 +43,8 @@ fun nextStep(profile: OwnProfile, fields: List<FieldDef>): NextStep? {
         NextStep(NextStep.Kind.Job, if (profile.job.isNullOrBlank()) EACH else 0),
     )
     // The first of the largest: maxBy keeps the first on a tie.
-    return steps.filter { it.gain > 0 }.maxByOrNull { it.gain }
+    val most = steps.filter { it.gain > 0 }.maxByOrNull { it.gain }
+    return if (face && (most == null || most.gain <= EACH)) NextStep(NextStep.Kind.Face, 0) else most
 }
 
 private const val ABOUT = 15
@@ -71,6 +76,7 @@ private fun nextStepAction(kind: NextStep.Kind): String = brandString(
         NextStep.Kind.Fields -> R.string.me_step_fields
         NextStep.Kind.Intention -> R.string.me_step_intention
         NextStep.Kind.Photo -> R.string.me_step_photo
+        NextStep.Kind.Face -> R.string.verify_title
         NextStep.Kind.Prompt -> R.string.me_step_prompt
         NextStep.Kind.Job -> R.string.me_step_job
     },

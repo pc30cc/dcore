@@ -152,5 +152,24 @@
     ],
     "off": [],
     "keep": []
+  },
+  "verify.seconds": {
+    "kind": "number",
+    "takes": "now",
+    "own": 4,
+    "min": 3,
+    "max": 5
+  },
+  "verify.home": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  },
+  "verify.home_days": {
+    "kind": "number",
+    "takes": "now",
+    "own": 7,
+    "min": 1,
+    "max": 60
   }
 }

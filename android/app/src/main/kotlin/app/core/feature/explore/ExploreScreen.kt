@@ -72,6 +72,7 @@ import app.core.net.internetAvailability
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppMenu
 import app.core.ui.components.EmptyState
+import app.core.ui.components.LocalVerifiedBadges
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
@@ -231,7 +232,9 @@ fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modi
         context.internetAvailability().collect { if (it) vm.online() }
     }
     var wanted by rememberSaveable { mutableStateOf<String?>(null) }
-    var filter by rememberSaveable(stateSaver = ExploreFilter.Saver) { mutableStateOf(ExploreFilter()) }
+    var chosen by rememberSaveable(stateSaver = ExploreFilter.Saver) { mutableStateOf(ExploreFilter()) }
+    // «تأییدشده‌ها» asks for a badge: chosen while there was one, it would keep everybody out once there is none.
+    val filter = if (LocalVerifiedBadges.current) chosen else chosen.copy(verified = false)
     val selected = state.shown(wanted)
     val paywall = LocalPaywall.current
     val row = rememberScrollState()
@@ -269,12 +272,12 @@ fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modi
         lead = {
             Column {
                 cards()
-                ListLine(selected, listState, filter) { filter = it }
+                ListLine(selected, listState, filter) { chosen = it }
             }
         },
         top = top,
         keep = keep,
-        onKeepAll = { filter = ExploreFilter() },
+        onKeepAll = { chosen = ExploreFilter() },
         // Each collection is read from its own first people.
         grid = key(selected.id) { rememberLazyGridState() },
     )
@@ -337,7 +340,7 @@ internal fun ListFilters(filter: ExploreFilter, onFilter: (ExploreFilter) -> Uni
         if (filter.on) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(12.dp).background(t.colors.bg, CircleShape).padding(2.dp).background(tint.ink, CircleShape))
         AppMenu(open, { open = false }) {
             FilterRow(brandString(R.string.explore_filter_online), filter.online) { onFilter(filter.copy(online = it)) }
-            FilterRow(brandString(R.string.filters_verified_only), filter.verified) { onFilter(filter.copy(verified = it)) }
+            if (LocalVerifiedBadges.current) FilterRow(brandString(R.string.filters_verified_only), filter.verified) { onFilter(filter.copy(verified = it)) }
         }
     }
 }

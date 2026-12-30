@@ -13,6 +13,7 @@ import app.core.model.City
 import app.core.model.Distance
 import app.core.model.Intention
 import app.core.model.ProfileCard
+import app.core.ui.components.badgeShown
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -146,7 +147,7 @@ fun cardDescription(card: ProfileCard, number: (Int) -> String): String {
         card.likesYou -> brandString(R.string.deck_likes_you)
         else -> null
     }
-    val name = listOfNotNull(nameAndAge(card, number), brandString(R.string.deck_verified).takeIf { card.verified })
+    val name = listOfNotNull(nameAndAge(card, number), brandString(R.string.deck_verified).takeIf { badgeShown(card.verified) })
     val line = rememberControl(AppControls.CardLine).filter { it.saidOf(card, job, place) }
     val said = line.map { part ->
         when (part) {

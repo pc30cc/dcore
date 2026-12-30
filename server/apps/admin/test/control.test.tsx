@@ -351,6 +351,7 @@ describe('the phone beside the page', () => {
 
   /** What a control changes shows in the scene as a whole, or only while it is looked at. */
   const NO_SPOT: readonly ControlId[] = ['tabs.first'];
+  const LOOKED_AT: readonly ControlId[] = ['chat.nudge', 'profile.face_check_gift', 'rating.ask'];
 
   function phone(shown: ControlScreen, values: Partial<Record<ControlId, ControlValue>>, looked: Looked | null) {
     return render(
@@ -371,14 +372,26 @@ describe('the phone beside the page', () => {
 
   it.each(controlIds.filter((id) => controlOf(id).kind === 'switch'))('looks different with %s off', (id) => {
     const { screen: shown } = controlOf(id);
-    const looked: Looked | null = id === 'chat.nudge' || id === 'rating.ask' ? { id } : null;
+    const looked: Looked | null = LOOKED_AT.includes(id) ? { id } : null;
     const seen = (value: boolean) => {
-      const view = phone(shown, { 'profile.video': true, [id]: value }, looked);
+      const view = phone(shown, { 'profile.video': true, 'profile.face_check': true, [id]: value }, looked);
       const { innerHTML } = view.container;
       view.unmount();
       return innerHTML;
     };
     expect(seen(true)).not.toBe(seen(false));
+  });
+
+  it('draws no verified badge anywhere while the face check is off, as the app does', () => {
+    const badges = (shown: ControlScreen, on: boolean) => {
+      const { container, unmount } = phone(shown, { 'profile.face_check': on }, null);
+      const n = [...container.querySelectorAll('path')].filter((path) => path.getAttribute('d')?.startsWith('M12 1.8l2.7 2')).length;
+      unmount();
+      return n;
+    };
+    const places: readonly ControlScreen[] = ['discover', 'likes', 'chats', 'profile'];
+    expect(places.map((it) => badges(it, true) > 0)).toEqual([true, true, true, true]);
+    expect(places.map((it) => badges(it, false))).toEqual([0, 0, 0, 0]);
   });
 
   it('opens with the page the app opens with, and orders its bar', () => {

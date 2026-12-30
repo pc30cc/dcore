@@ -35,6 +35,7 @@ import app.core.model.OwnProfile
 import app.core.push.OpenTargets
 import app.core.ui.nav.AppNavHost
 import app.core.template.TemplateStore
+import app.core.ui.components.LocalVerifiedBadges
 import app.core.ui.season.LocalSeason
 import app.core.ui.season.rememberSeason
 import app.core.ui.theme.AppTheme
@@ -75,12 +76,13 @@ class MainActivity : ComponentActivity() {
         graph.templates.start(graph.config.config, graph.config.fresh)
         calls = CallActivityHooks(this, graph.calls) { graph.realtime }.also { it.onCreate(savedInstanceState) }
         if (savedInstanceState == null) openFrom(intent)
+        val restored = savedInstanceState != null
 
         setContent {
             // What the first screen does not need waits until it is drawn.
             LaunchedEffect(graph) {
                 repeat(FRAMES_FIRST) { withFrameNanos { } }
-                startBehind(graph)
+                startBehind(graph, restored)
             }
             val templateId by graph.templates.effective.collectAsStateWithLifecycle()
             val templateState by graph.templates.state.collectAsStateWithLifecycle()
@@ -121,6 +123,7 @@ class MainActivity : ComponentActivity() {
                     LocalProfileVoice provides graph.profileVoice,
                     LocalVideoPlayers provides graph.videoPlayers,
                     LocalOwnProfile provides ownProfile,
+                    LocalVerifiedBadges provides (config?.verification?.enabled == true),
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         Surface(Modifier.fillMaxSize()) {
@@ -135,8 +138,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Everything that works behind the screens; each starts once, however often the activity does. */
-    private fun startBehind(graph: AppGraph) {
+    /** Everything that works behind the screens; each starts once, however often the activity does. [restored]: the screens that were open come back. */
+    private fun startBehind(graph: AppGraph, restored: Boolean) {
         // The origins list is checked alongside the config.
         graph.startOrigins()
         // Realtime follows the app to the front and the account in; push
@@ -147,6 +150,8 @@ class MainActivity : ComponentActivity() {
         graph.deck.resume()
         // The store's install referrer (Play), once per install: an invite link followed to the store.
         graph.appScope.launch { graph.referrals.readInstallReferrer() }
+        // A film of the face check that an ended process left is deleted.
+        graph.appScope.launch { graph.faceClips.sweep(restored) }
     }
 
     /** Back in front: a configuration older than an hour is read again (catalogue, texts, maintenance, minimum). */

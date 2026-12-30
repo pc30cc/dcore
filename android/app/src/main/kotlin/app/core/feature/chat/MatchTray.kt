@@ -53,6 +53,7 @@ import app.core.model.Conversation
 import app.core.ui.components.Avatar
 import app.core.ui.components.AvatarFocus
 import app.core.ui.components.LockedPerson
+import app.core.ui.components.badgeShown
 import app.core.ui.components.pressScale
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
@@ -106,7 +107,7 @@ private fun MatchCircle(match: Conversation, onOpen: () -> Unit, onMenu: () -> U
     val peer = match.peer
     val said = buildList {
         add(peer.name)
-        if (peer.verified) add(brandString(R.string.deck_verified))
+        if (badgeShown(peer.verified)) add(brandString(R.string.deck_verified))
         if (peer.online) add(brandString(R.string.chat_online))
         add(brandString(R.string.chats_new_match))
     }.joinToString(brandString(R.string.chat_list_separator))

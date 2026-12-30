@@ -20,6 +20,8 @@
       lets the call move between earpiece, speaker and headset; the media
       SDK's router finds Bluetooth headsets among the audio manager's
       communication devices, which needs no Bluetooth runtime permission.
+      The face check (feature/verify) asks for the camera too, behind its own
+      button on a page that says why, and films without sound.
     -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />

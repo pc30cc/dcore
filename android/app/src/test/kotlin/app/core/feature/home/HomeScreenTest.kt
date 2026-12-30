@@ -66,8 +66,8 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Home: hello and the eye that shows the profile, one's own poster with its
  * ring and its one next step, who liked and who viewed, a few people, the
- * plan and what is left of the rest; nothing that leads nowhere (face
- * verification has no flow yet); each part there while another is late or
+ * plan and what is left of the rest; nothing that leads nowhere (the face
+ * check only where it is offered); each part there while another is late or
  * failed; and in both templates.
  */
 @RunWith(AndroidJUnit4::class)
