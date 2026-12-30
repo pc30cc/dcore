@@ -14,9 +14,11 @@ import { bodySnippet, defaultFetch, fetchWithTimeout, isRetryableStatus, type Fe
  * or the failure is worth a retry.
  *
  * While Google cannot be reached at all (the way abroad is cut), a send
- * would hold its job until the timeout: after FCM_REST_AFTER in a row found
- * nobody, the next ones answer at once that it is unreachable, and every
- * FCM_REST_MS one of them looks again.
+ * would hold its job until the timeout: once FCM_REST_AFTER in a row, over
+ * FCM_REST_SILENCE_MS, found nobody, the next ones answer at once that it is
+ * unreachable, and every FCM_REST_MS one of them looks again. A break
+ * shorter than that changes nothing: what failed in it goes when its job
+ * tries again.
  */
 
 export interface FcmServiceAccount {
@@ -89,10 +91,12 @@ export interface FcmOptions {
 const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
-/** Requests in a row that reached nobody before sends stop waiting for it. */
+/** Requests in a row that reached nobody before sends stop waiting for it, */
 export const FCM_REST_AFTER = 5;
+/** and for how long nobody was reached: longer than the tries of a push job are apart (5 and 10 s), so a break of a moment loses none. */
+export const FCM_REST_SILENCE_MS = 20_000;
 /** How long they do not wait then, before one looks again. */
-export const FCM_REST_MS = 30_000;
+export const FCM_REST_MS = 2_000;
 
 /** The FCM v1 `message` for one device. Exported for tests. */
 export function fcmMessage(deviceToken: string, payload: PushPayload): Record<string, unknown> {
@@ -125,8 +129,9 @@ export class FcmSender implements PushSender {
   private signingKey: Promise<CryptoKey> | undefined;
   private accessToken: { value: string; expiresAtMs: number } | undefined;
   private pendingToken: Promise<string> | undefined;
-  /** Requests in a row that got no answer of any kind, and until when none waits for one. */
+  /** Requests in a row that got no answer of any kind, since when, and until when none waits for one (0: they all do). */
   private unanswered = 0;
+  private silentSinceMs = 0;
   private restUntilMs = 0;
 
   constructor(options: FcmOptions) {
@@ -143,20 +148,23 @@ export class FcmSender implements PushSender {
     try {
       const response = await fetchWithTimeout(this.fetch, url, init, this.timeoutMs);
       this.unanswered = 0;
+      this.restUntilMs = 0;
       return response;
     } catch (error) {
+      const now = this.now();
+      if (this.unanswered === 0) this.silentSinceMs = now;
       this.unanswered += 1;
-      if (this.unanswered >= FCM_REST_AFTER) this.restUntilMs = this.now() + FCM_REST_MS;
+      if (this.unanswered >= FCM_REST_AFTER && now - this.silentSinceMs >= FCM_REST_SILENCE_MS) this.restUntilMs = now + FCM_REST_MS;
       throw error;
     }
   }
 
-  /** Whether a send should not wait for an answer now; when the rest is over, the one that asks first is the one that looks. */
+  /** Whether a send should not wait for an answer now; when the rest is over, the one that asks first looks, and the others rest until it knows. */
   private resting(): boolean {
-    if (this.unanswered < FCM_REST_AFTER) return false;
+    if (this.restUntilMs === 0) return false;
     const now = this.now();
     if (now < this.restUntilMs) return true;
-    this.restUntilMs = now + FCM_REST_MS;
+    this.restUntilMs = now + this.timeoutMs + FCM_REST_MS;
     return false;
   }
 
