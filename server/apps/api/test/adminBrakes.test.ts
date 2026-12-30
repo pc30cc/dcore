@@ -116,6 +116,9 @@ describe.skipIf(!hasInfrastructure)('admin: the brakes', () => {
     const before = await list();
     expect(before.items.map((item) => item.id)).toEqual([...brakeIds]);
     expect(before.items.every((item) => !item.closed && item.until === null && item.since === null && item.by === null)).toBe(true);
+    // Codes go out whatever is closed: how many at most stands beside the brakes.
+    const { caps } = h.app.authSettings.get();
+    expect(before.codes).toEqual({ numberDaily: caps.phone_daily, iranHourly: caps.prefix_hourly['+98'] ?? caps.prefix_hourly['default'] });
 
     const res = await close(['open.signups', 'calls.video']);
     expect(res.statusCode, res.body).toBe(200);

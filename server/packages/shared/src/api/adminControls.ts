@@ -96,6 +96,8 @@ export const adminBrakeListSchema = z.object({
   at: timeSchema,
   items: z.array(adminBrakeSchema),
   message: brakeMessageSchema,
+  /** The sign-in codes that go out whatever is closed, at most: in a day to one number, and in an hour to all the numbers of Iran. */
+  codes: z.object({ numberDaily: z.number().int().nonnegative(), iranHourly: z.number().int().nonnegative() }),
 });
 export type AdminBrakeList = z.infer<typeof adminBrakeListSchema>;
 
