@@ -33,6 +33,7 @@ import app.core.LocalAppGraph
 import app.core.R
 import app.core.controls.AppControls
 import app.core.controls.rememberControl
+import app.core.crash.CrashTab
 import app.core.feature.card.rememberNumbers
 import app.core.feature.chat.ConversationsRoute
 import app.core.feature.chat.KnownCards
@@ -139,6 +140,13 @@ fun MainRoute(
     var exploring by rememberSaveable { mutableStateOf(false) }
     // The deck itself is in front: neither another tab nor Explore's lists.
     val deck = tab == MainTab.DISCOVER && !exploring
+    CrashTab(
+        when {
+            deck -> "Deck"
+            tab == MainTab.DISCOVER -> "Explore"
+            else -> tab.wire.replaceFirstChar(Char::uppercaseChar)
+        },
+    )
     val toDeck = {
         chosen = MainTab.DISCOVER
         exploring = false

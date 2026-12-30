@@ -16,6 +16,18 @@ fun CrashPlace(key: Any?) {
     LaunchedEffect(key) { app.crashes.onScreen(nameOf(key)) }
 }
 
+/**
+ * The same of the tab that is open, one Latin word ([name]). The tabs are one
+ * place in the navigation, where most of the time is spent, and a report
+ * without a line of code (out of memory, stopped answering) is told from
+ * another by its screen alone.
+ */
+@Composable
+fun CrashTab(name: String) {
+    val app = LocalContext.current.applicationContext as? CoreApp ?: return
+    LaunchedEffect(name) { app.crashes.onTab(name) }
+}
+
 /** `ChatKey` is «Chat»: one Latin word, or nothing. */
 internal fun nameOf(key: Any?): String? =
     key?.javaClass?.simpleName?.removeSuffix("Key")?.takeIf { name -> name.isNotEmpty() && name.all { it in 'a'..'z' || it in 'A'..'Z' } }

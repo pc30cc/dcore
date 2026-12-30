@@ -45,7 +45,7 @@ class CrashStartTest {
 
     @Test
     fun aScreenIsCalledByItsKindAndNeverByWhatIsOnIt() {
-        assertEquals("Main", nameOf(MainKey))
+        assertEquals(Crashes.TABS, nameOf(MainKey))
         assertEquals("Chat", nameOf(ChatKey("01JD3K8Z7Q9VW4X2M6N5B1C0AE")))
         assertEquals("FirstChat", nameOf(FirstChatKey(peerId = "912345678")))
         assertNull(nameOf(null))

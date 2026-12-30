@@ -108,6 +108,27 @@ class CrashesTest {
         assertEquals(1, sent.size)
     }
 
+    /** The tabs are one page to the navigation; which of them was open is told by itself, before the page or after it. */
+    @Test
+    fun ofThePageOfTheTabsTheTabIsNamed() {
+        val app = start()
+        fun named(): String? {
+            (Thread.getDefaultUncaughtExceptionHandler() as CrashHandler).write(IllegalStateException(written))
+            return shelf.waiting().single().let { kept -> kept.read()?.screen.also { kept.delete() } }
+        }
+        app.onTab("Chats")
+        app.onScreen("Splash")
+        assertEquals("Splash", named())
+        app.onScreen(Crashes.TABS)
+        assertEquals("Chats", named())
+        app.onTab("Deck")
+        assertEquals("Deck", named())
+        app.onScreen("Chat")
+        assertEquals("a page over them", "Chat", named())
+        app.onScreen(Crashes.TABS)
+        assertEquals("and back", "Deck", named())
+    }
+
     @Test
     fun whatTheServerTookOrNeverWillIsDeleted() {
         for (status in listOf(400, 413, 422, 429)) {

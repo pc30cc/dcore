@@ -122,10 +122,26 @@ class Crashes internal constructor(
         scope.launch { config.collect { read -> if (read != null) aside { shelf.said(read.crashReports) } } }
     }
 
-    /** The screen that is open now, by the app's own name of it. */
+    /** The page on top, and the tab that was open last in the page that has them. */
+    private var page: String? = null
+    private var tab: String? = null
+
+    /** The page that is open now, by the app's own name of it. */
     fun onScreen(name: String?) {
-        if (facts.screen == name) return
-        facts.screen = name
+        page = name
+        placed()
+    }
+
+    /** The tab that is open now in the page of the tabs ([TABS]). It is told by itself: before that page or after it. */
+    fun onTab(name: String) {
+        tab = name
+        placed()
+    }
+
+    private fun placed() {
+        val screen = if (page == TABS) tab ?: page else page
+        if (facts.screen == screen) return
+        facts.screen = screen
         if (sends) aside { facts.leaveForNextStart() }
     }
 
@@ -198,6 +214,9 @@ class Crashes internal constructor(
 
     companion object {
         private const val AREA = "Crash"
+
+        /** What the navigation calls the page of the tabs. */
+        internal const val TABS = "Main"
 
         /** A start that ends sooner than this did not get the app going. */
         internal const val EARLY_MS = 10_000L
