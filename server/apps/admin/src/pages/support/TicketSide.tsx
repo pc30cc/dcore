@@ -12,12 +12,14 @@ import { useI18n } from '@/i18n/useI18n';
 import { auditActionLabel } from '@/lib/audit';
 import { formatDate, formatDateTime, joinFacts, languageName, listOf } from '@/lib/format';
 import { mayGift } from '@/lib/grants';
-import { cityName, paidText, personFacts, planName } from '@/lib/people';
+import { cityName, keptText, personFacts, planName } from '@/lib/people';
+import { purchaseStateTone, type PurchaseState } from '@/lib/purchases';
 import { can } from '@/lib/session';
 import { isSupportCategory, supportCategories, ticketTitle, useNow, useSupportAgents, useSupportTags, type TicketChange } from '@/lib/support';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
 import { lastVisit, since } from '@/lib/when';
+import { PurchaseStateDot } from '../revenue/parts';
 import { Bought } from '../users/Bought';
 import { Fact, Facts } from '../users/Facts';
 import { Fold } from '../users/Fold';
@@ -68,6 +70,9 @@ function Title({ children }: { children: ReactNode }) {
   return <h2 className="px-4 pt-4 text-card-title font-bold sm:px-5">{children}</h2>;
 }
 
+/** Whether a purchase did not go as it should: it waits, is at risk, or its money went back. What is asked about is often this. */
+const troubled = (state: PurchaseState) => purchaseStateTone[state] === 'amber' || purchaseStateTone[state] === 'red';
+
 /** Who writes: the face, how old, where; their plan, what they bought last, when they were last here. */
 function Person({ ticket, onGift }: TicketSideProps) {
   const { t, locale } = useI18n();
@@ -80,6 +85,7 @@ function Person({ ticket, onGift }: TicketSideProps) {
   const facts = person ? [...personFacts(person, t), ...(city ? [city] : [])] : [];
   const gives = person !== undefined && mayGift(me) && user.status !== 'deleted';
   const chats = !gone && can(me, 'users.chats');
+  const paid = keptText(lastPurchase?.paid, t, locale);
   return (
     <>
       <div className="flex min-w-0 items-center gap-3.5 px-4 pt-4 pb-3 sm:px-5">
@@ -112,7 +118,10 @@ function Person({ ticket, onGift }: TicketSideProps) {
               {lastPurchase === null ? (
                 <span className="font-normal text-muted-foreground">{t('ticket.noPurchase')}</span>
               ) : (
-                <Two under={joinFacts([since(lastPurchase.at, now, t), ...(lastPurchase.paid ? [paidText(lastPurchase.paid, t, locale)] : [])], locale)}>
+                <Two
+                  under={joinFacts([since(lastPurchase.at, now, t), ...(paid ? [paid] : [])], locale)}
+                  mark={troubled(lastPurchase.state) && <PurchaseStateDot state={lastPurchase.state} className="mt-1" />}
+                >
                   {can(me, 'billing.read') ? (
                     <Link to={`/revenue/purchases/${lastPurchase.id}`} className="rounded-sm underline-offset-4 hover:underline max-sm:-my-2.5 max-sm:inline-block max-sm:py-2.5">
                       <Bought purchase={lastPurchase} />
@@ -151,11 +160,12 @@ function Person({ ticket, onGift }: TicketSideProps) {
 }
 
 /** A value and the quiet line under it. */
-function Two({ under, children }: { under: string; children: ReactNode }) {
+function Two({ under, mark, children }: { under: string; mark?: ReactNode; children: ReactNode }) {
   return (
     <span className="grid justify-items-end">
       <span>{children}</span>
       <span className="text-xs leading-5 font-normal text-muted-foreground">{under}</span>
+      {mark}
     </span>
   );
 }

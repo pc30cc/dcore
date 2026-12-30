@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { en } from '../src/i18n/locales/en';
 import { signedOut } from '../src/lib/session';
 import { sentAlready } from '../src/lib/support';
 import { resetToastsForTests } from '../src/lib/toast';
@@ -116,6 +117,28 @@ describe('a talk', () => {
     expect(screen.getByText('System replied')).toBeTruthy();
     const update = screen.getByText('Mina Karimi changed assignee and tags').closest('li')!;
     expect(within(update).getByText('With Mina Karimi')).toBeTruthy();
+  });
+
+  it('says of the last purchase when it waits or its money went back, and no amount where nothing was kept', async () => {
+    const last = detailOf('12').lastPurchase!;
+    const told = async (purchase: Partial<typeof last>) => {
+      const view = await openTalk(talkApi({}, detailOf('12', { lastPurchase: { ...last, ...purchase } })));
+      const text = main().getByText('Last purchase').parentElement!.textContent;
+      view.unmount();
+      resetPanel();
+      signInAs(agent);
+      return text;
+    };
+    // One that went as it should has its amount and no word on how it stands.
+    const well = await told({});
+    expect(well).toContain('249,000');
+    expect(well).not.toContain(en['purchaseState.active']);
+    const waits = await told({ state: 'pending' });
+    expect(waits).toContain(en['purchaseState.pending']);
+    expect(waits).toContain('249,000');
+    const back = await told({ state: 'revoked', paid: { micros: '0', currency: 'IRR', estimated: false } });
+    expect(back).toContain(en['purchaseState.revoked']);
+    expect(back).not.toMatch(/\b0\b/);
   });
 
   it('offers beside it only what the admin’s role covers', async () => {

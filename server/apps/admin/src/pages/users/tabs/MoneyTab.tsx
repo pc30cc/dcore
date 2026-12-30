@@ -14,7 +14,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
 import { formatDate, formatNumber, joinFacts } from '@/lib/format';
 import { mayCorrect, useGrants, walletItems } from '@/lib/grants';
-import { paidText, planName } from '@/lib/people';
+import { keptText, paidText, planName } from '@/lib/people';
 import { queryKeys, usePlans, useUserTab } from '@/lib/queries';
 import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
@@ -210,6 +210,7 @@ function PurchaseRow({ purchase: p }: { purchase: AdminUserPurchases['items'][nu
   const { me } = useSession();
   const row = 'flex min-h-17 items-center gap-3.5 px-4 py-3 sm:px-5';
   const { gives } = p;
+  const paid = keptText(p.paid, t, locale);
   const body = (
     <>
       {gives && 'item' in gives ? <WalletItemChip item={gives.item} /> : <IconChip icon={Gem} tone="violet" />}
@@ -221,7 +222,7 @@ function PurchaseRow({ purchase: p }: { purchase: AdminUserPurchases['items'][nu
         <span className="text-[0.8125rem] leading-[1.6] text-muted-foreground">{joinFacts([formatDate(p.purchasedAt, locale), t(sourceKey(p.store))], locale)}</span>
       </span>
       <span className="grid shrink-0 justify-items-end gap-1">
-        {p.paid && <span className="text-sm font-semibold whitespace-nowrap tabular-nums">{paidText(p.paid, t, locale)}</span>}
+        {paid && <span className="text-sm font-semibold whitespace-nowrap tabular-nums">{paid}</span>}
         <PurchaseStateDot state={p.state} />
       </span>
     </>

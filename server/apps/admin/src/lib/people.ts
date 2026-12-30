@@ -154,3 +154,8 @@ export function paidText({ micros, currency }: Pick<AdminMoney, 'micros' | 'curr
   if (currency !== 'IRR') return formatMoney(micros, currency, locale);
   return `${formatNumber(Number(BigInt(micros) / (MICROS * BigInt(RIALS))), locale)}\u00a0${t('money.toman')}`;
 }
+
+/** What one purchase brought in; null where it was free or all of it went back, which its state says better than a nought. */
+export function keptText(paid: AdminMoney | null | undefined, t: Translate, locale: Locale): string | null {
+  return paid && paid.micros !== '0' ? paidText(paid, t, locale) : null;
+}

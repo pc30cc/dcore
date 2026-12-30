@@ -508,7 +508,7 @@ describe('the user page’s money', () => {
     spent: [{ micros: '5490000000000', currency: 'IRR' }],
     items: [
       { id: '700', store: 'bazaar', productId: 'sub.plus', basePlanId: 'm1', kind: 'subscription', state: 'active', quantity: 1, purchasedAt: '2026-11-20T10:00:00.000Z', expiresAt: '2026-12-20T10:00:00.000Z', orderId: 'B.1', isTest: false, gives: { plan: 'plus', period: 'P1M', names: { en: 'Plus', fa: 'پلاس' } }, paid: { micros: '2490000000000', currency: 'IRR' } },
-      { id: '699', store: 'play', productId: 'old.thing', basePlanId: null, kind: 'consumable', state: 'refunded', quantity: 1, purchasedAt: '2026-10-20T10:00:00.000Z', expiresAt: null, orderId: 'GPA.1', isTest: true },
+      { id: '699', store: 'play', productId: 'old.thing', basePlanId: null, kind: 'consumable', state: 'revoked', quantity: 1, purchasedAt: '2026-10-20T10:00:00.000Z', expiresAt: null, orderId: 'GPA.1', isTest: true, paid: { micros: '0', currency: 'IRR' } },
     ],
   });
   const grants = () => ({
@@ -544,7 +544,10 @@ describe('the user page’s money', () => {
     expect(plain(link)).toContain('۲۴۹٬۰۰۰ تومان');
     expect(plain(screen.getByText('تا امروز پرداخته').closest('p')!)).toContain('۵۴۹٬۰۰۰ تومان');
     // What the store alone knows is said by the store's own name for it, and a trial purchase says so.
-    expect(screen.getByRole('link', { name: /old\.thing/ }).textContent).toContain('آزمایشی');
+    const back = screen.getByRole('link', { name: /old\.thing/ });
+    expect(back.textContent).toContain('آزمایشی');
+    // Its money went back: that is said, and no amount of nothing.
+    expect(back.textContent).not.toContain('تومان');
     expect(screen.getByRole('tabpanel').textContent).not.toMatch(/[0-9]/);
   });
 
