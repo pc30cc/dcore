@@ -49,6 +49,8 @@ import app.core.BuildConfig
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.brand.AppBrand
+import app.core.controls.AppControls
+import app.core.controls.rememberControl
 import app.core.feature.auth.welcome.BrandWelcome
 import app.core.feature.auth.welcome.WelcomeContent
 import app.core.feature.auth.welcome.WelcomeFaces
@@ -133,7 +135,8 @@ fun AuthRoute() {
     // again (rotation, dark mode, font size, split screen) keeps them, so they do not decode and fade in again.
     DisposableEffect(activity) { onDispose { if (activity?.isChangingConfigurations != true) WelcomeFaces.release() } }
     // The first-run pages: decided once per visit (going back to the welcome keeps them), gone for good
-    // from the next launch once the person has gone past the welcome.
+    // from the next launch once the person has gone past the welcome. Their order is the panel's.
+    val introPages = rememberControl(AppControls.WelcomePages)
     var intro by rememberSaveable { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) { if (intro == null) intro = !graph.preferences.introSeen() }
     LaunchedEffect(state.stage) { if (state.stage != AuthStage.Welcome) graph.preferences.setIntroSeen() }
@@ -156,6 +159,7 @@ fun AuthRoute() {
                             onSignIn = model::continueWithPhone,
                             enabled = !state.googleBusy,
                             intro = intro,
+                            pages = introPages,
                         ) {
                             LegalLine()
                         }

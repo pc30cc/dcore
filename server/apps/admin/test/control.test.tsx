@@ -313,7 +313,7 @@ describe('the phone beside the page', () => {
 
   it.each(controlIds.filter((id) => controlOf(id).kind === 'switch'))('looks different with %s off', (id) => {
     const { screen: shown } = controlOf(id);
-    const looked: Looked | null = id === 'chat.nudge' ? { id } : null;
+    const looked: Looked | null = id === 'chat.nudge' || id === 'signup.answers_skip' ? { id } : null;
     const seen = (value: boolean) => {
       const view = phone(shown, { 'profile.video': true, [id]: value }, looked);
       const { innerHTML } = view.container;

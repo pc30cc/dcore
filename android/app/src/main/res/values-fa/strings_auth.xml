@@ -6,6 +6,7 @@
     <string name="auth_closed_body">این‌جا فقط برای ۱۸ سال به بالاست؛ برای همین این حساب بسته شد.</string>
     <string name="auth_legal_notice_links">با ادامه، %1$s و %2$s رو قبول می‌کنی.</string>
     <string name="welcome_sign_in">ورود</string>
+    <string name="welcome_adults">فقط برای بالای ۱۸ سال</string>
     <string name="welcome_sign_up">ثبت‌نام</string>
     <string name="auth_google_no_account">روی این گوشی حساب گوگلی نیست.</string>
     <string name="auth_google_unavailable">ورود با گوگل الان ممکن نیست.</string>

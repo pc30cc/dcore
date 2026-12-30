@@ -1,10 +1,13 @@
 package app.core.controls
 
+import app.core.feature.auth.welcome.IntroPage
 import app.core.feature.home.HomePart
 import app.core.feature.main.MainTab
 import app.core.model.ChoiceControl
 import app.core.model.Control
+import app.core.model.NumberControl
 import app.core.model.OrderControl
+import app.core.model.SwitchControl
 
 /**
  * Every control this build follows, each read where its place is drawn
@@ -21,8 +24,19 @@ object AppControls {
     /** The tab the app opens with; one that is not in the bar gives way to the bar's first. */
     val TabsFirst = ChoiceControl("tabs.first", MainTab.HOME, MainTab.entries - MainTab.SETTINGS, later = true)
 
+    /** The pages a phone's first run opens with. */
+    val WelcomePages = OrderControl("signup.welcome", IntroPage.entries, later = true)
+
+    /** Whether the questions of sign-up can be passed over, and how many stand ready before one is taken. */
+    val AnswersSkip = SwitchControl("signup.answers_skip", own = true)
+    val AnswersReady = NumberControl("signup.answers_ready", own = 3, range = 1..5, later = true)
+
     /** Home under its greeting. A part that is on and has nothing to show is not drawn. */
     val HomeParts = OrderControl("home.parts", HomePart.entries, later = true)
 
-    val all: List<Control<*>> = listOf(TabsOrder, TabsFirst, HomeParts)
+    val all: List<Control<*>> = listOf(
+        TabsOrder, TabsFirst,
+        WelcomePages, AnswersSkip, AnswersReady,
+        HomeParts,
+    )
 }

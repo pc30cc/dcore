@@ -6,6 +6,7 @@
     <string name="auth_closed_body">Burası yalnızca 18 yaş ve üzeri içindir; bu yüzden hesap kapatıldı.</string>
     <string name="auth_legal_notice_links">Devam ederek %1$s’ı ve %2$s’nı kabul edersin.</string>
     <string name="welcome_sign_in">Giriş yap</string>
+    <string name="welcome_adults">Yalnızca 18 yaş üstü için</string>
     <string name="welcome_sign_up">Kaydol</string>
     <string name="auth_google_no_account">Bu telefonda Google hesabı yok.</string>
     <string name="auth_google_unavailable">Google ile giriş şu an kullanılamıyor.</string>
