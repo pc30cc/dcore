@@ -178,6 +178,8 @@ export const adminProfileSnapshotSchema = z.object({
   job: z.string().nullable(),
   textState: textState.schema.nullable(),
   prompts: z.array(z.object({ promptId: z.number().int(), question: promptQuestionSchema, answer: z.string().nullable(), status: textState.schema.nullable() })),
+  /** The opening question; absent from a filing without one (or made before it was kept). */
+  opener: z.object({ text: z.string(), status: textState.schema.nullable() }).optional(),
   /** `status` and `thumbUrl` while the photo still exists. */
   photos: z.array(z.object({ id: idSchema, status: photoStatus.schema.optional(), thumbUrl: httpUrl.optional() })),
 });

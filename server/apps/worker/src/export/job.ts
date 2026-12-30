@@ -14,6 +14,8 @@ import {
   socialPurposeIds,
   supportCategory,
   supportTicketStatus,
+  textRejectReason,
+  textState,
   userChannel,
   VIEW_ONCE_DAYS,
   wireTime,
@@ -64,8 +66,8 @@ import { buildZip, type ZipEntry } from './zip.js';
  * delayed) the archive removed once the link ran out.
  *
  * The archive: `account.json` (account, preferences, consents),
- * `profile.json` (profile, fields, prompts, and the names of the home city
- * and of a stay not ended yet, as the API named them when the export was
+ * `profile.json` (profile, fields, prompts, the opening question, and the
+ * names of the home city and of a stay not ended yet, as the API named them when the export was
  * asked for; never a cell or coordinates), `social.json` (purposes, line,
  * map switch; never a location), `moderation.json` (warnings, suspensions
  * and bans with the reason shown and their times, and each appeal with its
@@ -397,7 +399,19 @@ function videoOf(data: Record<string, unknown>, file: string | null): Record<str
   };
 }
 
-/** `profile.json`: the profile, its fields and prompts (with the file of a prompt's recording), the video, and the city names. */
+/** `profile.json`'s opening question: its text, its state by name, and the reason of a rejection. */
+function openerOf(data: Record<string, unknown>): Record<string, unknown> | null {
+  const opener = data['opener'] as { text?: string; status?: number; rejectReason?: number; updatedAt?: string } | null | undefined;
+  if (!opener || typeof opener.status !== 'number') return null;
+  return {
+    text: opener.text,
+    status: textState.nameOrUndefined(opener.status) ?? opener.status,
+    ...(typeof opener.rejectReason === 'number' ? { rejectReason: textRejectReason.nameOrUndefined(opener.rejectReason) ?? opener.rejectReason } : {}),
+    ...(opener.updatedAt ? { updatedAt: opener.updatedAt } : {}),
+  };
+}
+
+/** `profile.json`: the profile, its fields and prompts (with the file of a prompt's recording), the opening question, the video, and the city names. */
 function profileOf(data: Record<string, unknown>, recordings: ReadonlyMap<number, string>, cities: ExportCities | undefined, videoFile: string | null): Record<string, unknown> {
   const prompts = ((data['prompts'] as (Record<string, unknown> & { position?: number })[] | undefined) ?? []).map((p) => {
     const recording = p.position === undefined ? undefined : recordings.get(p.position);
@@ -407,6 +421,7 @@ function profileOf(data: Record<string, unknown>, recordings: ReadonlyMap<number
     profile: data['profile'] ?? null,
     fields: data['fields'],
     prompts,
+    opener: openerOf(data),
     video: videoOf(data, videoFile),
     ...(cities?.home ? { homeCity: cities.home } : {}),
     ...(cities?.travel ? { travelCity: { name: cities.travel.name, until: wireTime(cities.travel.untilMs) } } : {}),

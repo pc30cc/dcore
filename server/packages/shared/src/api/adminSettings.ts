@@ -6,7 +6,7 @@ import { localeSchema } from '../locale.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { permissions, type Permission } from '../permissions.js';
 import { PROFILE_VIDEO_MAX_SECONDS } from '../profileVideo.js';
-import { adminProfilePromptSchema, adminRefSchema, adminUserRefSchema, sideEffectsSchema } from './adminUsers.js';
+import { adminProfileOpenerSchema, adminProfilePromptSchema, adminRefSchema, adminUserRefSchema, sideEffectsSchema } from './adminUsers.js';
 import { httpUrl, idSchema, timeSchema } from './common.js';
 
 /**
@@ -51,6 +51,9 @@ export const adminConfigKeys = {
   'deck.quick_pass_ms': { write: 'config.write' },
   /** The profile links people may set and are shown (Instagram, Spotify). */
   'profile.links': { write: 'config.write' },
+  /** The opening question's switch and the questions the app offers: content, on the prompts page. */
+  'profile.opener': { write: 'content.write' },
+  'profile.opener_ideas': { write: 'content.write' },
   /** The profile video's switch and longest length: content, on the profile fields page. */
   'profile.video': { write: 'content.write' },
   /** Read-only: the website states the length its build carries. */
@@ -529,6 +532,8 @@ export const adminProfileReviewItemSchema = z.object({
   about: z.string().nullable(),
   job: z.string().nullable(),
   prompts: z.array(adminProfilePromptSchema),
+  /** Absent: none. */
+  opener: adminProfileOpenerSchema.optional(),
   photos: z.array(z.object({ id: idSchema, position: z.number().int(), status: photoStatus.schema, thumbUrl: httpUrl.optional() })),
   /** The last decision (needs changes or rejected); null while it waits the first time. Kept after the person sends it again. */
   decision: z

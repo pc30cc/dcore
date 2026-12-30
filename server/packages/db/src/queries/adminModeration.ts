@@ -137,6 +137,7 @@ export const adminDecidePhoto = defineQuery({ name: 'adminModeration.decidePhoto
 export function adminTextQueueStatement(options: { afterUserId?: string | null | undefined; limit: number }): SqlFragment {
   const afterProfile = options.afterUserId ? sql` AND p.user_id > ${options.afterUserId}::bigint` : sql``;
   const afterPrompt = options.afterUserId ? sql` AND pp.user_id > ${options.afterUserId}::bigint` : sql``;
+  const afterOpener = options.afterUserId ? sql` AND o.user_id > ${options.afterUserId}::bigint` : sql``;
   return sql`WITH waiting AS (
                (SELECT p.user_id FROM profiles p JOIN users u ON u.id = p.user_id AND u.status NOT IN (7, 8)
                  WHERE p.text_state = 1 AND (p.about IS NOT NULL OR p.job_title IS NOT NULL)${afterProfile}
@@ -145,11 +146,15 @@ export function adminTextQueueStatement(options: { afterUserId?: string | null |
                (SELECT DISTINCT pp.user_id FROM profile_prompts pp JOIN users u ON u.id = pp.user_id AND u.status NOT IN (7, 8)
                  WHERE pp.status = 1${afterPrompt}
                  ORDER BY pp.user_id LIMIT ${options.limit})
+               UNION
+               (SELECT o.user_id FROM profile_openers o JOIN users u ON u.id = o.user_id AND u.status NOT IN (7, 8)
+                 WHERE o.status = 1${afterOpener}
+                 ORDER BY o.user_id LIMIT ${options.limit})
              ), page AS (SELECT w.user_id FROM waiting w ORDER BY w.user_id LIMIT ${options.limit})
              SELECT pg.user_id::text AS user_id, admin_text_view(pg.user_id) AS texts FROM page pg ORDER BY pg.user_id`;
 }
 
-/** People with an about, job or prompt answer waiting for a human, by account (the two review indexes of 0027). */
+/** People with an about, job, prompt answer or opening question waiting for a human, by account (the two review indexes of 0027 and 0084's). */
 export const adminTextQueue = defineQuery(
   { name: 'adminModeration.textQueue', statements: 1 },
   async (db, options: { afterUserId?: string | null | undefined; limit: number }): Promise<{ userId: string; texts: AdminTextRow | null }[]> => {
@@ -266,6 +271,7 @@ const evidenceItem = z
         job: z.string().optional(),
         textState: z.number().int().optional(),
         prompts: z.array(z.object({ promptId: z.number().int(), answer: z.string().nullable().optional(), status: z.number().int().optional() })).optional(),
+        opener: z.object({ text: z.string(), status: z.number().int().optional() }).optional(),
         photos: z.array(id).optional(),
       })
       .optional(),

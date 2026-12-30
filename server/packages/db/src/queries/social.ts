@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { execute, many, maybeOne, sql } from '../query.js';
+import { execute, many, maybeOne, sql, type SqlFragment } from '../query.js';
 import { defineQuery } from './define.js';
 import { conversationHeld, reportAwaitsEvidence } from './retention.js';
 
@@ -469,28 +469,28 @@ export interface ProfileLinksShown {
 
 const NO_LINKS: ProfileLinksShown = { instagram: false, spotify: false };
 
-/**
- * A profile opened from chat, likes or requests: the visibility rule and the
- * card, in one statement. A pair whose conversation ended (an unmatch, a
- * block, a ban) no longer sees each other's profile, so a block reads
- * exactly like an unmatch to the person blocked. Outside an active
- * conversation, a person in incognito is seen only by the people they
- * reached out to: whom they liked within the window (a primary-key probe of
- * `likes`) or sent a request that is still pending.
- */
-export const profileFor = defineQuery(
-  { name: 'social.profileFor', statements: 1 },
-  async (db, viewerId: string, targetId: string, windowDays: number, links: ProfileLinksShown = NO_LINKS): Promise<ProfileView> => {
-    const row = await maybeOne<{ visible: boolean; card: unknown; links: { instagram?: string; spotify?: string } | null }>(
-      db,
-      sql`WITH pair AS (
+/** The CTEs {@link mayOpenProfile} reads: the pair's row, and whether their conversation is active. */
+export function pairCtes(viewerId: string, targetId: string): SqlFragment {
+  return sql`pair AS (
             SELECT m.state FROM matches m
              WHERE m.user_lo = least(${viewerId}::bigint, ${targetId}::bigint)
                AND m.user_hi = greatest(${viewerId}::bigint, ${targetId}::bigint)
           ), active AS (
             SELECT EXISTS (SELECT 1 FROM pair WHERE pair.state = 1) AS yes
-          )
-          SELECT NOT EXISTS (SELECT 1 FROM pair WHERE pair.state <> 1)
+          )`;
+}
+
+/**
+ * Whether the viewer may open the person's profile (a condition over
+ * {@link pairCtes}). A pair whose conversation ended (an unmatch, a block, a
+ * ban) no longer sees each other's profile, so a block reads exactly like an
+ * unmatch to the person blocked. Outside an active conversation, a person in
+ * incognito is seen only by the people they reached out to: whom they liked
+ * within the window (a primary-key probe of `likes`) or sent a request that
+ * is still pending.
+ */
+export function mayOpenProfile(viewerId: string, targetId: string, windowDays: number): SqlFragment {
+  return sql`NOT EXISTS (SELECT 1 FROM pair WHERE pair.state <> 1)
                  AND can_see(${viewerId}::bigint, ${targetId}::bigint, CASE WHEN (SELECT yes FROM active) THEN 2 ELSE 1 END)
                  AND ((SELECT yes FROM active)
                       OR NOT coalesce((SELECT p.incognito FROM profiles p WHERE p.user_id = ${targetId}::bigint), false)
@@ -498,7 +498,17 @@ export const profileFor = defineQuery(
                                   WHERE l.target_id = ${viewerId}::bigint AND l.actor_id = ${targetId}::bigint
                                     AND l.id >= id_floor(now() - make_interval(days => ${windowDays}::integer)))
                       OR EXISTS (SELECT 1 FROM message_requests r
-                                  WHERE r.from_id = ${targetId}::bigint AND r.to_id = ${viewerId}::bigint AND r.status = 1)) AS visible,
+                                  WHERE r.from_id = ${targetId}::bigint AND r.to_id = ${viewerId}::bigint AND r.status = 1))`;
+}
+
+/** A profile opened from chat, likes or requests: the rule ({@link mayOpenProfile}) and the card, in one statement. */
+export const profileFor = defineQuery(
+  { name: 'social.profileFor', statements: 1 },
+  async (db, viewerId: string, targetId: string, windowDays: number, links: ProfileLinksShown = NO_LINKS): Promise<ProfileView> => {
+    const row = await maybeOne<{ visible: boolean; card: unknown; links: { instagram?: string; spotify?: string } | null }>(
+      db,
+      sql`WITH ${pairCtes(viewerId, targetId)}
+          SELECT ${mayOpenProfile(viewerId, targetId, windowDays)} AS visible,
                  profile_card(${targetId}::bigint) AS card,
                  CASE WHEN (SELECT yes FROM active) AND (${links.instagram}::boolean OR ${links.spotify}::boolean) THEN (
                    SELECT jsonb_strip_nulls(jsonb_build_object(

@@ -6,6 +6,7 @@ import { welcomeOverrideSchema } from './brand.js';
 import { supportCategory } from './codes.js';
 import { DECK_BOUNDS, DECK_QUALITY_PRIOR_DEFAULT, REFERRAL_LIMITS, SOCIAL_LIMITS, referralItemWords, referralQualifyModes, socialTilesTemplateValid } from './growth.js';
 import { localeSchema } from './locale.js';
+import { OPENER_DEFAULT, OPENER_IDEAS_DEFAULT, openerIdeasSchema, openerSwitchSchema } from './opener.js';
 import { PROFILE_LINKS_DEFAULT } from './profileLinks.js';
 import { PROFILE_VIDEO_DEFAULT, profileVideoSwitchSchema } from './profileVideo.js';
 import { uiTemplatesConfigSchema } from './templates.js';
@@ -316,6 +317,8 @@ export const appConfigSchemas = {
   'explore.tabs': exploreTabsSchema,
   /** Explore's weekly collections (a collection tab shows the week's; none: the tab is not shown). */
   'explore.collections': exploreCollectionsSchema,
+  /** The opening questions the app offers to start from, in order (`GET /v1/config` `opener.ideas`); the starter ones when no row is stored. */
+  'profile.opener_ideas': openerIdeasSchema,
 
   // revenue
 
@@ -438,6 +441,12 @@ export const appConfigSchemas = {
    */
   'profile.links': z.strictObject({ instagram: z.boolean(), spotify: z.boolean() }),
   /**
+   * A person's opening question (`GET /v1/config` `opener`): off refuses its
+   * routes (taking one's own away stays open) and the app hides it
+   * everywhere; the stored questions stay. On when no row is stored.
+   */
+  'profile.opener': openerSwitchSchema.strict(),
+  /**
    * The profile's short video (`GET /v1/config` `profileVideo`): off refuses
    * new uploads and hides every video from cards (rows and files stay);
    * `maxSeconds` bounds an upload's length and cuts the re-encoded file.
@@ -491,6 +500,8 @@ export const appConfigKeys = Object.keys(appConfigSchemas) as AppConfigKey[];
 /** The value a key takes when app_config holds no row for it (any other key missing is an error). */
 export const appConfigFallbacks: { readonly [K in AppConfigKey]?: AppConfigValue<K> } = {
   'profile.links': PROFILE_LINKS_DEFAULT,
+  'profile.opener': OPENER_DEFAULT,
+  'profile.opener_ideas': [...OPENER_IDEAS_DEFAULT],
   'profile.video': PROFILE_VIDEO_DEFAULT,
   'chat.nudge': CHAT_NUDGE_DEFAULT,
   spam: SPAM_DEFAULT,

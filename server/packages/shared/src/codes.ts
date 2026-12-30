@@ -261,7 +261,7 @@ export const intention = codes('profiles', 'intention', {
 });
 export type Intention = (typeof intention.names)[number];
 
-/** profiles.text_state; profile_prompts.status uses the same codes. */
+/** profiles.text_state; profile_prompts.status and profile_openers.status use the same codes. */
 export const textState = codes('profiles', 'text_state', {
   checking: [1, 'checking'],
   approved: [2, 'approved'],
@@ -270,6 +270,12 @@ export const textState = codes('profiles', 'text_state', {
 export type TextState = (typeof textState.names)[number];
 
 export const promptStatus = codes('profile_prompts', 'status', {
+  checking: [1, 'checking'],
+  approved: [2, 'approved'],
+  rejected: [3, 'rejected'],
+});
+
+export const openerStatus = codes('profile_openers', 'status', {
   checking: [1, 'checking'],
   approved: [2, 'approved'],
   rejected: [3, 'rejected'],
@@ -544,7 +550,7 @@ export const moderationReason = codes('moderation_actions', 'reason_code', {
 });
 export type ModerationReason = (typeof moderationReason.names)[number];
 
-/** profiles.text_reject_reason and profile_prompts.reject_reason (0026): why a text was rejected. */
+/** profiles.text_reject_reason, profile_prompts.reject_reason (0026) and profile_openers.reject_reason (0084): why a text was rejected. */
 export const textRejectReason = codes('profiles', 'text_reject_reason', {
   contact_details: [1, 'contact details or links'],
   offensive: [2, 'offensive or hateful language'],
@@ -1054,6 +1060,7 @@ export const codeTables: readonly CodeTable<string>[] = [
   intention,
   textState,
   promptStatus,
+  openerStatus,
   photoStatus,
   photoModFlags,
   preferenceFlags,

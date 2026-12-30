@@ -99,6 +99,7 @@ import { chatPlugin, type ChatOptions } from './plugins/chat.js';
 import { chatRoutes } from './routes/chat.js';
 import { gifRoutes } from './routes/gifs.js';
 import type { GifOptions } from './services/gif/index.js';
+import { openerRoutes } from './routes/opener.js';
 import { requestRoutes } from './routes/requests.js';
 import { storeRoutes } from './routes/store.js';
 import { storePurchaseRoutes } from './routes/storePurchases.js';
@@ -391,6 +392,7 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(chatRoutes);
   await app.register(gifRoutes, deps.gif ?? {});
   await app.register(requestRoutes);
+  await app.register(openerRoutes);
   await app.register(safetyRoutes);
   await app.register(authRoutes);
   await app.register(photoRoutes);

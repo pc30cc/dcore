@@ -38,6 +38,7 @@ import {
   type StorageType,
   type UiSettings,
   isServerFlag,
+  OPENER_MAX,
 } from '@app/shared';
 import { appTextDefault, appTexts, flagNeedsPlan, mergeStrings, type KeyBuilder } from '@app/shared/server';
 import type { Redis } from 'ioredis';
@@ -566,6 +567,11 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
         // The same numbers for everyone: the app picks the phone's country.
         safety: app['safety.emergency'],
         profileLinks: { instagram: app['profile.links'].instagram, spotify: app['profile.links'].spotify },
+        opener: {
+          enabled: app['profile.opener'].enabled,
+          maxLength: OPENER_MAX,
+          ideas: app['profile.opener'].enabled ? app['profile.opener_ideas'].map((idea) => text(idea, locale, '')) : [],
+        },
         profileVideo: { enabled: app['profile.video'].enabled, maxSeconds: app['profile.video'].maxSeconds },
       };
       // The document is what every client parses: refuse to serve one the contract does not accept.

@@ -90,6 +90,11 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/message-requests/{id}/accept', '201', true],
   ['POST', '/v1/message-requests/{id}/decline', '204', false],
   ['DELETE', '/v1/message-requests/{id}', '204', false],
+  // The opening question: the account's own, and somebody else's.
+  ['GET', '/v1/me/opener', '200', true],
+  ['PUT', '/v1/me/opener', '200', true],
+  ['DELETE', '/v1/me/opener', '204', false],
+  ['GET', '/v1/profiles/{publicUid}/opener', '200', true],
   // §3.11 (reads and appeals; the API name of the actions is "moderation")
   ['GET', '/v1/me/moderation', '200', true],
   ['POST', '/v1/appeals', '201', true],

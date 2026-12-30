@@ -25,7 +25,7 @@ import { actorOf, adminWrite } from '../admin/audit.js';
 import { badCursor, pageOf, readCursorKey } from '../admin/cursors.js';
 import { afterCommit, publishToUser } from '../admin/effects.js';
 import { adminConflict } from '../admin/problems.js';
-import { adminRefOf, noSuchUser, photoUrls, promptOf, readUserParam, userRefOf } from '../admin/refs.js';
+import { adminRefOf, noSuchUser, openerOf, photoUrls, promptOf, readUserParam, userRefOf } from '../admin/refs.js';
 import type { ConfigSnapshot } from '../services/cfg.js';
 import { queueReferralCheck } from '../services/referrals.js';
 
@@ -53,6 +53,7 @@ const userParams = z.object({ id: publicUidSchema });
 const cursorSchema = z.object({ u: publicUidSchema });
 
 function itemOf(app: FastifyInstance, cfg: ConfigSnapshot, row: ProfileReviewItemRow): AdminProfileReviewItem {
+  const opener = openerOf(row.opener);
   return {
     user: {
       ...userRefOf(app, row.user),
@@ -69,6 +70,7 @@ function itemOf(app: FastifyInstance, cfg: ConfigSnapshot, row: ProfileReviewIte
     about: row.about,
     job: row.job,
     prompts: row.prompts.map((p) => promptOf(app, cfg, row.user.id, p)),
+    ...(opener ? { opener } : {}),
     photos: row.photos.map((photo) => {
       const thumbUrl = photo.status === photoStatus.code('processing') ? undefined : photoUrls(app, photo.id, photo.blobVer).thumbUrl;
       return { id: photo.id, position: photo.position, status: photoStatus.name(photo.status), ...(thumbUrl ? { thumbUrl } : {}) };

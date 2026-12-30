@@ -310,6 +310,15 @@
     "instagram": true,
     "spotify": true
   },
+  "opener": {
+    "enabled": true,
+    "maxLength": 120,
+    "ideas": [
+      "Where did you have the best tea of your life?",
+      "If tomorrow were a day off, where would you go?",
+      "Early mornings or late nights?"
+    ]
+  },
   "profileVideo": {
     "enabled": true,
     "maxSeconds": 15

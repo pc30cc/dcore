@@ -9,6 +9,7 @@ export * from './exploreCollections.js';
 export * from './health.js';
 export * from './ids.js';
 export * from './locale.js';
+export * from './opener.js';
 export * from './pagination.js';
 export * from './permissions.js';
 export * from './plans.js';
