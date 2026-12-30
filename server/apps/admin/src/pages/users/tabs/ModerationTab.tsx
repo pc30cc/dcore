@@ -70,7 +70,7 @@ export function ActionRow({ action }: { action: AdminAction }) {
           </div>
         )}
         {photoId && (
-          <p className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+          <p className="flex flex-wrap items-center gap-1.5 text-muted-foreground max-sm:[&>button]:min-h-10">
             <span>{t('moderation.photo')}</span>
             <CopyId value={photoId} />
           </p>

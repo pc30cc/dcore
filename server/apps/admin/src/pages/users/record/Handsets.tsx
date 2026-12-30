@@ -53,7 +53,10 @@ export function Handsets({ user }: { user: AdminUserDetail }) {
             <FactCell label={t('devices.push')}>{device.push ? t('common.yes') : t('common.no')}</FactCell>
             {device.locale && <FactCell label={t('user.field.locale')}>{spokenLanguage(device.locale, locale)}</FactCell>}
             <FactCell label={t('devices.id')}>
-              <CopyId value={device.id} />
+              {/* Tall enough for a thumb. */}
+              <span className="inline-flex max-w-full max-sm:[&>button]:min-h-10">
+                <CopyId value={device.id} />
+              </span>
             </FactCell>
           </FactGrid>
           {device.linked.length > 0 && (

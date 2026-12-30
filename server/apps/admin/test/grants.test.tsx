@@ -73,6 +73,15 @@ describe('plan days given', () => {
     expect(screen.getAllByRole('button', { name: 'End now' })).toHaveLength(2);
   });
 
+  it('leaves no lonely dash where nobody said why: the row goes from its days to who gave them', async () => {
+    renderPanel('/revenue/grants', api({ 'GET /v1/admin/grants': () => pageOf([grantOf('2', { reason: '\u2014' }), grantOf('3', { reason: 'Down on Friday \u2014 sorry' })]) }));
+    const [silent, said] = await rowsOf();
+    expect(within(silent!).getByText('Leila Moradi')).toBeTruthy();
+    expect(within(silent!).queryByText('\u2014')).toBeNull();
+    // What somebody did write stays as they wrote it.
+    expect(within(said!).getByText('Down on Friday \u2014 sorry')).toBeTruthy();
+  });
+
   it('shows a grant ended before it began with its planned period, and one ended early with its real end', async () => {
     const before = grantOf('5', { state: 'revoked', startsAt: '2026-11-29T10:00:00.000Z', endsAt: '2026-12-29T10:00:00.000Z', revokedAt: '2026-11-28T10:00:00.000Z' });
     const during = grantOf('6', { state: 'revoked', startsAt: '2026-11-20T10:00:00.000Z', endsAt: '2026-12-20T10:00:00.000Z', revokedAt: '2026-11-25T10:00:00.000Z' });

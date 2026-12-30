@@ -130,7 +130,8 @@ function RowBody({ person, now, box }: { person: PeopleRow; now: number; box?: R
         <span className="text-[0.8125rem] whitespace-nowrap text-muted-foreground max-md:order-first md:text-sm md:text-secondary-foreground">{lastVisit(person, now, t)}</span>
         <StandingWord person={person} className={cn(person.status === 'active' && !person.shadowbanned && 'max-md:hidden')} />
       </span>
-      <ChevronRight className="size-4 text-muted-foreground max-md:hidden rtl:-scale-x-100" aria-hidden="true" />
+      {/* A press on a row with a box opens nobody: its place stays empty. */}
+      {!box && <ChevronRight className="size-4 text-muted-foreground max-md:hidden rtl:-scale-x-100" aria-hidden="true" />}
     </>
   );
 }

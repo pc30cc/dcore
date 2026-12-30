@@ -88,6 +88,9 @@ export function grantShownEnd(grant: Pick<AdminGrant, 'startsAt' | 'endsAt' | 'r
   return grant.revokedAt;
 }
 
+/** Why the days were given; null where nobody said (the server keeps a dash in the reason's place). */
+export const grantReason = (grant: Pick<AdminGrant, 'reason'>): string | null => (grant.reason.trim() === '\u2014' ? null : grant.reason);
+
 /** A grant that can still end early: running or to come. */
 export const grantEndable = (state: GrantState): boolean => state === 'active' || state === 'scheduled';
 

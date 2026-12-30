@@ -14,7 +14,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
 import { factSeparator, formatDate, formatNumber, joinFacts, unbreakable } from '@/lib/format';
 import { giftText } from '@/lib/gifts';
-import { giftsChanged, grantEndable, grantShownEnd, grantTone } from '@/lib/grants';
+import { giftsChanged, grantEndable, grantReason, grantShownEnd, grantTone } from '@/lib/grants';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { usePlans } from '@/lib/queries';
@@ -111,7 +111,7 @@ export function GrantRows({ rows, showPerson = true, canEnd }: { rows: readonly 
             icon={<IconChip icon={Gem} tone="violet" />}
             what={textOf(grant)}
             under={periodText(grant, t, locale)}
-            why={grant.reason}
+            why={grantReason(grant)}
             by={
               <>
                 {grant.grantedBy && <bdi>{grant.grantedBy.displayName}</bdi>}
