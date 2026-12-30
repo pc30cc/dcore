@@ -1,10 +1,13 @@
 package app.core.feature.match
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -22,6 +25,7 @@ import app.core.model.ProfileCard
 import app.core.model.ProfilePrompt
 import app.core.model.PromptDef
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Templates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -50,14 +54,17 @@ class MatchMomentTest {
         template: app.core.ui.theme.AppTemplate = Templates.White,
         myPhoto: MatchPhoto? = null,
         their: ProfileCard = ScreenTestData.negar,
+        shared: String? = null,
+        reduced: Boolean = false,
     ) {
         compose.setContent {
             AppTheme(template = template) {
                 CompositionLocalProvider(
                     LocalRemoteImages provides false,
+                    LocalReducedMotion provides reduced,
                     LocalMatchMessages provides MatchMessages { id, text -> sent += id to text },
                 ) {
-                    MatchMoment(their, myPhoto = myPhoto, onSendMessage = { opened++ }, onDismiss = {}, conversationId = conversationId, openers = openers)
+                    MatchMoment(their, myPhoto = myPhoto, onSendMessage = { opened++ }, onDismiss = {}, conversationId = conversationId, openers = openers, shared = shared)
                 }
             }
         }
@@ -106,18 +113,66 @@ class MatchMomentTest {
 
     @Test
     @Config(qualifiers = "w360dp-h640dp")
-    fun onAShortPhoneTheFramedTitleStaysUnderTheCards() {
+    fun onAShortPhoneTheTitleStaysUnderTheCards() {
         show("777", emptyList(), Templates.White)
         val cards = compose.onNodeWithTag(MATCH_PORTRAITS_TAG).getBoundsInRoot()
-        val title = compose.onNodeWithText("It’s a match!").getBoundsInRoot()
+        val title = compose.onNode(isHeading()).getBoundsInRoot()
         assertTrue("title top ${title.top} under the cards' bottom ${cards.bottom}", title.top >= cards.bottom)
     }
+
+    @Test
+    fun theTitleNamesTheTwo() {
+        show("777", emptyList())
+        assertEquals("You and Negar matched!", title())
+    }
+
+    /** The words after a very long name are the news: the name gives way, never they. */
+    @Test
+    fun aVeryLongNameIsCutAndTheNewsStays() {
+        show("777", emptyList(), their = ScreenTestData.negar.copy(name = "Maximiliana Alexandrovna Rosenthal-Villanueva"))
+        assertEquals("You and Maximiliana… matched!", title())
+    }
+
+    @Test
+    fun aVeryLongNameOfOneWordIsCutInIt() {
+        show("777", emptyList(), their = ScreenTestData.negar.copy(name = "Annamariaelisabethcharlotte"))
+        assertEquals("You and Annamariaelisabet… matched!", title())
+    }
+
+    /** Half an emoji would be drawn as a box. */
+    @Test
+    fun aNameIsNeverCutInTheMiddleOfAnEmoji() {
+        show("777", emptyList(), their = ScreenTestData.negar.copy(name = "Annamariaelisabe\uD83C\uDF38thcharlotte"))
+        assertEquals("You and Annamariaelisabe… matched!", title())
+    }
+
+    @Test
+    fun whatTheyShareIsOneLineUnderTheTitle() {
+        show("777", emptyList(), shared = "You’re both in Tehran")
+        val line = compose.onNodeWithText("You’re both in Tehran").getBoundsInRoot()
+        val title = compose.onNode(isHeading()).getBoundsInRoot()
+        assertTrue("the line ${line.top} is under the title ${title.bottom}", line.top >= title.bottom - 1.dp)
+    }
+
+    /** The finished picture at once: every part is in place in the first frame. */
+    @Test
+    fun withLessMotionEverythingIsThereAtOnce() {
+        compose.mainClock.autoAdvance = false
+        show("777", listOf("Damavand?"), reduced = true)
+        val portraits = compose.onNodeWithTag(MATCH_PORTRAITS_TAG).getBoundsInRoot()
+        compose.onNode(isHeading()).assertIsDisplayed()
+        compose.onNodeWithText("Damavand?").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(5_000)
+        assertEquals(portraits, compose.onNodeWithTag(MATCH_PORTRAITS_TAG).getBoundsInRoot())
+    }
+
+    private fun title(): String = compose.onNode(isHeading()).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }.replace(Regex("[\u2068\u2069]"), "")
 
     private fun centreX(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).getBoundsInRoot().let { (it.left + it.right) / 2 }
     private fun rootCentreX() = compose.onRoot().getBoundsInRoot().let { (it.left + it.right) / 2 }
 
     @Test
-    fun withoutMyPhotoTheSplitShowsTheSilhouetteOnTheLeft() {
+    fun withoutMyPhotoTheSilhouetteIsOnTheLeftInNeon() {
         show("777", emptyList(), Templates.Neon, myPhoto = null)
         compose.onNodeWithTag(MATCH_MINE_EMPTY_TAG, useUnmergedTree = true).assertExists()
         assertTrue("mine is on the left", centreX(MATCH_MINE_EMPTY_TAG) < rootCentreX())
@@ -125,7 +180,7 @@ class MatchMomentTest {
     }
 
     @Test
-    fun withoutMyPhotoTheFramedCardShowsTheSilhouetteOnTheLeft() {
+    fun withoutMyPhotoTheSilhouetteIsOnTheLeftInWhite() {
         show("777", emptyList(), Templates.White, myPhoto = null)
         compose.onNodeWithTag(MATCH_MINE_EMPTY_TAG, useUnmergedTree = true).assertExists()
         assertTrue("mine is on the left", centreX(MATCH_MINE_EMPTY_TAG) < rootCentreX())

@@ -97,6 +97,7 @@ import app.core.feature.call.CallHost
 import app.core.feature.call.CallPhase
 import app.core.feature.call.CallTags
 import app.core.feature.call.ProvideCallsToChat
+import app.core.feature.card.LocalOwnProfile
 import app.core.feature.chat.GIF_SEARCH_TAG as CHAT_GIF_SEARCH
 import app.core.feature.chat.GIF_TAG as CHAT_GIF
 import app.core.feature.chat.GIF_TILE_PREFIX as CHAT_GIF_ITEM
@@ -1114,7 +1115,7 @@ class ScreenTourTest {
 
         // The sample deck starts with people who already like this account: liking the first is a match.
         compose.onNode(hasContentDescription(like) and !hasAnyAncestor(isDialog())).performClick()
-        waitFor(hasText(str(R.string.match_title)), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.match_later)), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("match", compose.onNode(isDialog()))
         compose.onNodeWithText(str(R.string.match_later)).performClick()
@@ -1195,7 +1196,7 @@ class ScreenTourTest {
 
         // The first card already likes this account: liking it is a match.
         compose.onNode(hasContentDescription(like) and onDeck).performClick()
-        waitFor(hasText(str(R.string.match_title)), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.match_later)), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("m07-match", compose.onNode(isDialog()))
         compose.onNodeWithText(str(R.string.match_later)).performClick()
@@ -1622,7 +1623,7 @@ class ScreenTourTest {
         val like = str(R.string.deck_action_like)
         openDeck()
         compose.onNode(hasContentDescription(like) and !hasAnyAncestor(isDialog())).performClick()
-        waitFor(hasText(str(R.string.match_title)), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.match_later)), timeoutMs = 20_000)
 
         // The first message goes from the match screen's own composer, then its thread opens.
         val text = if (language == "fa") "سلام! عکس‌های کوهت عالی بود" else "Hi! Your mountain photos are great"
@@ -2345,6 +2346,8 @@ class ScreenTourTest {
                     LocalAppGraph provides graph,
                     LocalAppName provides AppBrand.appName,
                     LocalRemoteImages provides TourPhotos.enabled,
+                    // What a match and a first message say two people share is read from the account's own profile.
+                    LocalOwnProfile provides { graph.api.cachedMe()?.profile },
                     // Robolectric's resources are only safe to read on the main thread (a raw file read on the IO
                     // pool sometimes never returns there).
                     LocalIoDispatcher provides Dispatchers.Main,

@@ -115,8 +115,11 @@
     <string name="profile_block">مسدودش کن</string>
 
     <!-- The match moment -->
-    <string name="match_title">مچ شدین!</string>
-    <string name="match_title_accent">مچ</string>
+    <string name="match_title">تو و %1$s مچ شدین!</string>
+    <string name="match_shared_like">هر دوتون %1$s رو دوست دارین</string>
+    <string name="match_shared_like_two">هر دوتون %1$s و %2$s رو دوست دارین</string>
+    <string name="match_shared_city">هر دوتون توی %1$s هستین</string>
+    <string name="match_shared_goal">هر دوتون دنبال یه چیزین: %1$s</string>
     <string name="match_composer">یه پیام بفرست…</string>
     <string name="match_send">بفرست</string>
     <string name="match_later">بعداً</string>

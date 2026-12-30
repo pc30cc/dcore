@@ -172,6 +172,13 @@
     <string name="request_write_to">بهش پیام بده</string>
     <string name="request_send_title">به %1$s بنویس</string>
     <string name="request_send_hint">پیغام خودتان را بنویسید</string>
+    <string name="letter_opener">سلام %1$s! %2$s</string>
+    <string name="letter_opener_like">چی شد که عاشق %1$s شدی؟</string>
+    <string name="letter_opener_plain">آخر هفته‌ات چطور می‌گذره؟</string>
+    <plurals name="letter_left">
+        <item quantity="one">%1$s پیام دیگه داری</item>
+        <item quantity="other">%1$s پیام دیگه داری</item>
+    </plurals>
     <string name="request_send">بفرست</string>
     <string name="request_sent">پیغام شما ارسال شد</string>
     <string name="request_already">قبلاً به %1$s پیام دادی.</string>
