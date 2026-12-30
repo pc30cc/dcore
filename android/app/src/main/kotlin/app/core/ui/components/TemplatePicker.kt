@@ -28,8 +28,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.platform.LocalDensity
@@ -163,9 +163,11 @@ private fun FramedSwatch(id: String, selected: Boolean, modifier: Modifier, radi
 @Composable
 private fun TemplateOption(id: String, name: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val t = AppTheme.template
+    // The radio sits in the lower corner: a rounder one there would cut a piece of its ring.
+    val shape = RoundedCornerShape(t.radii.md, t.radii.md, RADIO / 2, RADIO / 2)
     Column(
         modifier
-            .clip(RoundedCornerShape(t.radii.md))
+            .clip(shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -233,44 +235,65 @@ fun TemplateSwatch(id: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * The deck in small, on a 100-unit width: a portrait on its card with two
- * lines of words, the three actions under it (pass, message, like) and the
- * tab bar with its first tab chosen. Physical, the same in every language.
+ * Home in small, on a 100-unit width: the greeting, the own card with a
+ * person on it and their words, the likes and the visits, and the floating
+ * bar with its first tab chosen. Physical, as Persian reads it, the same in
+ * every language.
  */
 private fun DrawScope.miniature(t: AppTemplate) {
     val u = size.width / 100f
     val h = size.height / u
-    drawRect(t.colors.bg)
-    // The card, a person on it and their words.
-    val cardBottom = h - 47f
-    val card = Path().apply { addRoundRect(RoundRect(8f * u, 9f * u, 92f * u, cardBottom * u, CornerRadius(9f * u))) }
+    val c = t.colors
+
+    /** A line of words or a plate, [left] to [right] and [top] to [bottom] in units. */
+    fun plate(left: Float, right: Float, top: Float, bottom: Float, color: Color, radius: Float = (bottom - top) / 2f) =
+        drawRoundRect(color, Offset(left * u, top * u), Size((right - left) * u, (bottom - top) * u), CornerRadius(radius * u))
+    drawRect(c.bg)
+    plate(64f, 92f, 8.5f, 14f, c.text)
+    drawCircle(c.surface2, radius = 4.6f * u, center = Offset(12.6f * u, 11.2f * u))
+
+    // The own card: a person in soft colours, the shade under their words, the words.
+    val tilesTop = h - 50f
+    val cardBottom = tilesTop - 4f
+    val person = t.tints.violet
+    val card = Path().apply { addRoundRect(RoundRect(8f * u, CARD_TOP * u, 92f * u, cardBottom * u, CornerRadius(8f * u))) }
     clipPath(card) {
-        val tint = t.tints.violet
-        drawRect(tint.fill)
-        drawCircle(tint.ink.copy(alpha = 0.34f), radius = 13f * u, center = Offset(50f * u, (cardBottom * 0.42f) * u))
-        drawOval(tint.ink.copy(alpha = 0.34f), topLeft = Offset(22f * u, (cardBottom * 0.42f + 17f) * u), size = Size(56f * u, 60f * u))
-        drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)), startY = (cardBottom - 30f) * u, endY = cardBottom * u))
+        val head = CARD_TOP + (cardBottom - CARD_TOP) * 0.38f
+        drawRect(person.fill)
+        drawCircle(person.ink.copy(alpha = PERSON), radius = 10.5f * u, center = Offset(50f * u, head * u))
+        drawOval(person.ink.copy(alpha = PERSON), topLeft = Offset(26f * u, (head + 14f) * u), size = Size(48f * u, 56f * u))
+        drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)), startY = (cardBottom - 30f) * u, endY = cardBottom * u))
     }
-    drawRoundRect(Color.White, topLeft = Offset(50f * u, (cardBottom - 17f) * u), size = Size(35f * u, 5f * u), cornerRadius = CornerRadius(2.5f * u))
-    drawRoundRect(Color.White.copy(alpha = 0.7f), topLeft = Offset(62f * u, (cardBottom - 9f) * u), size = Size(23f * u, 3.5f * u), cornerRadius = CornerRadius(2f * u))
-    // The actions, each fill in its own box, so a gradient spans the disc, not the whole swatch.
-    val y = cardBottom + 12.5f
-    fun disc(x: Float, r: Float, paint: Brush) = inset(left = (x - r) * u, top = (y - r) * u, right = size.width - (x + r) * u, bottom = size.height - (y + r) * u) { drawCircle(paint) }
-    disc(SWATCH_LIKE_X, SWATCH_DISC, t.paints.likeFill)
-    disc(50f, SWATCH_DISC + 1f, t.paints.primaryFill)
-    disc(100f - SWATCH_LIKE_X, SWATCH_DISC, SolidColor(t.colors.surface3))
-    // The tab bar.
-    val barTop = h - 19f
-    drawRoundRect(t.colors.surface2, topLeft = Offset(12f * u, barTop * u), size = Size(76f * u, 12f * u), cornerRadius = CornerRadius(6f * u))
-    for (i in 0 until 4) {
-        val x = 24f + i * 17.3f
-        drawCircle(if (i == 3) t.colors.primary else t.colors.text3.copy(alpha = 0.55f), radius = 2.6f * u, center = Offset(x * u, (barTop + 6f) * u))
+    plate(56f, 85f, cardBottom - 16.5f, cardBottom - 11.5f, Color.White)
+    plate(66f, 85f, cardBottom - 8.5f, cardBottom - 5.2f, Color.White.copy(alpha = 0.7f))
+    drawCircle(Color.White, radius = 4.6f * u, center = Offset(18f * u, (cardBottom - 10.5f) * u), style = Stroke(1.6f * u))
+
+    // Likes and visits, each on its own tint.
+    for ((left, tint) in listOf(8f to t.tints.violet, 52f to t.tints.rose)) {
+        val right = left + 40f
+        plate(left, right, tilesTop, tilesTop + 25f, tint.fill, radius = 6f)
+        plate(right - 15f, right - 5f, tilesTop + 7f, tilesTop + 12.5f, tint.ink)
+        plate(right - 24f, right - 5f, tilesTop + 16.5f, tilesTop + 19.7f, c.text3.copy(alpha = 0.7f))
+    }
+
+    // The floating bar: five tabs, the first chosen.
+    val bar = h - 19f
+    plate(8f, 92f, bar, bar + 13f, c.surface2)
+    plate(75f, 91f, bar + 1f, bar + 12f, c.surface3)
+    for (tab in 1 until SWATCH_TABS) drawCircle(c.text3, radius = 2.3f * u, center = Offset((83f - tab * 16.5f) * u, (bar + 6.5f) * u))
+    // Its gradient spans the dot, not the whole swatch.
+    val x = 83f
+    val y = bar + 6.5f
+    inset(left = (x - SWATCH_CHOSEN) * u, top = (y - SWATCH_CHOSEN) * u, right = size.width - (x + SWATCH_CHOSEN) * u, bottom = size.height - (y + SWATCH_CHOSEN) * u) {
+        drawCircle(t.paints.likeFill)
     }
 }
 
-/** Where the like disc lies in a swatch, and how large it is, on its 100-unit width. */
-private const val SWATCH_LIKE_X = 27f
-private const val SWATCH_DISC = 7f
+/** Where a swatch's card begins and how strong the person on it is; its tabs, and how large the chosen one's dot is. */
+private const val CARD_TOP = 19f
+private const val PERSON = 0.34f
+private const val SWATCH_TABS = 5
+private const val SWATCH_CHOSEN = 3.6f
 
 /** A swatch's width to its height: a page of the app, a little shorter than a phone. */
 private const val SWATCH_ASPECT = 0.74f

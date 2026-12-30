@@ -301,7 +301,7 @@ fun AppNavHost(config: Config?) {
                     popTransitionSpec = { backward(rtl, reducedMotion) },
                     predictivePopTransitionSpec = { backward(rtl, reducedMotion) },
                     entryProvider = entryProvider {
-                        entry<SplashKey> { SplashRoute() }
+                        entry<SplashKey>(metadata = mapOf(DOOR to true)) { SplashRoute() }
                         entry<AuthKey>(metadata = mapOf(DOOR to true)) { AuthRoute() }
                         entry<OnboardingKey>(metadata = mapOf(DOOR to true)) { OnboardingRoute() }
                         entry<ReviewKey> {
@@ -479,9 +479,10 @@ private fun AnimatedContentTransitionScope<Scene<NavKey>>.forward(rtl: Boolean, 
     }
 
 /**
- * Out of sign-in and out of sign-up: what comes next comes up over the page
- * that stands there, which stays whole behind it. They are places, not pages
- * in a row, and nothing pale shows between them. Null from anywhere else.
+ * From the mark the app starts with, out of sign-in and out of sign-up: what
+ * comes next comes up over the page that stands there, which stays whole
+ * behind it. They are places, not pages in a row, and nothing pale shows
+ * between them. Null from anywhere else.
  */
 private fun AnimatedContentTransitionScope<Scene<NavKey>>.throughTheDoor(reduced: Boolean): ContentTransform? {
     if (DOOR !in initialState.metadata) return null
