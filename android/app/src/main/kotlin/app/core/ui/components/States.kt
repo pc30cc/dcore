@@ -175,12 +175,9 @@ fun QuietActions(modifier: Modifier = Modifier, content: @Composable FlowRowScop
 /** One of them: a small chip in the accent's soft colour, quieter than the button over it. */
 @Composable
 fun QuietAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true) {
-    val t = AppTheme.template
-    val tint = t.tints.violet
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = pressScale(pressed)
-    val shape = RoundedCornerShape(t.radii.chip)
     Box(
         modifier
             .heightIn(min = Space.minTouch)
@@ -191,15 +188,24 @@ fun QuietAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
                 alpha = if (enabled) 1f else 0.5f
             },
         contentAlignment = Alignment.Center,
+    ) { QuietChip(text, icon = icon) }
+}
+
+/** How a [QuietAction] looks: by itself in a row that is the button as a whole. */
+@Composable
+fun QuietChip(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null) {
+    val t = AppTheme.template
+    val tint = t.tints.violet
+    Row(
+        modifier
+            .heightIn(min = StatesLayout.chip)
+            .background(tint.fill, RoundedCornerShape(t.radii.chip))
+            .padding(horizontal = StatesLayout.chipSide, vertical = Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(StatesLayout.chipGap),
     ) {
-        Row(
-            Modifier.heightIn(min = StatesLayout.chip).background(tint.fill, shape).padding(horizontal = StatesLayout.chipSide, vertical = Space.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(StatesLayout.chipGap),
-        ) {
-            if (icon != null) Icon(icon, contentDescription = null, tint = tint.ink, modifier = Modifier.size(StatesLayout.chipIcon))
-            Text(text, style = t.type.labelSm, color = tint.ink)
-        }
+        if (icon != null) Icon(icon, contentDescription = null, tint = tint.ink, modifier = Modifier.size(StatesLayout.chipIcon))
+        Text(text, style = t.type.labelSm, color = tint.ink)
     }
 }
 

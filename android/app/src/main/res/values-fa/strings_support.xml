@@ -55,18 +55,18 @@
     <string name="my_reports_empty_title">هنوز کسی رو گزارش نکردی</string>
     <string name="my_reports_empty_body">اگه کسی اذیتت کرد، از پروفایلش یا گفتگوتون گزارشش کن.</string>
     <string name="my_reports_private">به کسی که گزارشش کردی هیچ‌وقت گفته نمی‌شه کی گزارشش داده.</string>
-    <string name="my_reports_reviewed_note">«بررسی شد» یعنی این بار خلافی از قوانین ندیدیم. هر وقت بخوای می‌تونی بلاکش کنی.</string>
+    <string name="my_reports_reviewed_note">«بررسی شد» یعنی این بار خلافی از قوانین ندیدیم. هر وقت بخوای می‌تونی مسدودش کنی.</string>
 
     <!-- The people this account blocked (Settings → Privacy) -->
-    <string name="blocked_title">بلاک‌شده‌ها</string>
-    <string name="blocked_row_meta">بلاک شده %1$s</string>
-    <string name="blocked_unblock">آنبلاک</string>
-    <string name="blocked_confirm_title">%1$s رو آنبلاک می‌کنی؟</string>
+    <string name="blocked_title">مسدودشده‌ها</string>
+    <string name="blocked_row_meta">از %1$s</string>
+    <string name="blocked_unblock">رفع مسدودی</string>
+    <string name="blocked_confirm_title">مسدودی %1$s رو برمی‌داری؟</string>
     <string name="blocked_confirm_body">اگه مچ نشده بودید، ممکنه دوباره همدیگه رو ببینید. گفتگوی تموم‌شده برنمی‌گرده.</string>
-    <string name="blocked_empty_title">کسی رو بلاک نکردی</string>
-    <string name="blocked_empty_body">از پروفایل یا گفتگوی هر کس می‌تونی بلاکش کنی.</string>
-    <string name="blocked_note">وقتی کسی رو بلاک یا آنبلاک می‌کنی، بهش خبر داده نمی‌شه.</string>
-    <string name="blocked_unblock_failed">آنبلاک نشد. دوباره امتحان کن.</string>
+    <string name="blocked_empty_title">کسی رو مسدود نکردی</string>
+    <string name="blocked_empty_body">از پروفایل یا گفتگوی هر کس می‌تونی مسدودش کنی.</string>
+    <string name="blocked_note">از مسدود شدن یا رفعش خبردار نمی‌شن.</string>
+    <string name="blocked_unblock_failed">مسدودیش برداشته نشد. دوباره امتحان کن.</string>
     <string name="standing_title">وضعیت حساب</string>
     <string name="standing_good_title">حسابت مشکلی نداره</string>
     <string name="standing_good_body">اگه تیم ما هشدار یا محدودیتی بده، با دلیلش اینجا نشون داده می‌شه.</string>
@@ -136,7 +136,7 @@
     <string name="threat_pay_line">کسی که یه بار بگیره، بیشتر می‌خواد. لازم هم نیست جوابش رو بدی.</string>
     <string name="threat_keep_title">همه‌چی رو نگه دار</string>
     <string name="threat_keep_line">از پیام‌ها و شماره و حسابی که داده عکس بگیر. هیچی رو پاک نکن.</string>
-    <string name="threat_report_title">گزارشش کن، بعد بلاک</string>
+    <string name="threat_report_title">گزارشش کن، بعد مسدودش کن</string>
     <string name="threat_report_line">از منوی گفتگوتون. یه نسخه از پیام‌ها پیش تیم ما می‌مونه و هیچ‌وقت نمی‌فهمه کی گزارشش کرده.</string>
     <string name="threat_hide_title">پروفایلت رو پنهان کن</string>
     <string name="threat_hide_line">تا خودت نخوای به کسی نشون داده نمی‌شه. گفتگوهات سر جاشونن.</string>

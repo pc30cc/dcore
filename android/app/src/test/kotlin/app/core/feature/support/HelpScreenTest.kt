@@ -147,7 +147,7 @@ class HelpScreenTest {
     @Test
     fun persianLettersMatchWhicheverFormTheyAreTypedIn() {
         val persian = HelpDocument(
-            topics = listOf(HelpTopic(HelpTopicKind.Safety, listOf(HelpArticle(9, "چطور کسی رو بلاک کنم؟", "پروفایلش رو باز کن.")))),
+            topics = listOf(HelpTopic(HelpTopicKind.Safety, listOf(HelpArticle(9, "چطور کسی رو مسدود کنم؟", "پروفایلش رو باز کن.")))),
         )
         // Arabic kaf and yeh, and a ZWNJ the question does not have.
         assertEquals(1, persian.matching("كسي").size)

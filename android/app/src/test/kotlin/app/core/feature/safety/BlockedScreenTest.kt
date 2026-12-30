@@ -27,7 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * «بلاک‌شده‌ها»: one row per person, the last blocked first; a tap asks
+ * «مسدودشده‌ها»: one row per person, the last blocked first; a tap asks
  * before unblocking and says what it means; nothing is sent on cancel; an
  * empty page, a failed read with its retry, a failed unblock said once.
  * The Privacy sheet opens it.
@@ -125,8 +125,8 @@ class BlockedScreenTest {
     @Config(qualifiers = "+fa")
     fun inPersian() {
         show(BlockedState(items = two, loaded = true))
-        compose.onAllNodes(hasText("بلاک‌شده‌ها")).assertCountEquals(1)
-        compose.onAllNodes(hasText("آنبلاک")).assertCountEquals(2)
+        compose.onAllNodes(hasText("مسدودشده‌ها")).assertCountEquals(1)
+        compose.onAllNodes(hasText("رفع مسدودی")).assertCountEquals(2)
     }
 
     @Test

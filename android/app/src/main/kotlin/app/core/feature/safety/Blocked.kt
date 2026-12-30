@@ -3,7 +3,6 @@ package app.core.feature.safety
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,6 +58,7 @@ import app.core.ui.components.AvatarFocus
 import app.core.ui.components.EmptyState
 import app.core.ui.components.FoldingRows
 import app.core.ui.components.LocalRowReach
+import app.core.ui.components.QuietChip
 import app.core.ui.components.SettingsGroup
 import app.core.ui.components.SkeletonDisc
 import app.core.ui.components.SkeletonLine
@@ -142,7 +141,7 @@ class BlockedModel(private val api: ServerApi) : ViewModel() {
     fun failureShown() = _state.update { it.copy(unblockFailed = null) }
 }
 
-/** Settings → Privacy and safety → «بلاک‌شده‌ها». */
+/** Settings → Privacy and safety → «مسدودشده‌ها». */
 @Composable
 fun BlockedRoute(onBack: () -> Unit) {
     val graph = LocalAppGraph.current
@@ -154,7 +153,7 @@ fun BlockedRoute(onBack: () -> Unit) {
 
 /**
  * The page: one row per person, the last blocked first (their picture and
- * name, and when); a tap asks before unblocking («{name} رو آنبلاک می‌کنی؟»),
+ * name, and when); a tap asks before unblocking («مسدودی {name} رو برمی‌داری؟»),
  * saying what it means: people who never matched may see each other again,
  * an ended conversation stays ended. Under the list, that a blocked person
  * is never told.
@@ -249,7 +248,7 @@ private fun People(state: BlockedState, scroll: ScrollState, now: Instant, today
     }
 }
 
-/** Someone blocked: who, since when, and «آنبلاک», which the whole row stands for. */
+/** Someone blocked: who, since when, and «رفع مسدودی», which the whole row stands for. */
 @Composable
 private fun PersonRow(blocked: BlockedUser, since: String, enabled: Boolean, divider: Boolean, onClick: () -> Unit) {
     val t = AppTheme.template
@@ -277,13 +276,7 @@ private fun PersonRow(blocked: BlockedUser, since: String, enabled: Boolean, div
             )
             Text(since, style = t.type.bodySm, color = t.colors.text3)
         }
-        Text(
-            brandString(R.string.blocked_unblock),
-            style = t.type.labelSm,
-            color = t.colors.text,
-            maxLines = 1,
-            modifier = Modifier.background(t.colors.surface2, CircleShape).padding(horizontal = BlockedLayout.actPadH, vertical = BlockedLayout.actPadV),
-        )
+        QuietChip(brandString(R.string.blocked_unblock))
     }
 }
 
@@ -315,13 +308,11 @@ private const val BUSY_ALPHA = 0.45f
 private object BlockedLayout {
     val row = 72.dp
     val face = 48.dp
-    val actPadH = 16.dp
-    val actPadV = 8.dp
 
     /** The shapes of a row that is not here yet. */
     val waitName = 84.dp
     val waitSince = 116.dp
     val waitSmall = 12.dp
-    val waitAct = 66.dp
-    val waitActHeight = 36.dp
+    val waitAct = 98.dp
+    val waitActHeight = 40.dp
 }
