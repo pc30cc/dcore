@@ -470,6 +470,18 @@ class OnboardingStepsScreenTest {
         assertTrue(compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty())
     }
 
+    @Test
+    fun aTapOnAnAnswerGoesOnWritingAfterIt() {
+        val model = answers()
+        model.promptAdded(1)
+        model.promptAnswered(1, "ماسوله")
+        compose.waitForIdle()
+        compose.onNodeWithText("ماسوله").performClick()
+        compose.waitForIdle()
+        answer().assertIsFocused().performTextInput(" با رفیقام")
+        assertEquals("ماسوله با رفیقام", model.state.value.prompts.single().answer)
+    }
+
     // The list is a window of its own: it speaks the phone's language.
     @Test @Config(qualifiers = "+fa")
     fun oneTapInTheListTakesAQuestionAndTheListLeaves() {

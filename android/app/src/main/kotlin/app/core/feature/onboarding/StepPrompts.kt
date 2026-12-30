@@ -46,7 +46,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -264,16 +266,20 @@ private fun PromptCard(
 @Composable
 private fun answerType() = AppTheme.template.type.quote.copy(textDirection = TextDirection.Content)
 
-/** The answer as a field, with [example] in grey until there is one; the keyboard comes with it. */
+/** The answer as a field, the cursor after what is there already, with [example] in grey until there is something; the keyboard comes with it. */
 @Composable
 private fun Writing(answer: String, example: String, tint: Tint, onAnswer: (String) -> Unit) {
     val t = AppTheme.template
     val label = brandString(R.string.onboarding_prompts_answer)
     val focus = remember { FocusRequester() }
     LaunchedEffect(focus) { focus.requestFocus() }
+    var typed by remember { mutableStateOf(TextFieldValue(answer, TextRange(answer.length))) }
     BasicTextField(
-        value = answer,
-        onValueChange = onAnswer,
+        value = if (typed.text == answer) typed else TextFieldValue(answer, TextRange(answer.length)),
+        onValueChange = {
+            typed = it
+            if (it.text != answer) onAnswer(it.text)
+        },
         textStyle = answerType().copy(color = t.colors.text),
         cursorBrush = SolidColor(tint.ink),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
