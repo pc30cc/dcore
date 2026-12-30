@@ -7,6 +7,7 @@ import {
   IdGenerator,
   createKeys,
   createPublicIds,
+  readPendingLikes,
   runLikeScript,
   safetyJobNames,
   type LikeScriptInput,
@@ -28,6 +29,7 @@ import {
   type LikeBatchStats,
   type MatchStats,
 } from '../src/index.js';
+import { lkRebuildJob } from '../src/deck/likeBuckets.js';
 import { FakePhotoModerator } from '../src/photos/moderation.js';
 import { ensureGroupRoles, hasDatabase, loginRole, migratedDatabase, type TestDatabase } from './db.js';
 import { TEST_REDIS_URL, baseEnv, connect, eventually, hasRedis } from './support.js';
@@ -231,6 +233,8 @@ describe.skipIf(!hasDatabase || !hasRedis)('hidden contacts: the worker (Postgre
       return stats;
     }
     const heard = (userId: string): RealtimeEnvelope[] => realtime.on(userChannel(publicIds.user.encode(userId)));
+    /** Who waits for a person's answer, as their likes page reads it. */
+    const waiting = async (userId: string): Promise<string[]> => (await readPendingLikes(redis, keys, userId)).buckets.flatMap((b) => b.likers).sort();
     async function pushesFor(userId: string): Promise<unknown[]> {
       const q = new Queue('push', { connection: redis, prefix: context.config.queuePrefix });
       try {
@@ -327,8 +331,33 @@ describe.skipIf(!hasDatabase || !hasRedis)('hidden contacts: the worker (Postgre
       const late = await written([like(full.she, full.he, full.cap), 'liked'], [like(full.he, full.she, full.cap), 'check']);
       expect(late.matches).toMatchObject({ announced: 0 });
       expect(await matches(full.she, full.he)).toBe(0);
-      expect([...heard(full.she), ...heard(full.he)].filter((e) => e.t === 'conversation')).toEqual([]);
-      expect(heard(full.he)).toEqual([]);
+      expect([...heard(full.she), ...heard(full.he)]).toEqual([]);
+    });
+
+    it('leaves no trace of his later like with her: he likes her, she liked him and they did not match would name his number', async () => {
+      const [she, he, fan, friend] = [await person('Nia'), await person('Bo'), await person('Ava'), await person('Cal')];
+      await hide(she, he);
+      // Only his inbox is at its cap: his like looks like a first one to the script, which puts him among hers.
+      const cap = { bucketCap: 1 };
+      await written([like(await person(), he, cap), 'liked'], [like(await person(), friend, cap), 'liked']);
+      realtime.published.length = 0;
+      const late = await written([like(she, he, cap), 'liked'], [like(fan, she), 'liked'], [like(he, she, { kind: 2 }), 'check']);
+      expect(late.matches).toMatchObject({ announced: 0 });
+      expect(await matches(she, he)).toBe(0);
+      expect(await waiting(she)).toEqual([fan]);
+      expect(heard(she).map((e) => [e.t, (e.d as { total: number }).total])).toEqual([['like', 1]]);
+      expect(heard(he)).toEqual([]);
+
+      // Somebody she does not hide from, found the same way, is the match it always was.
+      await written([like(she, friend, cap), 'liked'], [like(friend, she), 'check']);
+      expect(await matches(she, friend)).toBe(1);
+      expect(await waiting(she)).toEqual([fan]);
+
+      // Nor does it come back when the inboxes are lost and made again from the likes kept; hers waits with him, unseen.
+      await redis.del(keys.likesReady(), ...(await redis.keys(`${prefix}lkin:*`)));
+      expect(await lkRebuildJob(context)).toMatchObject({ outcome: 'rebuilt' });
+      expect(await waiting(she)).toEqual([fan]);
+      expect(await waiting(he)).toContain(she);
     });
 
     it('makes none of his later like when hers is looked up after it: one batch holds both', async () => {
@@ -348,6 +377,14 @@ describe.skipIf(!hasDatabase || !hasRedis)('hidden contacts: the worker (Postgre
       const hers = await written([like(again.he, again.she, cap), 'liked'], [like(again.she, again.he, cap), 'check']);
       expect(hers.likes).toMatchObject({ batches: 1, rows: 2, checked: 1, matched: 1 });
       expect(await matches(again.she, again.he)).toBe(1);
+
+      // And when his own entry is looked up as well: hers makes the match, once.
+      const last = await crowded();
+      await written([like(await person(), last.she, cap), 'liked'], [like(await person(), last.he, cap), 'liked']);
+      const two = await written([like(last.he, last.she, cap), 'check'], [like(last.she, last.he, cap), 'check']);
+      expect(two.likes).toMatchObject({ batches: 1, rows: 2, checked: 2, matched: 1 });
+      expect(two.matches).toMatchObject({ entries: 1, announced: 1 });
+      expect(await matches(last.she, last.he)).toBe(1);
     });
   });
 });

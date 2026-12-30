@@ -1,6 +1,6 @@
 import { insertLikes, mutualLikesAmong } from '@app/db';
 import { idTime, realtimeEnvelope, userChannel } from '@app/shared';
-import { appendMatch, countPendingLikes, jobId, parseCardSource, parseLikeEntry, peerSummaryOf, StreamEntryError, type LikeEntry } from '@app/shared/server';
+import { appendMatch, clearPairLikes, countPendingLikes, jobId, parseCardSource, parseLikeEntry, peerSummaryOf, StreamEntryError, type LikeEntry } from '@app/shared/server';
 import { deckSettingsOf } from '../deck/settings.js';
 import type { JobContext } from '../queues/types.js';
 import { queueJob } from '../social/jobs.js';
@@ -28,7 +28,10 @@ import { withPartitionRepair } from './partitions.js';
  *   (`x`: a bucket at its cap, or the buckets lost), one look-up of the
  *   mutual likes among them, now that the batch is durable: a like that was
  *   still in the stream when the API looked is found here, and its match is
- *   appended to `wb:match` (the match writer makes it, once);
+ *   appended to `wb:match` (the match writer makes it, once). When the target
+ *   hides the actor's number, this like makes no match: it leaves the
+ *   target's inbox instead, as when the script finds the two, and nobody
+ *   hears of it (a like back without a match would tell whose number it is);
  * - the target of every like the statement cleared is told: the `like`
  *   event (the like id as event id; `from` only for a super like) and one
  *   push per person, collapsed over half a minute by its job id. Nobody is
@@ -98,6 +101,7 @@ export function likeBatchHandler(context: JobContext, stats?: LikeBatchStats) {
 
     const flagged = likes.filter(({ like }) => like.check).map(({ like }) => like);
     const mutualPairs = new Set<string>();
+    let matched = 0;
     if (flagged.length > 0) {
       const mutual = await mutualLikesAmong(
         services.pg,
@@ -108,6 +112,11 @@ export function likeBatchHandler(context: JobContext, stats?: LikeBatchStats) {
         const like = flagged.find((l) => l.actorId === pair.actorId && l.targetId === pair.targetId);
         if (!like) continue;
         mutualPairs.add(`${like.actorId}:${like.targetId}`);
+        if (pair.hidden) {
+          await clearPairLikes(context.redis, services.keys, like.actorId, like.targetId);
+          continue;
+        }
+        matched += 1;
         // A match the API may also have found: its INSERT and this entry's agree on the pair, and only one id wins.
         await appendMatch(context.redis, services.keys, {
           matchId: services.ids.nextId(),
@@ -130,7 +139,7 @@ export function likeBatchHandler(context: JobContext, stats?: LikeBatchStats) {
       const like = byId.get(row.id);
       if (!like || !row.tell || like.matched) continue;
       const pair = `${like.actorId}:${like.targetId}`;
-      // A like that turned out mutual is announced as a match; the same pair twice in one batch is told once.
+      // A like that turned out mutual is announced as a match (or is nobody's to hear of); the same pair twice in one batch is told once.
       if (mutualPairs.has(pair) || pairsTold.has(pair)) continue;
       pairsTold.add(pair);
       tell.push({ like, actorCard: row.actorCard, targetHiders: row.targetHiders });
@@ -142,7 +151,7 @@ export function likeBatchHandler(context: JobContext, stats?: LikeBatchStats) {
       stats.rows += likes.length;
       stats.inserted += inserted;
       stats.checked += flagged.length;
-      stats.matched += mutualPairs.size;
+      stats.matched += matched;
       stats.told = (stats.told ?? 0) + told;
     }
     return { poison, shortfall };
