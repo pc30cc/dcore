@@ -411,7 +411,7 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
   });
 
   describe('what a role reads beyond users.read', () => {
-    it('keeps shadowbans, internal notes, holds and linked accounts from support and finance; moderation sees them', async () => {
+    it('keeps shadowbans, internal notes, holds, linked accounts and open complaints from support and finance; moderation sees them', async () => {
       const shadowban = h.app.ids.nextId();
       await db.sql.query(
         `INSERT INTO moderation_actions (id, user_id, kind, reason_code, reason_text, note) VALUES ($1, $2, 4, 7, 'Spam', 'seen in three reports')`,
@@ -449,6 +449,7 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
           expect(records.items.map((a) => a.id), role).not.toContain(shadowban);
           const saraPage = adminUserDetailSchema.parse((await get(`/v1/admin/users/${sara.publicUid}`, role)).json());
           expect(saraPage.heldNow, role).toBe(false);
+          expect(saraPage.openReports, role).toEqual({ count: 0, more: false });
           expect(saraPage.standing.map((a) => a.note), role).toEqual([null]);
           const devices = adminUserDevicesSchema.parse((await get(`/v1/admin/users/${sara.publicUid}/devices`, role)).json());
           expect(devices.items.flatMap((d) => d.linked), role).toEqual([]);
@@ -460,6 +461,7 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
         expect(page.standing.map((a) => [a.kind, a.note])).toEqual([['shadowban', 'seen in three reports']]);
         const saraPage = adminUserDetailSchema.parse((await get(`/v1/admin/users/${sara.publicUid}`, moderator)).json());
         expect(saraPage.heldNow).toBe(true);
+        expect(saraPage.openReports).toEqual({ count: 1, more: false });
         expect(saraPage.standing.map((a) => a.note)).toEqual(['second time']);
         const devices = adminUserDevicesSchema.parse((await get(`/v1/admin/users/${sara.publicUid}/devices`, moderator)).json());
         expect(devices.items.flatMap((d) => d.linked.map((u) => u.id))).toEqual([other.publicUid]);

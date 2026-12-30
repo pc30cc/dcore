@@ -21,7 +21,7 @@ const DAY_MS = 86_400_000;
 const SUBJECT = '1000001';
 const OTHER = '1000002';
 const MATCH = String(idFloor(NOW - 30 * DAY_MS) + 7n);
-const NARROW: UserReadScope = { shadow: false, notes: false, holds: false, linked: false };
+const NARROW: UserReadScope = { shadow: false, notes: false, holds: false, linked: false, complaints: false };
 
 const publicIds = createPublicIds(randomBytes(32).toString('base64url'), randomBytes(32).toString('base64url'));
 const app = { publicIds, media: null } as unknown as FastifyInstance;
