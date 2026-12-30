@@ -4,7 +4,7 @@ import { openBrakes } from '@/lib/brakes';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { showToast } from '@/lib/toast';
-import { namesOf, wayBack } from './undo';
+import { campaignsWait, namesOf, wayBack } from './undo';
 import { controlHint } from './words';
 
 /** What people see while it is closed, and what goes on. A call's own line says what the feature is, so it has another one here. */
@@ -21,9 +21,8 @@ export function brakeSoon(t: Translate, id: BrakeId): string {
 export async function openNow(ids: readonly BrakeId[], onLook: () => void): Promise<boolean> {
   try {
     const change = await openBrakes(ids);
-    // A campaign that had stopped does not go on by itself: whoever opens the brake is told where it waits.
-    const waits = ids.includes('open.campaigns') || ids.includes('open.pushes');
-    showToast((t, locale) => t(waits ? 'brakes.done.opened.campaigns' : 'brakes.done.opened', { name: namesOf(ids)(t, locale) }), 'success', undefined, wayBack(change, ids, onLook));
+    const waits = campaignsWait(ids);
+    showToast((t, locale) => `${t('brakes.done.opened', { name: namesOf(ids)(t, locale) })}${waits ? ` ${t('brakes.done.waits')}` : ''}`, 'success', undefined, wayBack(change, ids, onLook));
     return true;
   } catch (error) {
     showToast((t, locale) => problemText(asApiError(error), t, locale), 'error', 6_000);

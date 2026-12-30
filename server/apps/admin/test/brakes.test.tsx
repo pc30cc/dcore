@@ -7,7 +7,7 @@ import { translate, type Translate } from '../src/i18n/translate';
 import { queryClient } from '../src/lib/queries';
 import { statsKeys } from '../src/lib/stats';
 import { resetToastsForTests } from '../src/lib/toast';
-import { brakesApi, changeOf, EVENING, HOUR, MADE, MINUTE, partOf, SAM, shut } from './brakeFixtures';
+import { brakesApi, changeOf, EVENING, HOUR, MADE, MINUTE, partOf, SAM, shut, withWaysOut } from './brakeFixtures';
 import { adminWith, problem, renderPanel, resetPanel, signInAs, wholeText } from './panel';
 import { signInRole } from './roles';
 
@@ -36,6 +36,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => resetToastsForTests());
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -215,6 +216,28 @@ describe('the brakes', () => {
     await there();
     fireEvent.click(inRow('open.campaigns').getByRole('button', { name: 'Open: Push campaigns' }));
     await waitFor(() => expect(notices()).toContain('A campaign that had stopped waits on its own page until you let it go on.'));
+  });
+
+  it('let the question leave as it stood, and ask the next one anew', async () => {
+    withWaysOut();
+    renderPanel('/control/brakes', brakesApi());
+    await there();
+    fireEvent.click(inRow('open.uploads').getByRole('button', { name: 'Close: New photos and videos' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Close “New photos and videos”?' });
+    fireEvent.click(within(dialog).getByRole('radio', { name: /^1 hour/ }));
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    const stood = () => [...dialog.querySelectorAll('h2, legend, label, footer p')].map((node) => node.textContent);
+    const before = stood();
+    expect(before.length).toBeGreaterThan(6);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close: New photos and videos' }));
+    await waitFor(() => expect(dialog.getAttribute('data-state')).toBe('closed'));
+    await waitFor(() => expect(isShut('open.signups')).toBe(true));
+    expect(dialog.isConnected).toBe(true);
+    expect(stood()).toEqual(before);
+    fireEvent.click(document.querySelector<HTMLElement>(`[id="${rowId('open.sales')}"] button`)!);
+    const next = await screen.findByRole('dialog', { name: 'Close “Sales”?' });
+    expect(within(next).getByRole<HTMLInputElement>('radio', { name: /^3 hours/ }).checked).toBe(true);
+    expect(within(next).getByRole<HTMLButtonElement>('button', { name: 'Close: Sales' }).disabled).toBe(false);
   });
 
   it('say in the dialog what was refused, and close nothing', async () => {

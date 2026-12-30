@@ -186,7 +186,7 @@ export const fa = {
   'brakes.done.closed': '{name} بسته شد.',
   'brakes.done.longer': '{name} بسته می‌ماند.',
   'brakes.done.opened': '{name} باز شد.',
-  'brakes.done.opened.campaigns': '{name} باز شد. اعلانی که ایستاده بود در صفحه‌ی خودش می‌ماند تا بگویید ادامه بدهد.',
+  'brakes.done.waits': 'اعلانی که ایستاده بود در صفحه‌ی خودش می‌ماند تا بگویید ادامه بدهد.',
 
   // The bar that stands on every page while something is closed
   'strip.label': 'الان بسته است',

@@ -1,4 +1,4 @@
-import type { AdminChange, ControlId } from '@app/shared';
+import { ownValue, type AdminChange, type ControlId } from '@app/shared';
 import type { Wording } from '@/i18n/translate';
 import { undoChange } from '@/lib/changes';
 import { listOf } from '@/lib/format';
@@ -36,8 +36,15 @@ export function refusedWords(failure: ApiError): Wording {
 
 /** Says what went back. That can be taken back too, on the page of the changes. */
 export function sayTakenBack({ parts }: AdminChange): void {
-  showToast((t) => (parts.length === 1 ? t('changes.back.done', { name: controlTitle(t, parts[0]!.id) }) : t('changes.back.done.some', { n: parts.length })));
+  const waits = campaignsWait(parts.flatMap(({ id, after }) => ((after ?? ownValue(id)) === true ? [id] : [])));
+  showToast((t) => {
+    const said = parts.length === 1 ? t('changes.back.done', { name: controlTitle(t, parts[0]!.id) }) : t('changes.back.done.some', { n: parts.length });
+    return waits ? `${said} ${t('brakes.done.waits')}` : said;
+  });
 }
+
+/** A campaign that had stopped does not go on by itself: whoever opens what stopped it is told where it waits. */
+export const campaignsWait = (opened: readonly ControlId[]) => opened.includes('open.campaigns') || opened.includes('open.pushes');
 
 /** «برگردان» of a notice: takes the change it speaks of back. Refused, it says why, and `onLook` leads to what happened since. */
 export function wayBack(change: string | null, ids: readonly ControlId[], onLook: () => void): ToastAction | undefined {

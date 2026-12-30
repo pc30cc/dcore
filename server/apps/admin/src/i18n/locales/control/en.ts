@@ -184,7 +184,7 @@ export const en = {
   'brakes.done.closed': 'Closed: {name}.',
   'brakes.done.longer': 'Stays closed: {name}.',
   'brakes.done.opened': 'Open again: {name}.',
-  'brakes.done.opened.campaigns': 'Open again: {name}. A campaign that had stopped waits on its own page until you let it go on.',
+  'brakes.done.waits': 'A campaign that had stopped waits on its own page until you let it go on.',
 
   // The bar that stands on every page while something is closed
   'strip.label': 'Closed right now',

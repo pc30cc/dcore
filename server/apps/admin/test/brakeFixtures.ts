@@ -1,4 +1,5 @@
 import { brakeEnd, brakeIds, ownValue, type AdminBrake, type AdminBrakeList, type AdminBrakesClose, type AdminChange, type AdminChangePart, type AdminRef, type BrakeId, type ControlId } from '@app/shared';
+import { vi } from 'vitest';
 import { permissionOf } from './controlFixtures';
 import { fakeApi, type Call, type Handler } from './panel';
 import { live } from './statsFixtures';
@@ -21,6 +22,12 @@ export const shut = (leftMs: number | null, over: Partial<AdminBrake> = {}): Par
   closedBy: MINA,
   ...over,
 });
+
+/** jsdom plays no motion, so a dialog is gone at once: here one that closes has a way out to play, as in a browser. */
+export function withWaysOut(): void {
+  const styles = window.getComputedStyle.bind(window);
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((node, pseudo) => Object.defineProperty(styles(node, pseudo), 'animationName', { get: () => (node.getAttribute('data-state') === 'closed' ? 'exit' : 'enter') }));
+}
 
 /** The id a change made by the API below has in the history. */
 export const MADE = '900';

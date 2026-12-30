@@ -186,7 +186,7 @@ export const tr = {
   'brakes.done.closed': 'Kapatıldı: {name}.',
   'brakes.done.longer': 'Kapalı kalıyor: {name}.',
   'brakes.done.opened': 'Yeniden açık: {name}.',
-  'brakes.done.opened.campaigns': 'Yeniden açık: {name}. Durmuş olan bir kampanya, siz sürdürene kadar kendi sayfasında bekler.',
+  'brakes.done.waits': 'Durmuş olan bir kampanya, siz sürdürene kadar kendi sayfasında bekler.',
 
   // The bar that stands on every page while something is closed
   'strip.label': 'Şu anda kapalı',

@@ -9,7 +9,7 @@ import { mayGoBack } from '../src/lib/changes';
 import { clockSkew } from '../src/lib/clock';
 import { dayHeading, momentText } from '../src/lib/moments';
 import { resetToastsForTests } from '../src/lib/toast';
-import { changeOf, EVENING, HOUR, MINA, MINUTE, partOf, SAM } from './brakeFixtures';
+import { changeOf, EVENING, HOUR, MINA, MINUTE, partOf, SAM, withWaysOut } from './brakeFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, wholeText, type Handler } from './panel';
 import { signInRole } from './roles';
 
@@ -105,6 +105,29 @@ describe('the history', () => {
     expect(buttonsOf('12')).toEqual(['Look at Time to open a view-once photo']);
   });
 
+  it('says where a campaign waits when what it stopped for is open again', async () => {
+    const waits = 'A campaign that had stopped waits on its own page until you let it go on.';
+    for (const [parts, said] of [
+      [[partOf('open.campaigns')], 'Taken back: Push campaigns.'],
+      [[partOf('open.pushes'), partOf('open.sales')], '2 changes taken back.'],
+    ] as const) {
+      const view = renderPanel('/control/changes', historyApi([changeOf('12', [...parts])]));
+      await there();
+      fireEvent.click(inLine('12').getByRole('button', { name: parts.length === 1 ? 'Take back: Push campaigns' : 'Take all back' }));
+      await waitFor(() => expect(screen.getByRole('status').textContent).toContain(`${said} ${waits}`));
+      view.unmount();
+      act(() => resetToastsForTests());
+      resetPanel();
+      signInRole('admin');
+    }
+    // Sales have nothing that waits.
+    renderPanel('/control/changes', historyApi([changeOf('12', [partOf('open.sales')])]));
+    await there();
+    fireEvent.click(inLine('12').getByRole('button', { name: 'Take back: Sales' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Taken back: Sales.'));
+    expect(screen.getByRole('status').textContent).not.toContain(waits);
+  });
+
   it('takes back a part and leaves its neighbours, or all of it at once', async () => {
     const parts = [partOf('chat.gif'), partOf('chat.nudge'), partOf('poem.daily')];
     const api = historyApi([changeOf('10', parts)]);
@@ -144,9 +167,7 @@ describe('the history', () => {
   });
 
   it('keeps what a refusal says until it is gone from the screen', async () => {
-    // jsdom plays no motion: a dialog that closes is told it has one to play, as in a browser.
-    const styles = window.getComputedStyle.bind(window);
-    vi.spyOn(window, 'getComputedStyle').mockImplementation((node, pseudo) => Object.defineProperty(styles(node, pseudo), 'animationName', { get: () => (node.getAttribute('data-state') === 'closed' ? 'exit' : 'enter') }));
+    withWaysOut();
     const api = historyApi([changeOf('13', [partOf('calls.video')])], {
       'POST /v1/admin/changes/13/undo': () => problem(409, 'conflict', { reason: 'changed_since', changed: { control: 'calls.video', admin: 'Sam', at: ago(MINUTE) } }),
     });

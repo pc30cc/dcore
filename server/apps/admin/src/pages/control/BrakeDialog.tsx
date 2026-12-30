@@ -35,12 +35,14 @@ const MESSAGE_MAX = 500;
  */
 export function BrakeDialog({
   id,
+  open,
   closed,
   list,
   nowMs,
   onClose,
 }: {
   id: BrakeId;
+  open: boolean;
   /** It is closed when this is asked. */
   closed: boolean;
   list: AdminBrakeList;
@@ -61,9 +63,10 @@ export function BrakeDialog({
   const [notice, setNotice] = useWording();
   const name = controlTitle(t, id);
   const signupsOpen = list.items.some((item) => item.id === 'open.signups' && !item.closed);
+  const [offersSignups] = useState(id === 'open.uploads' && signupsOpen);
 
   async function close() {
-    const ids: BrakeId[] = [id, ...(id === 'open.uploads' && signupsToo && signupsOpen ? (['open.signups'] as const) : [])];
+    const ids: BrakeId[] = [id, ...(signupsToo && signupsOpen ? (['open.signups'] as const) : [])];
     setBusy(true);
     setNotice(null);
     try {
@@ -77,7 +80,7 @@ export function BrakeDialog({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && !busy && onClose()}>
       <DialogContent
         onCloseAutoFocus={(event) => {
           // The button that opened it may be another one now: the row's first hand takes the keyboard.
@@ -112,7 +115,7 @@ export function BrakeDialog({
           </div>
         </fieldset>
 
-        {id === 'open.uploads' && signupsOpen && (
+        {offersSignups && (
           <label htmlFor={`${baseId}-signups`} className="flex cursor-pointer items-start gap-3 rounded-xl bg-warning-soft px-4 py-3">
             <input id={`${baseId}-signups`} type="checkbox" checked={signupsToo} disabled={busy} onChange={(event) => setSignupsToo(event.target.checked)} aria-labelledby={`${baseId}-signups-name`} aria-describedby={`${baseId}-signups-why`} className="mt-1 size-4.5 shrink-0 accent-[var(--warning)]" />
             <span className="grid gap-0.5">
@@ -129,7 +132,7 @@ export function BrakeDialog({
         {id === 'open.signups' && !longer && (
           <div className="flex items-start gap-3 rounded-xl bg-warning-soft px-4 py-3 text-warning">
             <KeyRound className="mt-1 size-4.5 shrink-0" strokeWidth={1.9} aria-hidden="true" />
-            <div className="grid gap-1 text-[0.8125rem] leading-[1.7]">
+            <div className="grid gap-1 text-[0.8125rem] leading-[1.7] text-pretty">
               <p>{t('brakes.codes')}</p>
               <p>{t('brakes.codes.caps', { phone: formatNumber(list.codes.numberDaily, locale), hour: formatNumber(list.codes.iranHourly, locale) })}</p>
               {can(me, 'config.providers') && (
@@ -166,7 +169,7 @@ export function BrakeDialog({
         <DialogFooter className="sm:items-center">
           <p className="flex items-center gap-2 text-[0.8125rem] leading-[1.7] text-muted-foreground sm:me-auto">
             <Zap className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-            {brakeSoon(t, id)}
+            <span className="text-balance">{brakeSoon(t, id)}</span>
           </p>
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
             {t('common.cancel')}

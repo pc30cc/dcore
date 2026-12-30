@@ -76,6 +76,9 @@ export function BrakesPage() {
   }, [linked]);
 
   const ask = (id: BrakeId | null) => setParams(id === null ? {} : { close: id }, { replace: true, preventScrollReset: true });
+  // What was asked last stands while its dialog leaves the screen; each time one is asked it starts anew.
+  const [question, setQuestion] = useState<{ id: BrakeId | null; asked: BrakeId | null; times: number }>({ id: null, asked: null, times: 0 });
+  if (question.asked !== asking) setQuestion(asking === null ? { ...question, asked: null } : { id: asking, asked: asking, times: question.times + 1 });
 
   const page = useRef<HTMLDivElement>(null);
   async function open(id: BrakeId) {
@@ -122,7 +125,7 @@ export function BrakesPage() {
           </div>
         </>
       )}
-      {asking !== null && list && <BrakeDialog key={asking} id={asking} closed={shut.has(asking)} list={list} nowMs={nowMs} onClose={() => ask(null)} />}
+      {question.id !== null && list && <BrakeDialog key={question.times} id={question.id} open={asking !== null} closed={shut.has(question.id)} list={list} nowMs={nowMs} onClose={() => ask(null)} />}
     </div>
   );
 }
