@@ -19,8 +19,8 @@ const count = z.number().int().min(0).max(100_000_000).optional().catch(undefine
  */
 export const crashReportBodySchema = z.object({
   kind: crashKind.schema,
-  /** The version code. */
-  build: z.number().int().min(1).max(CRASH_BUILD_MAX),
+  /** The version code; below the ceiling, so a fault can always be said to be solved in a newer one. */
+  build: z.number().int().min(1).max(CRASH_BUILD_MAX - 1),
   /** The version name (`1.4.0`). */
   buildName: detail,
   store: appStoreNameSchema,

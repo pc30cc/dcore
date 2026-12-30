@@ -1,4 +1,5 @@
 import {
+  CRASH_BUILD_MAX,
   CRASH_FAULT_DAYS,
   CRASH_LIST_DAYS,
   CRASH_STACK_MAX,
@@ -419,6 +420,16 @@ describe.skipIf(!hasInfrastructure)('crash reports', () => {
       expect(open.statusCode, open.body).toBe(200);
       expect(adminCrashSolvedSchema.parse(open.json()).fault).toMatchObject({ state: 'open', solvedBuild: null });
       expect(await lastAudit(db, { action: 'crash.reopen' })).toMatchObject({ target_type: 26, target_id: id, detail: { was: 43 } });
+    });
+
+    it('lets every fault be marked solved, whatever build a report named: there is always a newer one', async () => {
+      expect((await send(report({ build: CRASH_BUILD_MAX }))).statusCode).toBe(400);
+      expect((await send(report({ build: CRASH_BUILD_MAX - 1 }))).statusCode).toBe(204);
+      const [fault] = (await list()).items;
+      expect(fault).toMatchObject({ lastBuild: CRASH_BUILD_MAX - 1, state: 'open' });
+      const done = await solve(fault!.id, CRASH_BUILD_MAX);
+      expect(done.statusCode, done.body).toBe(200);
+      expect((await list()).items).toEqual([]);
     });
 
     it('needs the area to read and the write permission to decide; no audit row, no change', async () => {
