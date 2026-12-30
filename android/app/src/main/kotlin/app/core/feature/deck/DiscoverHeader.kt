@@ -85,6 +85,7 @@ import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
+import app.core.ui.theme.OnPhoto
 import app.core.ui.theme.Touch
 import app.core.ui.theme.rememberHaptics
 import kotlinx.coroutines.launch
@@ -272,7 +273,7 @@ private fun BoostButton(boost: HeaderBoost, look: Look?, pitch: Dp) {
         }
     }
     val track = if (look != null) Color.White.copy(alpha = 0.26f) else c.line
-    val run = if (look != null) HeaderLayout.boostOnPhoto else c.iconGrad1
+    val run = if (look != null) OnPhoto.gold else c.iconGrad1
     HeaderButton(
         AppIcons.Bolt,
         boost.label,
@@ -329,7 +330,7 @@ private fun DiscoverSwitch(exploring: Boolean, onExploring: (Boolean) -> Unit, l
     LaunchedEffect(place) { if (reduced) slide.snapTo(place) else slide.animateTo(place, Motion.tabDrop()) }
     val words = remember { mutableStateListOf(Rect.Zero, Rect.Zero) }
     val thumb = if (look != null) HeaderLayout.thumbOnPhoto else c.segThumb
-    val on = if (look != null) HeaderLayout.inkOnThumb else c.onSegThumb
+    val on = if (look != null) OnPhoto.ink else c.onSegThumb
     val off = if (look != null) c.onPhoto else c.text2
     fun choose(explore: Boolean) {
         if (explore == exploring) return
@@ -441,7 +442,6 @@ private object HeaderLayout {
     val ring = 31.dp
     val ringLine = 2.dp
     val boltInRing = 17.dp
-    val boostOnPhoto = Color(0xFFFFD166)
     const val WAVE_MS = 600
     const val WAVE_TO = 2.4f
 
@@ -450,7 +450,6 @@ private object HeaderLayout {
     val wordTight = 8.dp
     val thumbEdge = 3.dp
     val thumbOnPhoto = Color.White.copy(alpha = 0.92f)
-    val inkOnThumb = Color(0xFF17131F)
 
     /** The other page's header takes the thumb over within this time of the tap. */
     const val JUST_MS = 600L

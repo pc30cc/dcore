@@ -19,8 +19,8 @@ import app.core.controls.AppControls
 import app.core.controls.rememberControl
 import app.core.i18n.brandString
 import app.core.model.ProfileCard
-import app.core.ui.components.ONLINE_ON_PHOTO
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.OnPhoto
 
 /**
  * The line under a name on a photo, «● آنلاین · معمار · تهران، ۴ کیلومتر»:
@@ -43,7 +43,7 @@ internal fun QuietLine(card: ProfileCard, number: (Int) -> String, modifier: Mod
             parts.forEach { part ->
                 when (part) {
                     NamePart.Online -> Row(horizontalArrangement = Arrangement.spacedBy(LineLayout.onlineGap), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(LineLayout.online).background(ONLINE_ON_PHOTO, CircleShape))
+                        Box(Modifier.size(LineLayout.online).background(OnPhoto.online, CircleShape))
                         Text(brandString(R.string.ui_online), style = style, color = t.colors.onPhoto, maxLines = 1)
                     }
                     NamePart.Job -> Text(job.orEmpty(), style = style, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)

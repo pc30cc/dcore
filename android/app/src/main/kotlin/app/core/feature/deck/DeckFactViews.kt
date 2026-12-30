@@ -43,6 +43,7 @@ import app.core.ui.components.GlassStyle
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
+import app.core.ui.theme.OnPhoto
 
 /**
  * The [fact] of the photo now shown. Another photo's fact comes up a moment
@@ -127,7 +128,7 @@ private fun PhotoChip(text: String, glass: GlassBackdrop?, fact: FactChip? = nul
         when (tone) {
             FactTone.Plain -> plain.copy(fill = FactLayout.clear, fallback = FactLayout.clear, blur = FactLayout.blur)
             FactTone.Shared -> plain.copy(fill = FactLayout.violet, fallback = FactLayout.violet, blur = FactLayout.blur, stroke = FactLayout.violetEdge)
-            FactTone.Gold -> plain.copy(fill = FactLayout.clear, fallback = FactLayout.clear, blur = FactLayout.blur, stroke = FactLayout.gold.copy(alpha = 0.6f))
+            FactTone.Gold -> plain.copy(fill = FactLayout.clear, fallback = FactLayout.clear, blur = FactLayout.blur, stroke = OnPhoto.gold.copy(alpha = 0.6f))
         }
     }
     GlassBox(CircleShape, style, Modifier.heightIn(min = FactLayout.chip), glass) {
@@ -137,7 +138,7 @@ private fun PhotoChip(text: String, glass: GlassBackdrop?, fact: FactChip? = nul
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (fact != null) {
-                Icon(fact.icon, contentDescription = null, tint = if (tone == FactTone.Gold) FactLayout.gold else t.colors.onPhoto, modifier = Modifier.size(FactLayout.chipIcon))
+                Icon(fact.icon, contentDescription = null, tint = if (tone == FactTone.Gold) OnPhoto.gold else t.colors.onPhoto, modifier = Modifier.size(FactLayout.chipIcon))
             }
             Text(text, style = t.type.section, color = t.colors.onPhoto, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -218,7 +219,6 @@ private object FactLayout {
     val clear = Color.White.copy(alpha = 0.08f)
     val violet = Color(0xFF6F42E8).copy(alpha = 0.82f)
     val violetEdge = Color(0xFFCBB6FF).copy(alpha = 0.5f)
-    val gold = Color(0xFFFFD166)
 
     /** On a shorter screen (dp) the interests keep to one row. */
     val shortScreen = 700.dp

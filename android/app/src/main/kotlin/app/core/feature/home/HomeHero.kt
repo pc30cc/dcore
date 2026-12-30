@@ -32,7 +32,6 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -56,7 +55,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.core.LocalAppGraph
 import app.core.R
-import app.core.feature.likes.InkOnWhite
 import app.core.feature.profile.NextStep
 import app.core.feature.profile.mainPhoto
 import app.core.feature.verify.FaceIcons
@@ -81,6 +79,7 @@ import app.core.ui.components.pressScale
 import app.core.ui.components.rememberGlassBackdrop
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.OnPhoto
 import app.core.ui.theme.Space
 
 /**
@@ -203,8 +202,8 @@ internal fun CapsuleFace(icon: ImageVector, text: String, modifier: Modifier = M
         horizontalArrangement = Arrangement.spacedBy(Space.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = InkOnWhite, modifier = Modifier.size(20.dp))
-        Text(text, style = AppTheme.template.type.bodyStrong, color = InkOnWhite, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Icon(icon, contentDescription = null, tint = OnPhoto.ink, modifier = Modifier.size(20.dp))
+        Text(text, style = AppTheme.template.type.bodyStrong, color = OnPhoto.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

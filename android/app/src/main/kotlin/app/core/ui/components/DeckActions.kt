@@ -61,6 +61,7 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.DeckActionTokens
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
+import app.core.ui.theme.OnPhoto
 import app.core.ui.theme.ShadowLayer
 import app.core.ui.theme.Space
 import app.core.ui.theme.Touch
@@ -244,17 +245,17 @@ fun DeckActionButton(
     }
     val tint = when {
         lit != null -> Color.White
-        action == DeckAction.SuperLike -> lerp(GOLD, c.superIcon, solid)
+        action == DeckAction.SuperLike -> lerp(OnPhoto.gold, c.superIcon, solid)
         else -> lerp(c.onPhoto, c.actIcon, solid)
     }
     val glow = when (action) {
         DeckAction.Like -> ActionLayout.rose
         DeckAction.Message -> ActionLayout.lilac
-        DeckAction.SuperLike -> GOLD
+        DeckAction.SuperLike -> OnPhoto.gold
         DeckAction.Pass -> if (clear) Color.White else c.text3
     }
     // Chosen by a drag it fills with this: its own colour whole, or for the pass white.
-    val full = lit ?: SolidColor(if (action == DeckAction.Pass) Color.White else GOLD)
+    val full = lit ?: SolidColor(if (action == DeckAction.Pass) Color.White else OnPhoto.gold)
     val hearts = remember { heartPath() }
     Box(
         modifier = modifier
@@ -429,7 +430,7 @@ private object ActionLayout {
     const val LEAN = -8f
     val rose = Color(0xFFFF8FB5)
     val lilac = Color(0xFFCBB6FF)
-    val ink = Color(0xFF17131F)
+    val ink = OnPhoto.ink
     val heartColors = listOf(Color(0xFFFF6F9C), Color.White, Color(0xFFE0389A), Color(0xFFFFC4D8))
 }
 
@@ -440,6 +441,3 @@ private object DeckGlass {
     val strength = 26.dp
     val shadow = listOf(ShadowLayer(0.dp, 6.dp, 18.dp, 0.dp, Color.Black.copy(alpha = 0.24f)))
 }
-
-/** The super like's star on a photo. */
-private val GOLD = Color(0xFFFFD166)

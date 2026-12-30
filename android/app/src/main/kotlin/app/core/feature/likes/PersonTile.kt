@@ -100,6 +100,7 @@ import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
+import app.core.ui.theme.OnPhoto
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
@@ -324,7 +325,7 @@ private fun WishButton(onClick: () -> Unit, enabled: Boolean, modifier: Modifier
         Text(
             brandString(R.string.birthday_congratulate),
             style = t.type.chipStrong,
-            color = InkOnWhite,
+            color = OnPhoto.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.background(Color.White, CircleShape).padding(horizontal = 14.dp, vertical = 7.dp),
@@ -389,7 +390,7 @@ internal fun TileName(name: String, age: Int?, number: (Int) -> String, verified
                 Text(number(age), style = style, color = color, maxLines = 1, softWrap = false)
             }
             if (badged) VerifiedBadge(PersonTileLayout.badge)
-            if (online) Box(Modifier.size(PersonTileLayout.onlineDot).background(OnlineOnPhoto, CircleShape))
+            if (online) Box(Modifier.size(PersonTileLayout.onlineDot).background(OnPhoto.online, CircleShape))
         },
     ) { measurables, constraints ->
         val free = Constraints()
@@ -626,14 +627,9 @@ internal object PersonTileLayout {
 internal val SuperGold: Brush = Brush.linearGradient(listOf(Color(0xFFFFE7A6), Color(0xFFF9C555), Color(0xFFE9A02A)))
 private val OnGold = Color(0xFF3A2400)
 
-/** The words on white over a photo or the festive ground: the light template's ink, in both. */
-internal val InkOnWhite = Color(0xFF17131F)
-
 /** Over a photo while a heart lies on it: the warm end of the heart's own colours. */
 private val HeartWash = Color(0xFFE5306F)
 
-/** Someone online, on a photo's dark: brighter than the pages' green, the same in both templates. */
-private val OnlineOnPhoto = Color(0xFF4ADE8B)
 private val SCRIM = Color(0xFF0D0915)
 private val NOTE_GLASS = Color(0x75100E16)
 

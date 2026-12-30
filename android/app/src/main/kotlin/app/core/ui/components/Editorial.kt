@@ -10,7 +10,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextStyle
@@ -58,6 +57,7 @@ import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
+import app.core.ui.theme.OnPhoto
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 
@@ -317,7 +317,7 @@ fun NameLine(
                 Modifier
                     .padding(start = 10.dp)
                     .size(ONLINE_DOT)
-                    .background(if (onPhoto) ONLINE_ON_PHOTO else t.colors.online, CircleShape)
+                    .background(if (onPhoto) OnPhoto.online else t.colors.online, CircleShape)
                     .semantics { contentDescription = onlineLabel },
             )
         }
@@ -325,9 +325,6 @@ fun NameLine(
 }
 
 private val ONLINE_DOT = 10.dp
-
-/** The green that reads on any photo, whatever the template. */
-internal val ONLINE_ON_PHOTO = Color(0xFF2FD07A)
 
 /** The last [nameLineSize] of a [NameLine], by the room it was given. */
 private class NameFit {

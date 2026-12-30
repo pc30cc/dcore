@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -44,6 +43,7 @@ import app.core.ui.components.liquidGlass
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
+import app.core.ui.theme.OnPhoto
 import app.core.ui.theme.ShadowLayer
 import kotlin.random.Random
 
@@ -73,7 +73,7 @@ internal fun BoxScope.SwipeMarks(state: SwipeCardState, glass: GlassBackdrop?, t
             fun wash(color: Color, at: Offset) = Brush.radialGradient(0f to color, 1f to color.copy(alpha = 0f), center = at, radius = reach)
             val like = wash(MarkLayout.rose, Offset(0f, size.height * MarkLayout.WASH_AT))
             val pass = wash(MarkLayout.night, Offset(size.width, size.height * MarkLayout.WASH_AT))
-            val star = wash(MarkLayout.gold, Offset(size.width / 2f, size.height))
+            val star = wash(OnPhoto.gold, Offset(size.width / 2f, size.height))
             onDrawBehind {
                 sideways(true).let { if (it > 0f) drawRect(like, alpha = it * MarkLayout.WASH) }
                 sideways(false).let { if (it > 0f) drawRect(pass, alpha = it * MarkLayout.WASH_NIGHT) }
@@ -90,7 +90,7 @@ internal fun BoxScope.SwipeMarks(state: SwipeCardState, glass: GlassBackdrop?, t
         Icon(AppIcons.CloseBold, contentDescription = null, tint = Color.White, modifier = Modifier.size(MarkLayout.cross))
     }
     Mark({ rises() }, state.armed == SwipeDecision.Superlike, 0f, glass, MarkLayout.smoked, Modifier.align(Alignment.BottomCenter).then(overName)) {
-        Icon(AppIcons.Star, contentDescription = null, tint = MarkLayout.gold, modifier = Modifier.size(MarkLayout.star))
+        Icon(AppIcons.Star, contentDescription = null, tint = OnPhoto.gold, modifier = Modifier.size(MarkLayout.star))
     }
 }
 
@@ -158,7 +158,7 @@ private fun DrawScope.spark(spark: Spark, clock: Float, from: Float, star: Path)
     val x = size.width / 2f + spark.side * (MarkLayout.wide.toPx() * (0.35f + 0.65f * lit))
     val y = lerp(from, -size.height * 0.05f, spark.at) + MarkLayout.fall.toPx() * lit * lit
     val side = lerp(MarkLayout.smallest.toPx(), MarkLayout.largest.toPx(), spark.big) * (1f - lit * 0.6f)
-    val color = if (spark.hue < 0.62f) MarkLayout.gold else Color.White
+    val color = if (spark.hue < 0.62f) OnPhoto.gold else Color.White
     translate(x, y) { rotate(spark.side * 40f, Offset.Zero) { scale(side, side, Offset.Zero) { drawPath(star, color, alpha = 1f - lit * lit) } } }
 }
 
@@ -194,7 +194,6 @@ private object MarkLayout {
     const val WASH_GOLD = 0.34f
     val rose = Color(0xFFE0389A)
     val night = Color(0xFF120E1C)
-    val gold = Color(0xFFFFD166)
 
     /** The heart carries its own ground; the cross and the star need a darker glass to be seen on a bright photo. */
     val clear = glass(SolidColor(Color.White.copy(alpha = 0.16f)))
