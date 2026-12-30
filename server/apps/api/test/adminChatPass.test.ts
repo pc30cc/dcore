@@ -131,7 +131,7 @@ describe.skipIf(!hasInfrastructure)("admin: the pass to a person's chats", () =>
       expect(res.statusCode, res.body).toBe(422);
       return res.json<{ errors: { pointer: string; code: string }[] }>().errors.map((e) => [e.pointer, e.code]);
     };
-    expect(await refusal(adminRole, { why: 'ticket', ref: await ticket(other) })).toEqual([['/ref', 'not_their_report']]);
+    expect(await refusal(adminRole, { why: 'ticket', ref: await ticket(other) })).toEqual([['/ref', 'not_their_ticket']]);
     expect(await refusal(adminRole, { why: 'report', ref: await complaint(other) })).toEqual([['/ref', 'not_their_report']]);
     expect(await refusal(adminRole, { why: 'report', ref: h.app.ids.nextId() })).toEqual([['/ref', 'not_their_report']]);
     expect(await refusal(owner, { why: 'ticket', ref: await ticket(subject, { closedDaysAgo: 31 }) })).toEqual([['/ref', 'closed_long_ago']]);
@@ -150,7 +150,7 @@ describe.skipIf(!hasInfrastructure)("admin: the pass to a person's chats", () =>
     for (const when of ['begun', 'answered']) {
       expect(passOf(await send(adminRole, door(subject))).tickets, when).toEqual([]);
       const res = await send(adminRole, door(subject), { why: 'ticket', ref: ticketId });
-      expect([res.statusCode, res.json<{ errors: { code: string }[] }>().errors.map((e) => e.code)], when).toEqual([422, ['not_their_report']]);
+      expect([res.statusCode, res.json<{ errors: { code: string }[] }>().errors.map((e) => e.code)], when).toEqual([422, ['not_their_ticket']]);
       if (when === 'begun') expect((await call(h, `/v1/support/tickets/${ticketId}/messages`, { method: 'POST', token: subject.token, body: { body: 'Yes, thanks' } })).statusCode).toBe(201);
     }
     await refused(adminRole, subject, matchId, 'after writing to them');

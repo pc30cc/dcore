@@ -183,7 +183,11 @@ export const adminUserChatRoutes: FastifyPluginAsyncZod<AdminUserChatRoutesOptio
             return;
           }
           const fits = await adminChatPassSourceFits(tx, userId, { kind: body.why, id: body.ref }, CHAT_PASS_CLOSED_DAYS);
-          if (fits === 'missing') throw fieldInvalid('/ref', 'not_their_report', 'No complaint about this person or request of theirs has this id.');
+          if (fits === 'missing') {
+            throw body.why === 'report'
+              ? fieldInvalid('/ref', 'not_their_report', 'No complaint about this person has this id.')
+              : fieldInvalid('/ref', 'not_their_ticket', 'No request this person made has this id.');
+          }
           if (fits === 'closed') throw fieldInvalid('/ref', 'closed_long_ago', 'It was closed too long ago to open chats.');
           trail.record({ action: 'user.view_chats', target: 'user', targetId: userId, detail: { why: body.why, [body.why === 'report' ? 'reportId' : 'ticketId']: body.ref } });
         });

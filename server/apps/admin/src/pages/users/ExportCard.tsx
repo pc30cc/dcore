@@ -1,11 +1,13 @@
 import type { AdminUserDetail, AdminUserExportState } from '@app/shared';
 import { Download, FileArchive, RefreshCw } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { LoadError } from '@/components/QueryState';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
+import { useChatPass } from '@/lib/chatPass';
 import { openSignedLink } from '@/lib/download';
 import { formatDateTime } from '@/lib/format';
 import { asApiError } from '@/lib/http';
@@ -28,7 +30,8 @@ const STATE: Record<Exclude<AdminUserExportState, 'none'>, { word: MessageKey; t
  * `users.export`), once one was asked for: being prepared, ready with
  * "Download" (a fresh link each time, which the API audits), or failed with
  * "Try again". An archive that holds the person's messages downloads only
- * for a role that reads chats, one that holds their support requests only
+ * for a role that reads chats, while it has them open (else the way to their
+ * door stands there), one that holds their support requests only
  * for a role that reads support requests, one that holds the reports they
  * filed only for a role that reads reports.
  */
@@ -36,6 +39,9 @@ export function ExportCard({ user }: { user: AdminUserDetail }) {
   const { t, locale } = useI18n();
   const { me } = useSession();
   const state = useUserExport(user.id, true);
+  // A copy with their messages is behind the door of their chats.
+  const behindDoor = state.data?.status === 'ready' && state.data.messages === true && can(me, 'users.chats');
+  const door = useChatPass(user.id, behindDoor);
   const [busy, setBusy] = useState(false);
 
   async function run(step: () => Promise<void>) {
@@ -63,7 +69,8 @@ export function ExportCard({ user }: { user: AdminUserDetail }) {
   const chatsOnly = e.messages === true && !can(me, 'users.chats');
   const supportOnly = e.support === true && !can(me, 'support.read');
   const reportsOnly = e.reports === true && !can(me, 'reports.read');
-  const download = e.status === 'ready' && !chatsOnly && !supportOnly && !reportsOnly;
+  const shut = behindDoor && door.data?.until === null;
+  const download = e.status === 'ready' && !chatsOnly && !supportOnly && !reportsOnly && !shut && !(behindDoor && door.isPending);
 
   let action: ReactNode = null;
   if (download) {
@@ -80,6 +87,12 @@ export function ExportCard({ user }: { user: AdminUserDetail }) {
       >
         <Download aria-hidden="true" />
         {t('user.export.download')}
+      </Button>
+    );
+  } else if (shut && !supportOnly && !reportsOnly) {
+    action = (
+      <Button asChild size="sm" variant="outline">
+        <Link to={`/users/${user.id}/chats`}>{t('chats.pass.go')}</Link>
       </Button>
     );
   } else if (e.status === 'failed' && user.status !== 'deleted') {
@@ -123,6 +136,7 @@ export function ExportCard({ user }: { user: AdminUserDetail }) {
         {e.status === 'pending' && <p className="text-muted-foreground">{t('user.export.preparing')}</p>}
         {e.status === 'failed' && <p className="text-muted-foreground">{t('user.export.failed')}</p>}
         {e.status === 'ready' && chatsOnly && <p className="text-muted-foreground">{t('user.export.chatsOnly')}</p>}
+        {shut && <p className="text-muted-foreground">{t('user.export.chatsClosed')}</p>}
         {e.status === 'ready' && supportOnly && <p className="text-muted-foreground">{t('user.export.supportOnly')}</p>}
         {e.status === 'ready' && reportsOnly && <p className="text-muted-foreground">{t('user.export.reportsOnly')}</p>}
         {action && <div className="flex justify-end">{action}</div>}

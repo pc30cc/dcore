@@ -1,4 +1,4 @@
-import type { AdminUserExportStatus } from '@app/shared';
+import type { AdminChatPass, AdminUserExportStatus } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +11,8 @@ vi.mock('../src/lib/download', async (original) => ({ ...(await original<object>
 /**
  * A person's data export on their page: "Export data" behind «More», with
  * a confirm that names what goes in (and that the messages are left out
- * without the chat permission, the support requests without the support
+ * without the chat permission or while the person's chats are closed to this
+ * admin, the support requests without the support
  * permission, the reports filed without the reports permission), then the
  * state on the Profile tab: preparing, ready with
  * "Download" (a fresh link asked for each time), or failed with "Try again".
@@ -23,6 +24,7 @@ const chatsOnlyExporter = adminWith([...CHATS_ADMIN, 'users.export'], ['admin'])
 /** users.export without reports.read (nor chats or support requests). */
 const bareExporter = adminWith(['users.read', 'users.export'], ['admin']);
 const EXPORT = `/v1/admin/users/${SARA}/export`;
+const DOOR = `/v1/admin/users/${SARA}/chats/pass`;
 const ASKED_AT = '2026-12-12T09:30:00.000Z';
 
 function state(status: AdminUserExportStatus['status'], extra: Partial<AdminUserExportStatus> = {}): AdminUserExportStatus {
@@ -37,6 +39,11 @@ function state(status: AdminUserExportStatus['status'], extra: Partial<AdminUser
     ...extra,
   };
 }
+
+/** Whether this admin has the person's chats open. */
+const door = (open: boolean): AdminChatPass => ({ until: open ? new Date(Date.now() + 20 * 60_000).toISOString() : null, mayWrite: false, reports: [], tickets: [] });
+const OPEN = { [`GET ${DOOR}`]: () => door(true) };
+const SHUT = { [`GET ${DOOR}`]: () => door(false) };
 
 function api(read: (call: Call) => unknown, extra: Record<string, (call: Call) => unknown> = {}) {
   return personApi({ [`GET ${EXPORT}`]: read, ...extra });
@@ -94,19 +101,33 @@ describe('asking for an export', () => {
     expect(within(shown).queryByRole('button')).toBeNull();
   });
 
-  it('names the person’s own messages and support requests for a role that reads both', async () => {
+  it('names the person’s own messages and support requests for a role that reads both, once it has the chats open', async () => {
     signInAs(chatsExporter);
-    renderPanel(`/users/${SARA}`, api(() => state('none')));
+    renderPanel(`/users/${SARA}`, api(() => state('none'), OPEN));
     const { dialog } = await openExport();
-    expect(within(dialog).getByText(/the person’s own messages, purchases, support requests/)).toBeTruthy();
+    expect(await within(dialog).findByText(/the person’s own messages, purchases, support requests/)).toBeTruthy();
     expect(within(dialog).queryByText(/left out/)).toBeNull();
+  });
+
+  it('says the messages stay out while the chats are closed, and what puts them in', async () => {
+    signInAs(chatsExporter);
+    const fake = api(() => state('none'), SHUT);
+    renderPanel(`/users/${SARA}`, fake);
+    // Whether they are open is asked only with the question.
+    await screen.findByRole('heading', { name: 'Sara Ahmadi' });
+    expect(fake.of(`GET ${DOOR}`)).toHaveLength(0);
+    const { dialog } = await openExport();
+    await waitFor(() => expect(fake.of(`GET ${DOOR}`)).toHaveLength(1));
+    expect(within(dialog).getByText('Their messages are left out. If you need them, open their chats first.')).toBeTruthy();
+    expect(within(dialog).queryByText(/the person’s own messages/)).toBeNull();
+    expect(within(dialog).queryByText(/your role does not read chats/)).toBeNull();
   });
 
   it('leaves the support requests out for a role that reads chats but not support requests, and says so', async () => {
     signInAs(chatsOnlyExporter);
-    renderPanel(`/users/${SARA}`, api(() => state('none')));
+    renderPanel(`/users/${SARA}`, api(() => state('none'), OPEN));
     const { dialog } = await openExport();
-    expect(within(dialog).getByText(/the person’s own messages, purchases and photos/)).toBeTruthy();
+    expect(await within(dialog).findByText(/the person’s own messages, purchases and photos/)).toBeTruthy();
     expect(within(dialog).queryByText(/support requests \(/)).toBeNull();
     expect(within(dialog).getByText('The person’s support requests are left out: your role does not read them.')).toBeTruthy();
     expect(within(dialog).queryByText(/messages are left out/)).toBeNull();
@@ -176,9 +197,18 @@ describe('the export on the Profile tab', () => {
     expect(within(shown).queryByRole('button', { name: 'Download' })).toBeNull();
   });
 
+  it('ready with the messages, for a role that reads chats: downloads only while they are open, else shows the way there', async () => {
+    signInAs(chatsExporter);
+    renderPanel(`/users/${SARA}`, api(() => state('ready', { messages: true }), SHUT));
+    const shown = await card();
+    expect(await within(shown).findByText('It holds their messages. To download it, open their chats first.')).toBeTruthy();
+    expect(within(shown).queryByRole('button', { name: 'Download' })).toBeNull();
+    expect(within(shown).getByRole('link', { name: 'Open the chats' }).getAttribute('href')).toBe(`/users/${SARA}/chats`);
+  });
+
   it('ready with the support requests, for a role that does not read them: no Download, and why', async () => {
     signInAs(chatsOnlyExporter);
-    const fake = api(() => state('ready', { messages: true, support: true }));
+    const fake = api(() => state('ready', { messages: true, support: true }), OPEN);
     renderPanel(`/users/${SARA}`, fake);
     const shown = await card();
     expect(within(shown).getByText('Support requests')).toBeTruthy();
@@ -190,10 +220,10 @@ describe('the export on the Profile tab', () => {
 
   it('ready without the support requests: the row says so, and a role that reads chats downloads it', async () => {
     signInAs(chatsOnlyExporter);
-    renderPanel(`/users/${SARA}`, api(() => state('ready', { messages: true, support: false })));
+    renderPanel(`/users/${SARA}`, api(() => state('ready', { messages: true, support: false }), OPEN));
     const shown = await card();
     expect(within(shown).getByText('Left out')).toBeTruthy();
-    expect(within(shown).getByRole('button', { name: 'Download' })).toBeTruthy();
+    expect(await within(shown).findByRole('button', { name: 'Download' })).toBeTruthy();
   });
 
   it('says the reports filed are left out for a role that does not read reports', async () => {
@@ -234,10 +264,10 @@ describe('the export on the Profile tab', () => {
 
   it('reads in Persian', async () => {
     signInAs(chatsExporter);
-    renderPanel(`/users/${SARA}`, api(() => state('ready', { messages: true })), { locale: 'fa' });
+    renderPanel(`/users/${SARA}`, api(() => state('ready', { messages: true }), OPEN), { locale: 'fa' });
     const heading = await screen.findByRole('heading', { name: 'نسخه‌ی اطلاعاتش' });
     const shown = heading.closest('section')!;
     expect(within(shown).getByText('آماده')).toBeTruthy();
-    expect(within(shown).getByRole('button', { name: 'دریافت' })).toBeTruthy();
+    expect(await within(shown).findByRole('button', { name: 'دریافت' })).toBeTruthy();
   });
 });

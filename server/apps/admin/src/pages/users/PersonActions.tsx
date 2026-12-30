@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
+import { useChatPass } from '@/lib/chatPass';
 import { mayGift } from '@/lib/grants';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
@@ -54,6 +55,8 @@ export function PersonActions({ user }: { user: AdminUserDetail }) {
   const opened = useRef(false);
   const name = user.name ?? t('users.noName');
   const live = user.status !== 'deleted' && user.status !== 'purged';
+  const readsChats = can(me, 'users.chats');
+  const door = useChatPass(user.id, open === 'export' && readsChats);
 
   function setOpen(next: typeof open) {
     setNote('');
@@ -128,8 +131,8 @@ export function PersonActions({ user }: { user: AdminUserDetail }) {
     }
   }
 
-  // What an export leaves out is what this admin may not read: the messages, the requests, the complaints they made.
-  const messages = can(me, 'users.chats');
+  // What an export leaves out is what this admin may not read: the messages (which are read only while their chats are open), the requests, the complaints they made.
+  const messages = readsChats && Boolean(door.data?.until);
   const support = can(me, 'support.read');
   const exportBody: MessageKey = messages ? (support ? 'action.export.body' : 'action.export.bodyNoSupport') : support ? 'action.export.bodyNoMessages' : 'action.export.bodyNoMessagesNoSupport';
   const deleting = open === 'delete';
@@ -188,7 +191,7 @@ export function PersonActions({ user }: { user: AdminUserDetail }) {
         description={
           <>
             <p>{t(exportBody)}</p>
-            {!messages && <p>{t('action.export.noMessages')}</p>}
+            {!messages && <p>{t(readsChats ? 'action.export.chatsClosed' : 'action.export.noMessages')}</p>}
             {!support && <p>{t('action.export.noSupport')}</p>}
             {!can(me, 'reports.read') && <p>{t('action.export.noReports')}</p>}
           </>

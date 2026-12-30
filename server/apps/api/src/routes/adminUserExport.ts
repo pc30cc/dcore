@@ -1,5 +1,6 @@
-import { insertPersonAuditRow } from '@app/db';
+import { adminChatPassUntil, insertPersonAuditRow } from '@app/db';
 import {
+  CHAT_PASS_MINUTES,
   adminUserExportQuerySchema,
   adminUserExportStartedSchema,
   adminUserExportStatusSchema,
@@ -53,18 +54,21 @@ import { exportCitiesOf } from './dataExport.js';
  *                                      download link for a minute (audited `user.export_link`)
  *
  * What goes in beyond the account follows the asking admin's permissions:
- * the person's messages with `users.chats`, their support requests with
- * `support.read`, the reports they filed with `reports.read`
+ * the person's messages with `users.chats` and only while that admin has the
+ * person's chats open (`user.view_chats`, adminUserChats.ts: the copy is no
+ * way round that door), their support requests with `support.read`, the
+ * reports they filed with `reports.read`
  * ({@link AdminExportContents}). Each set of contents has its
  * own request, `exp:a:<uid>:<contents>` (set here, compare-and-swap, so two
  * admins asking at once for the same contents start one export), and record,
  * `exp:a:r:<uid>:<contents>`; an admin whose permissions put in other
  * contents starts an export of their own. A link to an archive is signed only
- * for a reader whose permissions cover what it holds. One statement, the
- * audit row (which also refuses a deleted account and reads the admin's
- * display name), and the person's cached account view (for the names of
- * their cities, in their own language) with its statement on a miss; none
- * for a read without a link.
+ * for a reader whose permissions, and open door, cover what it holds. One
+ * statement, the audit row (which also refuses a deleted account and reads
+ * the admin's display name), and the person's cached account view (for the
+ * names of their cities, in their own language) with its statement on a
+ * miss; none for a read without a link. A role that reads chats costs one
+ * more each time: whether this admin has them open.
  */
 
 const userParams = z.object({ id: publicUidSchema });
@@ -126,9 +130,10 @@ export function adminExportShownOf(own: AdminExportState, others: readonly Admin
   return shown;
 }
 
-/** What this caller's export holds: their own permissions decide it. */
-function contentsOf(app: FastifyInstance, request: FastifyRequest): AdminExportContents {
-  return { messages: callerMay(app, request, 'users.chats'), support: callerMay(app, request, 'support.read'), reports: callerMay(app, request, 'reports.read') };
+/** What this caller's export of this person holds: their own permissions decide it, and for the messages whether they have the person's chats open. */
+async function contentsOf(app: FastifyInstance, request: FastifyRequest, userId: string): Promise<AdminExportContents> {
+  const messages = callerMay(app, request, 'users.chats') && (await adminChatPassUntil(app.pg, adminIdOf(request), userId, CHAT_PASS_MINUTES)) !== null;
+  return { messages, support: callerMay(app, request, 'support.read'), reports: callerMay(app, request, 'reports.read') };
 }
 
 interface StoredExport {
@@ -174,7 +179,8 @@ export const adminUserExportRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/users/:id/export',
     {
       preHandler: app.requirePermission('users.export'),
-      config: { pgBudget: 1 },
+      // Whether the caller has the person's chats open, and the audit row.
+      config: { pgBudget: 2 },
       schema: { tags, summary: "A copy of a person's data for the team (audited)", params: userParams, response: { 202: adminUserExportStartedSchema } },
     },
     async (request, reply) => {
@@ -182,7 +188,7 @@ export const adminUserExportRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!app.media) throw new HttpProblem('service_unavailable', { detail: 'Exports are not available now.', headers: { 'retry-after': '60' } });
       reply.header('cache-control', 'no-store');
       // The contents decide which export this is: one asked for with other contents never stands in for it.
-      const contents = contentsOf(app, request);
+      const contents = await contentsOf(app, request, userId);
       const part = adminExportContentsKey(contents);
       const key = app.keys.adminExportRequest(userId, part);
       const answer = (exportId: string) => reply.code(202).send({ exportId, status: 'pending' as const });
@@ -273,7 +279,8 @@ export const adminUserExportRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/users/:id/export',
     {
       preHandler: app.requirePermission('users.export'),
-      config: { pgBudget: 1 },
+      // Whether the caller has the person's chats open, and the audit row.
+      config: { pgBudget: 2 },
       schema: {
         tags,
         summary: "Where the latest export of a person's data is; with link=true, a download link (audited)",
@@ -288,7 +295,7 @@ export const adminUserExportRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!media) throw new HttpProblem('service_unavailable', { detail: 'Exports are not available now.', headers: { 'retry-after': '60' } });
       // The answer changes as the job moves, and may carry a link: never kept by a cache.
       reply.header('cache-control', 'no-store');
-      const may = contentsOf(app, request);
+      const may = await contentsOf(app, request, userId);
       const now = Date.now();
       const { own, others } = await readExports(app, userId, adminExportContentsKey(may), now).catch((error: unknown) => {
         throw unavailable(error);
@@ -309,7 +316,11 @@ export const adminUserExportRoutes: FastifyPluginAsyncZod = async (app) => {
       status.expiresAt = wireTime(state.expiresAtMs);
       if (request.query.link !== 'true') return status;
       // An archive with the person's messages, or their support requests, opens only for a reader who may read them.
-      if (asked.m && !may.messages) throw adminForbidden('chats_restricted', 'This export holds the person’s messages.');
+      if (asked.m && !may.messages) {
+        throw callerMay(app, request, 'users.chats')
+          ? adminForbidden('chat_pass_needed', 'This export holds the person’s messages: open their chats first.')
+          : adminForbidden('chats_restricted', 'This export holds the person’s messages.');
+      }
       if (asked.s && !may.support) throw adminForbidden('support_restricted', 'This export holds the person’s support requests.');
       if (asked.r === true && !may.reports) throw adminForbidden('reports_restricted', 'This export holds the reports the person filed.');
       // A presigned link is a bearer URL: whoever holds it reads the archive until it ends, as if they held the
