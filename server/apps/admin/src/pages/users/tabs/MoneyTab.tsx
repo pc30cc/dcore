@@ -13,7 +13,6 @@ import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
 import { formatDate, formatNumber, joinFacts } from '@/lib/format';
-import { giftText } from '@/lib/gifts';
 import { mayCorrect, useGrants, walletItems } from '@/lib/grants';
 import { paidText, planName } from '@/lib/people';
 import { queryKeys, usePlans, useUserTab } from '@/lib/queries';
@@ -24,6 +23,7 @@ import { GrantRows } from '@/pages/revenue/GrantRows';
 import { GrantsLoading, More } from '@/pages/revenue/GrantsLoading';
 import { PurchaseStateDot, StatePill, WalletItemChip, type StateTone } from '@/pages/revenue/parts';
 import { WalletAdjustDialog } from '@/pages/revenue/WalletAdjustDialog';
+import { Bought } from '../Bought';
 import { Fold, Folds } from '../Fold';
 import { SectionCard } from '../SectionCard';
 
@@ -232,14 +232,6 @@ function PurchaseRow({ purchase: p }: { purchase: AdminUserPurchases['items'][nu
       {body}
     </Link>
   );
-}
-
-/** What a purchase is, as its buyer would say it («پلاس، یک‌ماهه»، «۱۰ سوپرلایک»); the store's own name for it when nothing else is known. */
-function Bought({ purchase: { gives, productId, quantity } }: { purchase: AdminUserPurchases['items'][number] }) {
-  const { t, locale } = useI18n();
-  if (!gives) return <span dir="ltr">{productId}</span>;
-  if ('item' in gives) return <>{giftText(t, { what: gives.item, amount: gives.each * quantity }, [], locale)}</>;
-  return <bdi>{joinFacts([planName({ key: gives.plan, names: gives.names }, locale), ...(gives.period ? [t(`period.${gives.period}` as MessageKey)] : [])], locale)}</bdi>;
 }
 
 /** The days of a plan the team gave them; not there when they were given none. */

@@ -341,7 +341,7 @@
     :root:has(:is(textarea, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'])):focus) {
       --shell-foot: 0px;
       & [data-slot='phone-bar'] {
-        display: none;
+        visibility: hidden;
       }
     }
   }

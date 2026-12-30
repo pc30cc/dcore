@@ -2,6 +2,7 @@ import type { AdminSupportReply, Locale, SupportCategory } from '@app/shared';
 import { MessageSquarePlus, Search } from 'lucide-react';
 import { useState, type ComponentProps } from 'react';
 import { Link } from 'react-router';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useI18n } from '@/i18n/useI18n';
 import { can } from '@/lib/session';
 import { fillName, repliesFor, replyText, useSupportReplies } from '@/lib/support';
@@ -39,7 +40,15 @@ export function ReadyAnswers({ category, locale, name, disabled = false, onPick,
   const { me } = useSession();
   const replies = useSupportReplies();
   const [searching, setSearching] = useState(false);
-  // While they are read, or when that failed, the message is written without them.
+  // Their row while they are read, so that nothing over it moves when they come; when that fails the message is written without them.
+  if (replies.isPending)
+    return (
+      <div aria-hidden="true" className={cn('flex gap-2 overflow-hidden', className)}>
+        {[20, 28, 24].map((width) => (
+          <Skeleton key={width} style={{ width: `${width * 4}px` }} className="h-8.5 shrink-0 rounded-full max-sm:h-10" />
+        ))}
+      </div>
+    );
   if (!replies.data) return null;
   const { items } = replies.data;
   const near = category === null ? items : repliesFor(items, category).sort((a, b) => Number(b.category !== null) - Number(a.category !== null));

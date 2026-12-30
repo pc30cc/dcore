@@ -1,5 +1,6 @@
-import type { AdminPerson } from '@app/shared';
+import type { AdminPerson, Locale } from '@app/shared';
 import type { Translate } from '@/i18n/translate';
+import { formatDate } from './format';
 
 /**
  * How long ago something was, as somebody would say it («همین الان»،
@@ -42,8 +43,21 @@ export function sinceDay(day: string, now: number, t: Translate): string {
   return days(dayNumber(now) - Math.round(Date.parse(`${day}T00:00:00Z`) / DAY_MS), t);
 }
 
+/** The day something was written on, over the messages of that day: today, yesterday, else its date. */
+export function dayHead(at: string, now: number, t: Translate, locale: Locale): string {
+  const passed = dayNumber(now) - dayNumber(Date.parse(at));
+  return passed === 0 || passed === 1 ? days(passed, t) : formatDate(at, locale);
+}
+
 /** When a person was last in the app: by the minute while the server keeps it, then by the day. */
 export function lastVisit(person: Pick<AdminPerson, 'lastSeenAt' | 'lastActiveOn'>, now: number, t: Translate): string {
   if (person.lastSeenAt) return since(person.lastSeenAt, now, t);
   return person.lastActiveOn ? sinceDay(person.lastActiveOn, now, t) : t('since.never');
+}
+
+/** How long something has lasted, in its one largest part («۴۰ دقیقه»، «۱۶ ساعت»، «۳ روز»). */
+export function howLong(ms: number, locale: Locale): string {
+  const minutes = Math.max(1, Math.floor(ms / MINUTE_MS));
+  const [value, unit] = minutes < 60 ? [minutes, 'minute'] : minutes < 1_440 ? [Math.floor(minutes / 60), 'hour'] : [Math.floor(minutes / 1_440), 'day'];
+  return new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long', maximumFractionDigits: 0 }).format(value);
 }
