@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -390,11 +391,16 @@ private fun PagePhoto(photo: PhotoAt, count: Int, ratio: Float, number: (Int) ->
     Box(modifier.zIndex(if (closer) 1f else 0f)) {
         PhotoImage(
             photo.photo,
-            contentDescription = description,
+            contentDescription = null,
             alignment = HeroLayout.cut,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(ratio)
+                // Said here, not by the picture: one that is still on its way is a photo of theirs too.
+                .semantics {
+                    contentDescription = description
+                    role = Role.Image
+                }
                 .snapBackZoomable(zoom)
                 .clip(shape)
                 .background(t.colors.photoPlaceholder)
