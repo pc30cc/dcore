@@ -27,7 +27,6 @@ import { viewStoreOf } from '../admin/purchases.js';
 import { userRefOf } from '../admin/refs.js';
 import { HttpProblem } from '../lib/problem.js';
 import { queueReferralCheck } from '../services/referrals.js';
-import { onlyWhileFaceCheckOn } from '../services/verification.js';
 import { adminIdOf } from './adminAuth.js';
 
 /**
@@ -47,8 +46,11 @@ import { adminIdOf } from './adminAuth.js';
  * After the commit the clip is deleted (a legal hold on the account keeps
  * it; `video/face-sweep` deletes what this could not), the person's own view
  * and card move on, and they are told: `profile` with the state, and a push
- * that does not say what it is about. While the check is off none of these
- * routes exists.
+ * that does not say what it is about.
+ *
+ * While the check is off nobody can send a new clip, but the ones that were
+ * sent still wait for an answer: the queue and its decisions work as before
+ * until it is empty.
  */
 
 const faceParams = z.object({ id: idSchema });
@@ -120,9 +122,14 @@ function outcomeOf(status: number): Exclude<FaceDecisionOutcome['outcome'], 'don
   }
 }
 
-async function decide(app: FastifyInstance, request: FastifyRequest, checkId: string, reason: VerificationRejectReason | null): Promise<AdminFaceDecision> {
-  // The worker's own word for a file it could not open; it costs the person no start.
-  if (reason === 'unreadable') throw fieldInvalid('/reason', 'wrong_reason', 'This reason is not one an admin gives.');
+/** Why `reason` is not one an admin gives: the worker's own word for a file it could not open, which costs the person no start. */
+export function faceReasonRefused(reason: VerificationRejectReason): string | null {
+  return reason === 'unreadable' ? 'This reason is not one an admin gives.' : null;
+}
+
+export async function decideFaceCheck(app: FastifyInstance, request: FastifyRequest, checkId: string, reason: VerificationRejectReason | null): Promise<AdminFaceDecision> {
+  const refused = reason === null ? null : faceReasonRefused(reason);
+  if (refused !== null) throw fieldInvalid('/reason', 'wrong_reason', refused);
   const yes = reason === null;
   const adminId = adminIdOf(request);
   const ledgerId = await withIdLease(() => app.ids.nextId());
@@ -200,13 +207,11 @@ async function decide(app: FastifyInstance, request: FastifyRequest, checkId: st
 
 export const adminFaceCheckRoutes: FastifyPluginAsyncZod = async (app) => {
   const tags = ['admin'];
-  const onRequest = onlyWhileFaceCheckOn(app);
   const decideGuard = app.requirePermission('users.verify');
 
   app.get(
     '/v1/admin/moderation/faces',
     {
-      onRequest,
       preHandler: app.requirePermission('moderation.read'),
       config: { pgBudget: 1 },
       schema: { tags, summary: 'Face checks waiting for a human, oldest first', querystring: adminFaceQueueQuerySchema, response: { 200: adminFaceQueueSchema } },
@@ -226,7 +231,6 @@ export const adminFaceCheckRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/v1/admin/moderation/faces/:id/clip',
     {
-      onRequest,
       preHandler: decideGuard,
       // The check and the audit row.
       config: { pgBudget: 2 },
@@ -269,23 +273,21 @@ export const adminFaceCheckRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/v1/admin/moderation/faces/:id/approve',
     {
-      onRequest,
       preHandler: decideGuard,
       // The decision and the audit row.
       config: { pgBudget: 2 },
       schema: { tags, summary: 'The same person: the badge', params: faceParams, response: { 200: adminFaceDecisionSchema } },
     },
-    async (request) => decide(app, request, request.params.id, null),
+    async (request) => decideFaceCheck(app, request, request.params.id, null),
   );
 
   app.post(
     '/v1/admin/moderation/faces/:id/reject',
     {
-      onRequest,
       preHandler: decideGuard,
       config: { pgBudget: 2 },
       schema: { tags, summary: 'No badge this time, with the reason the person reads', params: faceParams, body: adminFaceRejectRequestSchema, response: { 200: adminFaceDecisionSchema } },
     },
-    async (request) => decide(app, request, request.params.id, request.body.reason),
+    async (request) => decideFaceCheck(app, request, request.params.id, request.body.reason),
   );
 };

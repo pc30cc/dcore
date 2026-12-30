@@ -16,8 +16,9 @@ import { hasInfrastructure } from './support.js';
  * as a link, each decision's one audit row, the badge, the one super like,
  * the event and the push that does not say what it is about, the clip gone
  * from storage after every decision (and kept under a legal hold), two
- * admins deciding at once, a main photo that changed, and that nothing the
- * suite saw or logged says where a clip is.
+ * admins deciding at once, a main photo that changed, the queue going on
+ * while the check is off, and that nothing the suite saw or logged says
+ * where a clip is.
  */
 
 const ADMIN_IP = '93.184.216.34';
@@ -409,6 +410,29 @@ describe.skipIf(!hasInfrastructure)('admin: face checks', () => {
       expect(events(user)).toEqual([]);
       expect(pushes(user)).toEqual([]);
       await refuseAudit(db);
+    }
+  });
+
+  it('goes on while the check is off: who was filmed before is still looked at and answered', async () => {
+    const yes = await person('Filmed before');
+    const no = await person('Filmed before too');
+    const [first, second] = [await waiting(yes), await waiting(no)];
+    await setAppConfig(h, 'profile.face_check', { ...ON, enabled: false });
+    try {
+      const queue = adminFaceQueueSchema.parse((await send('/v1/admin/moderation/faces?limit=50')).json());
+      expect(queue.items.map((item) => item.id)).toEqual(expect.arrayContaining([first, second]));
+      const clip = await watch(first);
+      expect(clip.statusCode).toBe(200);
+      expect(clip.rawPayload.equals(CLIP)).toBe(true);
+      expect((await approve(first)).statusCode).toBe(200);
+      expect((await reject(second, 'unclear')).statusCode).toBe(200);
+      expect(await badge(yes)).toBe(true);
+      expect(await badge(no)).toBe(false);
+      expect(await checkRow(second)).toMatchObject({ status: 4 });
+      // Nobody new can send one meanwhile.
+      expect((await call(h, '/v1/me/verification', { method: 'POST', token: no.token })).statusCode).toBe(404);
+    } finally {
+      await setAppConfig(h, 'profile.face_check', ON);
     }
   });
 
