@@ -97,7 +97,7 @@
     <string name="help_topic_profile">پروفایل</string>
     <string name="help_topic_matching">آشنایی</string>
     <string name="help_topic_chat_calls">گفتگو و تماس</string>
-    <string name="help_topic_safety">امنیت</string>
+    <string name="help_topic_safety">ایمنی</string>
     <string name="help_topic_subscriptions">اشتراک</string>
     <string name="help_topic_privacy">حریم خصوصی</string>
     <string name="help_topic_sign_in">ورود</string>
@@ -131,7 +131,7 @@
     <string name="threat_hero">تنها نیستی</string>
     <string name="threat_hero_line">تقصیر تو نیست و این ماجرا راه داره.</string>
     <string name="threat_team_title">اول به خودمون بگو</string>
-    <string name="threat_team_line">بنویس چی شده. باهم جلو می‌ریم.</string>
+    <string name="threat_team_line">بنویس چی شده. با هم جلو می‌ریم.</string>
     <string name="threat_pay_title">نه پول بده، نه عکس تازه</string>
     <string name="threat_pay_line">کسی که یه بار بگیره، بیشتر می‌خواد. لازم هم نیست جوابش رو بدی.</string>
     <string name="threat_keep_title">همه‌چی رو نگه دار</string>

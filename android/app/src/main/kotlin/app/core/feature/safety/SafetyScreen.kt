@@ -83,7 +83,7 @@ import app.core.ui.components.AppBarTitle
 import app.core.ui.components.FoldingRows
 import app.core.ui.components.IconTile
 import app.core.ui.components.PushedAppBar
-import app.core.ui.components.SecondaryButton
+import app.core.ui.components.QuietAction
 import app.core.ui.components.SectionLabel
 import app.core.ui.components.SettingsGroup
 import app.core.ui.components.Unfolding
@@ -325,7 +325,7 @@ private fun CheckInsCard(checkIns: List<CheckIn>, onCancel: (Id) -> Unit) {
                     Text(title, style = t.type.bodyStrong.copy(textDirection = TextDirection.Content).evenLines(), color = t.colors.text)
                     Text(brandString(R.string.safety_checkin_at, dayWord(clock, clock.date(at), today), clock.time(at)), style = t.type.bodySm, color = t.colors.text3)
                 }
-                SecondaryButton(cancel, { onCancel(checkIn.conversationId) }, small = true, fullWidth = false, enabled = !going, modifier = Modifier.semantics { contentDescription = "$cancel، $title" })
+                QuietAction(cancel, { onCancel(checkIn.conversationId) }, Modifier.semantics { contentDescription = "$cancel، $title" }, enabled = !going)
             }
         }
     }

@@ -137,8 +137,8 @@
     <string name="settings_location_none">انتخاب نشده</string>
     <string name="settings_location_finding">داریم جات رو پیدا می‌کنیم…</string>
     <string name="settings_location_pick">انتخاب شهر</string>
-    <string name="settings_location_pick_hint">شهری که خودت انتخاب می‌کنی، هفته‌ای یک بار عوض می‌شه.</string>
-    <string name="settings_location_weekly">شهرت رو هفته‌ای یک بار می‌تونی خودت عوض کنی. به‌جاش از جای خودت استفاده کن.</string>
+    <string name="settings_location_pick_hint">شهرت رو هفته‌ای یه بار می‌تونی خودت عوض کنی.</string>
+    <string name="settings_location_weekly">شهرت رو هفته‌ای یه بار می‌تونی خودت عوض کنی. فعلاً از جای خودت استفاده کن.</string>
     <string name="settings_location_wait">یه دقیقه صبر کن و دوباره امتحان کن.</string>
     <string name="settings_location_travel_value">در سفر: %1$s</string>
     <string name="settings_travel_start">سفر به یه شهر دیگه</string>
