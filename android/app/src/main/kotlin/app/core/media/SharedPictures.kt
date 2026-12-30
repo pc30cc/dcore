@@ -25,13 +25,14 @@ object SharedPictures {
     private const val KEEP_MS = 24 * 60 * 60_000L
     private const val QUALITY = 93
 
-    /** Writes [picture] as [name].jpg and opens the system's share sheet on it, titled [title]; false when either failed. */
-    suspend fun send(context: Context, picture: Bitmap, name: String, title: String): Boolean {
+    /** Writes [picture] as [name].jpg and opens the system's share sheet on it, titled [title], with [text] to go under it; false when either failed. */
+    suspend fun send(context: Context, picture: Bitmap, name: String, title: String, text: String? = null): Boolean {
         val uri = runCatchingUnlessCancelled { withContext(Dispatchers.IO) { write(context, picture, name) } }.getOrNull() ?: return false
         val send = Intent(Intent.ACTION_SEND)
             .setType("image/jpeg")
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (text != null) send.putExtra(Intent.EXTRA_TEXT, text)
         // The share sheet draws the picture from here.
         send.clipData = ClipData.newRawUri(null, uri)
         return runCatching { context.startActivity(Intent.createChooser(send, title)) }.isSuccess
