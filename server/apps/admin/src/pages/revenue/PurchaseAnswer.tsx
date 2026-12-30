@@ -64,7 +64,7 @@ export function PurchaseAnswer({ purchase, plans }: { purchase: AdminPurchaseDet
         <Paid purchase={purchase} />
       </div>
 
-      <div className="grid gap-5 px-4 py-5 sm:px-5">
+      <div className="px-4 py-5 sm:px-5">
         <div className="flex items-start gap-3.5">
           <IconChip icon={icon} tone={tone} size="lg" mirror={purchase.state === 'revoked'} />
           <div className="grid min-w-0 flex-1 gap-1">
@@ -83,46 +83,44 @@ export function PurchaseAnswer({ purchase, plans }: { purchase: AdminPurchaseDet
           </div>
         </div>
 
-        <div>
-          {(mayAsk || person !== null) && (
-            <div className="flex flex-wrap gap-2.5">
-              {mayAsk && (
-                <Button gradient className="max-sm:h-12 max-sm:w-full" disabled={asking} onClick={() => void ask()} title={t('purchase.check.about', { store })}>
-                  <RefreshCw className={cn(asking && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />
-                  {t(asking ? 'purchase.checking' : 'purchase.check')}
-                </Button>
-              )}
-              {person !== null && (
-                <>
-                  <Button asChild variant="outline" className="max-sm:h-11 max-sm:flex-1">
-                    <Link to={`/revenue/purchases?person=${person.id}`}>{t('purchase.all')}</Link>
-                  </Button>
-                  {can(me, 'users.read') && (
-                    <Button asChild variant="outline" className="max-sm:h-11 max-sm:flex-1">
-                      <Link to={`/users/${person.id}`}>{t('purchases.of.page')}</Link>
-                    </Button>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-          <div role="status">
-            {asked && 'said' in asked && (
-              <div className="mt-5 flex items-start gap-3 rounded-xl bg-primary-soft px-4 py-3.5">
-                <MessageSquareQuote className="mt-1 size-4 shrink-0 text-primary" aria-hidden="true" />
-                <div className="grid min-w-0 gap-0.5">
-                  <p className="text-[0.9375rem] leading-7 font-semibold">{saysOf(t, locale, purchase, plans)}</p>
-                  <p className="text-[0.8125rem] leading-6 text-secondary-foreground">{t(asked.said === 'same' ? 'purchase.checked.same' : 'purchase.checked.changed')}</p>
-                </div>
-              </div>
+        {(mayAsk || person !== null) && (
+          <div className="mt-5 flex flex-wrap gap-2.5">
+            {mayAsk && (
+              <Button gradient className="max-sm:h-12 max-sm:w-full" disabled={asking} onClick={() => void ask()} title={t('purchase.check.about', { store })}>
+                <RefreshCw className={cn(asking && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />
+                {t(asking ? 'purchase.checking' : 'purchase.check')}
+              </Button>
             )}
-            {asked && 'failed' in asked && (
-              <p className="mt-5 flex items-start gap-3 rounded-xl bg-warning-soft px-4 py-3.5 text-sm leading-6 font-medium text-warning">
-                <CircleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" />
-                {asked.failed.reason === 'store_refused' ? t('purchase.check.unknown', { store }) : asked.failed.code === 'store_unavailable' ? t('purchase.check.silent', { store }) : problemText(asked.failed, t, locale)}
-              </p>
+            {person !== null && (
+              <>
+                <Button asChild variant="outline" className="max-sm:h-11 max-sm:flex-1">
+                  <Link to={`/revenue/purchases?person=${person.id}`}>{t('purchase.all')}</Link>
+                </Button>
+                {can(me, 'users.read') && (
+                  <Button asChild variant="outline" className="max-sm:h-11 max-sm:flex-1">
+                    <Link to={`/users/${person.id}`}>{t('purchases.of.page')}</Link>
+                  </Button>
+                )}
+              </>
             )}
           </div>
+        )}
+        <div role="status">
+          {asked && 'said' in asked && (
+            <div className="mt-5 flex items-start gap-3 rounded-xl bg-primary-soft px-4 py-3.5">
+              <MessageSquareQuote className="mt-1 size-4 shrink-0 text-primary" aria-hidden="true" />
+              <div className="grid min-w-0 gap-0.5">
+                <p className="text-[0.9375rem] leading-7 font-semibold">{saysOf(t, locale, purchase, plans)}</p>
+                <p className="text-[0.8125rem] leading-6 text-secondary-foreground">{t(asked.said === 'same' ? 'purchase.checked.same' : 'purchase.checked.changed')}</p>
+              </div>
+            </div>
+          )}
+          {asked && 'failed' in asked && (
+            <p className="mt-5 flex items-start gap-3 rounded-xl bg-warning-soft px-4 py-3.5 text-sm leading-6 font-medium text-warning">
+              <CircleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" />
+              {asked.failed.reason === 'store_refused' ? t('purchase.check.unknown', { store }) : asked.failed.code === 'store_unavailable' ? t('purchase.check.silent', { store }) : problemText(asked.failed, t, locale)}
+            </p>
+          )}
         </div>
       </div>
 
