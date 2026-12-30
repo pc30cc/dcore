@@ -17,7 +17,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { formatDateTime, formatNumber, formatPlain, gregorianPanel, listOf, localized } from '@/lib/format';
 import type { ApiError } from '@/lib/http';
 import { isSensitive } from '@/lib/moderation';
-import { partKey } from '@/lib/reviewPeople';
+import { partKey, yesOf } from '@/lib/reviewPeople';
 import type { Seen } from '@/lib/useSeen';
 import { cn } from '@/lib/utils';
 import { wordPieces, type WordPart } from '@/lib/words';
@@ -212,7 +212,7 @@ export function PersonCard({
               </section>
             )}
             {!alone && words && <Words part={words} uid={uid} seen={seen} mayDecide={mayDecide} onRefuse={(from) => onRefuse({ kind: 'text', part: words.part, from })} />}
-            {!alone && door && <Door part={door} name={name} bare={photos.length > 0 && photos.every((it) => it.pressed) && item.photos.length === 0} mayDecide={mayDecide} onRefuse={() => onRefuse({ kind: 'profile', part: door.part })} />}
+            {!alone && door && <Door part={door} bare={photos.length > 0 && photos.every((it) => it.pressed) && item.photos.length === 0} yes={mayDecide ? t(yesOf(parts)) : null} onRefuse={() => onRefuse({ kind: 'profile', part: door.part })} />}
             {!alone && !face && item.photos.length > 0 && (
               <section className={BLOCK}>
                 <h2 className="text-[0.8125rem] font-medium text-muted-foreground">{t('reviewPeople.approvedPhotos')}</h2>
@@ -272,13 +272,14 @@ function Words({ part, uid, seen, mayDecide, onRefuse }: { part: CardPart & { ke
   );
 }
 
-/** A new account at the door: «All is well» lets it in, with what was decided about it before. */
-function Door({ part, name, bare, mayDecide, onRefuse }: { part: CardPart & { key: string; part: AdminReviewProfile }; name: string; bare: boolean; mayDecide: boolean; onRefuse: () => void }) {
+/** A new account at the door: what lets it in (`yes`: the button as it is called now; null: this admin has none), with what was decided about it before. */
+function Door({ part, bare, yes, onRefuse }: { part: CardPart & { key: string; part: AdminReviewProfile }; bare: boolean; yes: string | null; onRefuse: () => void }) {
   const { t, locale } = useI18n();
   const { decision } = part.part;
+  const line = yes === null || part.pressed ? null : bare ? t('reviewPeople.door.bare') : t('reviewPeople.door.hint', { yes });
   let foot: ReactNode = null;
   if (part.pressed) foot = <DecidedLine back={backOf(part)} refused label={t(part.pressed.reason === 'reject' ? 'profiles.refused' : 'profiles.sentBack')} />;
-  else if (mayDecide)
+  else if (yes !== null)
     foot = (
       <Button type="button" variant="outline" onClick={onRefuse} className="h-10 justify-self-start rounded-full px-4">
         {t('reviewPeople.door.no')}
@@ -286,13 +287,13 @@ function Door({ part, name, bare, mayDecide, onRefuse }: { part: CardPart & { ke
     );
   return (
     <section data-part={part.key} tabIndex={-1} aria-label={t('reviewPeople.door')} className={cn(BLOCK, 'scroll-mt-16')}>
-      <div className="flex items-start gap-3">
+      <div className={cn('flex gap-3', line === null ? 'items-center' : 'items-start')}>
         <span className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-tint-violet-soft text-tint-violet" aria-hidden="true">
           <DoorOpen className="size-[18px] rtl:-scale-x-100" strokeWidth={1.75} />
         </span>
         <div className="grid gap-0.5">
           <h2 className={HEAD}>{t('reviewPeople.door')}</h2>
-          <p className={cn('text-[0.8125rem] leading-6', bare && !part.pressed ? 'text-warning' : 'text-muted-foreground')}>{t(bare && !part.pressed ? 'reviewPeople.door.bare' : 'reviewPeople.door.hint', { name })}</p>
+          {line !== null && <p className={cn('text-[0.8125rem] leading-6', bare ? 'text-warning' : 'text-muted-foreground')}>{line}</p>}
         </div>
       </div>
       {decision && (

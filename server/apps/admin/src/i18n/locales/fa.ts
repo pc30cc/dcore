@@ -1255,7 +1255,7 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'reviewPeople.words': 'نوشته‌هایش',
   'reviewPeople.approvedPhotos': 'عکس‌های تأییدشده‌ی پیشین',
   'reviewPeople.door': 'تازه آمده است',
-  'reviewPeople.door.hint': 'با «همه خوب است» وارد می‌شود و دیگران او را می‌بینند.',
+  'reviewPeople.door.hint': 'با «{yes}» وارد می‌شود و دیگران او را می‌بینند.',
   'reviewPeople.door.bare': 'همه‌ی عکس‌هایش رد شد و بدون عکس وارد می‌شود. بهتر است پروفایل را پس بفرستید.',
   'reviewPeople.door.no': 'هنوز نه',
   'reviewPeople.photos': '{count} عکس',

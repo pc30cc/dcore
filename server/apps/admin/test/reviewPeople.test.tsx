@@ -346,6 +346,23 @@ describe('a person judged once', () => {
     expect(sent(api, item)).toEqual([[{ kind: 'profile', id: '51', decision: 'needs_changes', reasonText: 'چهره‌ات در عکس دیده نمی‌شود.' }]]);
   });
 
+  it('names the button that lets a new person in as it is called at that moment, and none once they were sent back', async () => {
+    open([reviewed(1, [photoPart('11', 0), photoPart('12', 1), doorPart('51')])]);
+    await card();
+    const door = () => screen.getByRole('region', { name: 'New here' }).textContent;
+    expect(door()).toContain('“All is well” lets them in');
+    await userEvent.click(screen.getByRole('button', { name: 'Reject: Main photo' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /No face/ }));
+    expect(all().textContent).toContain('The rest is fine');
+    expect(door()).toContain('“The rest is fine” lets them in');
+    await userEvent.click(screen.getByRole('button', { name: 'Not yet' }));
+    const sheet = within(screen.getByRole('dialog'));
+    await userEvent.click(await sheet.findByRole('button', { name: 'No face' }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Send' }));
+    expect(door()).toContain('Sent back');
+    expect(door()).not.toMatch(/lets them in/);
+  });
+
   it('is walked by the keys: J and K to another person, R refuses the part at hand, a digit names the reason, Z takes it back', async () => {
     const item = whole();
     const { api } = open([item, simple(2)]);
@@ -488,6 +505,8 @@ describe('what stands around the card', () => {
     const { api } = open([reviewed(1, [photoPart('11', 0), wordsPart('41'), doorPart('51')])]);
     await card();
     expect(screen.queryByRole('button', { name: /Reject|All is well|Not yet/ })).toBeNull();
+    // Nor is one named that is not theirs to press.
+    expect(screen.getByRole('region', { name: 'New here' }).textContent).toBe('New here');
     pictures();
     await look(shot('11'));
     key('KeyA');

@@ -1,6 +1,7 @@
 import type { AdminReviewDecide, AdminReviewDecision, AdminReviewItem, AdminReviewPart, AdminReviewPeople, AdminTextItem, Locale } from '@app/shared';
 import { REVIEW_PEOPLE_PAGE } from '@app/shared';
 import { useInfiniteQuery } from '@tanstack/react-query';
+import type { MessageKey } from '@/i18n/messages';
 import type { Translate } from '@/i18n/translate';
 import { apiRequest } from './api';
 import { listOf } from './format';
@@ -107,6 +108,9 @@ export function lookAt(card: Element | null, key: string): void {
 
 /** «All is well»: every part but the face check, which is a press of its own. */
 export const acceptance = (parts: readonly AdminReviewPart[]): AdminReviewDecision[] => parts.flatMap(({ kind, id }) => (kind === 'face' ? [] : [{ kind, id, decision: 'approve' as const }]));
+
+/** What the yes to all that is left is called: once a part was refused, it is one to the rest. */
+export const yesOf = (parts: readonly { pressed: { reason: string | null } | null }[]): MessageKey => (parts.some((it) => it.pressed !== null && it.pressed.reason !== null) ? 'reviewPeople.rest' : 'reviewPeople.all');
 
 /** Takes decided parts out of the people read, and whoever has nothing left waiting. Somebody who came with two pages stays as they were read last. */
 export function dropParts(uid: string, keys: ReadonlySet<string>): void {

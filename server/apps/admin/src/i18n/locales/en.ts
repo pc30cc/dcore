@@ -1259,7 +1259,7 @@ export const en = {
   'reviewPeople.words': 'Their words',
   'reviewPeople.approvedPhotos': 'Photos approved before',
   'reviewPeople.door': 'New here',
-  'reviewPeople.door.hint': '“All is well” lets them in, and others can see them.',
+  'reviewPeople.door.hint': '“{yes}” lets them in, and others can see them.',
   'reviewPeople.door.bare': 'Every photo was rejected, so they would come in without one. Better send the profile back.',
   'reviewPeople.door.no': 'Not yet',
   'reviewPeople.photos': '{count, plural, one {# photo} other {# photos}}',

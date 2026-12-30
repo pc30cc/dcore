@@ -1256,7 +1256,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'reviewPeople.words': 'Yazdıkları',
   'reviewPeople.approvedPhotos': 'Önceden onaylanan fotoğraflar',
   'reviewPeople.door': 'Yeni geldi',
-  'reviewPeople.door.hint': '“Hepsi uygun” ile içeri girer ve başkaları onu görür.',
+  'reviewPeople.door.hint': '“{yes}” ile içeri girer ve başkaları onu görür.',
   'reviewPeople.door.bare': 'Bütün fotoğrafları reddedildi, fotoğrafsız girecek. Profili geri göndermek daha iyi.',
   'reviewPeople.door.no': 'Beklesin',
   'reviewPeople.photos': '{count} fotoğraf',

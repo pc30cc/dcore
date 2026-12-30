@@ -16,7 +16,7 @@ import type { ApiError } from '@/lib/http';
 import { conflictText } from '@/lib/problemText';
 import { useReasons } from '@/lib/queries';
 import { useQueueKeys } from '@/lib/queueKeys';
-import { acceptance, dropParts, lookAt, partKey, picturesOf, sendParts, unseenOf, unseenText, useReviewPeople, warmUp } from '@/lib/reviewPeople';
+import { acceptance, dropParts, lookAt, partKey, picturesOf, sendParts, unseenOf, unseenText, useReviewPeople, warmUp, yesOf } from '@/lib/reviewPeople';
 import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { once, useFromHead, useQueue } from '@/lib/useQueue';
@@ -240,7 +240,7 @@ export function PeoplePage() {
               approve={{ label: t('reviewPeople.face.yes'), icon: Check, onPress: acceptFace, disabled: watched !== face.id }}
             />
           ) : (
-            <DecisionBar broad note={note} other={next} approve={{ label: t(kept.some((it) => it.pressed.reason !== null) ? 'reviewPeople.rest' : 'reviewPeople.all'), onPress: acceptRest, disabled: unseen.first !== null }} />
+            <DecisionBar broad note={note} other={next} approve={{ label: t(yesOf(parts)), onPress: acceptRest, disabled: unseen.first !== null }} />
           )}
         </article>
       )}
