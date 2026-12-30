@@ -472,6 +472,10 @@ class EditSheetsTest {
         assertEquals(listOf("DE"), found("المان", "", "IR"))
         assertEquals(listOf("DE"), found("germ", "", "IR"))
         assertEquals(listOf("IT"), found("IT", "", "IR"))
+        // The two that nobody calls by their names on the list.
+        val abroad = listOf(CountryRow("US", "ایالات متحده"), CountryRow("GB", "بریتانیا"))
+        assertEquals(listOf("US"), countriesFor("امریکا", abroad, emptyList()).map { it.code })
+        assertEquals(listOf("GB"), countriesFor("انگلیس", abroad, emptyList()).map { it.code })
     }
 
     @Test

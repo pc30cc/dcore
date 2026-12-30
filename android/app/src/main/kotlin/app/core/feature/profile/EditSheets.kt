@@ -607,9 +607,12 @@ private fun Modifier.softFoot(): Modifier {
     }
 }
 
+/** What most people call a country whose name on the list is another one. */
+private val CALLED_TOO = mapOf("US" to "آمریکا America", "GB" to "انگلیس انگلستان England İngiltere")
+
 /** A country in the list: its [name] here, and what a search finds it by. */
 internal class CountryRow(val code: String, val name: String) {
-    private val words by lazy(LazyThreadSafetyMode.NONE) { searchFold("$name ${Countries.name(code, AppLanguage.EN)}") }
+    private val words by lazy(LazyThreadSafetyMode.NONE) { searchFold("$name ${Countries.name(code, AppLanguage.EN)} ${CALLED_TOO[code].orEmpty()}") }
 
     fun named(query: String): Boolean = words.contains(query) || code.equals(query, ignoreCase = true)
 }
