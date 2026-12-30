@@ -78,6 +78,7 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalBlur
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
+import app.core.ui.theme.OnPhoto
 import app.core.ui.theme.ShadowLayer
 import app.core.ui.theme.Touch
 import app.core.ui.theme.outerShadow
@@ -411,17 +412,16 @@ private const val SOFT_STEPS = 16
 /** A heart that stays: its place in shares of the portraits' box, its side in dp, and whether it is out of focus. */
 private class Stay(val x: Float, val y: Float, val side: Int, val turn: Float, val alpha: Float, val soft: Boolean, val color: Color)
 
-private val Blush = Color(0xFFFFB9D2)
 private val STAY = listOf(
-    Stay(0.04f, 0.93f, 88, -18f, 0.55f, soft = true, Blush),
+    Stay(0.04f, 0.93f, 88, -18f, 0.55f, soft = true, OnPhoto.blush),
     Stay(0.06f, -0.03f, 58, 14f, 0.42f, soft = true, Color.White),
-    Stay(0.99f, 0.98f, 50, 16f, 0.42f, soft = true, Blush),
-    Stay(0.49f, -0.045f, 22, 12f, 0.95f, soft = false, Blush),
+    Stay(0.99f, 0.98f, 50, 16f, 0.42f, soft = true, OnPhoto.blush),
+    Stay(0.49f, -0.045f, 22, 12f, 0.95f, soft = false, OnPhoto.blush),
     Stay(0.37f, -0.075f, 12, -14f, 0.85f, soft = false, Color.White),
     Stay(0.73f, 0.02f, 14, 18f, 0.8f, soft = false, Color.White),
-    Stay(0.985f, 0.42f, 18, 14f, 0.9f, soft = false, Blush),
+    Stay(0.985f, 0.42f, 18, 14f, 0.9f, soft = false, OnPhoto.blush),
     Stay(0.015f, 0.4f, 13, -12f, 0.8f, soft = false, Color.White),
-    Stay(0.27f, 0.955f, 17, -20f, 0.95f, soft = false, Blush),
+    Stay(0.27f, 0.955f, 17, -20f, 0.95f, soft = false, OnPhoto.blush),
     Stay(0.17f, 0.985f, 10, 12f, 0.85f, soft = false, Color.White),
 )
 

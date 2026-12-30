@@ -13,6 +13,9 @@ object OnPhoto {
     /** Somebody online: brighter than the pages' green, so it is seen on any photo. */
     val online = Color(0xFF2FD07A)
 
+    /** The pale one of the hearts that fly over a photo or the festive ground. */
+    val blush = Color(0xFFFFB9D2)
+
     /** Words and icons on something white that lies on a photo. */
     val ink = Color(0xFF17131F)
 }

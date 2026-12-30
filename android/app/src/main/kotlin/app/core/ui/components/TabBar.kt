@@ -330,7 +330,14 @@ private fun TabCell(tab: TabItem, selected: Boolean, overPhoto: Boolean, modifie
                 },
             ) {
                 if (selected) {
-                    Icon(tab.selectedIcon, contentDescription = null, tint = Color.Black, modifier = Modifier.size(24.dp).brushTint(activeIcon))
+                    // One colour is the icon's own tint; only a run of colours needs a layer of its own.
+                    val plain = (activeIcon as? SolidColor)?.value
+                    Icon(
+                        tab.selectedIcon,
+                        contentDescription = null,
+                        tint = plain ?: Color.Black,
+                        modifier = Modifier.size(24.dp).then(if (plain == null) Modifier.brushTint(activeIcon) else Modifier),
+                    )
                 } else {
                     Icon(tab.icon, contentDescription = null, tint = labelColor, modifier = Modifier.size(24.dp))
                 }

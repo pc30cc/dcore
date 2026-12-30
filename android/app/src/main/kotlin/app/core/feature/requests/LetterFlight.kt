@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.core.ui.components.heartPath
+import app.core.ui.theme.OnPhoto
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -185,7 +186,7 @@ internal class LetterFlight(private val like: Brush, private val onLike: Color, 
                 translate(at.x + swing, at.y + under)
                 rotate(swing * 0.6f, Offset.Zero)
                 scale(side, side, Offset.Zero)
-            }) { drawPath(heart, if (i % 2 == 0) Color.White else Blush, alpha = (1f - segment(fly, 0.55f, 1f)) * (1f - 0.13f * i)) }
+            }) { drawPath(heart, if (i % 2 == 0) Color.White else OnPhoto.blush, alpha = (1f - segment(fly, 0.55f, 1f)) * (1f - 0.13f * i)) }
         }
     }
 
@@ -204,7 +205,6 @@ internal class LetterFlight(private val like: Brush, private val onLike: Color, 
         val Inside = Color(0xFFE7DEFA)
         val FlapShade = Color(0xFFD9CDF4)
         val Paper = Color(0xFFFBF9FF)
-        val Blush = Color(0xFFFFB9D2)
         val LINES = listOf(1f, 0.82f, 0.46f)
         const val TRAIL = 5
     }

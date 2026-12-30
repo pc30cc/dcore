@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -185,7 +186,8 @@ fun CallScreen(
     )
     val big = stage.big
 
-    var asked by remember { mutableStateOf<CallSheet?>(null) }
+    // Kept through a new text size, theme or language: the call goes on, and so does what was being chosen.
+    var asked by rememberSaveable { mutableStateOf<CallSheet?>(null) }
     val sheet = asked?.takeIf(state::offers)
     // What a sheet is about is over: the sheet goes, and its Back with it.
     LaunchedEffect(sheet) { asked = sheet }
