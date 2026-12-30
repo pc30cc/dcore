@@ -100,6 +100,9 @@ class AuthViewModel(
 
     private var ticker: Job? = null
 
+    /** The code asked for last, until the server has answered. */
+    private var sending: Job? = null
+
     init {
         refreshOptions()
         viewModelScope.launch {
@@ -159,8 +162,12 @@ class AuthViewModel(
 
     /** Back: code → number → welcome. False when there is nowhere further back in this flow. */
     override fun back(): Boolean {
+        // Signed in: the next page is on its way, and nothing leads back any more.
+        if (_state.value.success) return true
         when (_state.value.stage) {
             AuthStage.Code -> {
+                // A second code still on its way is for the number being corrected: nobody waits for it here.
+                sending?.cancel()
                 updateOtp { OtpFlow.changeNumber(it) }
                 stopTicker()
                 if (_state.value.otp.sendBlocked) startTicker()
@@ -200,7 +207,7 @@ class AuthViewModel(
     }
 
     private fun runSend(effect: OtpEffect.Send) {
-        viewModelScope.launch {
+        sending = viewModelScope.launch {
             val hash = runCatchingUnlessCancelled { appHash() }.getOrNull()
             val token = runCatchingUnlessCancelled { integrity(requestHash(effect.e164)) }.getOrNull()
             val request = OtpStartRequest(
@@ -213,7 +220,8 @@ class AuthViewModel(
             runCatchingUnlessCancelled { api.startOtp(request) }
                 .onSuccess { challenge ->
                     updateOtp { OtpFlow.sent(it, effect.e164, challenge, clock.nowMillis()) }
-                    setStage(AuthStage.Code)
+                    // Somebody who has gone back to the welcome meanwhile stays there: its button leads on to the code ([proceed]).
+                    if (_state.value.stage != AuthStage.Welcome) setStage(AuthStage.Code)
                     startTicker()
                 }
                 .onFailure { error ->
@@ -242,10 +250,12 @@ class AuthViewModel(
     }
 
     private fun runVerify(effect: OtpEffect.Verify) {
+        val number = _state.value.otp.challenge?.e164
         viewModelScope.launch {
             runCatchingUnlessCancelled { api.verifyOtp(effect.challengeId, effect.code, device()) }
-                .onSuccess { result -> finished(result, _state.value.otp.challenge?.e164) }
-                .onFailure { error -> updateOtp { OtpFlow.verifyFailed(it, error, clock.nowMillis()) } }
+                .onSuccess { result -> finished(result, number) }
+                // A refusal is said under the code it is for, not under the next number's.
+                .onFailure { error -> updateOtp { if (it.challenge?.id == effect.challengeId) OtpFlow.verifyFailed(it, error, clock.nowMillis()) else it } }
         }
     }
 
