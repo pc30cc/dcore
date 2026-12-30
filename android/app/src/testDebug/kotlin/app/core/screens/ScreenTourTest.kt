@@ -147,6 +147,7 @@ import app.core.model.AnnouncementKind
 import app.core.model.AnnouncementLink
 import app.core.model.CallKind
 import app.core.model.Id
+import app.core.model.MessageKind
 import app.core.model.PlanRequestStatus
 import app.core.model.PlanStatus
 import app.core.model.ReportContext
@@ -709,6 +710,14 @@ class ScreenTourTest {
             captureWithSheet(name)
             dismissSheet()
         }
+        // The phone itself keeps the app's notifications away: said over the switches.
+        val notifications = shadowOf(app.getSystemService(NotificationManager::class.java))
+        notifications.setNotificationsEnabled(false)
+        openSheet(list, str(R.string.settings_notifications))
+        waitFor(hasText(str(R.string.settings_notify_blocked)))
+        captureWithSheet("m18-notifications-off")
+        dismissSheet()
+        notifications.setNotificationsEnabled(true)
         openSheet(list, str(R.string.settings_legal))
         captureWithSheet("m18-legal")
         compose.onNode(hasText(str(R.string.settings_licences)) and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick)
@@ -793,7 +802,7 @@ class ScreenTourTest {
     }
 
     /**
-     * «گزارش‌هایم»: three reports filed (one acted on, one reviewed, one open)
+     * «گزارش‌هام»: three reports filed (one acted on, one reviewed, one open)
      * from Settings → Help; then the open one is decided and its push, tapped
      * while the app is in, opens the list over the tabs with the new state.
      */
@@ -989,6 +998,13 @@ class ScreenTourTest {
         }
         waitFor(hasText(str(R.string.review_body)), timeoutMs = 20_000)
         capture("review-waiting")
+        // Asked before the team got to it: the page says so.
+        compose.onNodeWithText(str(R.string.review_check)).performScrollTo().performClick()
+        waitFor(hasText(str(R.string.review_still)), timeoutMs = 20_000)
+        capture("review-still")
+        // The note leaves before what lies under it is pressed again.
+        compose.mainClock.advanceTimeBy(5_000)
+        compose.waitForIdle()
         runBlocking { server.decideReview(ReviewState.NeedsChanges, changes) }
         compose.onNodeWithText(str(R.string.review_check)).performScrollTo().performClick()
         waitFor(hasText(changes), timeoutMs = 20_000)
@@ -1831,7 +1847,7 @@ class ScreenTourTest {
         capture("thread-gif")
 
         // A view-once photo from them: a card, opened once full screen (kept out of screenshots), then "opened".
-        assertTrue(runBlocking { sample.stageViewOnce() } != null)
+        val thread = checkNotNull(runBlocking { sample.stageViewOnce() })
         val tapToView = hasText(str(R.string.chat_view_once_tap))
         waitFor(tapToView, timeoutMs = 20_000)
         compose.waitForIdle()
@@ -1866,8 +1882,14 @@ class ScreenTourTest {
         assertTrue(shared, shared.contains(place))
         pump(10_000) { app.graph.safetyCheckIns.list.value.size == 1 }
         compose.onNodeWithContentDescription(str(R.string.action_more)).performClick()
+        val notifications = shadowOf(app.getSystemService(NotificationManager::class.java))
+        notifications.setNotificationsEnabled(false)
         compose.onNodeWithText(str(R.string.chat_date_safety)).performClick()
         waitFor(hasTestTag(DATE_PLAN), timeoutMs = 20_000)
+        // A phone that would not show the reminder: said under it.
+        compose.onNodeWithText(str(R.string.settings_notify_blocked)).performScrollTo()
+        captureWithSheet("date-plan-unseen")
+        notifications.setNotificationsEnabled(true)
         compose.onNodeWithText(str(R.string.safety_emergency)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         waitFor(hasTestTag(SAFETY_SCREEN), timeoutMs = 20_000)
         waitFor(hasTestTag(EMERGENCY_ROW + "112"), timeoutMs = 10_000)
@@ -1879,8 +1901,12 @@ class ScreenTourTest {
 
         compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
         compose.onNodeWithText(str(R.string.tab_chats)).performClick()
-        // The row previews the thread's newest message: their view-once photo.
-        waitFor(hasContentDescription(str(R.string.chat_preview_view_once), substring = true), timeoutMs = 20_000)
+        // The row previews the thread's newest message: their view-once photo, or their answer to the GIF when it came after it.
+        pump(20_000) {
+            val newest = runBlocking { sample.conversations() }.value.items.first { it.id == thread }.lastMessage
+            val preview = newest?.body?.takeIf { newest.kind == MessageKind.Text } ?: str(R.string.chat_preview_view_once)
+            compose.onAllNodes(hasContentDescription(preview, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.waitForIdle()
         capture("chats")
 
