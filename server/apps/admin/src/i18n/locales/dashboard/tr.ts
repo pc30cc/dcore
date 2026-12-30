@@ -21,6 +21,7 @@ export const tr = {
   'today.waits.reports.late': '{n} tanesi {hours} saatten uzun bekliyor',
   'today.waits.photos': 'Yeni fotoğraflar',
   'today.waits.photos.hint': 'Henüz kimse bakmadı',
+  'today.waits.photos.late': 'En eskisi {time} bekliyor',
   'today.waits.videos': 'Yeni videolar',
   'today.waits.videos.hint': 'Henüz kimse bakmadı',
   'today.waits.faces': 'Yüz doğrulamaları',

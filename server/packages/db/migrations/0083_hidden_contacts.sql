@@ -404,7 +404,7 @@ COMMENT ON FUNCTION hidden_contact_add(bigint, bigint, bytea[], smallint, intege
 ALTER TABLE referrals DROP CONSTRAINT IF EXISTS referrals_refuse_reason_check;
 ALTER TABLE referrals ADD CONSTRAINT referrals_refuse_reason_check CHECK (refuse_reason BETWEEN 1 AND 6);
 COMMENT ON TABLE referrals IS
-  'An invited account (invitee_id, invited once ever) and whose code it claimed. status: 1 pending, 2 rewarded, 3 refused, 4 expired. refuse_reason: 1 self, 2 same device (a device the inviter used in the last 90 days), 3 inviter not active, 4 cap reached (the invited person still gets theirs), 5 invitee left, 6 the invited person has hidden the inviter''s number (they still get theirs; the inviter is never told). Both rewards are wallet_ledger reason 5 rows (store 0, ref_id = invitee_id) written in the transaction that decides the claim.';
+  'An invited account (invitee_id, invited once ever) and whose code it claimed. status: 1 pending, 2 rewarded, 3 refused, 4 expired. refuse_reason: 1 self, 2 same device (a device the inviter used in the last 90 days), 3 inviter not active, 4 cap reached (the invited person still gets theirs), 5 invitee left, 6 inviter hidden (the invited person has hidden the inviter''s number: they still get theirs, and the inviter is never told). Both rewards are wallet_ledger reason 5 rows (store 0, ref_id = invitee_id) written in the transaction that decides the claim.';
 
 -- Writes: only the application's roles.
 REVOKE ALL ON FUNCTION hidden_contacts_hold(bigint, bytea[]) FROM PUBLIC;

@@ -170,7 +170,7 @@ describe('the dashboard', () => {
       [{ since: null, alertMinutes: 120 }, null, false],
       [null, null, false],
     ] as const) {
-      const view = renderPanel('/', liveApi(() => live({ queues: { ...answer.queues!, photoWait } })));
+      const view = renderPanel('/stats/now', liveApi(() => live({ queues: { ...answer.queues!, photoWait } })));
       const row = within(await cardOf('Waiting for review')).getByRole('link', { name: /Photos/ });
       if (words === null) expect(within(row).queryByText(/Oldest/)).toBeNull();
       else expect(within(row).getByText(words).className.includes('text-destructive'), words).toBe(late);

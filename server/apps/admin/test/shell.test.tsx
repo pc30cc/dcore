@@ -482,11 +482,11 @@ describe('what waits, in the menu', () => {
     const view = renderPanel('/users', asked());
     await screen.findByRole('heading', { level: 1, name: 'Users' });
     const nav = () => within(screen.getByRole('navigation', { name: 'Sections' }));
-    // Photos 37, videos 6, texts 12, reports 23 and appeals 4; some reports are urgent.
+    // Photos 37, videos 6, face checks 9, texts 12, reports 23 and appeals 4; some reports are urgent.
     const review = await nav().findByRole('link', { name: /^Review/ });
     await waitFor(() => expect(review.querySelector('[data-slot="waiting"]')).not.toBeNull());
     expect(review.querySelector('[data-slot="waiting"]')!.className).toContain('text-destructive');
-    expect(review.textContent).toBe('Review8282 waiting, some urgent');
+    expect(review.textContent).toBe('Review9191 waiting, some urgent');
     expect(nav().getByRole('link', { name: /^Support/ }).textContent).toBe('Support99+99+ waiting');
     expect(nav().getByRole('link', { name: 'People' })).toBeTruthy();
     // The phone's bar: Review wears its own number, «More» what waits behind it.

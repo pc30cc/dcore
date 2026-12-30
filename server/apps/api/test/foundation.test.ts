@@ -119,8 +119,10 @@ describe.skipIf(!hasInfrastructure)('foundation plugins (PostgreSQL and Redis)',
       expect((await call(instance, b.token)).statusCode).toBe(200);
       const ttl = await redis.ttl(instance.keys.denySession('112314686237569100'));
       // As long as a connection token minted just before could still subscribe: access TTL, skew, margin, realtime TTL, close delay.
-      expect(ttl).toBeGreaterThan(900 + 30 + 30 + 3_600);
-      expect(ttl).toBeLessThanOrEqual(900 + 30 + 30 + 3_600 + 25);
+      const access = instance.config.auth.accessTokenTtlSeconds;
+      expect(access).toBe(3_600);
+      expect(ttl).toBeGreaterThan(access + 30 + 30 + 3_600);
+      expect(ttl).toBeLessThanOrEqual(access + 30 + 30 + 3_600 + 25);
     });
 
     it('revokes every token of a user issued up to the cutoff, and none issued after it', async () => {

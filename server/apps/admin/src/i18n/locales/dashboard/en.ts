@@ -20,6 +20,7 @@ export const en = {
   'today.waits.reports.late': '{n, plural, one {# has} other {# have}} waited over {hours} hours',
   'today.waits.photos': 'New photos',
   'today.waits.photos.hint': 'Nobody has looked at them yet',
+  'today.waits.photos.late': 'The oldest has waited {time}',
   'today.waits.videos': 'New videos',
   'today.waits.videos.hint': 'Nobody has looked at them yet',
   'today.waits.faces': 'Face checks',

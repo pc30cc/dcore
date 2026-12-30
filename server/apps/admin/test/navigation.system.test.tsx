@@ -82,7 +82,7 @@ describe('the system area in the navigation', () => {
     expect((await menuLinks()).map(([, href]) => href)).toEqual(['/system/admins']);
     view.unmount();
     const ops = adminWith(['system.read'], ['ops']);
-    expect(placesOf(ops).flatMap((place) => place.sections.map((section) => section.path))).toEqual(['', 'system/jobs', 'system/crashes']);
+    expect(placesOf(ops).flatMap((place) => place.sections.map((section) => section.path))).toEqual(['system/jobs', 'system/crashes']);
     signInAs(ops);
     renderPanel('/system/roles', fake);
     expect(await screen.findByText('No access')).toBeTruthy();

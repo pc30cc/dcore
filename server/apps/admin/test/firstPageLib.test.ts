@@ -28,7 +28,7 @@ describe('what waits', () => {
   });
 
   it('adds up in its place, and is nothing where nothing waits', () => {
-    expect(waitingOf(place('review'), waiting)).toEqual({ count: 37 + 6 + 12 + 23 + 4, more: false, urgent: true });
+    expect(waitingOf(place('review'), waiting)).toEqual({ count: 37 + 6 + 9 + 12 + 23 + 4, more: false, urgent: true });
     expect(waitingOf(place('people'), waiting)).toBeNull();
     expect(waitingIn(liveWaiting()).size).toBe(0);
     expect(waitingIn(undefined).size).toBe(0);

@@ -1,4 +1,4 @@
-import { ownValue, statsAddDays, type AuditEntry } from '@app/shared';
+import { ownValue, statsAddDays, type AdminStatsLive, type AuditEntry } from '@app/shared';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dropDraft } from '../src/lib/controls';
@@ -56,11 +56,12 @@ describe('what waits', () => {
       ['/moderation/reports', 'Reports3 have waited over 24 hours21'],
       ['/moderation/photos', 'New photosNobody has looked at them yet37'],
       ['/moderation/videos', 'New videosNobody has looked at them yet6'],
+      ['/moderation/faces', 'Face checksThey get no badge until somebody looks9'],
       ['/moderation/texts', 'New textsProfiles with words to look at12'],
       ['/moderation/appeals', 'AppealsSomebody disagrees with a decision4'],
       ['/support', 'Support requestsWaiting for your answer10,000+'],
     ]);
-    expect(document.querySelector('[data-slot="page-header"] p')?.textContent).toBe('10,082+ things are waiting, 2 of them urgent.');
+    expect(document.querySelector('[data-slot="page-header"] p')?.textContent).toBe('10,091+ things are waiting, 2 of them urgent.');
   });
 
   it('names to each helper only what they can do something about, and nothing to who does none of it', async () => {
@@ -79,7 +80,7 @@ describe('what waits', () => {
 
   it('says that the rest is done when only a little waits, to who has more than one kind of work', async () => {
     const none = { count: 0, more: false };
-    const queues = { photos: { count: 2, more: false }, videos: none, texts: none, reports: none, urgentReports: none, overdueReports: none, appeals: none, tickets: { count: 1, more: false } };
+    const queues = { photos: { count: 2, more: false }, photoWait: null, videos: none, texts: none, reports: none, urgentReports: none, overdueReports: none, appeals: none, tickets: { count: 1, more: false } };
     const view = renderPanel('/', controlsApi({}, undefined, { ...statsHandlers, ...records(), 'GET /v1/admin/stats/live': () => live({ queues }) }));
     expect((await waits()).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/moderation/photos', '/support']);
     expect(screen.getByText('Everything else is done.')).toBeTruthy();
@@ -91,9 +92,37 @@ describe('what waits', () => {
     expect(screen.queryByText('Everything else is done.')).toBeNull();
   });
 
+  it('leaves the face checks out where the check is off and nobody counts them', async () => {
+    // The API leaves the count out while the check is off.
+    const { faces: _off, ...queues } = live().queues!;
+    renderPanel('/', controlsApi({}, undefined, { ...statsHandlers, ...records(), 'GET /v1/admin/stats/live': () => live({ queues }) }));
+    const links = (await waits()).getAllByRole('link').map((link) => link.getAttribute('href'));
+    expect(links).toContain('/moderation/videos');
+    expect(links).not.toContain('/moderation/faces');
+  });
+
+  it('says how long the oldest photo has waited, once that is longer than the alert allows', async () => {
+    const answer = live();
+    const waited = (minutes: number, alertMinutes: number) =>
+      live({ queues: { ...answer.queues!, photoWait: { since: new Date(Date.parse(answer.at) - minutes * 60_000).toISOString(), alertMinutes } } });
+    const photos = async (given: AdminStatsLive) => {
+      const view = renderPanel('/', controlsApi({}, undefined, { ...statsHandlers, ...records(), 'GET /v1/admin/stats/live': () => given }));
+      const text = (await waits()).getAllByRole('link').find((link) => link.getAttribute('href') === '/moderation/photos')?.textContent;
+      view.unmount();
+      // The next one asks the server anew.
+      resetPanel();
+      signInRole('superadmin');
+      return text;
+    };
+    expect(await photos(waited(150, 120))).toBe('New photosThe oldest has waited 2.5 hr37');
+    expect(await photos(waited(90, 120))).toBe('New photosNobody has looked at them yet37');
+    // 0: the alert is off, and nobody has said what is long.
+    expect(await photos(waited(600, 0))).toBe('New photosNobody has looked at them yet37');
+  });
+
   it('says so when nothing is left', async () => {
     const none = { count: 0, more: false };
-    const queues = { photos: none, videos: none, texts: none, reports: none, urgentReports: none, overdueReports: none, appeals: none, tickets: none };
+    const queues = { photos: none, photoWait: null, videos: none, texts: none, reports: none, urgentReports: none, overdueReports: none, appeals: none, tickets: none };
     renderPanel('/', controlsApi({}, undefined, { ...statsHandlers, ...records(), 'GET /v1/admin/stats/live': () => live({ queues }) }));
     expect((await waits()).getByRole('heading', { name: 'All done' })).toBeTruthy();
     expect(screen.getByText('Nothing is waiting.')).toBeTruthy();

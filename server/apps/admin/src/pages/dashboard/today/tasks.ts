@@ -3,6 +3,7 @@ import { Flag, Image as ImageIcon, LifeBuoy, Scale, ScanFace, Siren, Type, Video
 import type { Translate } from '@/i18n/translate';
 import { formatNumber } from '@/lib/format';
 import type { Place } from '@/lib/sections';
+import { formatSpan } from '@/lib/stats';
 
 /** One kind of work that waits. */
 export interface Task {
@@ -25,10 +26,20 @@ export function workPagesOf(places: readonly Place[]): ReadonlySet<string> {
   return new Set(WORK_PAGES.filter((path) => open.has(path)));
 }
 
+/** How long the oldest photo has waited, in words, once that is longer than the alert allows it; null before. */
+function photosLate({ queues, at }: AdminStatsLive, locale: Locale): string | null {
+  const wait = queues?.photoWait;
+  if (!wait?.since || wait.alertMinutes === 0) return null;
+  const seconds = (Date.parse(at) - Date.parse(wait.since)) / 1_000;
+  return seconds > wait.alertMinutes * 60 ? formatSpan(seconds, locale) : null;
+}
+
 /** What waits for somebody on `pages`, the urgent first; a kind with nothing waiting is not named. */
-export function tasksOf(queues: AdminStatsLive['queues'], pages: ReadonlySet<string>, t: Translate, locale: Locale): Task[] {
+export function tasksOf(live: AdminStatsLive | undefined, pages: ReadonlySet<string>, t: Translate, locale: Locale): Task[] {
+  const queues = live?.queues;
   if (!queues) return [];
   const overdue = queues.overdueReports?.count ?? 0;
+  const late = photosLate(live, locale);
   const calm = { count: Math.max(0, queues.reports.count - queues.urgentReports.count), more: queues.reports.more };
   const rows: (Omit<Task, 'waits'> & { waits: Task['waits'] | null | undefined })[] = [
     { key: 'urgent', icon: Siren, path: 'moderation/reports', name: t('today.waits.urgent'), hint: t('today.waits.urgent.hint'), waits: queues.urgentReports, urgent: true },
@@ -40,7 +51,7 @@ export function tasksOf(queues: AdminStatsLive['queues'], pages: ReadonlySet<str
       hint: overdue > 0 ? t('today.waits.reports.late', { n: overdue, hours: formatNumber(REPORT_ANSWER_HOURS, locale) }) : t('today.waits.reports.hint'),
       waits: calm,
     },
-    { key: 'photos', icon: ImageIcon, path: 'moderation/photos', name: t('today.waits.photos'), hint: t('today.waits.photos.hint'), waits: queues.photos },
+    { key: 'photos', icon: ImageIcon, path: 'moderation/photos', name: t('today.waits.photos'), hint: late === null ? t('today.waits.photos.hint') : t('today.waits.photos.late', { time: late }), waits: queues.photos },
     { key: 'videos', icon: Video, path: 'moderation/videos', name: t('today.waits.videos'), hint: t('today.waits.videos.hint'), waits: queues.videos },
     { key: 'faces', icon: ScanFace, path: 'moderation/faces', name: t('today.waits.faces'), hint: t('today.waits.faces.hint'), waits: queues.faces },
     { key: 'texts', icon: Type, path: 'moderation/texts', name: t('today.waits.texts'), hint: t('today.waits.texts.hint'), waits: queues.texts },

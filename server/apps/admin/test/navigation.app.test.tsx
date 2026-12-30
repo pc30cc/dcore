@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 
 describe('the app area in the navigation', () => {
-  it('gives the owner Brand after Appearance and App settings at the end of the control centre, Providers after the jobs, and New profiles after Texts', async () => {
+  it('gives the owner Brand after Appearance and App settings at the end of the control centre, Providers after the jobs and the crashes, and New profiles after Texts', async () => {
     as('superadmin');
     const view = renderPanel('/app/config', api());
     expect(await screen.findByRole('heading', { level: 1, name: 'App settings' })).toBeTruthy();
@@ -43,8 +43,9 @@ describe('the app area in the navigation', () => {
 
     const technical = renderPanel('/app/providers', api());
     expect(await screen.findByRole('heading', { level: 1, name: 'Providers' })).toBeTruthy();
-    expect((await pagesOfOpenPlace()).slice(0, 2)).toEqual([
+    expect((await pagesOfOpenPlace()).slice(0, 3)).toEqual([
       ['Jobs and health', '/system/jobs'],
+      ['Crashes', '/system/crashes'],
       ['Providers', '/app/providers'],
     ]);
     technical.unmount();
