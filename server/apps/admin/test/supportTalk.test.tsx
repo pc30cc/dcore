@@ -855,6 +855,28 @@ describe('the keyboard of a phone', () => {
     expect(room()).toBe('');
   });
 
+  it('stays where it is while something under the field is pressed: had the field lost its focus there, the page would have moved and the press been lost', async () => {
+    const user = userEvent.setup();
+    const api = talkApi({ [SEND]: answered });
+    await openTalk(api);
+    const ready = await main().findByRole('button', { name: 'Refund steps' });
+    await user.click(field());
+    // Each is held down, and the field still has the focus; then it is let go and does its work.
+    const press = async (target: HTMLElement) => {
+      await user.pointer({ keys: '[MouseLeft>]', target });
+      const kept = document.activeElement;
+      await user.pointer({ keys: '[/MouseLeft]', target });
+      return kept;
+    };
+    expect(await press(ready)).toBe(field());
+    expect(field().value).toContain('Nika Rahimi');
+    expect(await press(main().getByRole('button', { name: 'Note' }))).not.toBeInstanceOf(HTMLButtonElement);
+    await user.click(main().getByRole('button', { name: 'Back to the answer' }));
+    await user.click(field());
+    expect(await press(main().getByRole('button', { name: 'Send' }))).toBe(field());
+    await waitFor(() => expect(bodies(api)).toHaveLength(1));
+  });
+
   it('is not taken for one when a browser’s own bar comes, or the page is looked at from near', async () => {
     const { show } = viewport();
     await openTalk(talkApi());

@@ -5,6 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { BULK_USERS_MAX, BULK_USERS_MIN } from '@/lib/bulk';
+import { keepsField } from '@/lib/keyboard';
 
 /** Each bulk action by the word and the picture of the person page's own menu. */
 const ACTIONS: Readonly<Record<AdminBulkKind, { label: MessageKey; icon: LucideIcon; hard?: true }>> = {
@@ -42,6 +43,7 @@ export function ChosenBar({ count, kinds, onGive, onAct, onClear }: { count: num
       <div
         role="toolbar"
         aria-label={t('users.bulk.bar')}
+        onMouseDown={keepsField}
         className="glass pointer-events-auto flex h-[60px] w-full max-w-xl animate-in items-center gap-1 rounded-full ps-2 pe-2 duration-240 ease-enter fade-in-0 slide-in-from-bottom-6 sm:h-16 sm:w-auto sm:gap-2 sm:pe-2.5"
       >
         <Button type="button" variant="ghost" size="icon" onClick={onClear} aria-label={t('users.bulk.clear')} title={t('users.bulk.clear')} className="size-11 rounded-full max-sm:size-11">

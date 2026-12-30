@@ -9,6 +9,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { chooseDraft, changeDraft, emptyDraft, useDraft, type DraftKind } from '@/lib/drafts';
 import { languageName } from '@/lib/format';
 import { asApiError } from '@/lib/http';
+import { keepsField } from '@/lib/keyboard';
 import { listState } from '@/lib/listState';
 import { isApple } from '@/lib/palette';
 import { problemText } from '@/lib/problemText';
@@ -149,7 +150,7 @@ export function TicketComposer({ ticket, next, from, busy: changing, onStatus }:
   const language = ticket.locale && ticket.locale !== locale ? languageName(ticket.locale, locale) : null;
   const placeholder = !reply ? t('ticket.composer.notePlaceholder') : name === null ? t('ticket.composer.placeholder') : language ? t('ticket.composer.toIn', { name, language }) : t('ticket.composer.to', { name });
   return (
-    <section ref={foot} aria-label={t(reply ? 'ticket.composer.reply' : 'ticket.composer.note')} className="relative grid grid-cols-1 gap-2.5 border-t px-3 py-3 sm:px-5 sm:py-4">
+    <section ref={foot} aria-label={t(reply ? 'ticket.composer.reply' : 'ticket.composer.note')} onMouseDown={keepsField} className="relative grid grid-cols-1 gap-2.5 border-t px-3 py-3 sm:px-5 sm:py-4">
       <span role="status" className="sr-only">
         {said && t(said)}
       </span>

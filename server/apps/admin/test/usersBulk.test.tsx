@@ -192,6 +192,19 @@ describe('the users page: bulk actions', () => {
     expect(screen.queryAllByRole('checkbox')).toEqual([]);
   });
 
+  it('stays under a press while the search has the focus: on a phone the capsule would move up as soon as the field lost it', async () => {
+    const user = userEvent.setup();
+    renderPanel('/users', list(many(2)));
+    await choosePage(user);
+    const field = within(screen.getByRole('search')).getByRole('textbox', { name: 'Search' });
+    await user.click(field);
+    const clear = within(screen.getByRole('toolbar', { name: 'Chosen people' })).getByRole('button', { name: 'Choose nobody' });
+    await user.pointer({ keys: '[MouseLeft>]', target: clear });
+    expect(document.activeElement).toBe(field);
+    await user.pointer({ keys: '[/MouseLeft]', target: clear });
+    await waitFor(() => expect(screen.queryByRole('toolbar')).toBeNull());
+  });
+
   it('stops at 50: the other boxes are off, with a line saying so', async () => {
     const user = userEvent.setup();
     renderPanel('/users', list(many(52)));

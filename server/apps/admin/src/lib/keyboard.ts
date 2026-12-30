@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type MouseEvent } from 'react';
 
 /** Less than this is a browser's own bar coming and going, not a keyboard. */
 const KEYBOARD_FROM_PX = 120;
@@ -33,4 +33,14 @@ export function useKeyboardRoom(): void {
       root.style.removeProperty('--keyboard');
     };
   }, []);
+}
+
+/**
+ * For what stands at the foot of the page (`onMouseDown`): a press on one of
+ * its buttons leaves the field its focus. Losing it brings a phone's bar of
+ * places back at that very moment, the foot moves up, and the press ends
+ * beside the button it began on: nothing is sent.
+ */
+export function keepsField(event: MouseEvent): void {
+  if (event.target instanceof Element && event.target.closest('a, button')) event.preventDefault();
 }
