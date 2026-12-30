@@ -112,10 +112,13 @@ class OwnQuestionSheetTest {
 
     private fun on(enabled: Boolean) = Config(opener = OpenerConfig(enabled = enabled, ideas = listOf(TEA, NIGHT)))
 
+    /** The model of this process: one for the whole page, a new one after `model = null`. */
+    private fun kept(): OwnQuestionModel = model ?: OwnQuestionModel(api, config).also { model = it }
+
     /** The card with its sheet, as the editor holds them. */
     @Composable
     private fun Editor() {
-        val model = model ?: OwnQuestionModel(api, config).also { model = it }
+        val model = kept()
         val ui by model.state.collectAsState()
         view = LocalView.current
         AppTheme(template = Templates.of(Templates.WHITE)) {
