@@ -86,7 +86,7 @@ jobs:
 
       - name: Test reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-test-reports-${{ matrix.store }}
           path: android/app/build/reports/
@@ -127,7 +127,7 @@ jobs:
 
       - name: Lint reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-lint-reports
           path: android/app/build/reports/
@@ -168,7 +168,7 @@ jobs:
 
       # A crash report of this build is read with its own mapping.
       - name: Mappings
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-mappings
           path: android/app/build/outputs/mapping/*/mapping.txt
