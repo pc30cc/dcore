@@ -419,7 +419,7 @@ describe('the bar of a phone', () => {
     await screen.findByRole('heading', { level: 1, name: 'Users' });
     expect(names(bar())).toEqual([
       ['Today', '/'],
-      ['Review', '/moderation/photos'],
+      ['Review', '/moderation/people'],
       ['People', '/users'],
       ['Control', '/control'],
     ]);
