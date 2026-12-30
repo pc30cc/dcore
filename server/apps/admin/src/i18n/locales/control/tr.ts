@@ -312,4 +312,10 @@ export const tr = {
   'control.verify.home_days.hint': 'Rozet kartını kapatan kişi onu bu kadar sonra yeniden görür.',
   'control.verify.home_days.words': 'yüz kontrolü, sonra, kart, gün',
   'control.verify.home_days.value': '{n} gün',
+  'control.safety.hide.title': 'Tanıdıklardan gizlenme',
+  'control.safety.hide.hint': 'Kişi, kendisini uygulamada görmemesi gereken birinin numarasını yazabilir. Kapalıyken uygulamada bu bölüm yoktur; gizlenmiş olanlar gizli kalır.',
+  'control.safety.hide.words': 'gizlilik, telefon numarası, aile, iş arkadaşı, rehber, görünmez',
+  'control.hide.signup.title': 'Kayıtta gizlenme önerisi',
+  'control.hide.signup.hint': 'İlk fotoğraftan önce tek sayfa, yalnızca bir kez. Sonraya bırakılabilir.',
+  'control.hide.signup.words': 'tanıdık, aile, iş arkadaşı, telefon numarası, gizlilik',
 } satisfies Record<keyof typeof en, string>;

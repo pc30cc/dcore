@@ -10,6 +10,7 @@ import {
   Clapperboard,
   Compass,
   DoorOpen,
+  EyeOff,
   Feather,
   Flower2,
   GalleryHorizontalEnd,
@@ -45,6 +46,7 @@ import {
   TimerReset,
   Undo2,
   UserRound,
+  UserRoundX,
   Users,
   Video,
   Wallet,
@@ -96,6 +98,8 @@ export const controlIcons: Readonly<Record<ControlId, LucideIcon>> = {
   'verify.seconds': ScanFace,
   'verify.home': HousePlus,
   'verify.home_days': CalendarSync,
+  'safety.hide': EyeOff,
+  'hide.signup': UserRoundX,
 };
 
 /** The places of the app, as the app draws them in its own bar. */

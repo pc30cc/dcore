@@ -19,6 +19,13 @@ export function SignupScene({ values, look }: { values: ControlValues; look: Loo
   const page = signupPage(values, looked);
   if (page === 'welcome') return <Welcome values={values} at={looked?.part} />;
   if (page === 'questions') return <Questions values={values} />;
+  if (page === 'hide' || page === 'photos') {
+    return (
+      <Spot id="hide.signup" round={0} reach={-6} className="absolute inset-0 overflow-hidden px-5" style={{ background: GROUND }}>
+        {page === 'hide' ? <Hide /> : <Photos />}
+      </Spot>
+    );
+  }
   const waits = page === 'waits';
   return (
     <Spot id="signup.waitlist" round={0} reach={-6} className="absolute inset-0 overflow-hidden px-5" style={waits ? { background: GROUND } : auroraStyle(look)}>
@@ -218,6 +225,75 @@ function Questions({ values }: { values: ControlValues }) {
       </span>
       <Main text={app.onboarding_continue} low />
     </div>
+  );
+}
+
+/** The offer to hide from people one knows: what somebody wants to be sure of first, and the two ways on. */
+function Hide() {
+  const promises: { tint: string; glyph: GlyphName; text: string }[] = [
+    { tint: 'tintviolet', glyph: 'contacts', text: app.hide_offer_unread },
+    { tint: 'tintmint', glyph: 'bellOff', text: app.hide_offer_untold },
+  ];
+  return (
+    <div key="hide" className="animate-in fade-in-0">
+      <StepHead kicker={app.hide_offer_kicker} title={app.hide_offer_title} line={app.hide_offer_line} />
+      <div className="mt-6 grid gap-3">
+        {promises.map(({ tint, glyph, text }) => (
+          <span key={text} className="flex items-center gap-3">
+            <Disc glyph={glyph} size={40} icon={20} className="rounded-[13px]" style={{ background: `var(--l-${tint})`, color: `var(--l-${tint}-ink)` }} />
+            <Words className="flex-1 text-balance">{text}</Words>
+          </span>
+        ))}
+      </div>
+      <Main text={app.hide_offer_add} />
+      <Words role="label" ink="text2" className="absolute inset-x-0 bottom-9.5 text-center">
+        {app.hide_offer_later}
+      </Words>
+    </div>
+  );
+}
+
+/** The step that comes next where nothing is offered: the first photo. */
+function Photos() {
+  return (
+    <div key="photos" className="animate-in fade-in-0">
+      <StepHead kicker={app.onboarding_photos_kicker} title={app.onboarding_photos_title} line={said.onboarding_photos_min(2)} />
+      <div className="mt-5 grid h-[290px] grid-cols-[2fr_1fr] grid-rows-2 gap-2.5">
+        <span className="row-span-2 grid content-center justify-items-center gap-3 rounded-[24px] border-[1.5px] border-dashed" style={{ borderColor: 'color-mix(in srgb, var(--l-primary) 46%, transparent)', background: 'var(--l-primarytint)', color: 'var(--l-primary)' }}>
+          <Disc glyph="camera" size={56} icon={24} style={{ background: 'var(--l-bg)' }} />
+          <Words role="label" ink="inherit">
+            {app.onboarding_photos_main}
+          </Words>
+        </span>
+        {[0, 1].map((i) => (
+          <span key={i} className="grid place-items-center rounded-[24px]" style={{ background: 'var(--l-surfaceempty)', color: 'var(--l-text2)' }}>
+            <Glyph name="plus" size={20} />
+          </span>
+        ))}
+      </div>
+      <Main text={app.onboarding_photos_choose} low />
+    </div>
+  );
+}
+
+/** The head of those two: how far somebody has come, and what is asked. */
+function StepHead({ kicker, title, line }: { kicker: string; title: string; line: string }) {
+  return (
+    <>
+      <div className="mt-13 flex h-11 items-center gap-3" style={{ color: 'var(--l-text)' }}>
+        <Glyph name="back" size={22} />
+        <span className="h-1 flex-1 overflow-hidden rounded-full" style={{ background: 'var(--l-linestrong)' }}>
+          <span className="block h-full w-1/2 rounded-full" style={{ background: 'linear-gradient(to left, var(--l-primary), #d12e8c)' }} />
+        </span>
+      </div>
+      <Words role="labelsm" ink="primary" className="mt-7">
+        {kicker}
+      </Words>
+      <Words role="h1">{title}</Words>
+      <Words role="bodysm" ink="text2" className="mt-1 whitespace-pre-line">
+        {line}
+      </Words>
+    </>
   );
 }
 

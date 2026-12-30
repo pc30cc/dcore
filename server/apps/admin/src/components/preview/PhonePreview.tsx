@@ -14,6 +14,7 @@ import { DiscoverScene } from './screens/DiscoverScene';
 import { HomeScene } from './screens/HomeScene';
 import { LikesScene } from './screens/LikesScene';
 import { MoneyScene } from './screens/MoneyScene';
+import { PrivacyScene } from './screens/PrivacyScene';
 import { ProfileScene } from './screens/ProfileScene';
 import { RatePrompt, SettingsScene } from './screens/SettingsScene';
 import { signupPage } from './screens/signupPage';
@@ -86,7 +87,7 @@ export function PhonePreview({ screen, values, looked, look, onLook, onPick, cla
                   {call && <CallScene shown={call} values={values} amount={amount} />}
                 </BadgesContext>
               </LookedContext>
-              <StatusBar light={call !== null || screen === 'discover' || screen === 'profile' || screen === 'money' || (screen === 'signup' && signupPage(values, looked) === 'ready') || (screen === 'everywhere' && looked?.id !== 'brand.links' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
+              <StatusBar light={call !== null || screen === 'discover' || screen === 'profile' || screen === 'money' || (screen === 'signup' && signupPage(values, looked) === 'ready') || (screen === 'everywhere' && looked?.id !== 'brand.links' && looked?.id !== 'safety.hide' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
             </div>
           </div>
         </div>
@@ -129,6 +130,7 @@ function Scene({ screen, values, look, amount }: { screen: ControlScreen; values
 function WholeApp({ values, look }: { values: ControlValues; look: LookName }) {
   const looked = useContext(LookedContext)?.id;
   if (looked === 'brand.links') return <SettingsScene values={values} look={look} />;
+  if (looked === 'safety.hide') return <PrivacyScene values={values} look={look} />;
   return (
     <>
       <FirstScene values={values} look={look} />

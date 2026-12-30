@@ -3,10 +3,15 @@ package app.core.feature.hide
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.controls.AppControls
+import app.core.controls.rememberControl
+import app.core.feature.onboarding.OnboardingStep
+import app.core.feature.onboarding.SignUpGuest
 import app.core.feature.settings.SettingsLayout
 import app.core.i18n.Numerals
 import app.core.i18n.brandPlural
@@ -56,4 +61,11 @@ internal fun HideEntryRow(list: HiddenList, onClick: () -> Unit) {
         minHeight = SettingsLayout.row,
         onClick = onClick,
     )
+}
+
+/** The offer as a page of sign-up, just before the first photo; null while the list or the offer ([AppControls.HideSignUp]) is switched off. */
+@Composable
+fun rememberHideOffer(): SignUpGuest? {
+    val offer = remember { SignUpGuest("hide", before = OnboardingStep.Photos) { done -> HideOfferStep(done) } }
+    return offer.takeIf { rememberHideOn() && rememberControl(AppControls.HideSignUp) }
 }

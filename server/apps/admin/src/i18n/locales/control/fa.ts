@@ -312,4 +312,10 @@ export const fa = {
   'control.verify.home_days.hint': 'کسی که کارت نشان را کنار گذاشته، بعد از این مدت دوباره می‌بیندش.',
   'control.verify.home_days.words': 'بررسی چهره، بعداً، کارت، روز',
   'control.verify.home_days.value': '{n} روز',
+  'control.safety.hide.title': 'پنهان از آشناها',
+  'control.safety.hide.hint': 'هر کس می‌تواند شماره‌ی کسی را بنویسد که نباید او را در اپ ببیند. خاموش که باشد، این بخش در اپ نیست؛ هر کس پنهان شده، پنهان می‌ماند.',
+  'control.safety.hide.words': 'حریم خصوصی، شماره، فامیل، همکار، مخاطب، مخفی، دیده نشدن',
+  'control.hide.signup.title': 'پیشنهاد پنهان شدن در ثبت‌نام',
+  'control.hide.signup.hint': 'یک صفحه پیش از اولین عکس، فقط یک بار. می‌شود آن را برای بعد گذاشت.',
+  'control.hide.signup.words': 'آشنا، فامیل، همکار، شماره، حریم خصوصی',
 } satisfies Record<keyof typeof en, string>;

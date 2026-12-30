@@ -46,6 +46,8 @@ import app.core.brand.LocalMarket
 import app.core.brand.Market
 import app.core.controls.ControlsHere
 import app.core.controls.LocalControls
+import app.core.feature.onboarding.OnboardingStep
+import app.core.feature.onboarding.SignUpGuest
 import app.core.feature.settings.PrivacySheet
 import app.core.i18n.LocalAppName
 import app.core.model.Controls
@@ -57,9 +59,13 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -219,6 +225,33 @@ class HiddenRouteTest {
         waitFor(str(R.string.blocked_title))
         compose.onAllNodes(hasText(str(R.string.hide_title))).assertCountEquals(0)
         assertEquals(0, api.requestLog.count { it.startsWith("me.hidden") })
+    }
+
+    @Test
+    fun theOfferStandsBeforeTheFirstPhotoUntilThePanelTakesItAway() {
+        var offer: SignUpGuest? = null
+        open { offer = rememberHideOffer() }
+        waitUntil { offer != null }
+        assertEquals(OnboardingStep.Photos, offer?.stop?.before)
+    }
+
+    @Test
+    fun thePanelTakesTheOfferAwayAndLeavesTheListInTheSettings() {
+        var offer: SignUpGuest? = SignUpGuest("other", OnboardingStep.Photos) {}
+        open(controls = Controls(JsonObject(mapOf("hide.signup" to JsonPrimitive(false))))) {
+            offer = rememberHideOffer()
+            HideEntry {}
+        }
+        assertNull(offer)
+        waitFor(str(R.string.hide_title))
+    }
+
+    @Test
+    fun withoutTheListThereIsNoOffer() {
+        var offer: SignUpGuest? = SignUpGuest("other", OnboardingStep.Photos) {}
+        open(on = false) { offer = rememberHideOffer() }
+        assertNull(offer)
+        assertNotNull(app.appGraph.config.config.value)
     }
 
     private companion object {
