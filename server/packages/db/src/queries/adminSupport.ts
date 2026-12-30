@@ -704,7 +704,7 @@ export const adminSupportReplyOrder = defineQuery({ name: 'adminSupport.replyOrd
             FROM held h JOIN wanted w ON w.id = h.id, same
            WHERE same.yes AND r.id = h.id AND h.sort <> w.sort
           RETURNING r.id)
-        SELECT same.yes AS same, (SELECT count(*)::integer FROM moved) AS moved FROM same`,
+        SELECT same.yes AS same, (SELECT count(moved.id) FROM moved)::integer AS moved FROM same`,
   );
   return row.same ? Number(row.moved) : null;
 });
