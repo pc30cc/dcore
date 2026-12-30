@@ -69,6 +69,8 @@ class ChatGraph(
     buildStore: StoreName = StoreName.fromWire(AppBrand.store.id),
     /** The team answered ([SupportEvent.reply]) or only changed a support request ([SupportInbox.onReply], [SupportInbox.changed]). */
     private val onSupport: (SupportEvent) -> Unit = {},
+    /** The phone has a network again: what else waited for one (swipes). */
+    private val onNetwork: () -> Unit = {},
 ) {
     val store = ChatStore(holder, diag)
 
@@ -161,6 +163,7 @@ class ChatGraph(
             context.internetAvailability().drop(1).filter { it }.collect {
                 realtime.onNetworkAvailable()
                 entitlementEvents.retryPending()
+                onNetwork()
             }
         }
         scope.launch {

@@ -1,5 +1,6 @@
 package app.core.sync
 
+import app.core.model.Photo
 import app.core.model.ProfileCard
 import app.core.model.PublicUid
 
@@ -84,6 +85,11 @@ class DeckQueue(
         cards.removeAll { it.id in ids }
     }
 
+    /** [id] was not handled after all: a page may bring them again. */
+    fun forget(id: PublicUid) {
+        handled -= id
+    }
+
     /** Drops the people in [ids] (blocked, or hidden from this account), without marking them handled. */
     fun drop(ids: Set<PublicUid>) {
         cards.removeAll { it.id in ids }
@@ -101,8 +107,8 @@ class DeckQueue(
         add(saved)
     }
 
-    /** Every photo URL of the top card and the [ahead] cards after it, first photos first. */
-    fun photosToPreload(ahead: Int = PRELOAD_AHEAD): List<String> = preloadUrls(cards, ahead)
+    /** The photos worth fetching before they are on screen ([preloadPhotos]). */
+    fun photosToPreload(ahead: Int = PRELOAD_AHEAD): List<Photo> = preloadPhotos(cards, ahead)
 
     companion object {
         /** Ask for more while 5 are left: 3 preloaded behind the top always stay ready. */
@@ -111,12 +117,15 @@ class DeckQueue(
         /** The next 3 cards (and the top one) are always loaded ahead. */
         const val PRELOAD_AHEAD = 3
 
-        /** The photo URLs of the first card and the [ahead] after it: every first photo, then the rest. */
-        fun preloadUrls(cards: List<ProfileCard>, ahead: Int = PRELOAD_AHEAD): List<String> {
-            val window = cards.take(ahead + 1)
-            val firsts = window.mapNotNull { it.photos.firstOrNull()?.url }
-            val rest = window.flatMap { it.photos.drop(1).map { photo -> photo.url } }
-            return (firsts + rest).filter { it.isNotBlank() }
+        /**
+         * The first photos of the top card and the [ahead] after it, then the
+         * rest of the top card's: the others' wait until their card is on top,
+         * so a slow or paid network carries what will be looked at.
+         */
+        fun preloadPhotos(cards: List<ProfileCard>, ahead: Int = PRELOAD_AHEAD): List<Photo> {
+            val firsts = cards.take(ahead + 1).mapNotNull { it.photos.firstOrNull() }
+            val rest = cards.firstOrNull()?.photos.orEmpty().drop(1)
+            return (firsts + rest).filter { it.url.isNotBlank() }
         }
     }
 }

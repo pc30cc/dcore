@@ -170,7 +170,7 @@ class DeckViewModel(
     init {
         viewModelScope.launch {
             // The top card and the next three, with all their photos, are always on their way.
-            deck.state.map { DeckQueue.preloadUrls(it.cards) }.distinctUntilChanged().collect(preloader::preload)
+            deck.state.map { DeckQueue.preloadPhotos(it.cards) }.distinctUntilChanged().collect(preloader::preload)
         }
         viewModelScope.launch {
             // The end of the deck offers to widen the filters: it needs their current values.
@@ -253,7 +253,7 @@ class DeckViewModel(
         local.update { it.copy(itemLike = ItemLikeState(sending = true)) }
         viewModelScope.launch {
             when (val outcome = deck.like(target.card, action, target.item, comment)) {
-                LikeOutcome.Sent, is LikeOutcome.Matched -> {
+                LikeOutcome.Sent, LikeOutcome.Kept, is LikeOutcome.Matched -> {
                     local.update { it.copy(sheet = null, details = null, itemLike = ItemLikeState()) }
                     handle(outcome)
                 }
@@ -439,7 +439,7 @@ class DeckViewModel(
                 }
             }
             is LikeOutcome.OutOfQuota -> local.update { it.copy(sheet = DeckSheet.OutOfQuota(outcome.action, outcome.resetsAt)) }
-            LikeOutcome.Offline -> notice(DeckNotice.LikeOffline)
+            LikeOutcome.Kept, LikeOutcome.Offline -> notice(DeckNotice.LikeOffline)
             LikeOutcome.RateLimited -> notice(DeckNotice.RateLimited)
             LikeOutcome.CommentRefused, LikeOutcome.Failed -> notice(DeckNotice.LikeFailed)
         }

@@ -29,6 +29,7 @@ import app.core.i18n.AppLocales
 import app.core.media.BlobTransport
 import app.core.media.ChatPhotoPrep
 import app.core.media.HttpBlobTransport
+import app.core.media.ImageLoading
 import app.core.media.LocalPhotoCache
 import app.core.media.PhotoUploader
 import app.core.media.MediaVoiceEngine
@@ -367,6 +368,10 @@ class AppGraph(private val app: Application) {
             realtimeAlternates = { origins.realtimeSockets() },
             // An answer lights the dot; a status change alone (a close, a reopen) only makes open screens read again.
             onSupport = { event -> if (event.reply) support.onReply(event.ticketId) else support.changed(event.ticketId) },
+            onNetwork = {
+                deck.online()
+                ImageLoading.online()
+            },
         )
     }
 

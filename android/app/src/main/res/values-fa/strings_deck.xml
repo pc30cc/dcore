@@ -57,7 +57,7 @@
     <string name="deck_location_body">از پروفایلت شهرت رو ثبت کن.</string>
 
     <!-- What became of a like, a report or a block -->
-    <string name="deck_like_offline">لایکت نرفت، اینترنت قطعه.</string>
+    <string name="deck_like_offline">اینترنت قطعه؛ لایکت تا وصل شدی می‌ره.</string>
     <string name="deck_like_failed">لایکت نرفت. دوباره امتحان کن.</string>
     <string name="deck_rate_limited">چند ثانیه صبر کن.</string>
     <string name="deck_out_of_likes_title">فعلاً لایکی برات نمونده</string>

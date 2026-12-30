@@ -26,7 +26,9 @@ import kotlinx.coroutines.sync.withLock
  *   request per pass.
  * - **Likes go at once** ([sendNow]), and take the waiting passes with them in
  *   the same request (1-20 swipes per request), so a like never costs a second
- *   request for passes that were about to go anyway.
+ *   request for passes that were about to go anyway. One that got no answer
+ *   can wait here like a pass ([keep]) and leaves with the next batch, in the
+ *   order the swipes were made.
  * - **The newest pass is held** while it is the last thing the person did
  *   ([holdLastPass]), so [takeBack] can undo it without any request: a rewind
  *   is "the last pass only", and while that pass is still on the phone the
@@ -131,6 +133,29 @@ class SwipeOutbox(
         }
     }
 
+    /**
+     * Keeps a like that got no answer: it goes as soon as the server can be
+     * reached, also after a restart. Only one without a comment, which the
+     * person must hear about if it is refused.
+     */
+    fun keep(swipe: Swipe) {
+        require(swipe.comment == null) { "a like with a comment is not kept" }
+        if (pending.none { it.target == swipe.target }) pending.addLast(swipe)
+        lastIsPass = false
+        failures++
+        changed()
+        scheduleRetry()
+    }
+
+    /** The phone has a network again: what waited for one goes now. */
+    fun online() {
+        if (failures == 0 || pending.isEmpty()) return
+        retryJob?.cancel()
+        retryJob = null
+        failures = 0
+        launchFlush()
+    }
+
     /** Sends everything waiting, the held pass included: the app is going to the background. */
     fun flushAll() {
         lastIsPass = false
@@ -141,7 +166,7 @@ class SwipeOutbox(
     /** Starts from swipes saved by an earlier launch: they leave with the next batch. */
     fun restore(saved: List<Swipe>) {
         for (swipe in saved) {
-            if (swipe.action == SwipeAction.Pass && pending.none { it.target == swipe.target }) pending.addLast(swipe)
+            if (swipe.action != SwipeAction.Unknown && pending.none { it.target == swipe.target }) pending.addLast(swipe)
         }
         lastIsPass = false
         changed()
@@ -149,7 +174,7 @@ class SwipeOutbox(
     }
 
     /**
-     * Sends the waiting passes now, except a held one, and returns when the
+     * Sends what waits now, except a held pass, and returns when the
      * server has answered them (or the attempt failed). The deck calls it
      * before asking for the next page, so the page starts past them.
      */
@@ -171,11 +196,11 @@ class SwipeOutbox(
                 } catch (e: ApiError) {
                     if (isRetryable(e)) {
                         failures++
-                        diag.warn(AREA, "pass batch of ${batch.size} not sent (${e.code ?: e.javaClass.simpleName}); retry ${failures}")
+                        diag.warn(AREA, "batch of ${batch.size} not sent (${e.code ?: e.javaClass.simpleName}); retry ${failures}")
                         scheduleRetry()
                         return
                     }
-                    diag.warn(AREA, "pass batch of ${batch.size} refused (${e.code ?: e.javaClass.simpleName}); dropped")
+                    diag.warn(AREA, "batch of ${batch.size} refused (${e.code ?: e.javaClass.simpleName}); dropped")
                     pending.removeAll { it.target in targets }
                 } finally {
                     inFlight -= targets

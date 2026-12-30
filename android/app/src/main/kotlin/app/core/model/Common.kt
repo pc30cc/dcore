@@ -21,6 +21,9 @@ data class Photo(
     val h: Int = 0,
     val blurhash: String = "",
     val url: String,
+    /** The same picture 640 and 320 pixels wide, where the server names them ([app.core.media.PhotoUse]). */
+    val small: String? = null,
+    val thumb: String? = null,
 )
 
 /** Someone shown in a list: name, first photo, verified badge. */

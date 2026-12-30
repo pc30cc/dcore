@@ -92,6 +92,9 @@ export const photoSchema = z.object({
   h: z.number().int().positive(),
   blurhash: z.string().max(64),
   url: httpUrl,
+  /** The same picture 640 and 320 pixels wide, where a card carries them: a tile or a face needs no more. */
+  small: httpUrl.optional(),
+  thumb: httpUrl.optional(),
 });
 export type Photo = z.infer<typeof photoSchema>;
 

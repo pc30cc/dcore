@@ -57,7 +57,7 @@
     <string name="deck_location_body">Şehrini profilinden ekle.</string>
 
     <!-- What became of a like, a report or a block -->
-    <string name="deck_like_offline">Beğeni gönderilemedi, internet yok.</string>
+    <string name="deck_like_offline">İnternet yok. Beğenin bağlanır bağlanmaz gider.</string>
     <string name="deck_like_failed">Beğeni gönderilemedi. Tekrar dene.</string>
     <string name="deck_rate_limited">Birkaç saniye bekle.</string>
     <string name="deck_out_of_likes_title">Şimdilik beğenin kalmadı</string>

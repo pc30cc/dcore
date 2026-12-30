@@ -404,7 +404,7 @@ class LikesViewModel(
         viewModelScope.launch {
             val outcome = deck.like(target.card, SwipeAction.Like, target.item, comment)
             when (outcome) {
-                LikeOutcome.Sent, is LikeOutcome.Matched -> {
+                LikeOutcome.Sent, LikeOutcome.Kept, is LikeOutcome.Matched -> {
                     _state.update { it.copy(itemLike = null, itemLikeState = ItemLikeState(), details = null) }
                     handle(target.card, outcome)
                 }
@@ -435,6 +435,10 @@ class LikesViewModel(
                 }
             }
             is LikeOutcome.OutOfQuota -> _state.update { it.copy(quota = outcome.action to outcome.resetsAt) }
+            LikeOutcome.Kept -> {
+                _state.update { it.without(card) }
+                notice(LikesNotice.LikeOffline)
+            }
             LikeOutcome.Offline -> notice(LikesNotice.LikeOffline)
             LikeOutcome.RateLimited -> notice(LikesNotice.RateLimited)
             LikeOutcome.CommentRefused, LikeOutcome.Failed -> notice(LikesNotice.LikeFailed)

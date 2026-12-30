@@ -38,6 +38,7 @@ import app.core.ui.theme.LocalSystemBars
 import app.core.ui.theme.SystemBarRequests
 import app.core.ui.theme.Templates
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
 
 /**
  * The one activity. Compose draws everything, edge to edge, with predictive
@@ -67,18 +68,15 @@ class MainActivity : ComponentActivity() {
         graph.config.start()
         // The template follows config.ui and sends a choice left pending.
         graph.templates.start(graph.config.config, graph.config.fresh)
-        // The origins list is checked alongside the config.
-        graph.startOrigins()
         calls = CallActivityHooks(this, graph.calls) { graph.realtime }.also { it.onCreate(savedInstanceState) }
-        // Realtime follows the app to the front and the account in; push
-        // registers the device for whoever signs in.
-        graph.chat.start()
-        graph.push.start(graph.auth, graph.config.config)
         if (savedInstanceState == null) openFrom(intent)
-        // The store's install referrer (Play), once per install: an invite link followed to the store.
-        graph.appScope.launch { graph.referrals.readInstallReferrer() }
 
         setContent {
+            // What the first screen does not need waits until it is drawn.
+            LaunchedEffect(graph) {
+                repeat(FRAMES_FIRST) { withFrameNanos { } }
+                startBehind(graph)
+            }
             val templateId by graph.templates.effective.collectAsStateWithLifecycle()
             val templateState by graph.templates.state.collectAsStateWithLifecycle()
             val followsPhone = templateState.followsPhone
@@ -121,6 +119,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Everything that works behind the screens; each starts once, however often the activity does. */
+    private fun startBehind(graph: AppGraph) {
+        // The origins list is checked alongside the config.
+        graph.startOrigins()
+        // Realtime follows the app to the front and the account in; push
+        // registers the device for whoever signs in.
+        graph.chat.start()
+        graph.push.start(graph.auth, graph.config.config)
+        // Swipes the last launch did not get to send; the saved cards come along.
+        graph.deck.resume()
+        // The store's install referrer (Play), once per install: an invite link followed to the store.
+        graph.appScope.launch { graph.referrals.readInstallReferrer() }
     }
 
     /** Back in front: a configuration older than an hour is read again (catalogue, texts, maintenance, minimum). */
@@ -182,6 +194,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        /** Drawn before anything starts behind the first screen. */
+        const val FRAMES_FIRST = 2
+
         /** The window theme drawn before the first frame for template [id]. */
         fun launchTheme(id: String): Int = if (Templates.of(id).dark) R.style.Theme_App else R.style.Theme_App_Light
     }

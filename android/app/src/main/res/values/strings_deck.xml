@@ -62,7 +62,7 @@
     <string name="deck_location_body">Add your city in your profile.</string>
 
     <!-- What became of a like, a report or a block -->
-    <string name="deck_like_offline">Like not sent. You’re offline.</string>
+    <string name="deck_like_offline">You’re offline. Your like goes as soon as you’re back.</string>
     <string name="deck_like_failed">Like not sent. Try again.</string>
     <string name="deck_rate_limited">Wait a few seconds.</string>
     <string name="deck_out_of_likes_title">You’re out of likes for now</string>

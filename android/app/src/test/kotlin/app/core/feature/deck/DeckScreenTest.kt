@@ -623,7 +623,7 @@ class DeckScreenTest {
     @Test
     fun aNoticeIsShownOnceAndMarkedShown() {
         show(ready(ScreenTestData.negar).copy(message = DeckMessage(DeckNotice.LikeOffline, 1)))
-        compose.onNodeWithText("Like not sent. You’re offline.").assertIsDisplayed()
+        compose.onNodeWithText("You’re offline. Your like goes as soon as you’re back.").assertIsDisplayed()
     }
 
     @Test

@@ -25,6 +25,7 @@ import app.core.model.ViewItem
 import app.core.model.QuickPassItem
 import app.core.model.QuickPassesPage
 import app.core.model.ViewsPage
+import app.core.model.Problem
 import app.core.net.ApiError
 import app.core.net.Fetched
 import app.core.sync.DeckRepository
@@ -373,11 +374,24 @@ class LikesViewModelTest {
     fun aLikeThatFailsLeavesTheTileWithItsButtonBack() = runTest(dispatcher) {
         val vm = model()
         settle()
-        swipeError = ApiError.Network(java.io.IOException("offline"))
+        swipeError = ApiError.Http(429, Problem.of(429, "rate_limited"))
         answer.complete(Unit)
         vm.likeBack(vm.state.value.items.single())
         settle()
         assertEquals(1, vm.state.value.items.size)
+        assertTrue(vm.state.value.liking.isEmpty())
+        assertEquals(LikesNotice.RateLimited, vm.state.value.message?.notice)
+    }
+
+    @Test
+    fun aLikeWithNoConnectionGoesLaterAndItsTileLeaves() = runTest(dispatcher) {
+        val vm = model()
+        settle()
+        swipeError = ApiError.Network(java.io.IOException("offline"))
+        answer.complete(Unit)
+        vm.likeBack(vm.state.value.items.single())
+        settle()
+        assertTrue(vm.state.value.items.isEmpty())
         assertTrue(vm.state.value.liking.isEmpty())
         assertEquals(LikesNotice.LikeOffline, vm.state.value.message?.notice)
     }

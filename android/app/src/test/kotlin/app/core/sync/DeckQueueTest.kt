@@ -79,11 +79,9 @@ class DeckQueueTest {
     @Test
     fun preloadCoversTheTopCardAndTheNextThreeFirstPhotosFirst() {
         val queue = DeckQueue()
-        queue.add((1..6).map { card("c$it", photos = 2) })
-        val urls = queue.photosToPreload()
-        assertEquals(8, urls.size)
-        assertEquals(listOf("c11", "c21", "c31", "c41"), urls.take(4).map { it.substringAfter("/p/").substringBefore('/') })
-        assertTrue(urls.none { it.contains("/c5") || it.contains("/c6") })
+        queue.add((1..6).map { card("c$it", photos = 3) })
+        val photos = queue.photosToPreload().map { it.url.substringAfter("/p/").substringBefore('/') }
+        assertEquals("the others of a card behind wait until it is on top", listOf("c11", "c21", "c31", "c41", "c12", "c13"), photos)
     }
 
     @Test

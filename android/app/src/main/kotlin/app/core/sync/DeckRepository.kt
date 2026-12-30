@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 
 /** Why the deck cannot be shown at all; each has its own way out on screen. */
@@ -72,6 +74,9 @@ sealed interface LikeOutcome {
     /** The server has it. */
     data object Sent : LikeOutcome
 
+    /** No answer: the like waits on the phone and goes by itself once the server can be reached. */
+    data object Kept : LikeOutcome
+
     /** It was mutual: [conversation] is the new match's conversation (null only if the server left it out). */
     data class Matched(val card: ProfileCard, val conversation: Conversation?) : LikeOutcome
 
@@ -84,7 +89,7 @@ sealed interface LikeOutcome {
     /** Too many swipes this hour. */
     data object RateLimited : LikeOutcome
 
-    /** No answer: nothing was sent. */
+    /** No answer: nothing was sent, and the comment is still with the person. */
     data object Offline : LikeOutcome
 
     data object Failed : LikeOutcome
@@ -97,8 +102,8 @@ sealed interface LikeOutcome {
  * Rules that keep the server light (docs: "client rules"):
  * - a page is asked for only when 5 or fewer cards are left, and the waiting
  *   passes are sent first, so the page starts after them;
- * - passes are batched, likes sent at once with the waiting passes
- *   ([SwipeOutbox]);
+ * - passes are batched, likes sent at once with the waiting passes, or kept
+ *   until there is a network ([SwipeOutbox]);
  * - the queue and the unsent swipes are saved ([DeckSnapshotStore]), so a
  *   launch shows the previous cards with no request.
  *
@@ -124,7 +129,10 @@ class DeckRepository(
     val outbox = SwipeOutbox(
         scope = scope,
         send = sendSwipes,
-        onSent = onQuotas,
+        onSent = { result ->
+            onQuotas(result)
+            keptAnswered(result)
+        },
         diag = diag,
         onChanged = { rewindable ->
             _state.update { it.copy(rewindable = rewindable) }
@@ -134,6 +142,7 @@ class DeckRepository(
 
     private var loadedFor: PublicUid? = null
     private var starting: Job? = null
+    private val loading = Mutex()
     private var fetching: Job? = null
     private var saveJob: Job? = null
     private var exhausted = false
@@ -144,6 +153,9 @@ class DeckRepository(
 
     /** The last card passed, kept for a rewind. */
     private var lastPassed: ProfileCard? = null
+
+    /** The cards of likes waiting for a network, in case one turns out to be past the day's limit. */
+    private val keptLikes = HashMap<PublicUid, ProfileCard>()
 
     /**
      * Shows the deck: the saved cards when they are recent and the account's,
@@ -159,13 +171,21 @@ class DeckRepository(
                 publish(status = DeckStatus.Failed)
                 return@launch
             }
-            if (loadedFor != uid) {
-                if (loadedFor != null) reset(clearSaved = true)
-                loadedFor = uid
-                restore(uid)
-            }
+            load(uid)
             if (queue.wantsMore && !exhausted) fetchMore() else publish()
         }
+    }
+
+    /** At launch: sends the swipes the last one could not, and has its cards ready. Asks for no page. */
+    fun resume() {
+        scope.launch { account()?.let { load(it) } }
+    }
+
+    private suspend fun load(uid: PublicUid) = loading.withLock {
+        if (loadedFor == uid) return@withLock
+        if (loadedFor != null) reset(clearSaved = true)
+        loadedFor = uid
+        restore(uid)
     }
 
     private suspend fun restore(uid: PublicUid) {
@@ -301,7 +321,8 @@ class DeckRepository(
     /**
      * A like or a super like on [card], optionally on one photo or prompt
      * ([item]) with a [comment]. The card leaves the queue at once; if the
-     * like does not go through it comes back on top.
+     * like does not go through it comes back on top. A plain one that got no
+     * answer goes by itself later ([LikeOutcome.Kept]).
      */
     suspend fun like(
         card: ProfileCard,
@@ -330,18 +351,40 @@ class DeckRepository(
         } catch (e: ApiError) {
             diag.warn(AREA, "like not sent (${e.code ?: e.javaClass.simpleName})")
             when {
+                swipe.item == null && swipe.comment == null && comesBack(e) -> {
+                    keptLikes[card.id] = card
+                    outbox.keep(swipe)
+                    LikeOutcome.Kept
+                }
                 e is ApiError.Network -> LikeOutcome.Offline
                 e is ApiError.Http && e.code == ProblemCodes.TEXT_REFUSED -> LikeOutcome.CommentRefused
                 e is ApiError.Http && e.status == 429 -> LikeOutcome.RateLimited
                 else -> LikeOutcome.Failed
             }
         }
-        if (outcome !is LikeOutcome.Sent && outcome !is LikeOutcome.Matched && wasQueued) {
+        if (outcome !is LikeOutcome.Sent && outcome !is LikeOutcome.Matched && outcome !is LikeOutcome.Kept && wasQueued) {
             queue.restore(card)
             publish(status = DeckStatus.Ready, returning = ReturningCard(card.id, if (action == SwipeAction.Superlike) ReturnSide.Top else ReturnSide.Right))
         }
         return outcome
     }
+
+    /** No answer, or a server that is away for a moment; a rate limit is an answer. */
+    private fun comesBack(e: ApiError): Boolean = e is ApiError.Network || (e is ApiError.Http && e.status >= 500)
+
+    /** Likes that had waited were answered: one past the day's limit was not made, and its person comes back. */
+    private fun keptAnswered(result: SwipesResult) {
+        for (answer in result.results) {
+            val card = keptLikes.remove(answer.target)
+            if (answer.result != SwipeOutcome.Quota) continue
+            // From an earlier launch there is no card: the next pages may bring the person again.
+            if (card == null) queue.forget(answer.target) else queue.restore(card)
+            if (card != null) publish(status = DeckStatus.Ready, returning = ReturningCard(card.id, ReturnSide.Right))
+        }
+    }
+
+    /** The phone has a network again: what waited for one is sent. */
+    fun online() = outbox.online()
 
     /** Undoes the last pass while it is still on the phone. Returns the card that came back, or null. */
     fun rewind(): ProfileCard? {
@@ -419,6 +462,7 @@ class DeckRepository(
         fetching?.cancel()
         queue.clear()
         lastPassed = null
+        keptLikes.clear()
         exhausted = false
         emptyPages = 0
         loadedFor = null
