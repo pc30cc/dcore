@@ -306,8 +306,8 @@ class ApiClient(
         return Answer(decode(reply.body, response), reply.status, reply.headers)
     }
 
-    /** Forgets every stored answer: at sign-out, and when the session is lost. */
-    suspend fun clearCache() = guardCache("clear") { cache.clear() }
+    /** Forgets every answer to an account: at a sign-in, at sign-out, and when the session is lost. */
+    suspend fun forgetAccount() = guardCache("forget") { cache.forgetAccount() }
 
     fun close() = http.close()
 
@@ -487,7 +487,7 @@ class ApiClient(
     private suspend fun endSession(session: StoredTokens, problem: Problem?) {
         if (tokens.clear(ifRefresh = session.refresh)) {
             diag.warn(AREA, "session ended by the server (${problem?.code ?: "-"})")
-            clearCache()
+            forgetAccount()
             _events.tryEmit(ApiEvent.SessionLost)
         }
     }

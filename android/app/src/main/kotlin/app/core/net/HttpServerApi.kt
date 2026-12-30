@@ -188,7 +188,7 @@ class HttpServerApi(
 
     override suspend fun discardSession() {
         session.clear()
-        client.clearCache()
+        client.forgetAccount()
     }
 
     /** A cache key for an answer that belongs to the signed-in account; null (no caching) without one. */
@@ -196,7 +196,7 @@ class HttpServerApi(
 
     // MARK: - Config
 
-    private fun configKey(locale: String) = "config:$store:$locale"
+    private fun configKey(locale: String) = "${ResponseCache.PUBLIC}config:$store:$locale"
 
     override suspend fun config(locale: String): Fetched<Config> =
         client.revalidate(
@@ -211,7 +211,7 @@ class HttpServerApi(
 
     override suspend fun cachedConfig(locale: String): Config? = client.cached(configKey(locale), Config.serializer())
 
-    private fun helpKey(locale: String) = "help:$store:$locale"
+    private fun helpKey(locale: String) = "${ResponseCache.PUBLIC}help:$store:$locale"
 
     override suspend fun help(locale: String): Fetched<HelpDocument> =
         client.revalidate(
@@ -259,7 +259,7 @@ class HttpServerApi(
 
     /** Keeps a fresh sign-in and drops anything stored for whoever was signed in before. */
     private suspend fun signedIn(answer: Answer<AuthResult>): AuthResult {
-        client.clearCache()
+        client.forgetAccount()
         session.signIn(answer.value, receivedAtMillis = clock.nowMillis(), serverDateMillis = answer.serverDateMillis)
         return answer.value
     }

@@ -384,7 +384,7 @@ class HttpServerApiTest {
         for ((name, fixture, call) in calls) {
             requests.clear()
             tap.events.clear()
-            cache.clear()
+            cache.forgetAccount()
             answer = Triple(HttpStatusCode.OK, Fixtures.text(fixture), emptyMap())
             tapped.call()
             assertEquals(name, listOf("begin $token with 0 sent", "received $token with 1 sent"), tap.events)
@@ -409,7 +409,7 @@ class HttpServerApiTest {
         // A server that does not send it yet: kilometres.
         answer = Triple(HttpStatusCode.OK, Fixtures.text("me"), emptyMap())
         tapped.me()
-        cache.clear()
+        cache.forgetAccount()
         val miles = Fixtures.text("me").trimEnd().removeSuffix("}") + ",\"distanceUnit\":\"mi\"}"
         answer = Triple(HttpStatusCode.OK, miles, emptyMap())
         assertEquals(DistanceUnit.Mi, tapped.me().value.distanceUnit)
@@ -455,6 +455,17 @@ class HttpServerApiTest {
         requests.clear()
         api.me()
         assertNull("another account never revalidates the first one's copy", requests.single().headers[HttpHeaders.IfNoneMatch])
+    }
+
+    @Test
+    fun theConfigurationOutlivesTheAccount() = runTest {
+        answer = Triple(HttpStatusCode.OK, Fixtures.text("config"), mapOf(HttpHeaders.ETag to "\"c1\""))
+        api.config("fa")
+        answer = Triple(HttpStatusCode.OK, Fixtures.text("auth-result"), emptyMap())
+        api.verifyOtp("ch_8f2a", "123456", DeviceInfo("Pixel 8", "16", "1.0.0", "fa"))
+        assertNotNull("after a sign-in", api.cachedConfig("fa"))
+        api.discardSession()
+        assertNotNull("after a sign-out", api.cachedConfig("fa"))
     }
 
     @Test
