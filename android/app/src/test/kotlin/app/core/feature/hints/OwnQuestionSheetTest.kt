@@ -1,7 +1,6 @@
 package app.core.feature.hints
 
 import android.view.View
-import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -34,9 +33,6 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.Insets
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.feature.card.isolate
 import app.core.model.Config
@@ -47,6 +43,7 @@ import app.core.model.ProblemCodes
 import app.core.model.TextState
 import app.core.net.ApiError
 import app.core.net.ServerApi
+import app.core.testing.keyboard
 import app.core.testing.unsupportedApi
 import app.core.ui.season.LocalSeason
 import app.core.ui.season.Season
@@ -62,8 +59,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadow.api.Shadow
-import org.robolectric.shadows.ShadowWindowManagerImpl
 import org.robolectric.annotation.Config as Phone
 import java.io.IOException
 
@@ -234,7 +229,7 @@ class OwnQuestionSheetTest {
         show()
         compose.onNodeWithText("یه سؤال بنویس").performClick()
         compose.waitForIdle()
-        keyboard(230)
+        compose.keyboard(view!!, 230)
         assertEquals(120, lengthOf(LONGEST))
         field.performTextInput(LONGEST)
         field.performTextInput(" و")
@@ -250,7 +245,7 @@ class OwnQuestionSheetTest {
         show()
         compose.onNodeWithText("یه سؤال بنویس").performClick()
         compose.waitForIdle()
-        keyboard(0)
+        compose.keyboard(view!!, 0)
         api.saving = { throw ApiError.Http(422, Problem(422, ProblemCodes.TEXT_REFUSED, members = JsonObject(mapOf("reason" to JsonPrimitive("contact"))))) }
         field.performTextReplacement(LONGEST.dropLast(1) + "!")
         compose.onNodeWithText("ذخیره").performClick()
@@ -272,7 +267,7 @@ class OwnQuestionSheetTest {
         show()
         compose.onNodeWithText("یه سؤال بنویس").performClick()
         compose.waitForIdle()
-        keyboard(230)
+        compose.keyboard(view!!, 230)
         val written = StringBuilder()
         for (word in LONGEST.split(" ").dropLast(3)) {
             field.performTextInput(if (written.isEmpty()) word else " $word")
@@ -284,13 +279,13 @@ class OwnQuestionSheetTest {
         compose.waitForIdle()
 
         // The keyboard comes over a long question that is there, with the caret at its end.
-        keyboard(0)
+        compose.keyboard(view!!, 0)
         compose.onNodeWithText(written.toString()).performClick()
         compose.waitForIdle()
-        keyboard(0)
+        compose.keyboard(view!!, 0)
         field.requestFocus()
         lastLineInSight("before the keyboard")
-        keyboard(230)
+        compose.keyboard(view!!, 230)
         lastLineInSight("once the keyboard is up")
     }
 
@@ -318,23 +313,6 @@ class OwnQuestionSheetTest {
     }
 
     private fun title() = compose.onNode(hasText("سؤال شروع من") and hasAnyAncestor(isDialog())).getUnclippedBoundsInRoot().bottom
-
-    /** The bars of a phone and a keyboard [dp] tall, for the page and for the sheet's own window. */
-    private fun keyboard(dp: Int) {
-        compose.runOnUiThread {
-            val page = view!!
-            val windows = Shadow.extract<ShadowWindowManagerImpl>(page.context.getSystemService(WindowManager::class.java)).views
-            fun px(dp: Int) = (dp * compose.density.density).toInt()
-            val insets = WindowInsetsCompat.Builder()
-                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, px(24), 0, 0))
-                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, px(24)))
-                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, px(dp)))
-                .setVisible(WindowInsetsCompat.Type.ime(), dp > 0)
-                .build()
-            (listOf(page) + windows).distinct().forEach { ViewCompat.dispatchApplyWindowInsets(it, insets) }
-        }
-        compose.waitForIdle()
-    }
 
     /** What was refused went with the sheet: the next time it is about the question that is there, and nothing is wrong with that. */
     @Test

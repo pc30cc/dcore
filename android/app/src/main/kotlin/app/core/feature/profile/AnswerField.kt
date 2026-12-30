@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +31,7 @@ import app.core.feature.card.tinted
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
+import app.core.ui.components.GrowingField
 import app.core.ui.components.keepTyped
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
@@ -49,12 +49,13 @@ import kotlinx.coroutines.delay
 internal fun AnswerField(question: String, value: String, onValueChange: (String) -> Unit, maxLength: Int, tint: Tint, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val t = AppTheme.template
     val style = t.type.quote.copy(textDirection = TextDirection.Content)
-    BasicTextField(
+    GrowingField(
         value = value,
         onValueChange = { next -> onValueChange(keepTyped(next, value, maxLength)) },
         enabled = enabled,
         textStyle = style.copy(color = t.colors.text),
         cursorBrush = SolidColor(tint.ink),
+        over = CardLayout.pad,
         modifier = modifier.fillMaxWidth().semantics { contentDescription = question },
         decorationBox = { words ->
             Box(Modifier.fillMaxWidth().heightIn(min = AnswerLayout.high).tinted(tint, RoundedCornerShape(t.radii.xl))) {

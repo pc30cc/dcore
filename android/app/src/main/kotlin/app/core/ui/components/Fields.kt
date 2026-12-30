@@ -272,11 +272,15 @@ fun AppTextField(
 /** The room at the end of a field's row where no button is. */
 private val FIELD_END = 12.dp
 
+/** Over the first line of a text area, and under the last. */
+private val AREA_PAD = 14.dp
+
 /**
  * A text area (`.field.area`): at least [minHeight], the field's frame, the
  * text in `--type-body` from the top, the placeholder in `--text-3`, and near
- * [maxLength] the count («۴۲۰ / ۵۰۰») under the text at the end. TalkBack
- * reads it by its placeholder.
+ * [maxLength] the count («۴۲۰ / ۵۰۰») under the text at the end. However long
+ * the text gets, the line that is written stays over the keyboard
+ * ([GrowingField]). TalkBack reads it by its placeholder.
  */
 @Composable
 fun AppTextArea(
@@ -291,12 +295,13 @@ fun AppTextArea(
 ) {
     val t = AppTheme.template
     val focused by interactionSource.collectIsFocusedAsState()
-    BasicTextField(
+    GrowingField(
         value = value,
         onValueChange = { next -> onValueChange(keepTyped(next, value, maxLength)) },
         enabled = enabled,
         textStyle = t.type.body.copy(color = t.colors.text),
         cursorBrush = SolidColor(t.colors.caret),
+        over = AREA_PAD,
         interactionSource = interactionSource,
         modifier = modifier
             .fillMaxWidth()
@@ -307,7 +312,7 @@ fun AppTextArea(
                     .fillMaxWidth()
                     .heightIn(min = minHeight)
                     .fieldFrame(t.radii.field, focused, error = false)
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                    .padding(horizontal = 18.dp, vertical = AREA_PAD),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(Modifier.fillMaxWidth()) {

@@ -7,10 +7,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -25,23 +23,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -62,14 +54,15 @@ import app.core.ui.components.LocalSheetClose
 import app.core.ui.components.SheetBody
 import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
+import app.core.ui.components.inSight
 import app.core.ui.components.reaching
+import app.core.ui.components.rememberLineSight
 import app.core.ui.icons.AppIcons
 import app.core.ui.season.LocalSeason
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
 import app.core.ui.theme.Touch
 import app.core.ui.theme.rememberHaptics
-import kotlinx.coroutines.flow.collectLatest
 
 /**
  * The sheet of «سؤال شروع من». It opens with the question there is (or the
@@ -212,13 +205,10 @@ private fun QuestionField(
     val name = brandString(R.string.opener_mine)
     val touched = remember { MutableInteractionSource() }
     val focused by touched.collectIsFocusedAsState()
-    val sight = remember { BringIntoViewRequester() }
     val said = remember { BringIntoViewRequester() }
-    var laid by remember { mutableStateOf<TextLayoutResult?>(null) }
-    var high by remember { mutableIntStateOf(0) }
-    if (focused) LineInSight(sight, value.selection.end, { laid }, { high })
+    val sight = rememberLineSight(focused, value.selection.end, QuestionLayout.padV)
     LaunchedEffect(wrong) { if (wrong != null) said.bringIntoView() }
-    Column(Modifier.onSizeChanged { high = it.height }.bringIntoViewRequester(sight)) {
+    Column(Modifier.inSight(sight)) {
         BasicTextField(
             value = value,
             onValueChange = { next ->
@@ -232,7 +222,7 @@ private fun QuestionField(
             cursorBrush = SolidColor(tint.ink),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onEnter() }),
-            onTextLayout = { laid = it },
+            onTextLayout = { sight.laid = it },
             interactionSource = touched,
             modifier = Modifier
                 .fillMaxWidth()
@@ -272,34 +262,6 @@ private fun QuestionField(
         if (wrong != null) HelperLine(wrong, Modifier.bringIntoViewRequester(said).padding(top = Space.sm), error = true)
     }
 }
-
-/**
- * Keeps the line of the caret, at [end] in the text as it is [laid] out, in what is seen of the sheet around the field:
- * while it is written, and once the keyboard is up. By itself a field shows it only as it is tapped. All that stands under
- * the last line belongs to it, down to the end of the field at [high]: how long the question is, and what is wrong with it.
- */
-@Composable
-private fun LineInSight(sight: BringIntoViewRequester, end: Int, laid: () -> TextLayoutResult?, high: () -> Int) {
-    val density = LocalDensity.current
-    val keyboard = WindowInsets.ime
-    val caret by rememberUpdatedState(end)
-    LaunchedEffect(sight, density, keyboard) {
-        snapshotFlow { Written(laid(), caret, high(), keyboard.getBottom(density)) }.collectLatest { now ->
-            // How much is seen of the sheet then is known once the next frame is laid out.
-            withFrameNanos {}
-            val text = now.text ?: return@collectLatest
-            val at = now.caret.coerceAtMost(text.layoutInput.text.length)
-            val line = text.getCursorRect(at).translate(0f, with(density) { QuestionLayout.padV.toPx() })
-            val last = text.getLineForOffset(at) == text.lineCount - 1
-            // Half of the last line is enough to ask for: the scroll keeps more than that free around what asks. In large words
-            // over a keyboard there is room for the line and what is said under it, and for no more.
-            sight.bringIntoView(if (last) line.copy(top = line.center.y, bottom = now.high.toFloat()) else line)
-        }
-    }
-}
-
-/** Everything that moves the line that is written, or the room it is seen in. */
-private data class Written(val text: TextLayoutResult?, val caret: Int, val high: Int, val keyboard: Int)
 
 /** Every line break a space, one for one, so the cursor stays where it is; of a pasted page only its beginning. */
 private fun TextFieldValue.oneLine(): TextFieldValue = when {
