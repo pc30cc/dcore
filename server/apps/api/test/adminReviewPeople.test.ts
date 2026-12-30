@@ -125,7 +125,7 @@ describe.skipIf(!hasInfrastructure)('admin: judging a person once', () => {
   it('puts everything of a person that waits on one card, and nothing of them the queues do not show but the year of birth and the city', async () => {
     const { user, main, photos, video, face } = await whole('Whole', { face: true });
     await db.sql.query(`UPDATE users SET birth_date = '1995-03-20', gender = 1 WHERE id = $1`, [user.id]);
-    const city = h.app.cities.search('Shiraz', 'en', 'IR')[0]!;
+    const city = h.app.cities.search('Shiraz', 'en')[0]!;
     await db.sql.query(
       `INSERT INTO user_locations (user_id, home_h3, home_city_id, source, country, home_geo)
        VALUES ($1, '608692970769612799', $2, 1, 'IR', ST_SetSRID(ST_MakePoint(52.53, 29.61), 4326)::geography)`,
