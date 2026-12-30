@@ -26,13 +26,15 @@ export function motionBehavior(): ScrollBehavior {
  *
  * After a jump (first render, locale change) the tab widths can still
  * change: styles of a new `lang` settle by the next frame, and web fonts
- * (the new language's face, or a stylesheet that arrives late) finish loading
- * later. The tab is brought back after that frame, once `document.fonts` is
- * ready, and each time a font load completes, until `value` or `layoutKey`
- * change again, or until the strip scrolls to an offset the hook did not
- * leave it at: the person's own scroll of the strip (a drag, a swipe, a
- * wheel, the keyboard) is never undone, while input that does not move the
- * strip (a vertical wheel or page swipe over it, a tap) stops nothing.
+ * (the new language's face, or a stylesheet that arrives late) and the
+ * numbers beside the names (how much waits) arrive later. The tab is brought
+ * back after that frame, once `document.fonts` is ready, each time a font
+ * load completes, and each time a tab changes its size, until `value` or
+ * `layoutKey` change again, or until the strip scrolls to an offset the hook
+ * did not leave it at: the person's own scroll of the strip (a drag, a
+ * swipe, a wheel, the keyboard) is never undone, while input that does not
+ * move the strip (a vertical wheel or page swipe over it, a tap) stops
+ * nothing.
  */
 export function useSelectedInView(strip: RefObject<HTMLElement | null>, value: string, layoutKey: string): void {
   const shown = useRef<string | null>(null);
@@ -42,8 +44,9 @@ export function useSelectedInView(strip: RefObject<HTMLElement | null>, value: s
     // Animate only a real change; the first render, a StrictMode re-run and a locale change jump.
     const animate = shown.current !== null && shown.current !== value;
     shown.current = value;
+    const selected = () => element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], [aria-current="page"]');
     const bring = (behavior: ScrollBehavior) => {
-      const item = element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], [aria-current="page"]');
+      const item = selected();
       if (!item) return;
       const left = inlineScrollDelta(element.getBoundingClientRect(), item.getBoundingClientRect());
       if (left !== 0) element.scrollBy?.({ left, behavior });
@@ -66,8 +69,11 @@ export function useSelectedInView(strip: RefObject<HTMLElement | null>, value: s
     const moved = () => {
       if (Math.abs(element.scrollLeft - settled) >= 1) detach();
     };
+    const sizes = new ResizeObserver(again);
+    for (const item of selected()?.parentElement?.children ?? []) sizes.observe(item);
     const detach = () => {
       alive = false;
+      sizes.disconnect();
       fonts?.removeEventListener?.('loadingdone', again);
       element.removeEventListener('scroll', moved);
     };

@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { inlineScrollDelta } from '../src/lib/useSelectedInView';
-import { moderator, page } from './moderationFixtures';
+import { moderator } from './moderationFixtures';
 import { fakeApi, renderPanel, resetPanel, signInAs } from './panel';
 import { detail, fullAdmin, SARA } from './userFixtures';
 
@@ -17,8 +17,11 @@ import { detail, fullAdmin, SARA } from './userFixtures';
 const VIEW = 390;
 const PAD = 16;
 const TAB = 100;
-/** Every tab's width now: a web font that finishes loading changes it. */
+/** Every tab's width now: a web font that finishes loading changes it, and so do the numbers that arrive beside the names of a place's pages. */
 let tabWidth = TAB;
+/** The tabs of a page, and the names of the open place's pages on a phone. */
+const STRIP = '[data-slot="tabs-scroller"], [data-slot="place-tabs"] > div';
+const ITEM = '[role="tab"], [data-slot="place-tabs"] a';
 
 function rect(left: number, width: number): DOMRect {
   return { left, right: left + width, width, x: left, top: 0, bottom: 40, y: 0, height: 40, toJSON: () => ({}) };
@@ -36,9 +39,9 @@ beforeEach(() => {
   resetPanel();
   tabWidth = TAB;
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    if (this.matches('[data-slot="tabs-scroller"]')) return rect(0, VIEW);
-    const strip = this.closest<HTMLElement>('[data-slot="tabs-scroller"]');
-    if (strip && this.getAttribute('role') === 'tab') {
+    if (this.matches(STRIP)) return rect(0, VIEW);
+    const strip = this.closest<HTMLElement>(STRIP);
+    if (strip && this.matches(ITEM)) {
       const index = [...(this.parentElement?.children ?? [])].indexOf(this);
       const start = PAD + index * tabWidth;
       const x0 = rtl(this) ? VIEW - start - tabWidth : start;
@@ -47,10 +50,10 @@ beforeEach(() => {
     return rect(0, 0);
   });
   scrollBy = vi.fn(function (this: HTMLElement, options: ScrollToOptions) {
-    const count = this.querySelectorAll('[role="tab"]').length;
+    const count = this.querySelectorAll(ITEM).length;
     const max = Math.max(0, 2 * PAD + count * tabWidth - VIEW);
     const next = this.scrollLeft + (options.left ?? 0);
-    const tab = this.querySelector('[role="tab"]');
+    const tab = this.querySelector(ITEM);
     this.scrollLeft = tab && rtl(tab) ? clamp(next, -max, 0) : clamp(next, 0, max);
   });
   Object.defineProperty(Element.prototype, 'scrollBy', { configurable: true, writable: true, value: scrollBy });
@@ -65,7 +68,7 @@ afterEach(() => {
 });
 
 function stripOf(tab: HTMLElement): HTMLElement {
-  const strip = tab.closest<HTMLElement>('[data-slot="tabs-scroller"]');
+  const strip = tab.closest<HTMLElement>(STRIP);
   if (!strip) throw new Error('the tab is not in a scrolling strip');
   return strip;
 }
@@ -279,18 +282,61 @@ describe('the tab strip after a change of language or font', () => {
   });
 });
 
-describe('the reports page tab strip', () => {
-  it.each([
-    ['tr', 'Kapatılan'],
-    ['fa', 'بسته‌شده'],
-  ] as const)('keeps the closed view in view in %s', async (locale, name) => {
+describe('the pages of a place on a phone', () => {
+  /** What the browser would tell about a change of size. */
+  let resized: (() => void)[] = [];
+  const observer = globalThis.ResizeObserver;
+  beforeEach(() => {
+    resized = [];
+    globalThis.ResizeObserver = class {
+      private readonly tell: () => void;
+      constructor(callback: ResizeObserverCallback) {
+        this.tell = () => callback([], this);
+      }
+      observe = () => void resized.push(this.tell);
+      unobserve = () => undefined;
+      disconnect = () => void (resized = resized.filter((tell) => tell !== this.tell));
+    };
+  });
+  afterEach(() => {
+    globalThis.ResizeObserver = observer;
+  });
+
+  async function open(locale: 'fa' | 'tr'): Promise<{ link: HTMLElement; strip: HTMLElement }> {
     signInAs(moderator);
-    renderPanel('/moderation/reports?view=resolved', fakeApi({ 'GET /v1/admin/reports': () => page([]) }), { locale });
-    const tab = await screen.findByRole('tab', { name, selected: true });
-    await waitFor(() => expectInStrip(tab));
-    const strip = stripOf(tab);
+    renderPanel('/moderation/device-bans', fakeApi({ 'GET /v1/admin/device-bans': () => ({ items: [], nextCursor: null }) }), { locale });
+    const name = locale === 'fa' ? 'شماره‌ها و گوشی‌های مسدود' : 'Engelli numaralar ve telefonlar';
+    const link = await waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLElement>('[data-slot="place-tabs"] a')].find((it) => it.textContent === name);
+      if (!found) throw new Error('not there yet');
+      return found;
+    });
+    await waitFor(() => expectInStrip(link));
+    return { link, strip: stripOf(link) };
+  }
+
+  it.each(['tr', 'fa'] as const)('keep the open one in view in %s, also once the numbers of what waits have widened the others', async (locale) => {
+    const { link, strip } = await open(locale);
     if (locale === 'tr') expect(strip.scrollLeft).toBeGreaterThan(0);
     else expect(strip.scrollLeft).toBeLessThan(0);
+    tabWidth = 140;
+    expect(() => expectInStrip(link)).toThrow();
+    act(() => resized.forEach((tell) => tell()));
+    expectInStrip(link);
+    expect(lastScroll()?.behavior).toBe('auto');
+  });
+
+  it('stay where a finger left them when the numbers arrive later', async () => {
+    const { strip } = await open('fa');
+    act(() => {
+      strip.scrollLeft = 0;
+      fireEvent.scroll(strip);
+    });
+    scrollBy.mockClear();
+    tabWidth = 140;
+    act(() => resized.forEach((tell) => tell()));
+    expect(scrollBy).not.toHaveBeenCalled();
+    expect(strip.scrollLeft).toBe(0);
   });
 });
 
