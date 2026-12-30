@@ -473,6 +473,21 @@ describe.skipIf(!hasInfrastructure)('admin: the brakes', () => {
     expect((await audit()).slice(0, 4).every((line) => line.detail['mended'] === true)).toBe(true);
   });
 
+  it('are felt while another setting cannot be read, which is named and goes back the same way', async () => {
+    await db.sql.query(`UPDATE app_config SET value = '"many"' WHERE key = 'chat.view_once_days'`);
+    await closed('open.uploads');
+    const now = await live();
+    expect(now.closed!.map(({ id }) => id)).toEqual(['open.uploads']);
+    expect(now.unread).toEqual(['chat.view_once_days']);
+    expect((await config()).document.paused?.map(({ part }) => part)).toEqual(['uploads']);
+
+    const res = await send('/v1/admin/controls/mend', { ids: ['chat.view_once_days'] });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await row<{ value: unknown }>(db, `SELECT value FROM app_config WHERE key = 'chat.view_once_days'`)).value).toBe(14);
+    expect((await live()).unread).toEqual([]);
+    expect((await audit())[0]!.detail).toMatchObject({ key: 'chat.view_once_days', before: 'many', after: 14, mended: true });
+  });
+
   it('cost the phones nothing when only the server’s own changed', async () => {
     const before = await config();
     const items = (await admin(h, '/v1/admin/controls', undefined, { token: owner.accessToken })).json<{ items: { id: string; version: string; value: unknown }[] }>().items;

@@ -1,4 +1,4 @@
-import { appConfigFallbacks, appConfigSchemas, type AppConfigKey } from './appConfig.js';
+import { appConfigFallbacks, appConfigSchemas, type AppConfigKey, type AppConfigValue } from './appConfig.js';
 import { zonedDate, zonedDayStart } from './exploreCollections.js';
 import {
   brakeIds,
@@ -28,9 +28,10 @@ import {
  * ({@link rowsAt}), and from that moment on the app's own value counts. The
  * job that tidies the rows afterwards may come late, or never.
  *
- * What cannot be read never closes anything: a value, an end or one of the
- * two settings a brake lies in that does not parse stands on the app's own,
- * and its control is named in `refused`.
+ * What cannot be read never closes anything: a value, an end or a setting
+ * that holds a control and does not parse stands on the app's own, and its
+ * control is named in `refused`. The rest is read all the same, so whatever
+ * is changed after it is felt.
  */
 
 export interface ControlEnd {
@@ -69,11 +70,21 @@ export function readEnd(value: unknown): ControlEnd | null {
   return { untilMs, sinceMs: momentOf(since) ?? null, by: typeof by === 'number' && Number.isInteger(by) ? by : null };
 }
 
-/** The settings a brake lies in, as they are while nobody closed anything. They have no fallback, so without them no process would start. */
-const brakeSettings = {
+/** The settings that hold a control and have no fallback, as the database was given them. */
+const givenSettings: { readonly [K in AppConfigKey]?: AppConfigValue<K> } = {
   'app.maintenance': { enabled: false, message: {} },
   'calls.enabled': { audio: true, video: true },
-} as const satisfies Partial<Record<AppConfigKey, object>>;
+  'chat.gif': { enabled: false, dailySearchCap: 20_000 },
+  'chat.view_once_days': 14,
+  'onboarding.waitlist': { enabled: false },
+};
+
+/** Every setting that holds a control: as the app has it, and the controls in it. */
+const controlSettings = [...new Set(controlIds.flatMap((id) => controlOf(id).setting?.key ?? []))].map((key) => ({
+  key,
+  own: appConfigFallbacks[key] ?? givenSettings[key],
+  inside: controlIds.filter((id) => controlKey(id) === key),
+}));
 
 export interface RowsNow {
   /** The rows as they count at that moment, the ends' own rows left out. */
@@ -120,22 +131,37 @@ export function rowsAt(stored: Readonly<Record<string, unknown>>, nowMs: number)
   return { rows, ends, over, refused: controlIds.filter((id) => refused.has(id)), nextEndMs };
 }
 
-/** Puts a brake's setting that does not parse on its own value, part by part; answers the brakes it did that for. */
+/**
+ * Puts a setting that holds a control and does not parse on the app's own,
+ * part by part; answers the controls that are named for it. A part that is no
+ * control is told by the switch beside it, but not by a brake: what somebody
+ * closed stays closed.
+ */
 function mend(rows: Record<string, unknown>): ControlId[] {
-  const mended: ControlId[] = [];
-  for (const [key, own] of Object.entries(brakeSettings) as [keyof typeof brakeSettings, Record<string, unknown>][]) {
+  const named: ControlId[] = [];
+  for (const { key, own, inside } of controlSettings) {
     const row = rows[key];
-    if (row === undefined || appConfigSchemas[key].safeParse(row).success) continue;
-    let whole = { ...own };
+    const fits = (value: unknown) => appConfigSchemas[key].safeParse(value).success;
+    if (row === undefined || fits(row)) continue;
+    if (own === null || typeof own !== 'object') {
+      rows[key] = own;
+      named.push(...inside);
+      continue;
+    }
+    let whole: Record<string, unknown> = { ...own };
     for (const part of Object.keys(own)) {
       const said: unknown = row !== null && typeof row === 'object' ? (row as Record<string, unknown>)[part] : undefined;
       const tried = { ...whole, [part]: said };
-      if (appConfigSchemas[key].safeParse(tried).success) whole = tried;
-      else mended.push(...controlIds.filter((id) => controlKey(id) === key && controlOf(id).setting?.at === part));
+      if (fits(tried)) {
+        whole = tried;
+        continue;
+      }
+      const here = inside.filter((id) => controlOf(id).setting?.at === part);
+      named.push(...(here.length > 0 ? here : inside.filter((id) => !controlOf(id).brake)));
     }
     rows[key] = whole;
   }
-  return mended;
+  return named;
 }
 
 /**

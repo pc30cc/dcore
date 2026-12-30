@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  appConfigSchemas,
   appControlIds,
   brakeEnd,
   brakeIds,
@@ -120,6 +121,48 @@ describe('what cannot be read', () => {
     expect(rowsAt({ ...seeded, 'app.maintenance': 'closed' }, NOW)).toMatchObject({
       rows: { 'app.maintenance': { enabled: false, message: {} } },
       refused: ['app.closed'],
+    });
+  });
+
+  it('is mended in every setting that holds a control, so that the changes after it are felt', () => {
+    // Nothing here is as the app has it, so what stays and what goes back tell apart.
+    const changed: Record<string, unknown> = {
+      'calls.enabled': { audio: false, video: false },
+      'app.maintenance': { enabled: true, message: { fa: 'کمی بعد' } },
+      'chat.gif': { enabled: true, dailySearchCap: 5 },
+      'chat.view_once_days': 3,
+      'chat.nudge': { enabled: false, afterHours: 48 },
+      'profile.links': { instagram: false, spotify: false },
+      'profile.video': { enabled: true, maxSeconds: 9 },
+      'onboarding.waitlist': { enabled: true },
+      'app.seasons': { enabled: false, list: [] },
+      'app.poems': { daily: false, couplet: false },
+    };
+    const held = controlIds.filter((id) => controlOf(id).setting);
+    expect(Object.keys(changed).sort()).toEqual([...new Set(held.map((id) => controlOf(id).setting!.key))].sort());
+    expect(rowsAt(changed, NOW)).toMatchObject({ rows: changed, refused: [] });
+    for (const id of held) {
+      const { key, at } = controlOf(id).setting!;
+      const broken = at === undefined ? 'x' : { ...(changed[key] as object), [at]: 'x' };
+      const own = at === undefined ? ownValue(id) : { ...(changed[key] as object), [at]: ownValue(id) };
+      expect(rowsAt({ ...changed, [key]: broken }, NOW), id).toMatchObject({ rows: { ...changed, [key]: own }, refused: [id] });
+      // Also when nothing of it can be read.
+      const { rows, refused } = rowsAt({ ...changed, [key]: ['x'] }, NOW);
+      expect(appConfigSchemas[key].safeParse(rows[key]).success, id).toBe(true);
+      expect(readControls(rows, [id]).values[id], id).toBe(ownValue(id));
+      expect(refused, id).toContain(id);
+    }
+  });
+
+  it('is told by the switch beside it when it is no control itself', () => {
+    const seasons = { enabled: true, list: [{ id: 'of_tomorrow', when: { kind: 'comet' } }] };
+    const { rows, refused } = rowsAt({ ...seeded, 'app.seasons': seasons }, NOW);
+    expect(appConfigSchemas['app.seasons'].safeParse(rows['app.seasons']).success).toBe(true);
+    expect(refused).toEqual(['seasons']);
+    // The words of the closed app are no reason to open it: it is closed, with the app's own.
+    expect(rowsAt({ ...seeded, 'app.maintenance': { enabled: true, message: 'x' } }, NOW)).toMatchObject({
+      rows: { 'app.maintenance': { enabled: true, message: {} } },
+      refused: [],
     });
   });
 
