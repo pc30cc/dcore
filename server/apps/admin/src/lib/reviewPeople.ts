@@ -10,7 +10,7 @@ import { reviewKeys } from './profileReviews';
 import { changePages, queryClient, queryKeys } from './queries';
 import { showToast } from './toast';
 import { motionBehavior } from './useSelectedInView';
-import type { WordPart } from './words';
+import { answerMark, type WordPart } from './words';
 
 /**
  * Judging a person once (`/moderation/people`): the people with anything
@@ -36,10 +36,12 @@ export function useReviewPeople() {
 /** The words and the new profile are one thing each of a person; the rest has ids of its own. */
 export const partKey = (uid: string, part: { kind: AdminReviewPart['kind']; id: string }): string => (part.kind === 'text' || part.kind === 'profile' ? `${part.kind}:${uid}` : `${part.kind}:${part.id}`);
 
-/** A recorded answer that waits is judged by the ear: its key among what has to be played. */
+/** A recorded answer that waits is judged by the ear: where it stands on the card. */
 export const voiceKey = (uid: string, position: number) => `voice:${uid}:${position}`;
-/** One of somebody's waiting texts, among what has to be read. */
+/** One of somebody's waiting texts: where it stands on the card. */
 export const wordKey = (uid: string, part: WordPart) => `word:${uid}:${part}`;
+/** The same among what was read or heard: with what stands in it (`WordPiece.mark`), so that a text written anew was not read yet. */
+export const readKey = (key: string, marks: readonly string[]) => [key, ...marks].join('\n');
 
 export interface Unseen {
   photos: string[];
@@ -54,11 +56,15 @@ type Words = Pick<AdminTextItem, 'about' | 'job' | 'prompts' | 'opener'>;
 
 /** Of somebody's waiting texts: those not read yet, and the recorded answers not played yet. */
 function unreadOf(uid: string, { about, job, prompts, opener }: Words, seen: (key: string) => boolean): Pick<Unseen, 'words' | 'voices'> {
-  const spoken = prompts.filter((prompt) => prompt.status === 'checking');
-  const parts: WordPart[] = [...(about?.state === 'checking' || job?.state === 'checking' ? (['profile'] as const) : []), ...spoken.map((prompt) => prompt.position), ...(opener?.status === 'checking' ? (['opener'] as const) : [])];
+  const answers = prompts.filter((prompt) => prompt.status === 'checking');
+  const parts: { part: WordPart; marks: string[] }[] = [
+    { part: 'profile', marks: [about, job].flatMap((it) => (it?.state === 'checking' ? [it.text] : [])) },
+    ...answers.map((prompt) => ({ part: prompt.position, marks: [answerMark(prompt)] })),
+    { part: 'opener', marks: opener?.status === 'checking' ? [opener.text] : [] },
+  ];
   return {
-    words: parts.map((part) => wordKey(uid, part)).filter((key) => !seen(key)),
-    voices: spoken.flatMap((prompt) => (prompt.voice?.url ? [voiceKey(uid, prompt.position)] : [])).filter((key) => !seen(key)),
+    words: parts.filter(({ part, marks }) => marks.length > 0 && !seen(readKey(wordKey(uid, part), marks))).map(({ part }) => wordKey(uid, part)),
+    voices: answers.filter((prompt) => prompt.voice?.url && !seen(readKey(voiceKey(uid, prompt.position), [answerMark(prompt)]))).map((prompt) => voiceKey(uid, prompt.position)),
   };
 }
 

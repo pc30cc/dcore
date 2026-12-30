@@ -186,20 +186,34 @@ describe('the text queue', () => {
     expect(posts(api)).toEqual([]);
   });
 
-  it('reads the queue again when a profile changed in the meantime, and keeps the person in it', async () => {
-    let reads = 0;
+  it('reads the queue again when a profile changed in the meantime, and asks for the new words to be read', async () => {
+    let edited = false;
+    const now = () => (edited ? textItem(1, { version: 12, about: { text: 'Written again', state: 'checking' } }) : textItem(1));
     const api = queueApi({
-      [LIST]: () => ((reads += 1), queue(reads === 1 ? [textItem(1)] : [textItem(1, { version: 12, about: { text: 'Written again', state: 'checking' } })])),
-      [approveOf(1)]: () => problem(409, 'conflict', { detail: 'The profile changed; reload it.', reason: 'stale' }),
+      [LIST]: () => queue([now()]),
+      [approveOf(1)]: ({ body }) => {
+        edited = true;
+        return (body as { version: number }).version === 12 ? { texts: now(), sideEffects: 'done' } : problem(409, 'conflict', { detail: 'The profile changed; reload it.', reason: 'stale' });
+      },
     });
     renderPanel('/moderation/texts', api);
     await screen.findByText('Person 1 of 1', LIVE);
+    expect(screen.getByText('About text 1')).toBeTruthy();
     await read();
     key('KeyA', 'a');
     await leave();
     expect(await screen.findByText('The profile changed. It was reloaded.')).toBeTruthy();
     expect(await screen.findByText('Written again')).toBeTruthy();
-    expect(reads).toBeGreaterThan(1);
+    // Those words nobody has read; the answer under them is as it was.
+    expect(approve().getAttribute('aria-disabled')).toBe('true');
+    key('KeyA', 'a');
+    await leave();
+    expect(posts(api)).toHaveLength(1);
+    await look(endOf(texts()[0]!));
+    expect(approve().getAttribute('aria-disabled')).toBeNull();
+    key('KeyA', 'a');
+    await leave();
+    expect(posts(api).at(-1)).toEqual([`/v1/admin/moderation/texts/${person(1).id}/approve`, { version: 12 }]);
   });
 
   it('says a decision that was not recorded, and the person waits again', async () => {

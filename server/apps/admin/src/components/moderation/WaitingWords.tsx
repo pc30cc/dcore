@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from 'react';
 import { useI18n } from '@/i18n/useI18n';
 import { listOf } from '@/lib/format';
-import { voiceKey, wordKey } from '@/lib/reviewPeople';
+import { readKey, voiceKey, wordKey } from '@/lib/reviewPeople';
 import { useLookedAt, type Seen } from '@/lib/useSeen';
 import { cn } from '@/lib/utils';
 import { waitingParts, type WordPart, type WordPiece } from '@/lib/words';
@@ -10,8 +10,9 @@ import { RefuseButton, WordText } from './Words';
 /**
  * Somebody's texts that wait, each under the question it answers. The about
  * and the job are refused together: one block, one «Reject». A text counts
- * as read once its end was in view, a recorded answer once it was played.
- * `large`: they are what the page is for, not a part of a card.
+ * as read once its end was in view, a recorded answer once it was played;
+ * written or recorded anew, it is to be read again. `large`: they are what
+ * the page is for, not a part of a card.
  */
 export function WaitingWords({ uid, pieces, seen, faded = false, large = false, onRefuse }: { uid: string; pieces: readonly WordPiece[]; seen: Seen; faded?: boolean; large?: boolean; onRefuse?: ((from: WordPart) => void) | undefined }) {
   const { t, locale } = useI18n();
@@ -30,11 +31,16 @@ export function WaitingWords({ uid, pieces, seen, faded = false, large = false, 
             })}
           />
         );
+        const read = (key: string) =>
+          readKey(
+            key,
+            group.map((it) => it.mark),
+          );
         return (
           <Read
-            key={of}
+            key={read(String(of))}
             look={wordKey(uid, of)}
-            onRead={() => seen.add(wordKey(uid, of))}
+            onRead={() => seen.add(read(wordKey(uid, of)))}
             className={cn('grid', large ? 'gap-5 py-6 first:pt-0 last:pb-0' : 'gap-3 rounded-xl bg-muted ps-4 pe-2 pt-2 pb-3', faded && 'opacity-60')}
           >
             {group.map((piece, index) => (
@@ -43,7 +49,7 @@ export function WaitingWords({ uid, pieces, seen, faded = false, large = false, 
                 piece={piece}
                 large={large}
                 look={typeof of === 'number' ? voiceKey(uid, of) : undefined}
-                onHeard={typeof of === 'number' ? () => seen.add(voiceKey(uid, of)) : undefined}
+                onHeard={typeof of === 'number' ? () => seen.add(read(voiceKey(uid, of))) : undefined}
                 end={index === 0 && refuse}
               />
             ))}

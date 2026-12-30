@@ -204,6 +204,33 @@ describe('a person judged once', () => {
     expect(sent(api, item)).toEqual([[{ kind: 'text', id: '41', decision: 'reject', reason: 'contact_details', pieces: { profile: true } }]]);
   });
 
+  it('asks for words written anew to be read, though the former ones were', async () => {
+    const item = reviewed(1, [wordsPart('41')]);
+    const rewritten = reviewed(1, [wordsPart('42', { about: { text: 'Written again', state: 'checking' }, caught: undefined })]);
+    let edited = false;
+    const { api } = open([item], {
+      [LIST]: () => peoplePage([edited ? rewritten : item]),
+      [decideOf(item)]: (call) => {
+        const answer = decided(edited ? {} : { 'text:41': { outcome: 'stale', why: 'stale', sideEffects: undefined } })(call);
+        edited = true;
+        return answer;
+      },
+    });
+    await card();
+    await look(...words());
+    await userEvent.click(all());
+    await leave();
+    expect(await screen.findByText('Written again')).toBeTruthy();
+    // The answer under them is as it was.
+    expect(screen.getByRole('button', { name: '1 text not seen yet' })).toBeTruthy();
+    expect(all().disabled).toBe(true);
+    await look(words()[0]!);
+    expect(all().disabled).toBe(false);
+    await userEvent.click(all());
+    await leave();
+    expect(sent(api, item)).toEqual([[{ kind: 'text', id: '41', decision: 'approve' }], [{ kind: 'text', id: '42', decision: 'approve' }]]);
+  });
+
   it('sends a new profile back with words the person reads', async () => {
     const item = reviewed(1, [doorPart('51')]);
     const { api } = open([item]);

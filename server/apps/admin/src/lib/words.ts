@@ -14,6 +14,8 @@ export type WordPart = 'profile' | 'opener' | number;
 export interface WordPiece {
   key: string;
   part: WordPart;
+  /** What stands in it ({@link answerMark}): written anew it is another text, to be read again. */
+  mark: string;
   /** The question over it. */
   label: string;
   text: string | null;
@@ -25,21 +27,25 @@ export interface WordPiece {
 
 type Words = Pick<AdminTextItem, 'about' | 'job' | 'prompts' | 'opener'> & { caught?: AdminCaughtTexts | undefined };
 
+/** An answer as it stands: to another question, in other words or recorded anew it is another one. (A recording by its file: its link is signed on every read.) */
+export const answerMark = ({ promptId, answer, voice }: AdminTextItem['prompts'][number]): string => `${promptId} ${answer ?? voice?.url?.split('?')[0] ?? ''}`;
+
 export function wordPieces(words: Words, t: Translate, locale: Locale): WordPiece[] {
   const { about, job, prompts, opener, caught } = words;
   return [
-    ...(about ? [{ key: 'about', part: 'profile' as const, label: t('user.field.about'), text: about.text, state: about.state, caught: caught?.about }] : []),
-    ...(job ? [{ key: 'job', part: 'profile' as const, label: t('user.field.job'), text: job.text, state: job.state, caught: caught?.job }] : []),
+    ...(about ? [{ key: 'about', part: 'profile' as const, mark: about.text, label: t('user.field.about'), text: about.text, state: about.state, caught: caught?.about }] : []),
+    ...(job ? [{ key: 'job', part: 'profile' as const, mark: job.text, label: t('user.field.job'), text: job.text, state: job.state, caught: caught?.job }] : []),
     ...prompts.map((prompt) => ({
       key: `prompt-${prompt.position}`,
       part: prompt.position,
+      mark: answerMark(prompt),
       label: localized(prompt.question, locale, t('texts.part.prompt', { n: prompt.position + 1 })),
       text: prompt.answer,
       voice: prompt.voice,
       state: prompt.status,
       caught: caught?.prompts?.find((it) => it.position === prompt.position)?.ranges,
     })),
-    ...(opener ? [{ key: 'opener', part: 'opener' as const, label: t('texts.part.opener'), text: opener.text, state: opener.status, caught: caught?.opener }] : []),
+    ...(opener ? [{ key: 'opener', part: 'opener' as const, mark: opener.text, label: t('texts.part.opener'), text: opener.text, state: opener.status, caught: caught?.opener }] : []),
   ];
 }
 
