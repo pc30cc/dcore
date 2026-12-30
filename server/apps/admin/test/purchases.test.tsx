@@ -230,6 +230,31 @@ describe('the purchases list', () => {
     expect((await main().findByRole('link', { name: 'Connect' })).getAttribute('href')).toBe('/app/providers');
   });
 
+  it('keeps the rows and what it says of the store where they are while another choice is read', async () => {
+    let answer: () => void = () => undefined;
+    const read = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const user = userEvent.setup();
+    renderPanel(
+      '/revenue/purchases',
+      api({
+        [LIST]: async ({ query }) => {
+          if (query['state'] === undefined) return list([sold('1')], false);
+          await read;
+          return list([sold('2', { user: personRef(OTHER, { name: 'Lena Fischer' }) })], false);
+        },
+      }),
+    );
+    await row(/Daniel Weber/);
+    await user.click(main().getByRole('tab', { name: 'On' }));
+    expect(main().getByRole('link', { name: /Daniel Weber/ }).closest('[aria-busy="true"]')).not.toBeNull();
+    expect(screen.getByText(/nothing can be asked from here/)).toBeTruthy();
+    answer();
+    expect((await row(/Lena Fischer/)).closest('[aria-busy="true"]')).toBeNull();
+    expect(main().queryByRole('link', { name: /Daniel Weber/ })).toBeNull();
+  });
+
   it('says nothing of the connection when the store is connected', async () => {
     renderPanel('/revenue/purchases', api());
     await row(/Daniel Weber/);

@@ -14,7 +14,7 @@ import {
   type PurchaseMatch,
   type PurchaseOutcome,
 } from '@app/shared';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, type InfiniteData } from '@tanstack/react-query';
 import type { MessageKey } from '@/i18n/messages';
 import type { Translate } from '@/i18n/translate';
 import { apiRequest } from './api';
@@ -69,10 +69,16 @@ export const purchaseKeys = {
 
 const PAGE = 25;
 
-/** A store's purchases (`view`: only those), or everything one person bought in any store; the newest first, 25 a page. */
+/**
+ * A store's purchases (`view`: only those), or everything one person bought
+ * in any store; the newest first, 25 a page. While another choice of the
+ * same store is read, the rows of the one before stay (`isPlaceholderData`).
+ */
 export function usePurchases({ store, person, view }: { store: AppStore; person: string | null; view: PurchaseView | null }) {
+  const of = person ?? store;
   return useInfiniteQuery({
-    queryKey: purchaseKeys.list(person ?? store, view),
+    queryKey: purchaseKeys.list(of, view),
+    placeholderData: (before: InfiniteData<AdminPurchaseList, string | null> | undefined, query) => (query?.queryKey[1] === of ? before : undefined),
     initialPageParam: null as string | null,
     getNextPageParam: (last: AdminPurchaseList) => last.nextCursor,
     queryFn: ({ pageParam, signal }) => {

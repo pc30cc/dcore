@@ -17,7 +17,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
 import { asciiDigits } from '@/lib/format';
 import { ApiError, asApiError } from '@/lib/http';
-import { mainStore, otherStores, useShop } from '@/lib/products';
+import { mainStore, otherStores, shopOf, useShop } from '@/lib/products';
 import { problemText } from '@/lib/problemText';
 import { isPurchaseView, matchText, purchaseViews, usePurchases, viewText, type PurchaseView } from '@/lib/purchases';
 import { usePlans } from '@/lib/queries';
@@ -102,7 +102,11 @@ function StorePurchases() {
   const rows = results?.items ?? purchases.data?.pages.flatMap((page) => page.items) ?? [];
   const others = shop.data ? otherStores(shop.data) : [];
   const stores: readonly AppStore[] = store === mainStore || others.includes(store) ? [mainStore, ...others] : [mainStore, store];
-  const loading = plans.isPending || (results === null && purchases.isPending);
+  // What stands above the list is known before the list is drawn, and what stands under it waits for its rows: nothing is pushed away.
+  const opening = plans.isPending || shop.isPending;
+  const connected = first?.connected ?? shopOf(shop.data, store)?.connected;
+  const changing = results === null && purchases.isPlaceholderData;
+  const loading = results === null && (purchases.isPending || (changing && rows.length === 0));
   const failed = results === null && purchases.isError;
   const storeWord = t(`store.${store}`);
   return (
@@ -135,7 +139,7 @@ function StorePurchases() {
           className="w-fit"
         />
       )}
-      {first?.connected === false && (
+      {!opening && connected === false && (
         <div className="flex gap-3.5 rounded-2xl bg-warning-soft px-4 py-3.5 text-sm leading-6 font-medium text-warning sm:items-center sm:px-5">
           <PlugZap className="mt-0.5 size-5 shrink-0 sm:mt-0" aria-hidden="true" />
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.5">
@@ -148,81 +152,93 @@ function StorePurchases() {
           </div>
         </div>
       )}
-      <Tabs value={view ?? 'all'} onValueChange={(value) => show({ view: isPurchaseView(value) ? value : null })} dir={dir} className="min-w-0 gap-0">
+      {opening ? (
         <Card className="gap-0 overflow-hidden rounded-2xl py-0">
-          <div className="flex flex-col gap-3 border-b px-4 py-3.5 lg:flex-row lg:items-center lg:gap-4">
-            <TabsScroller value={view ?? 'all'} className="min-w-0 lg:-mx-1 lg:flex-1 lg:px-1">
-              <TabsList aria-label={t('purchases.view.label')}>
-                <TabsTrigger value="all" disabled={results !== null}>
-                  {t('purchases.view.all')}
-                </TabsTrigger>
-                {purchaseViews.map((item) => (
-                  <TabsTrigger key={item} value={item} disabled={results !== null}>
-                    {t(viewText[item].title)}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </TabsScroller>
-            {/* On a phone the search comes first, and the choices scroll under it. */}
-            <form role="search" className="relative order-first min-w-0 lg:order-none lg:w-[24rem] lg:shrink-0" onSubmit={(event) => void search(event)}>
-              <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              {/* A text box, not type=search: the browser's own clear button would empty the box but leave the results. */}
-              <Input
-                type="text"
-                enterKeyHint="search"
-                value={query}
-                onChange={(event) => typed(event.target.value)}
-                placeholder={hint.placeholder}
-                aria-label={t('purchases.search.label')}
-                {...hint.description}
-                autoComplete="off"
-                spellCheck={false}
-                className={cn('h-10 text-ellipsis ps-9 max-sm:h-12', results !== null ? 'pe-32 max-sm:pe-36' : 'pe-24 max-sm:pe-28')}
-              />
-              <span className="absolute inset-y-1 end-1 flex items-center gap-1">
-                {results !== null && (
-                  <Button type="button" variant="ghost" size="icon" className="size-8" onClick={clear} aria-label={t('purchases.search.clear')} title={t('purchases.search.clear')}>
-                    <X aria-hidden="true" />
-                  </Button>
-                )}
-                <Button type="submit" variant="secondary" size="sm" className="h-8" disabled={searching || !query.trim()}>
-                  {t('common.search')}
-                </Button>
-              </span>
-            </form>
-          </div>
-          <TabsContent value={view ?? 'all'} className="flex flex-col">
-            {results?.matchedBy ? (
-              <p className="flex border-b px-4 py-2.5 sm:px-5">
-                <Badge variant="info">
-                  <Search aria-hidden="true" />
-                  {t(matchText[results.matchedBy])}
-                </Badge>
-              </p>
-            ) : (
-              results === null && view && <p className="border-b px-4 py-2.5 text-[0.8125rem] leading-6 text-muted-foreground sm:px-5">{t(viewText[view].about)}</p>
-            )}
-            {failed && !purchases.data ? (
-              <div className="p-4">
-                <LoadError error={purchases.error} onRetry={() => void purchases.refetch()} />
-              </div>
-            ) : loading ? (
-              <PurchaseRowsSkeleton rows={6} />
-            ) : rows.length > 0 ? (
-              <PurchaseRows rows={rows} plans={plans.data?.items ?? []} store={store} />
-            ) : results !== null ? (
-              <EmptyState icon={SearchX} title={t('purchases.noMatch')} body={t('purchases.noMatch.body')} />
-            ) : view ? (
-              <EmptyState icon={Receipt} title={t('purchases.emptyFiltered')} />
-            ) : (
-              <EmptyState icon={Receipt} title={t('purchases.none')} body={t('purchases.none.body')} />
-            )}
-            {results === null && <More list={purchases} />}
-          </TabsContent>
+          <PurchaseRowsSkeleton rows={6} />
         </Card>
-      </Tabs>
-      {rows.some((row) => row.amount?.estimated) && <p className="px-1 text-[0.8125rem] leading-6 text-muted-foreground">{t('purchases.amount.about', { store: storeWord })}</p>}
-      <HelpFold store={store} />
+      ) : (
+        <Tabs value={view ?? 'all'} onValueChange={(value) => show({ view: isPurchaseView(value) ? value : null })} dir={dir} className="min-w-0 gap-0">
+          <Card className="gap-0 overflow-hidden rounded-2xl py-0">
+            <div className="flex flex-col gap-3 border-b px-4 py-3.5 lg:flex-row lg:items-center lg:gap-4">
+              <TabsScroller value={view ?? 'all'} className="min-w-0 lg:-mx-1 lg:flex-1 lg:px-1">
+                <TabsList aria-label={t('purchases.view.label')}>
+                  <TabsTrigger value="all" disabled={results !== null}>
+                    {t('purchases.view.all')}
+                  </TabsTrigger>
+                  {purchaseViews.map((item) => (
+                    <TabsTrigger key={item} value={item} disabled={results !== null}>
+                      {t(viewText[item].title)}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </TabsScroller>
+              {/* On a phone the search comes first, and the choices scroll under it. */}
+              <form role="search" className="relative order-first min-w-0 lg:order-none lg:w-[24rem] lg:shrink-0" onSubmit={(event) => void search(event)}>
+                <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                {/* A text box, not type=search: the browser's own clear button would empty the box but leave the results. */}
+                <Input
+                  type="text"
+                  enterKeyHint="search"
+                  value={query}
+                  onChange={(event) => typed(event.target.value)}
+                  placeholder={hint.placeholder}
+                  aria-label={t('purchases.search.label')}
+                  {...hint.description}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={cn('h-10 text-ellipsis ps-9 max-sm:h-12', results !== null ? 'pe-32 max-sm:pe-36' : 'pe-24 max-sm:pe-28')}
+                />
+                <span className="absolute inset-y-1 end-1 flex items-center gap-1">
+                  {results !== null && (
+                    <Button type="button" variant="ghost" size="icon" className="size-8" onClick={clear} aria-label={t('purchases.search.clear')} title={t('purchases.search.clear')}>
+                      <X aria-hidden="true" />
+                    </Button>
+                  )}
+                  <Button type="submit" variant="secondary" size="sm" className="h-8" disabled={searching || !query.trim()}>
+                    {t('common.search')}
+                  </Button>
+                </span>
+              </form>
+            </div>
+            <TabsContent value={view ?? 'all'} className="flex flex-col">
+              {results?.matchedBy ? (
+                <p className="flex border-b px-4 py-2.5 sm:px-5">
+                  <Badge variant="info">
+                    <Search aria-hidden="true" />
+                    {t(matchText[results.matchedBy])}
+                  </Badge>
+                </p>
+              ) : (
+                results === null && view && <p className="border-b px-4 py-2.5 text-[0.8125rem] leading-6 text-muted-foreground sm:px-5">{t(viewText[view].about)}</p>
+              )}
+              {failed && !purchases.data ? (
+                <div className="p-4">
+                  <LoadError error={purchases.error} onRetry={() => void purchases.refetch()} />
+                </div>
+              ) : loading ? (
+                <PurchaseRowsSkeleton rows={6} />
+              ) : rows.length > 0 ? (
+                <div aria-busy={changing || undefined} className={cn('transition-opacity duration-160 ease-standard', changing && 'opacity-60')}>
+                  <PurchaseRows rows={rows} plans={plans.data?.items ?? []} store={store} />
+                </div>
+              ) : results !== null ? (
+                <EmptyState icon={SearchX} title={t('purchases.noMatch')} body={t('purchases.noMatch.body')} />
+              ) : view ? (
+                <EmptyState icon={Receipt} title={t('purchases.emptyFiltered')} />
+              ) : (
+                <EmptyState icon={Receipt} title={t('purchases.none')} body={t('purchases.none.body')} />
+              )}
+              {results === null && !changing && <More list={purchases} />}
+            </TabsContent>
+          </Card>
+        </Tabs>
+      )}
+      {!opening && !loading && (
+        <>
+          {rows.some((row) => row.amount?.estimated) && <p className="px-1 text-[0.8125rem] leading-6 text-muted-foreground">{t('purchases.amount.about', { store: storeWord })}</p>}
+          <HelpFold store={store} />
+        </>
+      )}
     </div>
   );
 }
@@ -304,7 +320,7 @@ function PersonPurchases({ id }: { id: string }) {
           <More list={purchases} />
         </Card>
       )}
-      <HelpFold store={mainStore} />
+      {!purchases.isPending && !plans.isPending && <HelpFold store={mainStore} />}
     </div>
   );
 }
