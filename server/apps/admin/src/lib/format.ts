@@ -94,7 +94,9 @@ export function localized(texts: Partial<Record<string, string>> | undefined, lo
 
 /** Facts as one phrase in the panel's language ("A, B and C"; «A، B و C»): an accessible name, a short list. */
 export function listOf(items: readonly string[], locale: Locale): string {
-  return new Intl.ListFormat(locale, { type: 'conjunction' }).format(items);
+  const parts = new Intl.ListFormat(locale, { type: 'conjunction' }).formatToParts(items);
+  // The browser puts a comma before the last «و», which Persian does not.
+  return parts.map(({ type, value }) => (locale === 'fa' && type === 'literal' ? value.replace('، و', ' و') : value)).join('');
 }
 
 /** Facts read one after another in an accessible name ("A, B, C"; «A، B، C»), where a "·" would be read as nothing or as a dot. */
