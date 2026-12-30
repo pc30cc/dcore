@@ -55,7 +55,7 @@ import {
   voicePromptTicketSchema,
   voicePromptUploadSchema,
 } from '@app/shared';
-import { dropMatchState, holdsContactDetails, jobTitleProblem, profileVideoUrls, utcDay, voicePromptKey } from '@app/shared/server';
+import { dropMatchState, dropPrepared, holdsContactDetails, jobTitleProblem, profileVideoUrls, utcDay, voicePromptKey } from '@app/shared/server';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { refuseUnderAge } from '../auth/underAge.js';
@@ -635,8 +635,8 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
       );
       if (!row) throw fieldInvalid('Choose who to meet first.', '/interestedIn');
       await app.account.changed(session.userId);
-      // The prepared deck no longer matches; the next refill builds it with the new preferences.
-      await app.cache.del(app.keys.raw('deck', session.userId), app.keys.raw('deckm', session.userId)).catch((error: unknown) => request.log.warn({ err: error }, 'deck queue not cleared'));
+      // What was prepared no longer matches; the next refill builds it with the new preferences.
+      await dropPrepared(app.cache, app.keys, [session.userId]).catch((error: unknown) => request.log.warn({ err: error }, 'prepared people not dropped'));
       const out = preferencesOf({
         ...view,
         preferences: {

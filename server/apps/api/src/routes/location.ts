@@ -1,6 +1,6 @@
 import { writeHomeLocation } from '@app/db';
 import { accountStatus, citiesQuerySchema, cityListSchema, locationResultSchema, locationSource, locationUpdateSchema, signupAllowed } from '@app/shared';
-import { cellCentre, homeCell } from '@app/shared/server';
+import { cellCentre, dropPrepared, homeCell } from '@app/shared/server';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { scrubbed } from '../lib/dbErrors.js';
 import { HttpProblem } from '../lib/problem.js';
@@ -124,8 +124,8 @@ export const locationRoutes: FastifyPluginAsyncZod = async (app) => {
         await app.redis.set(manualKey, '1', 'EX', MANUAL_CITY_CHANGE_SECONDS).catch((error: unknown) => request.log.warn({ err: error }, 'location: manual change not noted'));
       }
       await app.account.changed(session.userId);
-      // The prepared deck was built around the old cell; the next page is built around the new one.
-      await app.cache.del(app.keys.raw('deck', session.userId), app.keys.raw('deckm', session.userId)).catch((error: unknown) => request.log.warn({ err: error }, 'location: deck queue not cleared'));
+      // What was prepared was built around the old cell; the next page is built around the new one.
+      await dropPrepared(app.cache, app.keys, [session.userId]).catch((error: unknown) => request.log.warn({ err: error }, 'location: prepared people not dropped'));
       return result;
     },
   );

@@ -144,8 +144,10 @@ export function createKeys(prefix: string) {
     seenCount: (uid: string | bigint, period: number) => k('seen', uid, period, 'n'),
     /** How many swipes each person received on UTC day `day` (`YYYYMMDD`), one hash per bucket of the id's keyed hash (uid → count, two days). */
     showCounts: (day: string, bucket: number) => k('shw', day, bucket),
-    /** An Explore tab's prepared list (kv-cache, a few minutes): `{ b: built ms, e: [[id, ver, km|null, flags], …] }`. */
+    /** An Explore tab's prepared list (kv-cache, at most a day): `{ b: built ms, e: [[id, ver, km|null, flags], …] }`. */
     exploreList: (uid: string | bigint, tab: string) => k('xpl', uid, tab),
+    /** Lists of `uid` built up to this time (ms) no longer fit: other preferences, another place, someone blocked (kv-cache). */
+    exploreOutdated: (uid: string | bigint) => k('xplo', uid),
     /** When a person last used the app, to the minute (kv-cache, 1 h; at most one write per 5 minutes per process): Explore's online tab. */
     recentlyActive: (uid: string | bigint) => k('act', uid),
 

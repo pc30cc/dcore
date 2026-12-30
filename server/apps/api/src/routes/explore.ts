@@ -14,7 +14,7 @@ import {
   type Locale,
   type ProfileCard,
 } from '@app/shared';
-import { DeckFlag, jobId, loadCards } from '@app/shared/server';
+import { DeckFlag, SeenFilter, exploreFreshSeconds, exploreListServes, jobId, loadCards } from '@app/shared/server';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { HttpProblem } from '../lib/problem.js';
@@ -31,12 +31,15 @@ import { requireScope } from '../services/session.js';
  *   `locked` (the app shows the paywall). No statement (the plan on a cold
  *   cache raises the budget itself).
  * - `GET /v1/explore/{tab}`: one page of the tab's list. The worker prepares
- *   the list (`deck/explore.ts`; `xpl:<uid>:<tab>`, kv-cache, a few
- *   minutes); while there is none, the page is empty with `building: true`
- *   and a build is queued (one per person, tab and 30 seconds). Pages are
- *   read from the list by position (the cursor names the list's build time,
- *   so a cursor of an older list ends the paging). People hidden since the
- *   list was built (`vis:out`) are skipped. Cards come from the card cache;
+ *   the list (`deck/explore.ts`; `xpl:<uid>:<tab>`, kv-cache, at most a day);
+ *   while there is none, or the person's preferences or place changed or
+ *   they blocked someone since, the page is empty with `building: true` and
+ *   a build is queued (one per person, tab and 30 seconds). A list some
+ *   minutes old is answered with at once, less the people swiped since, and
+ *   built again behind the answer. Pages are read from the list by position;
+ *   a cursor of a list built again since goes on at its place in the new one
+ *   (the app drops whom it already shows). People hidden since the list was
+ *   built (`vis:out`) are skipped. Cards come from the card cache;
  *   the page's misses are built in one statement (a second one only when
  *   some people of the page no longer have a card). A `visitors` tab is the
  *   profile views list (`GET /v1/views`) and is not served here.
@@ -129,8 +132,9 @@ export const exploreRoutes: FastifyPluginAsyncZod = async (app) => {
       const cfg = app.cfg.get();
       const tab = cfg.app['explore.tabs'].find((t) => t.id === request.params.tab && t.enabled);
       if (!tab || tab.kind === 'visitors') throw new HttpProblem('not_found', { detail: 'No such Explore tab.' });
-      const week = tab.kind === 'collection' ? weekCollection(cfg.app['explore.collections'], Date.now()) : null;
-      if (tab.kind === 'collection' && !week) throw new HttpProblem('not_found', { detail: 'No collection this week.' });
+      const kind = tab.kind;
+      const week = kind === 'collection' ? weekCollection(cfg.app['explore.collections'], Date.now()) : null;
+      if (kind === 'collection' && !week) throw new HttpProblem('not_found', { detail: 'No collection this week.' });
       const userId = session.userId;
       if (tab.feature !== null && (await planOf(request, userId, session.storeCode))?.features[tab.feature] !== true) {
         throw new HttpProblem('entitlement_required', { extensions: { feature: tab.feature } });
@@ -140,43 +144,56 @@ export const exploreRoutes: FastifyPluginAsyncZod = async (app) => {
       const now = Date.now();
       reply.header('cache-control', 'private, no-store');
 
-      const [stored, catalogue] = await Promise.all([app.cache.get(keys.exploreList(userId, tab.id)), app.redis.get(keys.catalogueVersion())]);
+      const [[stored, outdated], catalogue] = await Promise.all([
+        app.cache.mget(keys.exploreList(userId, tab.id), keys.exploreOutdated(userId)),
+        app.redis.get(keys.catalogueVersion()),
+      ]);
       let list: z.infer<typeof listSchema> | null = null;
-      if (stored !== null) {
+      if (stored) {
         try {
           const parsed = listSchema.safeParse(JSON.parse(stored));
           // A collection tab's list of another collection (last week's) is no list of this one.
-          if (parsed.success && (!week || parsed.data.c === week.collection.id)) list = parsed.data;
+          if (parsed.success && (!week || parsed.data.c === week.collection.id) && exploreListServes(kind, parsed.data.b, now, outdated ? Number(outdated) : null)) {
+            list = parsed.data;
+          }
         } catch {
           list = null;
         }
       }
+      const build = () =>
+        app.jobs
+          .add('deck', 'explore', jobId('explore', userId, tab.id, Math.floor(now / BUILD_SLOT_MS)), {
+            userId,
+            tab: tab.id,
+            ...(session.storeCode !== undefined ? { store: session.storeCode } : {}),
+          })
+          .catch((error: unknown) => request.log.warn({ err: error }, 'explore: build not queued'));
       const cursor = request.query.cursor === undefined ? null : decodeCursor(cursorSchema, request.query.cursor);
       if (request.query.cursor !== undefined && !cursor) throw new HttpProblem('bad_request', { detail: 'The cursor is not valid.' });
 
       if (!list) {
         // A later page of a list that expired ends the paging; a first page waits for the build.
         if (cursor) return { cards: [] };
-        try {
-          await app.jobs.add('deck', 'explore', jobId('explore', userId, tab.id, Math.floor(now / BUILD_SLOT_MS)), {
-            userId,
-            tab: tab.id,
-            ...(session.storeCode !== undefined ? { store: session.storeCode } : {}),
-          });
-        } catch (error) {
-          request.log.warn({ err: error }, 'explore: build not queued');
-        }
+        await build();
         return { cards: [], building: true as const };
       }
-      if (cursor && cursor.b !== list.b) return { cards: [] };
+      // Some minutes old: the people are there at once, less those swiped since, and the next read finds a new list.
+      const fresh = now - list.b < exploreFreshSeconds(kind) * 1_000;
+      if (!fresh && !cursor) void build();
+      const swiped = fresh
+        ? null
+        : await SeenFilter.load(app.cache, keys, userId, { returnDays: cfg.app['deck.pass_return_days'], now }).catch((error: unknown) => {
+            request.log.warn({ err: error }, 'explore: seen filter unreadable');
+            return null;
+          });
 
       const start = cursor?.o ?? 0;
       // A few past the page, to replace people skipped on the way.
       const window = list.e.slice(start, start + limit + 10);
       const hidden = window.length > 0 ? await app.redis.zmscore(keys.accountsHidden(), ...window.map(([id]) => id)) : [];
-      const visible = window.filter((_, i) => {
+      const visible = window.filter(([id], i) => {
         const at = hidden[i];
-        return at === null || at === undefined || Number(at) < list.b - HIDDEN_SLACK_MS;
+        return (at === null || at === undefined || Number(at) < list.b - HIDDEN_SLACK_MS) && swiped?.has(id) !== true;
       });
       // The page's cards first; the ones past it only when some of those are gone (rare: a second statement).
       const loadSome = async (part: typeof visible) =>

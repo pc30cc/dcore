@@ -7,6 +7,7 @@ import { visibilityChange, type VisibilityChange } from '../../visibility.js';
 import type { DenyList } from '../auth/denyList.js';
 import { dropConversationVisibility } from '../chat/state.js';
 import type { RealtimePublisher } from '../clients/centrifugo.js';
+import { outdateExploreLists } from '../deck/exploreLists.js';
 import { markShadowbanned } from '../deck/quality.js';
 import { markHiddenFromDecks } from '../deck/queue.js';
 import type { PublicIds } from '../ids/publicId.js';
@@ -119,14 +120,15 @@ export async function dropPairFromDecks(kv: SafetyKv, a: string, b: string): Pro
 
 /**
  * The Valkey side of a block: the pair's block marker (a like between them
- * from now on enters no bucket), likes both ways, both deck queues, the
- * conversation it ended, and both sides' Second Look and profile views.
+ * from now on enters no bucket), likes both ways, both deck queues and
+ * Explore lists, the conversation it ended, and both sides' Second Look and profile views.
  */
 export async function applyBlockKv(kv: SafetyKv, actorId: string, targetId: string, ended: EndedConversationRef | null): Promise<BlockKvResult> {
   await kv.redis.set(kv.keys.likesBlocked(actorId, targetId), 1);
   await clearPairLikes(kv.redis, kv.keys, actorId, targetId);
   await forgetViews(kv.redis, kv.keys, actorId, targetId);
   const decks = await dropPairFromDecks(kv, actorId, targetId);
+  await outdateExploreLists(kv.cache, kv.keys, [actorId, targetId]);
   if (ended) await endConversations(kv, [ended]);
   return decks;
 }

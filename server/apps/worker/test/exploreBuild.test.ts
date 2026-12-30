@@ -170,7 +170,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('Explore lists (PostgreSQL, Valkey)',
     expect(order).not.toContain(mashhad);
     expect(order).not.toContain(viewer);
     expect(list.b).toBeGreaterThan(Date.now() - 60_000);
-    expect(await redis.ttl(keys.exploreList(viewer, 'top'))).toBeGreaterThan(500);
+    expect(await redis.ttl(keys.exploreList(viewer, 'top'))).toBeGreaterThan(86_000);
   });
 
   it('drops people already swiped and marks likers when the plan shows likes', async () => {
@@ -217,7 +217,8 @@ describe.skipIf(!hasDatabase || !hasRedis)('Explore lists (PostgreSQL, Valkey)',
     await redis.set(keys.recentlyActive(far), String(minute - 3600), 'EX', 3600);
     // near hides when they are online.
     expect(await listed(viewer, 'online')).toEqual([best]);
-    expect(await redis.ttl(keys.exploreList(viewer, 'online'))).toBeLessThanOrEqual(180);
+    // Who is online changes by the quarter hour; every other list is kept a day.
+    expect(await redis.ttl(keys.exploreList(viewer, 'online'))).toBeLessThanOrEqual(900);
   });
 
   it('lists for the week’s collection only people who gave one of its answers, and records the collection', async () => {

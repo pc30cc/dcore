@@ -1,5 +1,5 @@
 import { endExpiredTravel } from '@app/db';
-import { bumpVersion, markProfilesChanged } from '@app/shared/server';
+import { bumpVersion, dropPrepared, markProfilesChanged } from '@app/shared/server';
 import { takeLease } from '../lease.js';
 import type { JobContext } from '../queues/types.js';
 
@@ -40,8 +40,7 @@ export async function travelExpireJob(context: JobContext): Promise<TravelExpire
     await markProfilesChanged(redis, services.keys, users).catch((error: unknown) =>
       log.warn({ err: error }, 'travel-expire: card changes not noted; prepared decks may show the old city until their next refill'),
     );
-    const decks = users.flatMap((userId) => [services.keys.raw('deck', userId), services.keys.raw('deckm', userId)]);
-    await services.cache.del(...decks).catch((error: unknown) => log.warn({ err: error }, 'travel-expire: deck queues not cleared'));
+    await dropPrepared(services.cache, services.keys, users).catch((error: unknown) => log.warn({ err: error }, 'travel-expire: prepared people not dropped'));
     if (users.length < TRAVEL_EXPIRE_CHUNK) break;
   }
   if (ended > 0) log.info({ ended }, 'travel-expire: stays ended');
