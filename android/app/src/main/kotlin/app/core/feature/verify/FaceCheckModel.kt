@@ -204,17 +204,23 @@ class FaceCheckModel(
         when ((e as? ApiError)?.code) {
             ProblemCodes.MAIN_PHOTO_REQUIRED -> noPhoto()
             ProblemCodes.QUOTA_EXCEEDED -> {
-                _ui.update { it.copy(until = problem?.resetsAt ?: clock.now().plus(DAY)) }
+                val opens = problem?.resetsAt ?: clock.now().plus(DAY)
+                // By a clock that is ahead the day is open again: the start would lead back here again and again, without a word.
+                if (!opens.isAfter(clock.now())) return notYet(FaceTrouble.TooFast)
+                _ui.update { it.copy(until = opens) }
                 standAgain()
             }
             // Another phone was faster, or the team was: how things stand says it better than a refusal.
             ProblemCodes.FACE_CHECK_OPEN, ProblemCodes.ALREADY_VERIFIED -> standAgain()
             ProblemCodes.NOT_FOUND -> close()
-            else -> _ui.update {
-                val here = it.place as? FacePlace.Filming ?: return@update it
-                it.copy(place = here.copy(shot = Shot.Framing), trouble = troubleOf(e))
-            }
+            else -> notYet(troubleOf(e))
         }
+    }
+
+    /** Still in front of the camera, with the reason [why] nothing began. */
+    private fun notYet(why: FaceTrouble) = _ui.update {
+        val here = it.place as? FacePlace.Filming ?: return@update it
+        it.copy(place = here.copy(shot = Shot.Framing), trouble = why)
     }
 
     /** There is no approved main photo, or it is not that any more. How it stands is read first: the page says to add one, or that the team is looking at it. */

@@ -312,6 +312,19 @@ class FaceCheckModelTest {
     }
 
     @Test
+    fun aPhoneWhoseClockIsAheadIsToldToWaitInsteadOfComingBackToTheStart() = runTest(dispatcher) {
+        // By its clock the day is open again, by the server's it is not: without a word every «شروع» would lead back here.
+        api.refuse("start", refusal(429, ProblemCodes.QUOTA_EXCEEDED, "feature" to "face_check", "resetsAt" to clock.now().minusSeconds(60), "canBuy" to false))
+        val model = app().page()
+        settle()
+        model.toCamera()
+        model.ready()
+        settle()
+        assertEquals(FacePlace.Filming(), model.place)
+        assertEquals(FaceTrouble.TooFast, model.ui.value.trouble)
+    }
+
+    @Test
     fun aStartRefusedBecauseOneWaitsOrWasSaidYesShowsThat() = runTest(dispatcher) {
         for ((code, state) in listOf(ProblemCodes.FACE_CHECK_OPEN to VerificationStatus.Pending, ProblemCodes.ALREADY_VERIFIED to VerificationStatus.Verified)) {
             api.stands = Verification(VerificationStatus.None)
