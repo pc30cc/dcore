@@ -28,6 +28,17 @@
       "chats"
     ]
   },
+  "calls.video_buttons_seconds": {
+    "kind": "number",
+    "takes": "now",
+    "own": 4,
+    "min": 3,
+    "max": 15
+  },
+  "calls.replies": {
+    "kind": "sentences",
+    "takes": "now"
+  },
   "home.parts": {
     "kind": "order",
     "takes": "later",

@@ -4,7 +4,9 @@ import app.core.feature.home.HomePart
 import app.core.feature.main.MainTab
 import app.core.model.ChoiceControl
 import app.core.model.Control
+import app.core.model.NumberControl
 import app.core.model.OrderControl
+import app.core.model.SentencesControl
 
 /**
  * Every control this build follows, each read where its place is drawn
@@ -21,8 +23,14 @@ object AppControls {
     /** The tab the app opens with; one that is not in the bar gives way to the bar's first. */
     val TabsFirst = ChoiceControl("tabs.first", MainTab.HOME, MainTab.entries - MainTab.SETTINGS, later = true)
 
+    /** After how many seconds the name and the buttons leave a video call's picture. */
+    val CallVideoButtons = NumberControl("calls.video_buttons_seconds", 4, 3..15)
+
+    /** The short answers of «با یه پیام جواب بده» on a ringing call; none: the app's own three. */
+    val CallReplies = SentencesControl("calls.replies")
+
     /** Home under its greeting. A part that is on and has nothing to show is not drawn. */
     val HomeParts = OrderControl("home.parts", HomePart.entries, later = true)
 
-    val all: List<Control<*>> = listOf(TabsOrder, TabsFirst, HomeParts)
+    val all: List<Control<*>> = listOf(TabsOrder, TabsFirst, CallVideoButtons, CallReplies, HomeParts)
 }
