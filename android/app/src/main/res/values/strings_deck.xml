@@ -102,7 +102,10 @@
     <string name="profile_view_photos">%1$s’s photos</string>
     <!-- Between the values of a field with several («فارسی، انگلیسی»); the trailing space is kept. -->
     <string name="profile_list_separator">", "</string>
-    <string name="profile_fact_looking_for">Looking for</string>
+    <string name="profile_goal_label">Looking for</string>
+    <string name="profile_goal_shared">You’re looking for the same</string>
+    <string name="profile_fact_city">City</string>
+    <string name="profile_fact_labelled">%1$s: %2$s</string>
     <string name="profile_fact_cm">%1$s cm</string>
     <string name="profile_fact_ft_in">%1$s′ %2$s″</string>
     <string name="profile_view_intention_serious">Something serious</string>
@@ -118,6 +121,9 @@
     <string name="profile_spotify_playlist">Playlist</string>
     <string name="profile_spotify_user">Profile</string>
     <string name="profile_block">Block</string>
+    <!-- One’s own page, as others see it -->
+    <string name="profile_preview_title">How others see you</string>
+    <string name="profile_preview_note">These buttons are for others. You’re looking at your own page.</string>
 
     <!-- The match moment -->
     <string name="match_title">It’s a match!</string>
@@ -297,7 +303,7 @@
     <string name="card_video_sound_on">Turn sound on</string>
     <string name="card_video_sound_off">Turn sound off</string>
     <string name="birthday_today">Birthday</string>
-    <string name="birthday_today_long">It’s their birthday today! 🎂</string>
+    <string name="birthday_today_long">It’s their birthday today!</string>
     <string name="birthday_congratulate">Say happy birthday</string>
     <string name="birthday_wish">Happy birthday! 🎉</string>
 </resources>

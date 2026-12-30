@@ -122,17 +122,19 @@ class ProfileDetailsChromeTest {
         return compose.onNodeWithContentDescription("Close").getBoundsInRoot()
     }
 
-    private fun closeAndMoreWork() {
-        val before = closes
-        compose.onNodeWithContentDescription("Close").performClick()
-        assertEquals(before + 1, closes)
+    /** «بیشتر» reports from its sheet; then the close takes the page away, with a short motion, and says so once. */
+    private fun moreAndCloseWork() {
+        val reported = reports
         compose.onNodeWithContentDescription("More").performClick()
         compose.waitForIdle()
         // The sheet's row (its window is the newest): it closes the sheet and reports.
-        val reported = reports
         compose.onAllNodesWithText("Report \u2068Negar\u2069").onLast().performClick()
         compose.waitForIdle()
         assertEquals(reported + 1, reports)
+        val before = closes
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle()
+        assertEquals(before + 1, closes)
     }
 
     private fun everyScrollPosition(neon: Boolean) {
@@ -143,7 +145,10 @@ class ProfileDetailsChromeTest {
             val close = closeBounds()
             assertTrue("at $at the close starts on screen (${close.top})", close.top >= 0.dp)
             assertTrue("at $at the close is at the top (${close.bottom})", close.bottom <= 130.dp)
-            if (at == 300.dp || at == v + 150.dp) closeAndMoreWork()
+            if (at == 300.dp || at == v + 150.dp) {
+                moreAndCloseWork()
+                show(neon)
+            }
         }
     }
 
