@@ -781,7 +781,7 @@ describe.skipIf(!hasDatabase)('hidden contacts', () => {
     const inviter = await person(phone);
     await client.query(`INSERT INTO referral_codes (user_id, code) VALUES ($1, 'HYDE2345')`, [inviter]);
     const claim = async (inviteeId: string) => client.query('INSERT INTO referrals (invitee_id, inviter_id) VALUES ($1, $2)', [inviteeId, inviter]);
-    const invited = async () => (await referralView(pool, inviter)).invited;
+    const invited = async () => (await referralView(pool, inviter, { pendingDays: 30, cap: 10, windowDays: 30 })).invited;
 
     const early = await person(number(), 2);
     await claim(early);

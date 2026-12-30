@@ -23,8 +23,21 @@ export interface ReferralView {
   code: string | null;
   invited: number;
   rewarded: number;
+  /** Claims that may still bring the reward, as far as the account is told. */
+  waiting: number;
+  /** Rewards given within the cap's window. */
+  recent: number;
+  /** Once `cap` rewards lie in the window: when it has room for the next; else null. */
+  roomAtMs: number | null;
   /** Whether this account claimed someone's code (once ever). */
   claimed: boolean;
+}
+
+/** What the view counts by: the days a claim may wait, and the most rewards in a window of days (`referral.settings`, REFERRAL_LIMITS.capWindowDays). */
+export interface ReferralViewRules {
+  pendingDays: number;
+  cap: number;
+  windowDays: number;
 }
 
 /**
@@ -32,21 +45,36 @@ export interface ReferralView {
  * invited itself: one statement. A claim by someone who had hidden the
  * account's number before they made it is counted nowhere (the account is
  * not told that they joined); a number hidden after the claim changes no
- * count (a count that falls would tell).
+ * count (a count that falls would tell). For the same reason a refused claim
+ * goes on waiting until it would have expired, unless the cap refused it:
+ * the account sees its cap.
  */
-export const referralView = defineQuery({ name: 'referrals.view', statements: 1 }, async (db, userId: string): Promise<ReferralView> => {
-  const row = await one<{ code: string | null; invited: number; rewarded: number; claimed: boolean }>(
+export const referralView = defineQuery({ name: 'referrals.view', statements: 1 }, async (db, userId: string, rules: ReferralViewRules): Promise<ReferralView> => {
+  const row = await one<{ code: string | null; invited: number; rewarded: number; waiting: number; recent: number; room_ms: string | null; claimed: boolean }>(
     db,
     sql`SELECT (SELECT c.code FROM referral_codes c WHERE c.user_id = ${userId}::bigint) AS code,
-               n.invited, n.rewarded,
+               n.invited, n.rewarded, n.waiting, cardinality(n.given)::int AS recent,
+               ${msOf(sql`n.given[${rules.cap}::integer] + make_interval(days => ${rules.windowDays}::integer)`)} AS room_ms,
                EXISTS (SELECT 1 FROM referrals r WHERE r.invitee_id = ${userId}::bigint) AS claimed
-          FROM (SELECT count(r.invitee_id)::int AS invited, (count(r.invitee_id) FILTER (WHERE r.status = 2))::int AS rewarded
+          FROM (SELECT count(r.invitee_id)::int AS invited, (count(r.invitee_id) FILTER (WHERE r.status = 2))::int AS rewarded,
+                       (count(r.invitee_id) FILTER (WHERE (r.status = 1 OR (r.status = 3 AND r.refuse_reason <> 4))
+                                                      AND r.created_at > now() - make_interval(days => ${rules.pendingDays}::integer)))::int AS waiting,
+                       coalesce(array_agg(r.decided_at ORDER BY r.decided_at DESC)
+                                  FILTER (WHERE r.status = 2 AND r.decided_at > now() - make_interval(days => ${rules.windowDays}::integer)), '{}') AS given
                   FROM referrals r
                  WHERE r.inviter_id = ${userId}::bigint
                    AND NOT EXISTS (SELECT 1 FROM hidden_contacts h
                                     WHERE h.viewer_id = r.inviter_id AND h.owner_id = r.invitee_id AND h.created_at <= r.created_at)) n`,
   );
-  return { code: row.code, invited: Number(row.invited), rewarded: Number(row.rewarded), claimed: row.claimed };
+  return {
+    code: row.code,
+    invited: Number(row.invited),
+    rewarded: Number(row.rewarded),
+    waiting: Number(row.waiting),
+    recent: Number(row.recent),
+    roomAtMs: row.room_ms === null ? null : Number(row.room_ms),
+    claimed: row.claimed,
+  };
 });
 
 /**

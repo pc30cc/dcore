@@ -32,6 +32,7 @@ import { createTempDatabase, hasDatabase, type TempDatabase } from './support.js
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations', import.meta.url));
 const DAY = 86_400_000;
+const RULES = { pendingDays: 30, cap: 2, windowDays: 30 };
 
 describe.skipIf(!hasDatabase)('referrals SQL', () => {
   let db: TempDatabase;
@@ -103,7 +104,7 @@ describe.skipIf(!hasDatabase)('referrals SQL', () => {
   it('makes a code once: the first free candidate, then the same code', async () => {
     const a = await person();
     const b = await person();
-    expect(await referralView(pool, a)).toEqual({ code: null, invited: 0, rewarded: 0, claimed: false });
+    expect(await referralView(pool, a, RULES)).toEqual({ code: null, invited: 0, rewarded: 0, waiting: 0, recent: 0, roomAtMs: null, claimed: false });
     const { result, tally } = await statementCounter.measure(() => referralCodeCreate(pool, a, ['K7M2Q9TX', 'H4WJ8NRB']));
     expect(result).toBe('K7M2Q9TX');
     expect(tally.statements).toBe(1);
@@ -133,8 +134,8 @@ describe.skipIf(!hasDatabase)('referrals SQL', () => {
     expect(result).toBe('pending');
     expect(tally.statements).toBe(1);
     expect(await claim(invitee, code)).toBe('claimed');
-    expect(await referralView(pool, invitee)).toMatchObject({ claimed: true });
-    expect(await referralView(pool, inviter)).toEqual({ code, invited: 2, rewarded: 0, claimed: false });
+    expect(await referralView(pool, invitee, RULES)).toMatchObject({ claimed: true });
+    expect(await referralView(pool, inviter, RULES)).toEqual({ code, invited: 2, rewarded: 0, waiting: 2, recent: 0, roomAtMs: null, claimed: false });
     const rows = await client.query(`SELECT status, refuse_reason, decided_at IS NULL AS open FROM referrals WHERE invitee_id = $1`, [invitee]);
     expect(rows.rows).toEqual([{ status: 1, refuse_reason: null, open: true }]);
 
@@ -183,7 +184,7 @@ describe.skipIf(!hasDatabase)('referrals SQL', () => {
     expect(await referralPendingLock(pool, invitee)).toBeNull();
     expect(await referralDecide(pool, invitee, 4, null)).toBe(false);
     expect(await referralRecentRewards(pool, inviter, 30)).toBe(1);
-    expect(await referralView(pool, inviter)).toEqual({ code, invited: 1, rewarded: 1, claimed: false });
+    expect(await referralView(pool, inviter, RULES)).toEqual({ code, invited: 1, rewarded: 1, waiting: 0, recent: 1, roomAtMs: null, claimed: false });
     // One reward per person and invited account.
     await expect(
       creditWallet(pool, { userId: invitee, item: 2, store: 0, quantity: 1, reason: 5, ledgerId: await scalar<string>('SELECT id_next()::text AS v'), refId: invitee, adminId: null }),
@@ -191,6 +192,46 @@ describe.skipIf(!hasDatabase)('referrals SQL', () => {
     // The table's rules: a refusal names its reason, a decision its time.
     await expect(client.query(`UPDATE referrals SET status = 3, decided_at = now() WHERE invitee_id = $1`, [invitee])).rejects.toThrow(/referrals_refused/);
     await expect(client.query(`UPDATE referrals SET status = 1 WHERE invitee_id = $1`, [invitee])).rejects.toThrow(/referrals_decided/);
+  });
+
+  it('says what waits without telling why a claim came to nothing, and when a full month has room again', async () => {
+    const inviter = await person();
+    const code = await codeOf(inviter, 'K7M2Q9TX');
+    /** An invited person whose claim was made and decided so many days ago. */
+    const invited = async (status: number, reason: number | null, madeAgo: number, decidedAgo: number | null = status === 1 ? null : 0) => {
+      const id = await person();
+      await client.query(
+        `INSERT INTO referrals (invitee_id, inviter_id, status, refuse_reason, created_at, decided_at)
+         VALUES ($1, $2, $3, $4, now() - make_interval(days => $5::integer), now() - make_interval(days => $6::integer))`,
+        [id, inviter, status, reason, madeAgo, decidedAgo],
+      );
+    };
+    const view = () => referralView(pool, inviter, RULES);
+    await invited(1, null, 2);
+    expect(await view()).toMatchObject({ invited: 1, waiting: 1 });
+    // The same phone, the inviter not active, the invited person gone, the number hidden: each reads like the one who waits.
+    for (const reason of [2, 3, 5, 6]) await invited(3, reason, 2);
+    expect(await view()).toMatchObject({ invited: 5, rewarded: 0, waiting: 5 });
+    // Past the days a claim may wait they are over like any other, the one the sweep has yet to expire too.
+    for (const reason of [2, 6]) await invited(3, reason, 31);
+    await invited(1, null, 31);
+    await invited(4, null, 40);
+    expect(await view()).toMatchObject({ invited: 9, waiting: 5 });
+
+    // A reward before the window, two in it: full, until the older of the two leaves it.
+    await invited(2, null, 50, 31);
+    await invited(2, null, 40, 20);
+    expect(await view()).toMatchObject({ rewarded: 2, recent: 1, roomAtMs: null });
+    await invited(2, null, 5, 1);
+    const { result, tally } = await statementCounter.measure(view);
+    expect(tally.statements).toBe(1);
+    expect(result).toMatchObject({ code, rewarded: 3, recent: 2, waiting: 5 });
+    expect(Math.abs(result.roomAtMs! - (Date.now() + 10 * DAY))).toBeLessThan(60_000);
+    // Refused for the cap: said by the full month, so it waits for nothing.
+    await invited(3, 4, 1);
+    expect(await view()).toMatchObject({ invited: 13, waiting: 5, recent: 2 });
+    // A cap lowered under what was given: room once enough of them have left.
+    expect((await referralView(pool, inviter, { ...RULES, cap: 1 })).roomAtMs).toBeGreaterThan(Date.now() + 28 * DAY);
   });
 
   it('sweeps: refuses claims of accounts that left, expires old ones, lists qualified ones', async () => {
