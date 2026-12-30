@@ -647,10 +647,11 @@ class ApiClient(
         private const val STATUS_FORBIDDEN = 403
         private const val HEX = "0123456789abcdef"
 
-        /** Never logged, even by URL: sign-in, tokens, the phone, purchases, the position. */
+        /** Never logged, even by URL: sign-in, tokens, the phone, whom one hides from, purchases, the position. */
         private val UNLOGGED_PATHS = listOf(
             "/v1/auth/",
             "/v1/me/phone/",
+            "/v1/me/hidden-contacts",
             "/v1/me/location",
             "/v1/realtime/token",
             "/v1/calls/",

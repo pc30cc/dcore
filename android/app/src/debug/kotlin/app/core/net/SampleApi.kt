@@ -963,6 +963,7 @@ class SampleApi(
             legal = config.legal.copy(versions = legalVersions),
             calls = callSwitches ?: config.calls,
             verification = VerificationConfig(enabled = faceCheckOn),
+            hiddenContacts = config.hiddenContacts.copy(enabled = hidingOn),
         )
     }
 
@@ -972,6 +973,15 @@ class SampleApi(
     /** The panel switches the face check on or off: its routes answer by it. */
     suspend fun setFaceCheck(on: Boolean) = route("sample.facecheck") {
         faceCheckOn = on
+        configVersion++
+    }
+
+    /** The panel's switch of the list of numbers somebody is hidden from. */
+    private var hidingOn = true
+
+    /** The panel switches that list on or off: its routes answer by it. */
+    suspend fun setHiding(on: Boolean) = route("sample.hiding") {
+        hidingOn = on
         configVersion++
     }
 
