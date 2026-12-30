@@ -71,9 +71,10 @@ describe.skipIf(!hasDatabase)('the people list on 100,000 accounts', () => {
     await client.query(`CREATE TEMP TABLE made AS SELECT n, id_floor(now() - make_interval(mins => ($1::integer - n) * 5)) + 1 AS id FROM generate_series(1, $1::integer) n`, [PEOPLE]);
     await client.query(`INSERT INTO users (id, status, birth_date, gender, last_active_on)
       SELECT id, CASE WHEN n % 997 = 0 THEN 6 ELSE 3 END, DATE '1996-01-01', CASE WHEN n % 409 = 0 THEN 3 WHEN n % 5 = 0 THEN 1 ELSE 2 END, current_date FROM made`);
+    // Homes all over the country: PostGIS takes far longer to read the statistics of 100,000 equal points.
     await client.query(
       `INSERT INTO user_locations (user_id, country, source, home_h3, home_geo, home_city_id)
-       SELECT id, 'IR', 2, ${CELL}, ST_SetSRID(ST_MakePoint(51.4, 35.7), 4326)::geography,
+       SELECT id, 'IR', 2, ${CELL}, ST_SetSRID(ST_MakePoint(44.5 + (n * 0.6180339887) % 18, 25.5 + (n * 0.7548776662) % 14), 4326)::geography,
               CASE WHEN n % 4999 = 0 THEN $3::integer WHEN n % 53 = 0 THEN $2::integer WHEN n % 7 < 2 THEN $1::integer ELSE $4::integer END FROM made`,
       [TEHRAN, TABRIZ, YAZD, ELSEWHERE],
     );
