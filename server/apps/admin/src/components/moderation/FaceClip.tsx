@@ -114,7 +114,7 @@ export function LockedFaceClip() {
   return (
     <div className="grid justify-items-center gap-2 px-3 text-center text-xs leading-relaxed sm:text-sm">
       <Lock className="size-5" strokeWidth={1.75} aria-hidden="true" />
-      <p>{t('faces.clip.locked', { permission: t('permission.users.verify') })}</p>
+      <p>{t('faces.clip.locked')}</p>
     </div>
   );
 }

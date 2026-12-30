@@ -266,7 +266,7 @@ describe('the face check on the card', () => {
     const { api } = open([reviewed(1, [facePart('31')]), reviewed(2, [facePart('32'), photoPart('21')])]);
     const second = within(await card(2));
     expect(screen.queryByRole('article', { name: 'Person 1' })).toBeNull();
-    expect(second.getByText(/can watch the clip and decide/)).toBeTruthy();
+    expect(second.getByText(/Only a colleague who may check faces/)).toBeTruthy();
     expect(second.queryByRole('button', { name: /It is them|Not them/ })).toBeNull();
     expect(api.calls.filter((call) => call.path.endsWith('/clip'))).toEqual([]);
   });

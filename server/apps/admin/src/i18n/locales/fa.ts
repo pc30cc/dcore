@@ -524,7 +524,7 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'appearance.conflict': 'همکار دیگری در این فاصله این تنظیم را تغییر داد. حالا تنظیم او نشان داده می‌شود.',
 
   'common.automatic': 'خودکار',
-  'common.permanent': 'دائمی',
+  'common.permanent': 'برای همیشه',
   'common.saved': 'ذخیره شد.',
   'common.sideEffectsLate': 'ذخیره شد. بعضی تغییرها در اپ با تأخیر می‌رسد.',
   'common.yes': 'بله',
@@ -1221,7 +1221,7 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'faces.expires': 'اگر دیده نشود، تا {time} دیگر خودش پاک می‌شود',
   'faces.clip': 'ویدیوی بررسی {name}',
   'faces.clip.failed': 'ویدیو باز نشد.',
-  'faces.clip.locked': 'ویدیو را فقط کسی می‌بیند و درباره‌اش تصمیم می‌گیرد که دسترسی «{permission}» دارد.',
+  'faces.clip.locked': 'این ویدیو را فقط همکاری می‌بیند که اجازه‌ی بررسی چهره دارد.',
   'facePrompt.turn_right': 'سر به چپ تصویر',
   'facePrompt.turn_left': 'سر به راست تصویر',
   'facePrompt.smile': 'لبخند',

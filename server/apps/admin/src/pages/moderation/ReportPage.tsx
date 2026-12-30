@@ -18,6 +18,7 @@ import { openReport } from '@/lib/moderation';
 import { useReport } from '@/lib/queries';
 import { useQueueKeys } from '@/lib/queueKeys';
 import { decideReport, reportAnswerBy, reportSentence, useSendOnLeave } from '@/lib/reports';
+import { can } from '@/lib/session';
 import { DUE_SOON_MS, useNow } from '@/lib/support';
 import { useSession } from '@/lib/useSession';
 import { DueChip } from '../support/parts';
@@ -134,7 +135,7 @@ function Complaint({ report }: { report: AdminReportDetail }) {
         </div>
         <Steps history={report.history} />
       </div>
-      {open && <ToDecisions target={answers} />}
+      {open && can(me, 'reports.resolve') && <ToDecisions target={answers} />}
     </>
   );
 }

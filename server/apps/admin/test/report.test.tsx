@@ -916,4 +916,14 @@ describe('a complaint: on a phone', () => {
     expect(scroll).toHaveBeenCalled();
     expect(document.activeElement).toBe(answers);
   });
+
+  it('leads nobody to the answers who may not give one', async () => {
+    stubLooking();
+    signInAs(reader);
+    await open();
+    const answers = screen.getByRole('region', { name: 'Your decision' }).parentElement!;
+    vi.spyOn(answers, 'getBoundingClientRect').mockReturnValue({ top: 900 } as DOMRect);
+    lookAway(answers);
+    expect(screen.queryByRole('button', { name: 'Decide' })).toBeNull();
+  });
 });

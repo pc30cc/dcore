@@ -1222,7 +1222,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'faces.expires': 'Görülmezse {time} içinde silinir',
   'faces.clip': '{name} adlı kişinin yüz kontrolü videosu',
   'faces.clip.failed': 'Video açılmadı.',
-  'faces.clip.locked': 'Videoyu yalnızca "{permission}" yetkisi olan biri izler ve karar verir.',
+  'faces.clip.locked': 'Bu videoyu yalnızca yüz doğrulamaya yetkisi olan bir iş arkadaşınız görür ve karar verir.',
   'facePrompt.turn_right': 'Baş görüntünün soluna',
   'facePrompt.turn_left': 'Baş görüntünün sağına',
   'facePrompt.smile': 'Gülümseme',

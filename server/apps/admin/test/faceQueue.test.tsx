@@ -251,7 +251,7 @@ describe('the face check queue', () => {
     const api = queueApi(two());
     renderPanel('/moderation/faces', api);
     await screen.findByText('Person 1 of 2', LIVE);
-    expect(within(pane()).getByText('Only someone with "Verify people" can watch the clip and decide.')).toBeTruthy();
+    expect(within(pane()).getByText('Only a colleague who may check faces sees this clip and decides.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'It is them' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Not them' })).toBeNull();
     key('KeyA', 'a');

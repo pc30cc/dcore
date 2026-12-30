@@ -1225,7 +1225,7 @@ export const en = {
   'faces.expires': 'Deleted unseen in {time}',
   'faces.clip': 'Face check clip of {name}',
   'faces.clip.failed': 'The clip did not open.',
-  'faces.clip.locked': 'Only someone with "{permission}" can watch the clip and decide.',
+  'faces.clip.locked': 'Only a colleague who may check faces sees this clip and decides.',
   'facePrompt.turn_right': 'Head to the left of the picture',
   'facePrompt.turn_left': 'Head to the right of the picture',
   'facePrompt.smile': 'Smile',

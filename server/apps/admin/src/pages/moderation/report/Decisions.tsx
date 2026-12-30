@@ -239,25 +239,25 @@ function More({ report, mayClose, mayHide, onSheet }: { report: AdminReportDetai
   ];
   if (rows.length === 0) return null;
   return (
-        <details className={cn('group', open ? '-mb-2' : 'rounded-2xl border bg-card shadow-card')}>
-          <summary className={cn('flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-secondary-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden', !open && 'min-h-14 px-4 sm:px-5')}>
-            <span className="min-w-0 flex-1">{t('report.more')}</span>
-            <ChevronRight className="size-4 text-muted-foreground transition-transform duration-160 ease-standard group-open:rotate-90 rtl:-scale-x-100 rtl:group-open:-rotate-90" aria-hidden="true" />
-          </summary>
-          <ul className={cn('grid gap-0.5 pt-1 pb-2', !open && 'px-2 pb-3 sm:px-3')}>
-            {rows.map(({ key, icon: Icon, title, line, onPress }) => (
-              <li key={key}>
-                <button type="button" onClick={onPress} disabled={busy} className="flex w-full items-start gap-3 rounded-xl px-2.5 py-2.5 text-start transition-colors duration-160 ease-standard hover:bg-accent">
-                  <Icon className="mt-0.5 size-[18px] shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
-                  <span className="grid min-w-0 flex-1">
-                    <span className="text-sm leading-6 font-medium">{title}</span>
-                    <span className="text-[0.8125rem] leading-[1.6] text-muted-foreground">{line}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </details>
+    <details className={cn('group', open ? '-mb-2' : 'rounded-2xl border bg-card shadow-card')}>
+      <summary className={cn('flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-secondary-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden', !open && 'min-h-14 px-4 sm:px-5')}>
+        <span className="min-w-0 flex-1">{t('report.more')}</span>
+        <ChevronRight className="size-4 text-muted-foreground transition-transform duration-160 ease-standard group-open:rotate-90 rtl:-scale-x-100 rtl:group-open:-rotate-90" aria-hidden="true" />
+      </summary>
+      <ul className={cn('grid gap-0.5 pt-1 pb-2', !open && 'px-2 pb-3 sm:px-3')}>
+        {rows.map(({ key, icon: Icon, title, line, onPress }) => (
+          <li key={key}>
+            <button type="button" onClick={onPress} disabled={busy} className="flex w-full items-start gap-3 rounded-xl px-2.5 py-2.5 text-start transition-colors duration-160 ease-standard hover:bg-accent">
+              <Icon className="mt-0.5 size-[18px] shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+              <span className="grid min-w-0 flex-1">
+                <span className="text-sm leading-6 font-medium">{title}</span>
+                <span className="text-[0.8125rem] leading-[1.6] text-muted-foreground">{line}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
