@@ -1863,6 +1863,8 @@ class ScreenTourTest {
     @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun peopleSmallPhonePersian() = people(flow = "x")
     @Test @Config(qualifiers = "+fa") fun newcomerPersianLight() = newcomer()
     @Test @Config(qualifiers = "+fa-night") fun newcomerPersianDark() = newcomer()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun newcomerPersianLargeText() = newcomer()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun newcomerPersianSmallPhone() = newcomer(flow = "yx")
 
     /** The board people's photos ([SampleData.boardPeople]): the design's own, where `GALLERY_PHOTOS` has them. */
     /**
@@ -2041,8 +2043,8 @@ class ScreenTourTest {
      * Home with nothing to count yet, then the views, the likes and Explore with
      * nobody in them.
      */
-    private fun newcomer() {
-        flow = "y"
+    private fun newcomer(flow: String = "y") {
+        this.flow = flow
         TourPhotos.photoAliases = ownPhotos
         start(signedIn = true) { sample ->
             runBlocking {
