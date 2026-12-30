@@ -15,7 +15,7 @@ import type { LightMyRequestResponse } from 'fastify';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
-import { migratedDatabase, row, seedUser, setAppConfig, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { json, migratedDatabase, row, seedUser, setAppConfig, type SeededUser, type TestDatabase } from './accountSupport.js';
 import {
   admin,
   adminAs,
@@ -636,6 +636,19 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       actions: ['verification.reject'],
       prepare: async () => as(videoEditor, 'POST', `/v1/admin/moderation/faces/${await faceCheck()}/reject`, { reason: 'unclear' }),
     },
+    // A person's parts are decided one by one: the refused one is answered `failed` (200) and keeps waiting.
+    'POST /v1/admin/moderation/people/{id}/decide': {
+      actions: ['photo.approve'],
+      prepare: async () => {
+        const user = await person();
+        const id = await seedPhoto(h, user.id, { status: 2 });
+        return as(videoEditor, 'POST', `/v1/admin/moderation/people/${user.publicUid}/decide`, { parts: [{ kind: 'photo', id, decision: 'approve' }] });
+      },
+      refused: (response) => {
+        expect(response.statusCode, response.body).toBe(200);
+        expect((json(response)['results'] as { outcome: string }[]).map((result) => result.outcome)).toEqual(['failed']);
+      },
+    },
     'POST /v1/admin/reports/{id}/evidence': { actions: ['report.view_chat'], prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/evidence`) },
     'POST /v1/admin/reports/{id}/evidence/{messageId}/recording': {
       actions: ['report.listen_recording'],
@@ -654,6 +667,10 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     'POST /v1/admin/reports/{id}/assign': { actions: ['report.assign'], prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/assign`, { to: String(superadmin.account.id), from: null }) },
     'POST /v1/admin/reports/{id}/resolve': { actions: ['report.resolve'], prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/resolve`, { resolution: 'content_removed' }) },
     'POST /v1/admin/reports/{id}/dismiss': { actions: ['report.dismiss'], prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/dismiss`, { resolution: 'no_violation' }) },
+    'POST /v1/admin/reports/{id}/penalty': {
+      actions: ['report.resolve', 'user.ban', 'device_ban.create'],
+      prepare: async () => as(videoEditor, 'POST', `/v1/admin/reports/${await chatReport()}/penalty`, { kind: 'ban', reason: 'harassment', reasonText: 'You broke the rules.', signIn: true }),
+    },
     'POST /v1/admin/reports/{id}/hold-and-file': {
       actions: ['report.file', 'hold.create'],
       prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/hold-and-file`, { authority: 'police', externalRef: unique('CASE-') }),
@@ -693,6 +710,13 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       prepare: async () => {
         const created = await send('POST', '/v1/admin/device-bans', { from: 'user', user: (await person()).publicUid, kinds: ['device'], reason: 'Guard' })();
         return send('DELETE', `/v1/admin/device-bans/${created.json<{ items: { id: string }[] }>().items[0]!.id}`, { reason: 'Entered by mistake.' });
+      },
+    },
+    'POST /v1/admin/device-bans/open': {
+      actions: ['device_ban.delete'],
+      prepare: async () => {
+        const created = await as(videoEditor, 'POST', '/v1/admin/device-bans', { from: 'user', user: (await person()).publicUid, kinds: ['device'], reason: 'Guard' })();
+        return as(videoEditor, 'POST', '/v1/admin/device-bans/open', { ids: created.json<{ items: { id: string }[] }>().items.map((ban) => ban.id), reason: 'Entered by mistake.' });
       },
     },
     'POST /v1/admin/audit/export': { actions: ['audit.export'], prepare: async () => send('POST', '/v1/admin/audit/export', { action: 'user.ban' }) },

@@ -21,6 +21,7 @@ import {
   Smartphone,
   Type,
   UserCog,
+  UserSearch,
   Users,
   Video,
   Wallet,
@@ -66,6 +67,7 @@ export interface Place {
 
 /** The moderation pages, in the order `/moderation` picks the first one an admin may open. */
 export const moderationSections: readonly Section[] = [
+  { path: 'moderation/people', label: 'nav.reviewPeople', icon: UserSearch, permission: 'moderation.read' },
   { path: 'moderation/photos', label: 'nav.photos', icon: ImageIcon, permission: 'moderation.read' },
   { path: 'moderation/videos', label: 'nav.videos', icon: Video, permission: 'moderation.read' },
   { path: 'moderation/faces', label: 'nav.faces', icon: ScanFace, permission: 'moderation.read' },
@@ -136,13 +138,15 @@ export const places: readonly Place[] = [
     'place.control.short',
   ),
   place('review', ShieldCheck, [
+    'moderation/people',
     'moderation/photos',
     'moderation/videos',
     'moderation/faces',
     'moderation/texts',
-    'moderation/profiles',
     'moderation/reports',
     'moderation/appeals',
+    // Seldom: a new profile is judged on its person's card.
+    'moderation/profiles',
     'moderation/terms',
     'moderation/device-bans',
     'moderation/holds',

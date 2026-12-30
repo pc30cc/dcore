@@ -123,7 +123,8 @@ describe.skipIf(!hasInfrastructure)('the face check (PostgreSQL, Valkey)', () =>
     return verificationSchema.strict().parse(res.json());
   }
 
-  it('does not exist while it is off: every route answers as an unknown path does, whoever asks and whatever is sent', async () => {
+  // The team's queue is another matter: what was sent before still waits for an answer (adminFaceChecks.test.ts).
+  it('does not exist in the app while it is off: every route of it answers as an unknown path does, whoever asks and whatever is sent', async () => {
     const user = await person('Off');
     const check = await started(user);
     await film(user, check.checkId);
@@ -136,17 +137,12 @@ describe.skipIf(!hasInfrastructure)('the face check (PostgreSQL, Valkey)', () =>
         ['POST', `/v1/me/verification/${check.checkId}/upload`],
         ['POST', `/v1/me/verification/${check.checkId}/submit`],
         ['POST', '/v1/me/verification/not-an-id/submit'],
-        ['GET', '/v1/admin/moderation/faces'],
-        ['GET', '/v1/admin/moderation/faces?limit=nonsense'],
-        ['POST', `/v1/admin/moderation/faces/${check.checkId}/clip`],
-        ['POST', `/v1/admin/moderation/faces/${check.checkId}/approve`],
-        ['POST', `/v1/admin/moderation/faces/${check.checkId}/reject`],
       ];
       for (const [method, url] of routes) {
         for (const token of [user.token, undefined, 'not-a-token']) {
-          const options: CallOptions = { method, ...(token ? { token } : {}), ...(method === 'POST' && url.includes('admin') ? { body: { nonsense: true } } : {}) };
+          const options: CallOptions = { method, ...(token ? { token } : {}) };
           const off = await call(h, url, options);
-          const unknown = await call(h, url.replace('verification', 'nothing-here').replace('faces', 'nothing-here'), options);
+          const unknown = await call(h, url.replace('verification', 'nothing-here'), options);
           expect(unknown.statusCode).toBe(404);
           expect(off.statusCode, `${method} ${url}`).toBe(404);
           const { requestId: _a, instance, detail, ...rest } = json(off);

@@ -3,10 +3,13 @@ import {
   adminHoldAndFileSchema,
   adminReportCloseSchema,
   adminReportDetailSchema,
-  adminReportPageSchema,
+  adminReportListSchema,
+  adminReportPenaltySchema,
   adminReportSummarySchema,
   encodeCursor,
+  idTime,
   problemSchemaFor,
+  wireTime,
 } from '@app/shared';
 import { CdnUrlSigner, FakeObjectStorage, FakeRealtimePublisher, type MediaStore } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
@@ -15,7 +18,7 @@ import { VIEW_CHAT_PER_HOUR } from '../src/routes/adminReports.js';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { json, migratedDatabase, row, seedUser, setAppConfig, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, auditRows, installAuditFailure, refuseAudit, startAdminHarness, type AdminHarness, type AdminSession } from './adminSupport.js';
-import { seedAction, seedEvidenceReport, seedMatch, seedPhoto, seedReport } from './moderationSupport.js';
+import { seedAction, seedEvidenceReport, seedMatch, seedPhone, seedPhoto, seedReport } from './moderationSupport.js';
 import { hasInfrastructure } from './support.js';
 
 /**
@@ -112,24 +115,31 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
 
       const first = await get('/v1/admin/reports?limit=2');
       expect(first.statusCode, first.body).toBe(200);
-      expect(statements(first)).toBe(1);
-      const page = adminReportPageSchema.parse(first.json());
+      expect(statements(first)).toBe(2);
+      const page = adminReportListSchema.parse(first.json());
       expect(page.items.map((r) => r.id)).toEqual([urgent, middle]);
+      // Everything that waits, and since when the first of it: the one filed first, not the most urgent.
+      expect(page).toMatchObject({ waiting: 4, oldestAt: wireTime(idTime(urgent)) });
       expect(page.items[0]).toMatchObject({ reason: 'child_safety', reported: { id: target.publicUid }, reporter: null, assignee: null, evidence: 'complete', filed: false });
       expect(page.items[1]?.reporter?.id).toBe(reporter.publicUid);
-      const second = adminReportPageSchema.parse((await get(`/v1/admin/reports?limit=2&cursor=${page.nextCursor}`)).json());
+      const second = adminReportListSchema.parse((await get(`/v1/admin/reports?limit=2&cursor=${page.nextCursor}`)).json());
       expect(second.items.map((r) => r.id)).toEqual([middleToo, low]);
 
       expect((await post(`/v1/admin/reports/${middle}/assign`, { to: idOf('moderator'), from: null })).statusCode).toBe(200);
-      expect(adminReportPageSchema.parse((await get('/v1/admin/reports?view=mine')).json()).items.map((r) => r.id)).toEqual([middle]);
-      expect(adminReportPageSchema.parse((await get('/v1/admin/reports?view=mine', 'admin')).json()).items).toEqual([]);
-      expect(adminReportPageSchema.parse((await get('/v1/admin/reports?view=unassigned')).json()).items.map((r) => r.id)).toEqual([urgent, middleToo, low]);
+      const mine = adminReportListSchema.parse((await get('/v1/admin/reports?view=mine')).json());
+      expect(mine).toMatchObject({ items: [{ id: middle }], waiting: 1, oldestAt: wireTime(idTime(middle)) });
+      expect((await get('/v1/admin/reports?view=mine', 'admin')).json()).toEqual({ items: [], nextCursor: null, waiting: 0 });
+      const free = adminReportListSchema.parse((await get('/v1/admin/reports?view=unassigned')).json());
+      expect([free.items.map((r) => r.id), free.waiting]).toEqual([[urgent, middleToo, low], 3]);
 
       await post(`/v1/admin/reports/${low}/dismiss`, { resolution: 'no_violation' });
       await post(`/v1/admin/reports/${urgent}/resolve`, { resolution: 'content_removed' });
-      const closed = adminReportPageSchema.parse((await get('/v1/admin/reports?view=resolved&limit=1')).json());
+      const done = await get('/v1/admin/reports?view=resolved&limit=1');
+      expect(statements(done)).toBe(1);
+      const closed = adminReportListSchema.parse(done.json());
+      expect(closed.waiting).toBeUndefined();
       expect(closed.items.map((r) => [r.id, r.status, r.resolution])).toEqual([[urgent, 'actioned', 'content_removed']]);
-      const older = adminReportPageSchema.parse((await get(`/v1/admin/reports?view=resolved&limit=1&cursor=${closed.nextCursor}`)).json());
+      const older = adminReportListSchema.parse((await get(`/v1/admin/reports?view=resolved&limit=1&cursor=${closed.nextCursor}`)).json());
       expect(older.items.map((r) => [r.id, r.status, r.resolution])).toEqual([[low, 'dismissed', 'no_violation']]);
       // A cursor of the open views is not one of the closed view.
       expect((await get(`/v1/admin/reports?view=resolved&cursor=${page.nextCursor}`)).statusCode).toBe(400);
@@ -244,6 +254,61 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
       await setAppConfig(h, 'safety.child_safety_contact', { name: 'Safety Desk', email: 'safety@example.com' });
       expect(adminReportDetailSchema.parse((await get(`/v1/admin/reports/${report}`)).json()).childSafetyContact).toEqual({ name: 'Safety Desk', email: 'safety@example.com' });
       await setAppConfig(h, 'safety.child_safety_contact', { name: null, email: null });
+    });
+
+    it('says what was decided about the person besides, and the language they read; the record only to a caller who may read people', async () => {
+      const u = await person('With A Record');
+      await db.sql.query(`UPDATE users SET locale = 'fa-IR' WHERE id = $1`, [u.id]);
+      const report = await seedReport(h, { targetId: u.id });
+      const other = await seedReport(h, { targetId: u.id, reason: 7 });
+      const warned = await seedAction(h, u.id, 1, 'Be kind.');
+      const hidden = await seedAction(h, u.id, 4, 'Spam.', { reportId: other });
+      const here = await seedAction(h, u.id, 1, 'On this one.', { reportId: report });
+      const page = async (role: string) => {
+        const res = await get(`/v1/admin/reports/${report}`, role);
+        expect(res.statusCode, res.body).toBe(200);
+        expect(statements(res)).toBeLessThanOrEqual(2);
+        return adminReportDetailSchema.parse(res.json());
+      };
+      const seen = await page('moderator');
+      expect(seen.locale).toBe('fa-IR');
+      expect(seen.actions.map((a) => a.id)).toEqual([here]);
+      expect(seen.record!.map((a) => [a.id, a.kind, a.reasonText])).toEqual([
+        [hidden, 'shadowban', 'Spam.'],
+        [warned, 'warning', 'Be kind.'],
+      ]);
+      // No danger here: no numbers to call.
+      expect(seen.emergency).toBeUndefined();
+
+      await db.sql.query(`INSERT INTO admin_roles (id, key, names) VALUES (45, 'complaints_only', '{"en": "Complaints only"}'), (46, 'complaints_people', '{"en": "Complaints and people"}') ON CONFLICT (key) DO NOTHING`);
+      await db.sql.query(`INSERT INTO admin_role_permissions (role_id, permission) VALUES (45, 'reports.read'), (46, 'reports.read'), (46, 'users.read') ON CONFLICT DO NOTHING`);
+      await h.app.adminAuth.roles.reload();
+      for (const role of ['complaints_only', 'complaints_people']) admins.set(role, await adminAs(h, role));
+      expect((await page('complaints_only')).record).toBeUndefined();
+      // Whoever may not see shadowbans is not told of one here either.
+      expect((await page('complaints_people')).record!.map((a) => a.id)).toEqual([warned]);
+    });
+
+    it('names whom to call for a report of danger: where whoever filed it lives, else the numbers of any country', async () => {
+      const target = await person('Dangerous');
+      await db.sql.query(`UPDATE users SET country = 'TR' WHERE id = $1`, [target.id]);
+      const reporter = await person('Afraid');
+      const emergency = async (reportId: string) => adminReportDetailSchema.parse((await get(`/v1/admin/reports/${reportId}`)).json()).emergency;
+      const threat = await seedReport(h, { targetId: target.id, reporterId: reporter.id, reason: 6 });
+      const numbers = await emergency(threat);
+      expect(numbers).toEqual({
+        country: 'IR',
+        numbers: [
+          { kind: 'police', number: '110' },
+          { kind: 'ambulance', number: '115' },
+          { kind: 'fire', number: '125' },
+        ],
+      });
+      // Nobody filed it (a detector): the reported person's country.
+      expect(await emergency(await seedReport(h, { targetId: target.id, reason: 8 }))).toEqual({ country: 'TR', numbers: [{ kind: 'emergency', number: '112' }] });
+      await db.sql.query(`UPDATE users SET country = 'DE' WHERE id = $1`, [reporter.id]);
+      expect(await emergency(threat)).toEqual({ country: 'DE', numbers: [{ kind: 'emergency', number: '112' }] });
+      expect(await emergency(await seedReport(h, { targetId: reporter.id, reporterId: target.id, reason: 2 }))).toBeUndefined();
     });
 
     it('shows the chat only through the audited evidence view, the senders as roles', async () => {
@@ -625,11 +690,11 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
       expect(page.actions.map((a) => a.kind)).not.toContain('shadowban');
       expect(detail.body).not.toContain('shadowban');
       const resolved = await get('/v1/admin/reports?view=resolved&limit=100', 'report_closer');
-      expect(adminReportPageSchema.parse(resolved.json()).items.find((r) => r.id === closed)?.resolution).toBe('other_action');
+      expect(adminReportListSchema.parse(resolved.json()).items.find((r) => r.id === closed)?.resolution).toBe('other_action');
       expect(resolved.body).not.toContain('shadowban');
       const tab = await get(`/v1/admin/users/${hidden.publicUid}/reports?side=received`, 'report_closer');
       expect(tab.statusCode, tab.body).toBe(200);
-      expect(adminReportPageSchema.parse(tab.json()).items.find((r) => r.id === closed)?.resolution).toBe('other_action');
+      expect(adminReportListSchema.parse(tab.json()).items.find((r) => r.id === closed)?.resolution).toBe('other_action');
       expect(tab.body).not.toContain('shadowban');
 
       // Closing as "shadowban" is refused before anything is read: the same answer for a shadowbanned person and for one who is not.
@@ -647,7 +712,7 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
       expect(adminReportCloseSchema.parse(other.json()).items.map((r) => [r.id, r.resolution])).toEqual([[stillOpen, 'other_action']]);
     });
 
-    it('fills the actions of a report up to their limit for a role that may not see shadowbans', async () => {
+    it('fills the actions and the record of a report up to their limit for a role that may not see shadowbans', async () => {
       await db.sql.query(`INSERT INTO admin_roles (id, key, names) VALUES (44, 'report_reader', '{"en": "Report reader"}') ON CONFLICT (key) DO NOTHING`);
       await db.sql.query(`INSERT INTO admin_role_permissions (role_id, permission) VALUES (44, 'users.read'), (44, 'reports.read') ON CONFLICT DO NOTHING`);
       await h.app.adminAuth.roles.reload();
@@ -662,6 +727,12 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
       const actions = async (role: string) => adminReportDetailSchema.parse((await get(`/v1/admin/reports/${report}`, role)).json()).actions.map((a) => a.id);
       expect(await actions('report_reader')).toEqual([...recent, oldest]);
       expect(await actions('moderator')).toEqual([...recent, shadow]);
+      // What was decided besides, on the page of another report: one line fewer would say that something is hidden.
+      const again = await seedAction(h, u.id, 4, 'Spam again.');
+      const other = await seedReport(h, { targetId: u.id });
+      const record = async (role: string) => adminReportDetailSchema.parse((await get(`/v1/admin/reports/${other}`, role)).json()).record!.map((a) => a.id);
+      expect(await record('report_reader')).toEqual(recent.slice(0, 10));
+      expect(await record('moderator')).toEqual([again, ...recent.slice(0, 9)]);
     });
 
     it('tells the reporter of a person’s report once, after the commit, whether something was done; nobody for a duplicate or a detector’s report', async () => {
@@ -762,6 +833,156 @@ describe.skipIf(!hasInfrastructure)('admin: reports', () => {
       expect((await post(`/v1/admin/reports/${filed}/dismiss`, { resolution: 'no_violation' })).statusCode).toBe(500);
       expect(await row<{ v: boolean }>(db, `SELECT reporter_notified AS v FROM reports WHERE id = $1`, [filed])).toEqual({ v: false });
       expect(jobs.jobs.filter((job) => job.data['reportId'] === filed)).toEqual([]);
+    });
+  });
+
+  // ─── A penalty that closes the report ─────────────────────────────────
+
+  describe('penalty', () => {
+    const userRow = (id: string) => row<{ status: number; shadow: boolean }>(db, `SELECT status, is_shadowbanned AS shadow FROM users WHERE id = $1`, [id]);
+    const records = async (userId: string) =>
+      (await db.sql.query<{ kind: number; report: string | null }>(`SELECT kind, report_id::text AS report FROM moderation_actions WHERE user_id = $1 ORDER BY id`, [userId])).rows.map((r) => [r.kind, r.report]);
+    const words = { reason: 'harassment', reasonText: 'You harassed other members.' };
+    const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+
+    it('punishes and closes in one transaction: the record names the report, each has its audit row, and whoever filed it is told', async () => {
+      const cases = [
+        { body: { kind: 'warn', ...words, note: 'First time.' }, kind: 1, resolution: 'warning', status: 3, action: 'user.warn' },
+        { body: { kind: 'suspend', ...words, endsAt: inDays(7) }, kind: 2, resolution: 'suspension', status: 5, action: 'user.suspend' },
+        { body: { kind: 'ban', ...words }, kind: 3, resolution: 'ban', status: 6, action: 'user.ban' },
+      ] as const;
+      const reporter = await person('Penalty Reporter');
+      for (const it of cases) {
+        const target = await person(`Penalty ${it.body.kind}`);
+        const report = await seedReport(h, { targetId: target.id, reporterId: reporter.id, reason: 2 });
+        const res = await post(`/v1/admin/reports/${report}/penalty`, it.body);
+        expect(res.statusCode, res.body).toBe(200);
+        expect(statements(res)).toBe(3);
+        const answer = adminReportPenaltySchema.parse(res.json());
+        expect(answer.items.map((r) => [r.id, r.status, r.resolution, r.reporterNotified])).toEqual([[report, 'actioned', it.resolution, true]]);
+        expect(answer.action).toMatchObject({ kind: it.resolution, reason: 'harassment', reasonText: words.reasonText, reportId: report, standing: true });
+        expect(answer.sideEffects).toBe('done');
+        expect(await records(target.id)).toEqual([[it.kind, report]]);
+        expect((await userRow(target.id)).status).toBe(it.status);
+        const closed = await auditRows(db, { action: 'report.resolve', targetType: REPORT_TARGET, targetId: report });
+        expect(closed.map((a) => a.detail)).toEqual([{ status: 'actioned', resolution: it.resolution, note: 'note' in it.body ? it.body.note : null, sameTarget: false }]);
+        const taken = await auditRows(db, { action: it.action, targetId: target.id });
+        expect(taken.map((a) => (a.detail!)['reportId'])).toEqual([report]);
+        expect(jobs.jobs.filter((job) => job.data['reportId'] === report).map((job) => job.data)).toEqual([{ type: 'report_outcome', userId: reporter.id, reportId: report, outcome: 'actioned' }]);
+      }
+    });
+
+    it('two admins at the same time: one punishes, the other is told it is closed, and nobody is punished twice', async () => {
+      for (let round = 0; round < 5; round += 1) {
+        const target = await person(`Penalty Race ${round}`);
+        const report = await seedReport(h, { targetId: target.id });
+        const [a, b] = await Promise.all([
+          post(`/v1/admin/reports/${report}/penalty`, { kind: 'warn', ...words }),
+          post(`/v1/admin/reports/${report}/penalty`, { kind: 'ban', ...words }, 'moderator2'),
+        ]);
+        expect([a.statusCode, b.statusCode].sort(), `${a.body} ${b.body}`).toEqual([200, 409]);
+        expect(json(a.statusCode === 409 ? a : b)).toMatchObject({ code: 'conflict', reason: 'already_closed' });
+        expect(await records(target.id)).toEqual([[a.statusCode === 200 ? 1 : 3, report]]);
+      }
+    });
+
+    it('bans what the person signs in with too, when asked: tied to the ban, for as long, each with its audit row', async () => {
+      const target = await person('Penalty Sign In');
+      await seedPhone(h, target.id, '+989121112233');
+      const report = await seedReport(h, { targetId: target.id });
+      const endsAt = inDays(30);
+      const res = await post(`/v1/admin/reports/${report}/penalty`, { kind: 'ban', ...words, endsAt, signIn: true });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(statements(res)).toBe(4);
+      const { action } = adminReportPenaltySchema.parse(res.json());
+      const bans = await db.sql.query<{ id: string; kind: number; reason: string; expires_at: Date }>(`SELECT id::text AS id, kind, reason, expires_at FROM device_bans WHERE action_id = $1 ORDER BY kind`, [action.id]);
+      expect(bans.rows.map((b) => [b.kind, b.reason, b.expires_at.toISOString()])).toEqual([
+        [1, 'moderation:harassment', endsAt],
+        [2, 'moderation:harassment', endsAt],
+      ]);
+      for (const ban of bans.rows) expect(await auditRows(db, { action: 'device_ban.create', targetId: ban.id })).toHaveLength(1);
+      // Not asked for, not done.
+      const plain = await person('Penalty Plain Ban');
+      await post(`/v1/admin/reports/${await seedReport(h, { targetId: plain.id })}/penalty`, { kind: 'ban', ...words });
+      expect(await row<{ n: number }>(db, `SELECT count(*)::integer AS n FROM device_bans b JOIN moderation_actions m ON m.id = b.action_id WHERE m.user_id = $1`, [plain.id])).toEqual({ n: 0 });
+    });
+
+    it('closes the like of it too when asked, never a report of danger', async () => {
+      const target = await person('Penalty Many');
+      const first = await seedReport(h, { targetId: target.id });
+      const like = await seedReport(h, { targetId: target.id });
+      const threat = await seedReport(h, { targetId: target.id, reason: 6 });
+      const res = await post(`/v1/admin/reports/${first}/penalty`, { kind: 'warn', ...words, sameTarget: true });
+      expect(adminReportPenaltySchema.parse(res.json()).items.map((r) => r.id)).toEqual([first, like]);
+      expect((await reportRow(threat)).status).toBe(1);
+      expect(await records(target.id)).toEqual([[1, first]]);
+    });
+
+    it('hides somebody from the others without a word, and lifts a detector’s own hiding with any other penalty', async () => {
+      const quiet = await person('Penalty Quiet');
+      const report = await seedReport(h, { targetId: quiet.id });
+      const res = await post(`/v1/admin/reports/${report}/penalty`, { kind: 'shadowban', reason: 'spam' });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await userRow(quiet.id)).toEqual({ status: 3, shadow: true });
+      // A message to somebody who is never told is refused.
+      expect((await post(`/v1/admin/reports/${await seedReport(h, { targetId: quiet.id, reason: 7 })}/penalty`, { kind: 'shadowban', ...words })).statusCode).toBe(400);
+
+      const caught = await person('Penalty Caught');
+      const auto = await seedReport(h, { targetId: caught.id, reason: 7 });
+      await seedAction(h, caught.id, 4, 'Spam.', { reportId: auto });
+      const warned = await post(`/v1/admin/reports/${auto}/penalty`, { kind: 'warn', ...words });
+      expect(warned.statusCode, warned.body).toBe(200);
+      expect(statements(warned)).toBe(4);
+      expect(await userRow(caught.id)).toEqual({ status: 3, shadow: false });
+      expect((await auditRows(db, { action: 'user.lift', targetId: caught.id })).map((a) => (a.detail!)['automatic'])).toEqual([true]);
+    });
+
+    it('is refused before anything is read to a role without the penalty’s own permission, or the bans’', async () => {
+      await db.sql.query(`INSERT INTO admin_roles (id, key, names) VALUES (47, 'warner', '{"en": "Warner"}'), (48, 'banner', '{"en": "Banner"}') ON CONFLICT (key) DO NOTHING`);
+      await db.sql.query(
+        `INSERT INTO admin_role_permissions (role_id, permission) VALUES (47, 'reports.read'), (47, 'reports.resolve'), (47, 'users.warn'), (48, 'reports.resolve'), (48, 'users.ban') ON CONFLICT DO NOTHING`,
+      );
+      await h.app.adminAuth.roles.reload();
+      for (const role of ['warner', 'banner']) admins.set(role, await adminAs(h, role));
+      const target = await person('Penalty Refused');
+      const report = await seedReport(h, { targetId: target.id });
+      const url = `/v1/admin/reports/${report}/penalty`;
+      for (const [body, role] of [
+        [{ kind: 'suspend', ...words, endsAt: inDays(7) }, 'warner'],
+        [{ kind: 'ban', ...words }, 'warner'],
+        [{ kind: 'shadowban', reason: 'spam' }, 'warner'],
+        [{ kind: 'ban', ...words, signIn: true }, 'banner'],
+        [{ kind: 'warn', ...words }, 'support'],
+      ] as const) {
+        const res = await post(url, body, role);
+        expect(res.statusCode, res.body).toBe(403);
+        expect(statements(res)).toBe(0);
+      }
+      expect(await reportRow(report)).toMatchObject({ status: 1 });
+      expect(await records(target.id)).toEqual([]);
+      expect((await post(url, { kind: 'warn', ...words }, 'warner')).statusCode).toBe(200);
+    });
+
+    it('writes nothing for an account that was erased meanwhile, an end in the past, no such report or a refused audit row', async () => {
+      const gone = await person('Penalty Gone');
+      const report = await seedReport(h, { targetId: gone.id });
+      await db.sql.query(`DELETE FROM profiles WHERE user_id = $1`, [gone.id]);
+      await db.sql.query(`UPDATE users SET status = 8, birth_date = NULL, gender = NULL, country = NULL, deleted_at = now() WHERE id = $1`, [gone.id]);
+      const erased = await post(`/v1/admin/reports/${report}/penalty`, { kind: 'ban', ...words });
+      expect([erased.statusCode, json(erased)['reason']]).toEqual([409, 'account_purged']);
+      expect(await reportRow(report)).toMatchObject({ status: 1, resolution: null });
+
+      const target = await person('Penalty Kept');
+      const open = await seedReport(h, { targetId: target.id, reporterId: (await person('Penalty Kept Reporter')).id });
+      expect(errorOf(await post(`/v1/admin/reports/${open}/penalty`, { kind: 'suspend', ...words, endsAt: inDays(-1) }))).toMatchObject({ pointer: '/endsAt', code: 'ends_in_past' });
+      expect((await post('/v1/admin/reports/99999999999/penalty', { kind: 'warn', ...words })).statusCode).toBe(404);
+      for (const action of ['report.resolve', 'user.warn']) {
+        await refuseAudit(db, action);
+        expect((await post(`/v1/admin/reports/${open}/penalty`, { kind: 'warn', ...words })).statusCode).toBe(500);
+        expect(await reportRow(open)).toMatchObject({ status: 1, resolution: null });
+        expect(await records(target.id)).toEqual([]);
+      }
+      expect(jobs.jobs.filter((job) => job.data['reportId'] === open)).toEqual([]);
     });
   });
 

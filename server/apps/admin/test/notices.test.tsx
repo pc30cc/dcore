@@ -172,7 +172,7 @@ describe('a notice on a page', () => {
     });
     const user = userEvent.setup();
     const { router } = renderPanel('/moderation/device-bans', api);
-    await user.type(await screen.findByRole('textbox', { name: 'Phone number' }), '09121234567{Enter}');
+    await user.type(await screen.findByRole('textbox', { name: 'Phone number' }), '05321234567{Enter}');
     await screen.findByText(messages.en['deviceBans.error.phone']);
     pick(messages.en['language.label'], 'fa');
     await screen.findByText(messages.fa['deviceBans.error.phone']);

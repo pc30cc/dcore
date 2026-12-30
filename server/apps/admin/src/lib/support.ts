@@ -268,14 +268,14 @@ export function dueState(dueAt: string, nowMs: number): { tone: 'red' | 'amber' 
 }
 
 /**
- * A span to a due time in words ("3 hr 20 min", «۳ ساعت ۲۰ دقیقه»): days and
+ * A span to a due time in words ("3 hr 20 min", «۳ ساعت و ۲۰ دقیقه»): days and
  * hours from a day, hours and minutes below it, at least a minute. Without
  * `minutes` (far from the deadline) the hours stand alone, rounded down.
  */
 export function formatDue(ms: number, locale: Locale, options: { minutes?: boolean } = {}): string {
   const unit = (value: number, name: 'minute' | 'hour' | 'day') => new Intl.NumberFormat(locale, { style: 'unit', unit: name, unitDisplay: 'short', maximumFractionDigits: 0 }).format(value);
   const minutes = Math.max(1, Math.round(ms / 60_000));
-  const join = (parts: string[]) => new Intl.ListFormat(locale, { type: 'unit', style: 'narrow' }).format(parts);
+  const join = (parts: string[]) => new Intl.ListFormat(locale, locale === 'fa' ? { type: 'conjunction' } : { type: 'unit', style: 'narrow' }).format(parts);
   if (minutes < 60) return unit(minutes, 'minute');
   if (minutes < 1_440) {
     const hours = Math.floor(minutes / 60);

@@ -13,6 +13,7 @@ import {
   HostsPage,
   Loading,
   NewPlanPage,
+  PeoplePage,
   PhotoQueuePage,
   VideoQueuePage,
   PlanPage,
@@ -89,6 +90,7 @@ export const routes: RouteObject[] = withErrorElement([
       },
       ...(
         [
+          ['moderation/people', 'moderation.read', <PeoplePage key="people" />],
           ['moderation/photos', 'moderation.read', <PhotoQueuePage key="photos" />],
           ['moderation/videos', 'moderation.read', <VideoQueuePage key="videos" />],
           ['moderation/faces', 'moderation.read', <FaceQueuePage key="faces" />],

@@ -9,6 +9,7 @@ import {
   adminDecideVideo,
   adminUserVideo,
   adminVideoQueue,
+  adminVideosWaiting,
   createPool,
   deleteProfileVideo,
   finishProfileVideo,
@@ -277,6 +278,8 @@ describe.skipIf(!hasDatabase)('migration 0075: profile_videos', () => {
     expect(queue.map((q) => q.id)).toEqual([ids[0], ids[1]]);
     expect(queue[0]).toMatchObject({ modFlags: 4, durationMs: 9_960, width: 720, height: 1280, user: { id: a, verified: false, country: 'TR' } });
     expect((await adminVideoQueue(pool, { afterId: ids[0], limit: 10 })).map((q) => q.id)).toEqual([ids[1]]);
+    // All of them, up to the cap.
+    expect([await adminVideosWaiting(pool, 10), await adminVideosWaiting(pool, 1)]).toEqual([2, 1]);
     expect(await value<Record<string, unknown>>(`SELECT stats_live(100)`)).toMatchObject({ videos: 2 });
 
     const decide = (videoId: string, approve: boolean, expect: number | null = 2) =>

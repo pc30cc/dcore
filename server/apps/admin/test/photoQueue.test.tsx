@@ -1,11 +1,15 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { formatDateTime, todayDay } from '../src/lib/format';
-import { approvedBeforeOf, approvedDayOf, photoReasons, videoReasons } from '../src/lib/moderation';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sendDecisions } from '../src/lib/decisions';
+import { todayDay } from '../src/lib/format';
+import { approvedDayOf, photoReasons, videoReasons } from '../src/lib/moderation';
+import { queryClient, queryKeys } from '../src/lib/queries';
 import { configList, configSaved, v } from './appFixtures';
+import { look, pictures, pressAt, pressTwice, settle, stubLooking } from './looking';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Call, type Handler } from './panel';
 import { MOD, moderator, page, queuePhoto, reader } from './moderationFixtures';
+import { live } from './statsFixtures';
 import { reasons } from './userFixtures';
 
 /** The position as the live region says it (the page header shows the same words for the eye). */
@@ -14,14 +18,22 @@ const LIVE = { selector: 'p[aria-live]' };
 beforeEach(() => {
   resetPanel();
   signInAs(moderator);
+  stubLooking();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const key = (code: string, k: string) => act(() => void fireEvent.keyDown(window, { code, key: k }));
 
+/** Photo `id` of person `n`, with its files. */
+const photo = (id: string, n = 1, overrides: Parameters<typeof queuePhoto>[2] = {}) => queuePhoto(id, n, { url: `https://cdn.test/${id}-640.jpg`, thumbUrl: `https://cdn.test/${id}-320.jpg`, ...overrides });
+
 function queueApi(extra: Record<string, Handler> = {}) {
   return fakeApi({
     'GET /v1/admin/moderation/reasons': () => reasons,
-    'GET /v1/admin/moderation/photos': () => page([queuePhoto('11', 1, { modFlags: ['nudity'] }), queuePhoto('12', 2), queuePhoto('13', 3)]),
+    'GET /v1/admin/moderation/photos': () => page([photo('11', 1, { modFlags: ['nudity'] }), photo('12', 2), photo('13', 3)]),
     'POST /v1/admin/moderation/photos/11/approve': () => ({ photo: { id: '11', status: 'approved' }, sideEffects: 'done' }),
     'POST /v1/admin/moderation/photos/11/reject': () => ({ photo: { id: '11', status: 'rejected', rejectReason: 'nudity' }, sideEffects: 'done' }),
     'POST /v1/admin/moderation/photos/12/approve': () => ({ photo: { id: '12', status: 'approved' }, sideEffects: 'failed' }),
@@ -29,62 +41,235 @@ function queueApi(extra: Record<string, Handler> = {}) {
   });
 }
 
+const pane = () => screen.getByRole('region', { name: 'Photo under review' });
+const approve = () => within(pane()).getByRole('button', { name: /^Approve/ });
 const focused = () => screen.getAllByRole('button').filter((b) => b.getAttribute('aria-current') === 'true');
+const thumbs = () => within(screen.getByRole('list', { name: 'Photos' })).getAllByRole('button');
+/** The photo on the screen arrives and is looked at. */
+const see = async () => {
+  pictures(pane());
+  await look(pane().querySelector('[data-slot="review-photo"]')!);
+};
+/** The page is left, or the ten seconds are over: what was pressed is sent. */
+const leave = () => act(() => sendDecisions());
+const posts = (api: ReturnType<typeof fakeApi>) => api.calls.filter((c) => c.method === 'POST');
+const notices = () => screen.getAllByRole('status').map((it) => it.textContent).join(' ');
 
 describe('the photo queue', () => {
-  it('shows the waiting photos, the first focused with the person, and announces the position', async () => {
+  it('shows the waiting photos, the first with whose it is, and says the position', async () => {
     renderPanel('/moderation/photos', queueApi());
     expect(await screen.findByRole('heading', { name: 'Photos' })).toBeTruthy();
     expect(await screen.findByText('Photo 1 of 3', LIVE)).toBeTruthy();
-    const region = screen.getByRole('region', { name: 'Photo under review' });
-    expect(within(region).getByText('Person 1')).toBeTruthy();
-    expect(within(region).getByText('Nudity')).toBeTruthy();
-    expect(screen.getByText('Photo 1 of 3', LIVE)).toBeTruthy();
+    expect(within(pane()).getByText('Person 1')).toBeTruthy();
+    expect(within(pane()).getByText('Nudity')).toBeTruthy();
     expect(focused()).toHaveLength(1);
+    // Whose it is, without the number of their account.
+    expect(pane().textContent).not.toContain(queuePhoto('11').user.id);
   });
 
-  it('approves the focused photo with A (the exact request), and the next one is focused', async () => {
+  it('approves the photo on the screen with A, once its ten seconds are over: the exact request, and the next one is there at once', async () => {
     const api = queueApi();
     renderPanel('/moderation/photos', api);
     await screen.findByText('Photo 1 of 3', LIVE);
     // The first photo is veiled (nudity): A shows it, and only the next A approves it.
-    expect(screen.getByRole('button', { name: /Approve/ })).toHaveProperty('disabled', true);
+    expect(approve()).toHaveProperty('disabled', true);
     key('KeyA', 'a');
-    expect(await screen.findByRole('button', { name: /Approve/ })).toHaveProperty('disabled', false);
-    expect(api.of('POST /v1/admin/moderation/photos/11/approve')).toHaveLength(0);
+    await waitFor(() => expect(approve()).toHaveProperty('disabled', false));
+    await see();
     key('KeyA', 'a');
-    await waitFor(() => expect(api.of('POST /v1/admin/moderation/photos/11/approve')).toHaveLength(1));
-    // The status the queue saw: a photo decided elsewhere since is a 409.
-    expect(api.of('POST /v1/admin/moderation/photos/11/approve')[0]?.body).toEqual({ from: 'review' });
-    // Said in the live region, without a toast over the pane's buttons.
-    expect(await screen.findByText('Approved. Photo 1 of 2')).toBeTruthy();
-    expect(screen.queryByText('Approved.')).toBeNull();
-    expect(within(screen.getByRole('region', { name: 'Photo under review' })).getByText('Person 2')).toBeTruthy();
+    expect(await screen.findByText('Photo of Person 1 approved Photo 1 of 2', LIVE)).toBeTruthy();
+    expect(within(pane()).getByText('Person 2')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Last decision' })).getByText(/approved/)).toBeTruthy();
+    expect(posts(api)).toHaveLength(0);
     // A Persian layout presses the same key.
+    await see();
     act(() => void fireEvent.keyDown(window, { code: 'KeyA', key: 'ش' }));
-    await waitFor(() => expect(api.of('POST /v1/admin/moderation/photos/12/approve')).toHaveLength(1));
-    expect(await screen.findByText('Saved. Some updates in the app will be late.')).toBeTruthy();
+    expect(await screen.findByText('Photo of Person 2 approved Photo 1 of 1', LIVE)).toBeTruthy();
+    await leave();
+    // The status the queue saw: a photo decided elsewhere since is a 409.
+    expect(posts(api).map((call) => [call.path, call.body])).toEqual([
+      ['/v1/admin/moderation/photos/11/approve', { from: 'review' }],
+      ['/v1/admin/moderation/photos/12/approve', { from: 'review' }],
+    ]);
+    await waitFor(() => expect(notices()).toContain('Saved. Some updates in the app will be late.'));
   });
 
-  it('rejects with R: the reason picker, 2 then Enter sends the second reason', async () => {
+  it('approves nothing that was not on the screen: a second press, a photo that has not arrived, one that does not open', async () => {
+    const api = queueApi({ 'GET /v1/admin/moderation/photos': () => page([photo('12', 2), photo('13', 3), photo('14', 4)]) });
+    renderPanel('/moderation/photos', api);
+    await screen.findByText('Photo 1 of 3', LIVE);
+    expect(approve().getAttribute('aria-disabled')).toBe('true');
+    key('KeyA', 'a');
+    fireEvent.click(approve());
+    expect(screen.getByText('Photo 1 of 3', LIVE)).toBeTruthy();
+    await see();
+    expect(approve().getAttribute('aria-disabled')).toBeNull();
+    // Pressed twice: the second press was meant for the first photo.
+    key('KeyA', 'a');
+    key('KeyA', 'a');
+    expect(await screen.findByText('Photo of Person 2 approved Photo 1 of 2', LIVE)).toBeTruthy();
+    // This one does not open: it can be refused or passed over, never approved.
+    act(() => void fireEvent.error(pane().querySelector('[data-slot="review-photo"] img')!));
+    expect(within(pane()).getByText('This photo did not open.')).toBeTruthy();
+    await look(pane().querySelector('[data-slot="review-photo"]')!);
+    key('KeyA', 'a');
+    expect(within(pane()).getByText('Person 3')).toBeTruthy();
+    await leave();
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it('takes a double press for one: the next photo is not approved, though it was looked at before', async () => {
+    const api = queueApi({ 'GET /v1/admin/moderation/photos': () => page([photo('12', 2), photo('13', 3), photo('14', 4)]) });
+    renderPanel('/moderation/photos', api);
+    await screen.findByText('Photo 1 of 3', LIVE);
+    key('KeyJ', 'j');
+    await see();
+    key('KeyK', 'k');
+    await see();
+    await pressTwice(approve());
+    expect(await within(pane()).findByText('Person 3')).toBeTruthy();
+    expect(screen.getByText(/Photo 1 of 2$/, LIVE)).toBeTruthy();
+    // A moment later it is a press of its own.
+    await settle();
+    await pressAt(approve());
+    expect(await within(pane()).findByText('Person 4')).toBeTruthy();
+    await leave();
+    expect(posts(api).map((call) => call.path)).toEqual(['/v1/admin/moderation/photos/12/approve', '/v1/admin/moderation/photos/13/approve']);
+  });
+
+  it('gives no reason by a double press on «Reject»: the sheet rises under the finger and stays', async () => {
+    const api = queueApi();
+    renderPanel('/moderation/photos', api);
+    await screen.findByText('Photo 1 of 3', LIVE);
+    await pressAt(within(pane()).getByRole('button', { name: /^Reject/ }));
+    const reason = await screen.findByRole('button', { name: /^Violence/ });
+    await pressAt(reason);
+    expect(screen.getByRole('dialog', { name: 'Reject a photo of Person 1' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Last decision' })).toBeNull();
+    // Nor does it close by the second half beside it.
+    await pressAt(document.querySelector('[data-state="open"][aria-hidden="true"]') ?? document.body);
+    expect(screen.getByRole('dialog', { name: 'Reject a photo of Person 1' })).toBeTruthy();
+    await settle();
+    await pressAt(reason);
+    expect(await screen.findByText('Photo of Person 1 rejected: Violence Photo 1 of 2', LIVE)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('walks two on when «next» is pressed twice, and takes back one decision when «Undo» is', async () => {
+    renderPanel('/moderation/photos', queueApi({ 'GET /v1/admin/moderation/photos': () => page([photo('12', 2), photo('13', 3), photo('14', 4)]) }));
+    await screen.findByText('Photo 1 of 3', LIVE);
+    await pressTwice(within(pane()).getByRole('button', { name: 'Next photo' }));
+    expect(await screen.findByText('Photo 3 of 3', LIVE)).toBeTruthy();
+    await see();
+    key('KeyA', 'a');
+    await see();
+    key('KeyA', 'a');
+    expect(await screen.findByText(/Photo 1 of 1/, LIVE)).toBeTruthy();
+    await pressTwice(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText(/of 2/, LIVE)).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Last decision' })).toBeTruthy();
+  });
+
+  it('says that nothing waits only when there is no next page, and asks for a refused one no more than it is pressed for', async () => {
+    let more: (answer: unknown) => void = () => undefined;
+    let asked = 0;
+    const api = queueApi({
+      'GET /v1/admin/moderation/photos': ({ query }) => {
+        if (!query['cursor']) return page([photo('12', 2)], 'more');
+        asked++;
+        return new Promise((resolve) => (more = resolve));
+      },
+    });
+    renderPanel('/moderation/photos', api);
+    await screen.findByText('Photo 1 of 1+', LIVE);
+    await waitFor(() => expect(asked).toBe(1));
+    await act(async () => more(problem(403, 'forbidden', { reason: 'role' })));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 300)));
+    expect(asked).toBe(1);
+    // The photo that was read is there all the same. The next one is asked for again as the admin goes on.
+    await see();
+    key('KeyA', 'a');
+    await waitFor(() => expect(asked).toBe(2));
+    expect(screen.queryByRole('region', { name: 'Photo under review' })).toBeNull();
+    expect(screen.queryByText('No photo is waiting')).toBeNull();
+    await act(async () => more(problem(403, 'forbidden', { reason: 'role' })));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 300)));
+    expect(asked).toBe(2);
+    expect(screen.queryByText('No photo is waiting')).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(asked).toBe(3));
+    await act(async () => more(page([photo('13', 3)])));
+    expect(within(await screen.findByRole('region', { name: 'Photo under review' })).getByText('Person 3')).toBeTruthy();
+  });
+
+  it('takes a decided photo out for good, though the next page was on its way when it was sent', async () => {
+    let more: (answer: unknown) => void = () => undefined;
+    const api = queueApi({
+      'GET /v1/admin/moderation/photos': ({ query }) => (query['cursor'] ? new Promise((resolve) => (more = resolve)) : page([photo('12', 2), photo('13', 3)], 'more')),
+    });
+    renderPanel('/moderation/photos', api);
+    await screen.findByText('Photo 1 of 2+', LIVE);
+    await see();
+    key('KeyA', 'a');
+    await leave();
+    expect(posts(api)).toHaveLength(1);
+    await act(async () => more(page([photo('14', 4)])));
+    expect(await screen.findByText(/Photo 1 of 2$/, LIVE)).toBeTruthy();
+    // The page is joined to the list as it was when it was asked for: the decided photo is not in it again.
+    const held = queryClient.getQueryData<{ pages: { items: { id: string }[] }[] }>(queryKeys.photoQueue);
+    expect(held?.pages.flatMap((it) => it.items.map((item) => item.id))).toEqual(['13', '14']);
+  });
+
+  it('says how many wait in all, the ones no page has brought yet too, and one less with each decision', async () => {
+    const api = queueApi({
+      'GET /v1/admin/moderation/photos': ({ query }) => (query['cursor'] ? new Promise(() => undefined) : { ...page([photo('12', 2), photo('13', 3)], 'more'), waiting: 25 }),
+    });
+    renderPanel('/moderation/photos', api);
+    await screen.findByText('Photo 1 of 25', LIVE);
+    await see();
+    key('KeyA', 'a');
+    expect(await screen.findByText(/Photo 1 of 24$/, LIVE)).toBeTruthy();
+    // Taken back, it waits again.
+    key('KeyZ', 'z');
+    expect(await screen.findByText(/Photo 1 of 25$/, LIVE)).toBeTruthy();
+  });
+
+  it('rejects with R and one press on a reason, by its digit too', async () => {
     const api = queueApi();
     renderPanel('/moderation/photos', api);
     await screen.findByText('Photo 1 of 3', LIVE);
     key('KeyR', 'r');
-    const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText('Reject a photo of Person 1')).toBeTruthy();
+    const dialog = await screen.findByRole('dialog', { name: 'Reject a photo of Person 1' });
     // The worker's own reason is not offered.
     expect(within(dialog).queryByText('Unreadable file')).toBeNull();
-    expect(api.of('POST /v1/admin/moderation/photos/11/reject')).toHaveLength(0);
     key('Digit2', '2');
-    key('Enter', 'Enter');
-    await waitFor(() => expect(api.of('POST /v1/admin/moderation/photos/11/reject')).toHaveLength(1));
-    expect(api.of('POST /v1/admin/moderation/photos/11/reject')[0]?.body).toEqual({ reason: 'nudity', from: 'review' });
-    expect(await screen.findByText('Rejected. Photo 1 of 2')).toBeTruthy();
-    expect(screen.queryByText('Rejected.')).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Photo of Person 1 rejected: Nudity or sexual Photo 1 of 2', LIVE)).toBeTruthy();
+    expect(posts(api)).toHaveLength(0);
+    await leave();
+    expect(posts(api).map((call) => [call.path, call.body])).toEqual([['/v1/admin/moderation/photos/11/reject', { reason: 'nudity', from: 'review' }]]);
   });
 
-  it('moves with J and K, and the keys do nothing while the picker is open', async () => {
+  it('takes a press back with Z or «Undo»: the photo is where it was, and nothing was sent', async () => {
+    const api = queueApi();
+    renderPanel('/moderation/photos', api);
+    await screen.findByText('Photo 1 of 3', LIVE);
+    key('KeyR', 'r');
+    await userEvent.setup().click(await screen.findByRole('button', { name: /^Violence/ }));
+    expect(await within(pane()).findByText('Person 2')).toBeTruthy();
+    key('KeyZ', 'z');
+    expect(await within(pane()).findByText('Person 1')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Last decision' })).toBeNull();
+    key('KeyR', 'r');
+    await screen.findByRole('dialog');
+    key('Digit2', '2');
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await within(pane()).findByText('Person 1')).toBeTruthy();
+    await leave();
+    expect(posts(api)).toHaveLength(0);
+  });
+
+  it('moves with J and K, and the keys do nothing while the reasons are open', async () => {
     const api = queueApi();
     renderPanel('/moderation/photos', api);
     await screen.findByText('Photo 1 of 3', LIVE);
@@ -95,84 +280,101 @@ describe('the photo queue', () => {
     expect(await screen.findByText('Photo 3 of 3', LIVE)).toBeTruthy();
     key('KeyK', 'k');
     expect(await screen.findByText('Photo 2 of 3', LIVE)).toBeTruthy();
-    await userEvent.setup().click(screen.getByRole('button', { name: /Reject/ }));
-    await screen.findByRole('alertdialog');
+    await userEvent.setup().click(within(pane()).getByRole('button', { name: /^Reject/ }));
+    await screen.findByRole('dialog');
     key('KeyA', 'a');
     key('KeyJ', 'j');
     expect(screen.getByText('Photo 2 of 3', LIVE)).toBeTruthy();
-    expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+    await leave();
+    expect(posts(api)).toHaveLength(0);
   });
 
-  it('is one tab stop: the arrow keys move the focus and the selection together, and A decides the photo with the focus', async () => {
-    const api = queueApi({ 'POST /v1/admin/moderation/photos/12/approve': () => ({ photo: { id: '12', status: 'approved' }, sideEffects: 'done' }) });
+  it('passes one over at the thumb, and it keeps waiting', async () => {
+    const api = queueApi();
+    renderPanel('/moderation/photos', api);
+    await screen.findByText('Photo 1 of 3', LIVE);
+    const next = within(pane()).getByRole('button', { name: 'Next photo' });
+    for (const name of ['Person 2', 'Person 3', 'Person 1']) {
+      fireEvent.click(next);
+      expect(await within(pane()).findByText(name)).toBeTruthy();
+    }
+    await leave();
+    expect(posts(api)).toHaveLength(0);
+  });
+
+  it('is one tab stop: the arrow keys move the focus and the choice together, and A decides the photo with the focus', async () => {
+    const api = queueApi();
     const user = userEvent.setup();
     renderPanel('/moderation/photos', api);
     await screen.findByText('Photo 1 of 3', LIVE);
-    const thumbs = within(screen.getByRole('list', { name: 'Photos' })).getAllByRole('button');
-    expect(thumbs.map((b) => b.tabIndex)).toEqual([0, -1, -1]);
-    thumbs[0]!.focus();
+    expect(thumbs().map((b) => b.tabIndex)).toEqual([0, -1, -1]);
+    act(() => thumbs()[0]!.focus());
     await user.keyboard('{ArrowRight}');
-    expect(document.activeElement).toBe(thumbs[1]);
-    expect(thumbs[1]!.getAttribute('aria-current')).toBe('true');
-    expect(thumbs.map((b) => b.tabIndex)).toEqual([-1, 0, -1]);
+    expect(document.activeElement).toBe(thumbs()[1]);
+    expect(thumbs()[1]!.getAttribute('aria-current')).toBe('true');
+    expect(thumbs().map((b) => b.tabIndex)).toEqual([-1, 0, -1]);
     expect(await screen.findByText('Photo 2 of 3', LIVE)).toBeTruthy();
     await user.keyboard('{End}');
-    expect(document.activeElement).toBe(thumbs[2]);
+    expect(document.activeElement).toBe(thumbs()[2]);
     await user.keyboard('{Home}{ArrowRight}');
+    await see();
     key('KeyA', 'a');
-    await waitFor(() => expect(api.of('POST /v1/admin/moderation/photos/12/approve')).toHaveLength(1));
-    expect(api.of('POST /v1/admin/moderation/photos/11/approve')).toHaveLength(0);
-    // The focus goes on to the photo now selected, not to the page.
-    await waitFor(() => expect(document.activeElement?.getAttribute('aria-current')).toBe('true'));
+    // The focus goes on to the photo now chosen, not to the page.
+    await waitFor(() => expect(thumbs()).toHaveLength(2));
+    await waitFor(() => expect(document.activeElement).toBe(thumbs()[1]));
+    expect(thumbs()[1]!.getAttribute('aria-current')).toBe('true');
+    await leave();
+    expect(posts(api).map((call) => call.path)).toEqual(['/v1/admin/moderation/photos/12/approve']);
   });
 
   it('follows the right-to-left order with the arrows in Persian', async () => {
     const user = userEvent.setup();
     renderPanel('/moderation/photos', queueApi(), { locale: 'fa' });
     await screen.findByText('عکس ۱ از ۳', LIVE);
-    const thumbs = within(screen.getByRole('list', { name: 'عکس‌ها' })).getAllByRole('button');
-    thumbs[0]!.focus();
+    const strip = within(screen.getByRole('list', { name: 'عکس‌ها' })).getAllByRole('button');
+    act(() => strip[0]!.focus());
     await user.keyboard('{ArrowLeft}');
-    expect(document.activeElement).toBe(thumbs[1]);
+    expect(document.activeElement).toBe(strip[1]);
     await user.keyboard('{ArrowRight}');
-    expect(document.activeElement).toBe(thumbs[0]);
+    expect(document.activeElement).toBe(strip[0]);
   });
 
-  it('brings the decision pane into view when a thumbnail is tapped on a narrow screen', async () => {
+  it('reads a photo taken from the strip from the head of its card', async () => {
     const scrolled: Element[] = [];
     const original = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = function (this: Element) {
       scrolled.push(this);
     };
-    const media = window.matchMedia;
-    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
     try {
       renderPanel('/moderation/photos', queueApi());
       await screen.findByText('Photo 1 of 3', LIVE);
-      await userEvent.setup().click(within(screen.getByRole('list', { name: 'Photos' })).getAllByRole('button')[2]!);
+      scrolled.length = 0;
+      await userEvent.setup().click(thumbs()[2]!);
       expect(await screen.findByText('Photo 3 of 3', LIVE)).toBeTruthy();
-      expect(scrolled).toContain(screen.getByRole('region', { name: 'Photo under review' }));
+      expect(scrolled).toContain(pane());
     } finally {
       Element.prototype.scrollIntoView = original;
-      window.matchMedia = media;
     }
   });
 
   it('veils a photo labelled nudity or a possible minor until the admin chooses to look, and names the labels', async () => {
     const user = userEvent.setup();
-    renderPanel('/moderation/photos', queueApi({ 'GET /v1/admin/moderation/photos': () => page([queuePhoto('11', 1, { modFlags: ['nudity'], url: 'https://cdn.test/11-640.jpg', thumbUrl: 'https://cdn.test/11-320.jpg' }), queuePhoto('12', 2, { url: 'https://cdn.test/12-640.jpg', thumbUrl: 'https://cdn.test/12-320.jpg' })]) }));
+    renderPanel('/moderation/photos', queueApi({ 'GET /v1/admin/moderation/photos': () => page([photo('11', 1, { modFlags: ['nudity'] }), photo('12', 2)]) }));
     await screen.findByText('Photo 1 of 2', LIVE);
-    const thumbs = within(screen.getByRole('list', { name: 'Photos' })).getAllByRole('button');
-    expect(thumbs[0]!.getAttribute('aria-label')).toBe('Person 1, Photo 1 of 2, Nudity');
-    expect(thumbs[1]!.getAttribute('aria-label')).toBe('Person 2, Photo 2 of 2');
-    const region = screen.getByRole('region', { name: 'Photo under review' });
-    const large = () => region.querySelector('img')!;
+    expect(thumbs().map((b) => b.getAttribute('aria-label'))).toEqual(['Person 1, Photo 1 of 2, Nudity', 'Person 2, Photo 2 of 2']);
+    const large = () => pane().querySelector('[data-slot="review-photo"] img')!;
     expect(large().className).toContain('blur');
-    expect(thumbs[0]!.querySelector('img')!.className).toContain('blur');
-    expect(thumbs[1]!.querySelector('img')!.className).not.toContain('blur');
-    await user.click(within(region).getByRole('button', { name: 'Show photo' }));
+    expect(thumbs()[0]!.querySelector('img')!.className).toContain('blur');
+    expect(thumbs()[1]!.querySelector('img')!.className).not.toContain('blur');
+    // Nothing leads round the veil: no larger look before it is lifted.
+    expect(within(pane()).queryByRole('button', { name: /see it large/ })).toBeNull();
+    await user.click(within(pane()).getByRole('button', { name: 'Show photo' }));
     expect(large().className).not.toContain('blur');
-    expect(thumbs[0]!.querySelector('img')!.className).not.toContain('blur');
+    expect(thumbs()[0]!.querySelector('img')!.className).not.toContain('blur');
+    // Large, with «Reject» under it.
+    await user.click(within(pane()).getByRole('button', { name: /see it large/ }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Person 1: Main photo' })).getByRole('button', { name: 'Reject this photo' }));
+    expect(await screen.findByRole('dialog', { name: 'Reject a photo of Person 1' })).toBeTruthy();
   });
 
   it('says the position in the panel’s digits, with a plus while more can be read', async () => {
@@ -181,15 +383,32 @@ describe('the photo queue', () => {
     expect(await screen.findByText(/^عکس ۱ از ۸\+$/, LIVE)).toBeTruthy();
   });
 
-  it('drops a photo decided elsewhere, with the words for it', async () => {
-    const api = queueApi({ 'POST /v1/admin/moderation/photos/11/approve': () => problem(409, 'conflict', { detail: 'The photo is still being processed.', reason: 'processing' }) });
+  it('tells of a photo decided elsewhere meanwhile, which stays out of the list and is not decided twice', async () => {
+    const api = queueApi({ 'POST /v1/admin/moderation/photos/11/reject': () => problem(409, 'conflict', { detail: 'Already decided.', reason: 'already_decided' }) });
     renderPanel('/moderation/photos', api);
     await screen.findByText('Photo 1 of 3', LIVE);
-    // Veiled: A shows it first (this fixture has no image link, so no Show button).
-    key('KeyA', 'a');
-    await userEvent.setup().click(await screen.findByRole('button', { name: /Approve/ }));
-    expect(await screen.findByText('The photo is still being processed.')).toBeTruthy();
-    expect(await screen.findByText('Photo 1 of 2', LIVE)).toBeTruthy();
+    key('KeyR', 'r');
+    await screen.findByRole('dialog');
+    key('Digit2', '2');
+    await leave();
+    await waitFor(() => expect(notices()).toContain('Already decided.'));
+    expect(screen.getByText(/Photo 1 of 2$/, LIVE)).toBeTruthy();
+    await leave();
+    expect(posts(api)).toHaveLength(1);
+  });
+
+  it('says so when a decision could not be sent, and the photo waits in its place again', async () => {
+    const api = queueApi({ 'POST /v1/admin/moderation/photos/11/reject': () => problem(503, 'unavailable') });
+    renderPanel('/moderation/photos', api);
+    await screen.findByText('Photo 1 of 3', LIVE);
+    key('KeyR', 'r');
+    await screen.findByRole('dialog');
+    key('Digit2', '2');
+    expect(await screen.findByText(/Photo 1 of 2$/, LIVE)).toBeTruthy();
+    await leave();
+    await waitFor(() => expect(notices()).toContain('“Photo of Person 1 rejected: Nudity or sexual” was not recorded and is waiting again.'));
+    expect(await screen.findByText(/of 3$/, LIVE)).toBeTruthy();
+    expect(thumbs()[0]!.getAttribute('aria-label')).toContain('Person 1');
   });
 
   it('reads the next page when few are left, with its cursor', async () => {
@@ -202,9 +421,12 @@ describe('the photo queue', () => {
     expect(await screen.findByText('Photo 1 of 3', LIVE)).toBeTruthy();
   });
 
-  it('says nothing waits when the queue is empty', async () => {
-    renderPanel('/moderation/photos', fakeApi({ 'GET /v1/admin/moderation/photos': () => page([]) }));
-    expect(await screen.findByText('Nothing waiting.')).toBeTruthy();
+  it('says so when nothing waits, and leads to what comes next', async () => {
+    signInAs(adminWith([...MOD, 'dashboard.read'], ['moderator']));
+    renderPanel('/moderation/photos', fakeApi({ 'GET /v1/admin/moderation/photos': () => page([]), 'GET /v1/admin/stats/live': () => live() }));
+    expect(await screen.findByRole('heading', { name: 'No photo is waiting' })).toBeTruthy();
+    const next = await waitFor(() => within(document.querySelector<HTMLElement>('[data-slot="queue-done"]')!).getByRole('link'));
+    expect(next.getAttribute('href')).toBe('/moderation/reports');
   });
 
   it('offers no decision to a role without moderation.decide, and the keys only move', async () => {
@@ -212,11 +434,15 @@ describe('the photo queue', () => {
     const api = queueApi();
     renderPanel('/moderation/photos', api);
     await screen.findByText('Photo 1 of 3', LIVE);
-    expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Approve|Reject)/ })).toBeNull();
+    await see();
     key('KeyA', 'a');
+    key('KeyR', 'r');
     key('KeyJ', 'j');
     expect(await screen.findByText('Photo 2 of 3', LIVE)).toBeTruthy();
-    expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await leave();
+    expect(posts(api)).toHaveLength(0);
   });
 
   it('is closed to a role without moderation.read, with no request', async () => {
@@ -235,27 +461,28 @@ describe('the photo queue', () => {
     const region = screen.getByRole('region', { name: 'عکس در حال بررسی' });
     expect(within(region).getByRole('button', { name: /^تأیید/ })).toBeTruthy();
     expect(within(region).getByRole('button', { name: /^رد/ })).toBeTruthy();
-    // The reason picker's key caps in Persian digits.
+    // The reasons' key caps in Persian digits.
     key('KeyR', 'ب');
-    const dialog = await screen.findByRole('alertdialog');
+    const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('۱')).toBeTruthy();
     expect(within(dialog).queryByText('1')).toBeNull();
   });
 });
 
 describe('how long the oldest photo has waited', () => {
-  const waiting = (minutes: number) => page([queuePhoto('11', 1, { uploadedAt: new Date(Date.now() - minutes * 60_000).toISOString() }), queuePhoto('12', 2, { uploadedAt: new Date().toISOString() })]);
+  const waiting = (minutes: number) => page([photo('11', 1, { uploadedAt: new Date(Date.now() - minutes * 60_000).toISOString() }), photo('12', 2, { uploadedAt: new Date(Date.now() - 60 * 60_000).toISOString() })]);
   const rulesOf = (alertMinutes: number) => ({ ...reasons, photoRules: { dress: false, alertMinutes } });
 
-  it('says it beside the position, red past the minutes set and quiet when the warning is off', async () => {
-    for (const [minutes, line, late] of [
-      [90, 120, false],
-      [180, 120, true],
-      [180, 0, false],
+  it('says it beside the position: amber past half the minutes set, red past them, quiet when the warning is off', async () => {
+    for (const [minutes, line, tone] of [
+      [60, 180, 'text-muted-foreground'],
+      [120, 180, 'text-warning'],
+      [180, 120, 'text-destructive'],
+      [180, 0, 'text-muted-foreground'],
     ] as const) {
       const view = renderPanel('/moderation/photos', queueApi({ 'GET /v1/admin/moderation/photos': () => waiting(minutes), 'GET /v1/admin/moderation/reasons': () => rulesOf(line) }));
       const badge = await screen.findByText(`Oldest waiting ${minutes / 60} hr`);
-      await waitFor(() => expect(badge.className.includes('text-destructive'), `${String(minutes)} of ${String(line)}`).toBe(late));
+      await waitFor(() => expect(badge.className, `${String(minutes)} of ${String(line)}`).toContain(tone));
       view.unmount();
       resetPanel();
       signInAs(moderator);
@@ -265,93 +492,165 @@ describe('how long the oldest photo has waited', () => {
   it('is the next photo’s once the oldest is decided', async () => {
     renderPanel('/moderation/photos', queueApi({ 'GET /v1/admin/moderation/photos': () => waiting(180) }));
     expect(await screen.findByText('Oldest waiting 3 hr')).toBeTruthy();
+    await see();
     key('KeyA', 'a');
-    await waitFor(() => expect(screen.queryByText('Oldest waiting 3 hr')).toBeNull());
-    expect(screen.getByText(/^Oldest waiting \d+ sec$/)).toBeTruthy();
+    expect(await screen.findByText('Oldest waiting 1 hr')).toBeTruthy();
+    expect(screen.queryByText('Oldest waiting 3 hr')).toBeNull();
   });
 });
 
-describe('the photos approved before a day', () => {
+describe('the walk through the photos approved before', () => {
   const today = todayDay();
   const approvedAt = '2026-10-02T09:15:00.000Z';
-
-  it('come back for another look: A keeps one where it is, R rejects it, and each leaves the list', async () => {
-    const user = userEvent.setup();
-    const api = queueApi({
-      'GET /v1/admin/moderation/photos': (call: Call) => (call.query['approvedBefore'] ? page([queuePhoto('21', 4, { approvedAt }), queuePhoto('22', 5, { approvedAt }), queuePhoto('23', 6, { approvedAt })]) : page([queuePhoto('12', 2)])),
-      'POST /v1/admin/moderation/photos/21/approve': () => ({ photo: { id: '21', status: 'approved' }, sideEffects: 'done' }),
-      'POST /v1/admin/moderation/photos/22/reject': () => ({ photo: { id: '22', status: 'rejected', rejectReason: 'nudity' }, sideEffects: 'done' }),
+  const old = (id: string, n: number) => photo(id, n, { approvedAt });
+  const dressed = { ...reasons, photoRules: { dress: true, alertMinutes: 120 } };
+  const wall = () => screen.findByRole('list', { name: 'Another look, with the new rule' });
+  const refuse = (name: string) => screen.getByRole('button', { name: `Reject the photo of ${name}` });
+  const asked = (api: ReturnType<typeof fakeApi>) => api.of('GET /v1/admin/moderation/photos').filter((call) => call.query['approvedBefore']);
+  /** Three photos in two pages; `next` names the second. */
+  const walkApi = (extra: Record<string, Handler> = {}) =>
+    queueApi({
+      'GET /v1/admin/moderation/reasons': () => dressed,
+      'GET /v1/admin/moderation/photos': (call: Call) => {
+        if (!call.query['approvedBefore']) return page([photo('12', 2)]);
+        return call.query['cursor'] === 'next' ? page([old('23', 6)]) : page([old('21', 4), old('22', 5)], 'next');
+      },
+      'POST /v1/admin/moderation/photos/22/reject': () => ({ photo: { id: '22', status: 'rejected', rejectReason: 'dress' }, sideEffects: 'done' }),
+      ...extra,
     });
+
+  it('opens from the queue: a wall of people, one press sends one back for its dress, and no other is touched', async () => {
+    const user = userEvent.setup();
+    const api = walkApi();
     const { router } = renderPanel('/moderation/photos', api);
     await screen.findByText('Photo 1 of 1', LIVE);
-    expect(screen.queryByText(/They stay on people’s cards/)).toBeNull();
     await user.click(screen.getByRole('radio', { name: 'Approved earlier' }));
-    // From today: everything approved before this day began, at once, without choosing a day first.
-    expect(await screen.findByText('Photo 1 of 3', LIVE)).toBeTruthy();
+    // From today: everything approved before this day began, without choosing a day first.
+    expect(within(await wall()).getAllByRole('img')).toHaveLength(2);
     expect(router.state.location.search).toBe(`?before=${today}`);
-    const asked = api.of('GET /v1/admin/moderation/photos').at(-1)!;
-    expect(asked.query['approvedBefore']).toBe(new Date(`${today}T00:00:00`).toISOString());
-    expect(screen.getByText(/^They stay on people’s cards while you look\./)).toBeTruthy();
-    // Nothing waits here: no waiting time, and when it was approved beside when it was uploaded.
+    expect(asked(api)[0]?.query['approvedBefore']).toBe(new Date(`${today}T00:00:00`).toISOString());
+    // No press keeps one, and nothing waits here.
+    expect(screen.queryByRole('button', { name: /^(Approve|Keep)/ })).toBeNull();
     expect(screen.queryByText(/^Oldest waiting/)).toBeNull();
-    const region = screen.getByRole('region', { name: 'Photo under review' });
-    expect(within(region).getByText(formatDateTime(approvedAt, 'en'))).toBeTruthy();
-    expect(within(region).queryByRole('button', { name: /Approve/ })).toBeNull();
-    expect(within(region).getByRole('button', { name: /^Keep/ })).toBeTruthy();
 
-    key('KeyA', 'a');
-    expect(await screen.findByText('Kept. Photo 1 of 2')).toBeTruthy();
-    expect(api.of('POST /v1/admin/moderation/photos/21/approve')[0]?.body).toEqual({ from: 'approved' });
-    key('KeyR', 'r');
-    await screen.findByRole('alertdialog');
-    key('Digit2', '2');
-    key('Enter', 'Enter');
-    expect(await screen.findByText('Rejected. Photo 1 of 1')).toBeTruthy();
-    expect(api.of('POST /v1/admin/moderation/photos/22/reject')[0]?.body).toEqual({ reason: 'nudity', from: 'approved' });
-
-    // Back to the waiting ones: their list is as it was, with nothing said of the other.
+    await user.click(refuse('Person 5'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // It stays where it is, with its reason and its way back.
+    expect(within(await wall()).getByText('Rejected: Dress')).toBeTruthy();
+    expect(within(await wall()).getByRole('button', { name: 'Undo' })).toBeTruthy();
+    expect(within(await wall()).getAllByRole('img')).toHaveLength(2);
+    expect(posts(api)).toHaveLength(0);
+    // Back to the waiting ones: leaving the wall sends what was pressed, and only that.
     await user.click(screen.getByRole('radio', { name: 'Waiting' }));
     expect(await screen.findByText('Photo 1 of 1', LIVE)).toBeTruthy();
-    expect(screen.queryByText(/Rejected\. /)).toBeNull();
+    await waitFor(() => expect(posts(api).map((call) => [call.path, call.body])).toEqual([['/v1/admin/moderation/photos/22/reject', { reason: 'dress', from: 'approved' }]]));
     expect(router.state.location.search).toBe('');
   });
 
-  it('are listed for the day chosen once Show is pressed, and the list says when none is left', async () => {
-    const user = userEvent.setup();
-    const api = queueApi({ 'GET /v1/admin/moderation/photos': (call: Call) => (call.query['approvedBefore'] === approvedBeforeOf('2026-10-05') ? page([]) : page([queuePhoto('21', 4, { approvedAt })])) });
-    const { router } = renderPanel('/moderation/photos?before=2026-11-01', api);
-    await screen.findByText('Photo 1 of 1', LIVE);
-    expect(api.of('GET /v1/admin/moderation/photos')[0]?.query['approvedBefore']).toBe(approvedBeforeOf('2026-11-01'));
-    const reads = api.of('GET /v1/admin/moderation/photos').length;
-    const field = screen.getByLabelText('Approved before');
-    expect(field).toHaveProperty('value', '2026-11-01');
-    expect(field).toHaveProperty('max', today);
-    expect(screen.getByRole('button', { name: 'Show' })).toHaveProperty('disabled', true);
-    fireEvent.change(field, { target: { value: '2026-10-05' } });
-    expect(api.of('GET /v1/admin/moderation/photos')).toHaveLength(reads);
-    await user.click(screen.getByRole('button', { name: 'Show' }));
-    expect(await screen.findByText('No photo approved before this day is left.')).toBeTruthy();
-    expect(router.state.location.search).toBe('?before=2026-10-05');
+  it('takes one back where it stands, and nothing was sent', async () => {
+    const api = walkApi();
+    renderPanel(`/moderation/photos?before=${today}`, api);
+    await wall();
+    fireEvent.click(refuse('Person 4'));
+    fireEvent.click(refuse('Person 5'));
+    // Each its own: the first one's «Undo» takes the first one back.
+    fireEvent.click(within(await wall()).getAllByRole('button', { name: 'Undo' })[0]!);
+    expect(refuse('Person 4')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reject the photo of Person 5' })).toBeNull();
+    key('KeyZ', 'z');
+    expect(refuse('Person 5')).toBeTruthy();
+    await leave();
+    expect(posts(api)).toHaveLength(0);
   });
 
-  it('are not asked for without a day the address names', async () => {
+  it('asks for the reason while the rules have none for the dress', async () => {
+    const api = walkApi({ 'GET /v1/admin/moderation/reasons': () => reasons });
+    renderPanel(`/moderation/photos?before=${today}`, api);
+    await wall();
+    fireEvent.click(refuse('Person 5'));
+    const dialog = await screen.findByRole('dialog', { name: 'Reject a photo of Person 5' });
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Someone else/ }));
+    expect(within(await wall()).getByText('Rejected: Someone else')).toBeTruthy();
+    await leave();
+    expect(posts(api)[0]?.body).toEqual({ reason: 'someone_else', from: 'approved' });
+  });
+
+  it('shows one larger, with the same press under it', async () => {
+    const api = walkApi();
+    renderPanel(`/moderation/photos?before=${today}`, api);
+    await wall();
+    fireEvent.click(screen.getByRole('button', { name: 'Person 5: see it large' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Person 5' })).getByRole('button', { name: 'Reject this photo' }));
+    expect(await within(await wall()).findByText('Rejected: Dress')).toBeTruthy();
+  });
+
+  it('goes on where it was left, page by page, and from the start when asked', async () => {
+    const user = userEvent.setup();
+    const api = walkApi();
+    const first = renderPanel(`/moderation/photos?before=${today}`, api);
+    await look(within(await wall()).getAllByRole('listitem')[0]!);
+    first.unmount();
+    // Only the first of two was looked at: that page is not behind yet.
+    const second = renderPanel('/moderation/photos', api);
+    await user.click(await screen.findByRole('radio', { name: 'Approved earlier' }));
+    expect(within(await wall()).getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.queryByText(/where you stopped/)).toBeNull();
+    await look(within(await wall()).getAllByRole('listitem')[1]!);
+    second.unmount();
+
+    const third = renderPanel('/moderation/photos', api);
+    await user.click(await screen.findByRole('radio', { name: 'Approved earlier' }));
+    expect(await screen.findByRole('button', { name: 'Reject the photo of Person 6' })).toBeTruthy();
+    expect(asked(api).at(-1)?.query['cursor']).toBe('next');
+    expect(screen.getByText(/^Going on from where you stopped, after 2 photos\./)).toBeTruthy();
+    // The last of the last page: the walk is over, also for the next visit.
+    await look(within(await wall()).getAllByRole('listitem')[0]!);
+    third.unmount();
+    renderPanel(`/moderation/photos?before=${today}`, api);
+    expect(await screen.findByRole('heading', { name: 'You reached the end' })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Another look, with the new rule' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'From the start' }));
+    expect(within(await wall()).getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('brings the next ones by itself as the end nears', async () => {
+    const api = walkApi();
+    renderPanel(`/moderation/photos?before=${today}`, api);
+    expect(within(await wall()).getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.queryByRole('heading', { name: 'You reached the end' })).toBeNull();
+    await look(screen.getByRole('button', { name: 'More photos' }).parentElement!);
+    await waitFor(async () => expect(within(await wall()).getAllByRole('listitem')).toHaveLength(3));
+    expect(screen.queryByRole('button', { name: 'More photos' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'You reached the end' })).toBeTruthy();
+  });
+
+  it('says so when no photo was approved before, and is a wall to look at for whoever decides nothing', async () => {
+    const view = renderPanel(`/moderation/photos?before=${today}`, walkApi({ 'GET /v1/admin/moderation/photos': () => page([]) }));
+    expect(await screen.findByRole('heading', { name: 'No photo was approved earlier' })).toBeTruthy();
+    view.unmount();
+    resetPanel();
+    signInAs(reader);
+    const api = walkApi();
+    renderPanel(`/moderation/photos?before=${today}`, api);
+    expect(within(await wall()).getAllByRole('img')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /^Reject/ })).toBeNull();
+  });
+
+  it('begins with today where the address names no day, or a kept place cannot be read', async () => {
+    window.localStorage.setItem('admin.olderPhotos', '{"day":7');
     for (const before of ['', 'soon', '2026-02-30', '2999-01-01']) {
-      const api = queueApi();
+      const api = walkApi();
       const view = renderPanel(`/moderation/photos?before=${before}`, api);
-      expect(await screen.findByText('Choose a day: the photos approved before it come back here.'), before).toBeTruthy();
-      expect(api.of('GET /v1/admin/moderation/photos'), before).toHaveLength(0);
+      await wall();
+      expect(asked(api)[0]?.query['approvedBefore'], before).toBe(new Date(`${today}T00:00:00`).toISOString());
+      expect(asked(api)[0]?.query['cursor'], before).toBeUndefined();
       view.unmount();
+      resetPanel();
+      signInAs(moderator);
     }
     expect(approvedDayOf(null, today)).toBeNull();
     expect(approvedDayOf('2026-10-05', '2026-10-05')).toBe('2026-10-05');
     expect(approvedDayOf('2026-10-06', '2026-10-05')).toBe('');
-  });
-
-  it('read in Persian with the Solar Hijri day', async () => {
-    renderPanel('/moderation/photos?before=2026-11-01', queueApi({ 'GET /v1/admin/moderation/photos': () => page([queuePhoto('21', 4, { approvedAt })]) }), { locale: 'fa' });
-    await screen.findByText('عکس ۱ از ۱', LIVE);
-    expect(screen.getByLabelText('تأییدشده پیش از')).toHaveProperty('value', '۱۴۰۵/۰۸/۱۰');
-    expect(within(screen.getByRole('region', { name: 'عکس در حال بررسی' })).getByRole('button', { name: /^بماند/ })).toBeTruthy();
   });
 });
 
@@ -369,7 +668,7 @@ describe('the reasons of a refused photo', () => {
     const off = renderPanel('/moderation/photos', queueApi());
     await screen.findByText('Photo 1 of 3', LIVE);
     key('KeyR', 'r');
-    expect(within(await screen.findByRole('alertdialog')).queryByText('Dress')).toBeNull();
+    expect(within(await screen.findByRole('dialog')).queryByText('Dress')).toBeNull();
     off.unmount();
     resetPanel();
     signInAs(moderator);
@@ -380,13 +679,13 @@ describe('the reasons of a refused photo', () => {
     renderPanel('/moderation/photos', api);
     await screen.findByText('Photo 1 of 3', LIVE);
     key('KeyR', 'r');
-    expect(await within(await screen.findByRole('alertdialog')).findByText('Dress')).toBeTruthy();
+    expect(await within(await screen.findByRole('dialog')).findByText('Dress')).toBeTruthy();
     key('Digit8', '8');
-    key('Enter', 'Enter');
-    await waitFor(() => expect(api.of('POST /v1/admin/moderation/photos/11/reject')[0]?.body).toEqual({ reason: 'dress', from: 'review' }));
+    await leave();
+    expect(posts(api)[0]?.body).toEqual({ reason: 'dress', from: 'review' });
   });
 
-  it('drop one turned off meanwhile: said in words, and the picker shows what is offered now', async () => {
+  it('drop one turned off meanwhile: said in words, the photo waits again, and the sheet shows what is offered now', async () => {
     let offered = true;
     const api = queueApi({
       'GET /v1/admin/moderation/reasons': () => (offered ? dressed : reasons),
@@ -398,13 +697,15 @@ describe('the reasons of a refused photo', () => {
     renderPanel('/moderation/photos', api);
     await screen.findByText('Photo 1 of 3', LIVE);
     key('KeyR', 'r');
-    const dialog = await screen.findByRole('alertdialog');
-    await within(dialog).findByText('Dress');
+    await within(await screen.findByRole('dialog')).findByText('Dress');
     key('Digit8', '8');
-    key('Enter', 'Enter');
-    expect(await screen.findByText('This reason is not offered any more. Choose another one.')).toBeTruthy();
-    await waitFor(() => expect(within(dialog).queryByText('Dress')).toBeNull());
-    expect(within(dialog).getByRole('button', { name: 'Reject' })).toHaveProperty('disabled', true);
+    await leave();
+    await waitFor(() => expect(notices()).toContain('is waiting again. This reason is not offered any more. Choose another one.'));
+    await waitFor(() => expect(api.of('GET /v1/admin/moderation/reasons').length).toBeGreaterThan(1));
+    act(() => thumbs()[0]!.click());
+    expect(await within(pane()).findByText('Person 1')).toBeTruthy();
+    key('KeyR', 'r');
+    await waitFor(() => expect(within(screen.getByRole('dialog')).queryByText('Dress')).toBeNull());
   });
 });
 
@@ -436,7 +737,7 @@ describe('the photo rules', () => {
     // The reasons follow at once, without another read.
     const reads = api.of('GET /v1/admin/moderation/reasons').length;
     key('KeyR', 'r');
-    expect(within(await screen.findByRole('alertdialog')).getByText('Dress')).toBeTruthy();
+    expect(within(await screen.findByRole('dialog')).getByText('Dress')).toBeTruthy();
     expect(api.of('GET /v1/admin/moderation/reasons')).toHaveLength(reads);
   });
 
@@ -470,17 +771,16 @@ describe('the photo rules', () => {
 });
 
 describe('the photo queue’s look', () => {
-  it('has one gradient action, Approve in the pane, and marks a labelled thumbnail', async () => {
+  it('has one gradient action, Approve in the bar, and marks a labelled thumbnail', async () => {
     renderPanel('/moderation/photos', queueApi());
-    const region = await screen.findByRole('region', { name: 'Photo under review' });
+    await screen.findByText('Photo 1 of 3', LIVE);
     const gradients = [...document.querySelectorAll('main .bg-brand-gradient')];
     expect(gradients).toHaveLength(1);
-    expect(region.contains(gradients[0]!)).toBe(true);
+    expect(document.querySelector('[data-slot="decision-bar"]')!.contains(gradients[0]!)).toBe(true);
     expect(gradients[0]!.getAttribute('aria-keyshortcuts')).toBe('A');
     // A thumbnail the checks labelled carries the red mark (decorative: its name says the label); the next one does not.
-    const thumbs = within(screen.getByRole('list', { name: 'Photos' })).getAllByRole('button');
-    expect(thumbs[0]!.querySelector('.bg-destructive-dot')?.getAttribute('aria-hidden')).toBe('true');
-    expect(thumbs[0]!.getAttribute('aria-label')).toContain('Nudity');
-    expect(thumbs[1]!.querySelector('.bg-destructive-dot')).toBeNull();
+    expect(thumbs()[0]!.querySelector('.bg-destructive-dot')?.getAttribute('aria-hidden')).toBe('true');
+    expect(thumbs()[0]!.getAttribute('aria-label')).toContain('Nudity');
+    expect(thumbs()[1]!.querySelector('.bg-destructive-dot')).toBeNull();
   });
 });

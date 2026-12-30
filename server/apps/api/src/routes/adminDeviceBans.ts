@@ -1,4 +1,4 @@
-import { adminBanFromUser, adminBanPhone, adminDeleteDeviceBan, adminDeviceBanList, adminPhoneBans, type AdminDeviceBanRow, type CreatedBan } from '@app/db';
+import { adminBanFromUser, adminBanPhone, adminDeleteDeviceBan, adminDeviceBanList, adminPhoneBans, type AdminDeviceBanRow, type CreatedBan, type PoolClient } from '@app/db';
 import {
   onlyCountryOf,
   PENALTY_MAX_DAYS,
@@ -8,6 +8,8 @@ import {
   adminDeviceBanListSchema,
   adminDeviceBanPageSchema,
   adminDeviceBanSearchSchema,
+  adminDeviceBansOpenSchema,
+  adminDeviceBansOpenedSchema,
   deviceBanKind,
   idSchema,
   store as storeCodes,
@@ -19,7 +21,7 @@ import { hashDomains } from '@app/shared/server';
 import type { FastifyInstance } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { adminWrite } from '../admin/audit.js';
+import { adminWrite, type AuditTrail } from '../admin/audit.js';
 import { pageOf, readCursorKey } from '../admin/cursors.js';
 import { withIdLease } from '../admin/effects.js';
 import { takeAdminLimit } from '../admin/limits.js';
@@ -36,6 +38,7 @@ import { adminIdOf } from './adminAuth.js';
  *   POST   /v1/admin/device-bans/search        { phone }: the bans of a number (30/h per admin)
  *   POST   /v1/admin/device-bans               { from: 'user', user, kinds, expiresAt?, reason, forAction? } or { from: 'phone', phone, expiresAt?, reason } → 201
  *   DELETE /v1/admin/device-bans/{id}          { reason } → 204
+ *   POST   /v1/admin/device-bans/open          { ids, reason }: removes what one cause closed together, all of it or none
  *
  * `forAction` ties the bans to the person's standing suspension or ban:
  * lifting it or overturning its appeal removes them (moderation_revoke,
@@ -94,6 +97,11 @@ function banAudit(app: FastifyInstance, row: AdminDeviceBanRow, extra: Record<st
     ...(ban.actionId ? { actionId: ban.actionId } : {}),
     ...extra,
   };
+}
+
+/** The `device_ban.create` row of a ban, written with whatever made it. */
+export function createdBanAuditOf(app: FastifyInstance, { ban, renewed }: CreatedBan) {
+  return { action: 'device_ban.create' as const, target: 'device_ban' as const, targetId: ban.id, detail: banAudit(app, ban, { renewed }) };
 }
 
 /** A lookup by phone is never unmetered: one budget per admin and hour, shared with the user search by phone. */
@@ -173,9 +181,7 @@ export const adminDeviceBanRoutes: FastifyPluginAsyncZod = async (app) => {
           if (outcome.outcome === 'missing') throw new HttpProblem('not_found', { detail: 'No such user.' });
           if (outcome.outcome === 'unknown_action') throw fieldInvalid('/forAction', 'unknown_action', 'Not a standing suspension or ban of this person.');
           if (outcome.outcome === 'nothing') throw fieldInvalid('/kinds', 'nothing_to_ban', 'This person has no device key, phone or Google account of these kinds.');
-          for (const { ban, renewed } of outcome.bans) {
-            trail.record({ action: 'device_ban.create', target: 'device_ban', targetId: ban.id, detail: banAudit(app, ban, { renewed }) });
-          }
+          for (const created of outcome.bans) trail.record(createdBanAuditOf(app, created));
           return outcome.bans;
         });
       } else {
@@ -183,13 +189,27 @@ export const adminDeviceBanRoutes: FastifyPluginAsyncZod = async (app) => {
         const hash = app.secrets.hasher.hash(hashDomains.phone, e164).hash;
         bans = await adminWrite(app, request, async (tx, trail) => {
           const created = await adminBanPhone(tx, { hash, expiresAt, reason: body.reason, adminId });
-          trail.record({ action: 'device_ban.create', target: 'device_ban', targetId: created.ban.id, detail: banAudit(app, created.ban, { renewed: created.renewed }) });
+          trail.record(createdBanAuditOf(app, created));
           return [created];
         });
       }
       return reply.code(201).send({ items: bans.map(({ ban }) => banOf(app, ban)) });
     },
   );
+
+  /** Removes one ban with its audit row; false when it is gone already. */
+  async function removeBan(tx: PoolClient, trail: AuditTrail, id: string, by: { automatic: boolean; reason: string }): Promise<boolean> {
+    const removed = await adminDeleteDeviceBan(tx, id, { automatic: by.automatic });
+    if (removed.outcome === 'missing') return false;
+    if (removed.outcome === 'automatic') throw adminForbidden('automatic_ban', 'An automatic ban is removed by the owner only.');
+    trail.record({
+      action: 'device_ban.delete',
+      target: 'device_ban',
+      targetId: removed.ban.id,
+      detail: { before: banAudit(app, removed.ban), reason: by.reason },
+    });
+    return true;
+  }
 
   app.delete(
     '/v1/admin/device-bans/:id',
@@ -201,17 +221,33 @@ export const adminDeviceBanRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request, reply) => {
       const automatic = callerMay(app, request, 'moderation.device_bans_auto');
       await adminWrite(app, request, async (tx, trail) => {
-        const removed = await adminDeleteDeviceBan(tx, request.params.id, { automatic });
-        if (removed.outcome === 'missing') throw new HttpProblem('not_found', { detail: 'No such ban.' });
-        if (removed.outcome === 'automatic') throw adminForbidden('automatic_ban', 'An automatic ban is removed by the owner only.');
-        trail.record({
-          action: 'device_ban.delete',
-          target: 'device_ban',
-          targetId: removed.ban.id,
-          detail: { before: banAudit(app, removed.ban), reason: request.body.reason },
-        });
+        if (!(await removeBan(tx, trail, request.params.id, { automatic, reason: request.body.reason }))) throw new HttpProblem('not_found', { detail: 'No such ban.' });
       });
       return reply.code(204).send();
+    },
+  );
+
+  app.post(
+    '/v1/admin/device-bans/open',
+    {
+      preHandler: write,
+      config: { pgBudget: 2 },
+      schema: { tags, summary: 'Remove what one cause closed together, all of it or none (with the reason)', body: adminDeviceBansOpenSchema, response: { 200: adminDeviceBansOpenedSchema } },
+    },
+    async (request) => {
+      const { ids, reason } = request.body;
+      const automatic = callerMay(app, request, 'moderation.device_bans_auto');
+      // One statement a ban, and the one of their audit rows.
+      if (request.pgTally?.budget !== undefined) request.pgTally.budget += ids.length - 1;
+      return adminWrite(app, request, async (tx, trail) => {
+        const opened: string[] = [];
+        // In one order for everybody, so that two presses at once never wait for each other in a ring.
+        for (const id of [...ids].sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1))) {
+          if (await removeBan(tx, trail, id, { automatic, reason })) opened.push(id);
+        }
+        if (opened.length === 0) throw new HttpProblem('not_found', { detail: 'No such ban.' });
+        return { opened };
+      });
     },
   );
 };

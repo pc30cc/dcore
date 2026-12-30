@@ -693,11 +693,12 @@ describe('the rules the pages share', () => {
     expect(dueState('2026-11-30T15:00:00.000Z', now).tone).toBe('green');
     expect(formatDue(25 * 60_000, 'en')).toBe('25 min');
     expect(formatDue(3 * 3_600_000, 'en')).toBe('3 hr');
-    expect(formatDue(26 * 3_600_000, 'fa')).toBe('۱ روز ۲ ساعت');
+    expect(formatDue(26 * 3_600_000, 'fa')).toBe('۱ روز و ۲ ساعت');
+    expect(formatDue(26 * 3_600_000, 'en')).toBe('1 day 2 hr');
     // Far from the deadline the hours stand alone (rounded down); near it, and once late, the minutes too.
     expect(formatDue((21 * 60 + 58) * 60_000, 'fa', { minutes: false })).toBe('۲۱ ساعت');
-    expect(formatDue((1 * 60 + 32) * 60_000, 'fa', { minutes: true })).toBe('۱ ساعت ۳۲ دقیقه');
-    expect(formatDue((28 * 60 + 10) * 60_000, 'fa', { minutes: false })).toBe('۱ روز ۴ ساعت');
+    expect(formatDue((1 * 60 + 32) * 60_000, 'fa', { minutes: true })).toBe('۱ ساعت و ۳۲ دقیقه');
+    expect(formatDue((28 * 60 + 10) * 60_000, 'fa', { minutes: false })).toBe('۱ روز و ۴ ساعت');
   });
 
   it('fills the name, or leaves the token out tidily', () => {

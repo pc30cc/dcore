@@ -16,9 +16,9 @@ import type {
   AdminQueueVideo,
   AdminReasons,
   AdminReportDetail,
-  AdminReportSummary,
+  AdminReportList,
   AdminReportView,
-  AdminTextItem,
+  AdminTextQueue,
   AdminUserDetail,
   AdminUserFilter,
   AdminUserSummary,
@@ -201,14 +201,9 @@ function usePages<T>(queryKey: readonly unknown[], path: string, limit: number, 
   });
 }
 
-/** The photos on a person's cards or on their way there: those waiting for a human, oldest first; with `approvedBefore` (an instant), those approved before it, the longest approved first. */
-export function usePhotoQueue(approvedBefore: string | null = null, enabled = true) {
-  return usePages<AdminQueuePhoto>(
-    approvedBefore === null ? queryKeys.photoQueue : queryKeys.approvedPhotos(approvedBefore),
-    approvedBefore === null ? '/v1/admin/moderation/photos' : `/v1/admin/moderation/photos?approvedBefore=${encodeURIComponent(approvedBefore)}`,
-    24,
-    enabled,
-  );
+/** Photos waiting for a human, oldest first. */
+export function usePhotoQueue() {
+  return usePages<AdminQueuePhoto>(queryKeys.photoQueue, '/v1/admin/moderation/photos', 24);
 }
 
 /** Profile videos waiting for a human, oldest first. */
@@ -227,13 +222,25 @@ export function useFaceQueue(enabled = true) {
   });
 }
 
-/** People with a text waiting, by account. */
+/** People with a text waiting, by account; each page counts everyone waiting. */
 export function useTextQueue(enabled = true) {
-  return usePages<AdminTextItem>(queryKeys.textQueue, '/v1/admin/moderation/texts', 20, enabled);
+  return useInfiniteQuery({
+    queryKey: queryKeys.textQueue,
+    enabled,
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: AdminTextQueue) => last.nextCursor,
+    queryFn: ({ pageParam, signal }) => apiRequest<AdminTextQueue>(pagePath('/v1/admin/moderation/texts', pageParam, 20), { signal }),
+  });
 }
 
+/** Complaints of one view, the most urgent first; a page of a view that waits counts them all. */
 export function useReports(view: AdminReportView) {
-  return usePages<AdminReportSummary>(queryKeys.reports(view), `/v1/admin/reports?view=${view}`, 25);
+  return useInfiniteQuery({
+    queryKey: queryKeys.reports(view),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: AdminReportList) => last.nextCursor,
+    queryFn: ({ pageParam, signal }) => apiRequest<AdminReportList>(pagePath(`/v1/admin/reports?view=${view}`, pageParam, 25), { signal }),
+  });
 }
 
 export function useReport(id: string) {
@@ -277,18 +284,31 @@ export function useAuditAdmins(enabled = true) {
   });
 }
 
-/** Drops one item from a cached paged list (a decided photo, text or appeal leaves its queue). */
-export function dropFromPages<T>(queryKey: readonly unknown[], keep: (item: T) => boolean): void {
-  queryClient.setQueryData<{ pages: Page<T>[]; pageParams: unknown[] }>(queryKey, (data) =>
-    data ? { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.filter(keep) })) } : data,
-  );
+/**
+ * Changes the pages of a cached list. A page that is on its way joins the
+ * list as it was when it was asked for: the change is made again once it is
+ * there, or what was just decided would be back.
+ */
+export function changePages<P>(queryKey: readonly unknown[], change: (pages: P[]) => P[]): void {
+  const apply = () => void queryClient.setQueryData<{ pages: P[]; pageParams: unknown[] }>(queryKey, (data) => data && { ...data, pages: change(data.pages) });
+  const cache = queryClient.getQueryCache();
+  const query = cache.find({ queryKey });
+  const coming = query !== undefined && query.state.fetchStatus !== 'idle';
+  apply();
+  if (!coming) return;
+  const stop = cache.subscribe((event) => {
+    if (event.query !== query || (event.type !== 'removed' && query.state.fetchStatus !== 'idle')) return;
+    stop();
+    if (event.type !== 'removed') apply();
+  });
 }
 
-/** Takes a face check out of the queue, and one from the count of those waiting. */
-export function dropFaceCheck(id: string): void {
-  queryClient.setQueryData<{ pages: AdminFaceQueue[]; pageParams: unknown[] }>(queryKeys.faceQueue, (data) =>
-    data ? { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.filter((item) => item.id !== id), waiting: Math.max(0, page.waiting - 1) })) } : data,
-  );
+/** Drops one item from a cached paged list (a decided photo, text or appeal leaves its queue), and from the count of those waiting. */
+export function dropFromPages<T>(queryKey: readonly unknown[], keep: (item: T) => boolean): void {
+  changePages<Page<T> & { waiting?: number }>(queryKey, (pages) => {
+    const left = pages.reduce((sum, page) => sum + page.items.filter((item) => !keep(item)).length, 0);
+    return pages.map((page) => ({ ...page, items: page.items.filter(keep), ...(page.waiting === undefined ? {} : { waiting: Math.max(0, page.waiting - left) }) }));
+  });
 }
 
 /** Puts a person's page as a write answered it into the cache, and drops what the write made stale. */

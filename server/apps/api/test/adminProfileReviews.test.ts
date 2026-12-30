@@ -71,6 +71,8 @@ describe.skipIf(!hasInfrastructure)('admin: the new-profile review', () => {
     expect((await me(first)).status).toBe('pending_review');
     expect((await me(first)).review).toEqual({ state: 'waiting' });
     expect((await row<{ status: number }>(db, 'SELECT status FROM discovery WHERE user_id = $1', [first.id]).catch(() => ({ status: -1 }))).status).not.toBe(3);
+    // A photo of the second waits, flagged for its content: the panel veils it.
+    await db.sql.query('UPDATE photos SET status = 2, mod_flags = 1 WHERE user_id = $1 AND position = 1', [second.id]);
     const { res, page } = await queue();
     expect(res.statusCode).toBe(200);
     expect(statements(res)).toBe(1);
@@ -79,6 +81,11 @@ describe.skipIf(!hasInfrastructure)('admin: the new-profile review', () => {
     const item = page!.items.find((i) => i.user.id === first.publicUid)!;
     expect(item).toMatchObject({ state: 'waiting', rounds: 0, decision: null, user: { name: 'First', gender: 'woman', country: 'IR' } });
     expect(item.photos).toHaveLength(2);
+    expect(item.photos.every((photo) => photo.modFlags === undefined)).toBe(true);
+    expect(page!.items.find((i) => i.user.id === second.publicUid)!.photos).toMatchObject([
+      { position: 0, status: 'approved' },
+      { position: 1, status: 'review', modFlags: ['nudity'] },
+    ]);
     // One a page: the cursor walks on, and names the last account by its public id only.
     const paged = await queue('waiting', moderator, '&limit=1');
     expect(paged.page!.items).toHaveLength(1);

@@ -15,6 +15,7 @@ import {
   verificationPrompt,
   verificationRejectReason,
   verificationStatus,
+  type ReportReason,
 } from '../codes.js';
 import { FACE_CHECK_PROMPTS } from '../faceCheck.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
@@ -23,6 +24,7 @@ import { adminChatCallSchema } from './adminChats.js';
 import { gifIdSchema } from './gif.js';
 import {
   adminActionSchema,
+  adminPenaltySchemas,
   adminRefSchema,
   adminReportSummarySchema,
   adminTextItemSchema,
@@ -31,6 +33,7 @@ import {
   sideEffectsSchema,
 } from './adminUsers.js';
 import { dateSchema, httpUrl, idSchema, publicUidSchema, timeSchema } from './common.js';
+import { emergencyNumberSchema } from './config.js';
 
 /**
  * The admin panel's moderation routes: the photo and text queues, reports
@@ -85,7 +88,8 @@ export const adminQueuePhotoSchema = z.object({
   others: z.array(z.object({ id: idSchema, status: photoStatus.schema, thumbUrl: httpUrl.optional() })),
 });
 export type AdminQueuePhoto = z.infer<typeof adminQueuePhotoSchema>;
-export const adminPhotoQueueSchema = pageSchema(adminQueuePhotoSchema);
+/** `waiting`: every photo waiting for a human; left out for the photos approved before a day. */
+export const adminPhotoQueueSchema = pageSchema(adminQueuePhotoSchema).extend({ waiting: z.number().int().nonnegative().optional() });
 
 /**
  * `unreadable` is the worker's own code (a file that is not a photo) and
@@ -123,7 +127,10 @@ export const adminQueueVideoSchema = z.object({
   user: adminQueuePersonSchema,
 });
 export type AdminQueueVideo = z.infer<typeof adminQueueVideoSchema>;
-export const adminVideoQueueSchema = pageSchema(adminQueueVideoSchema);
+export const adminVideoQueueSchema = pageSchema(adminQueueVideoSchema).extend({
+  /** Every video waiting for a human. */
+  waiting: z.number().int().nonnegative(),
+});
 
 /**
  * `from`: the video's status as the admin saw it; one decided otherwise
@@ -208,8 +215,30 @@ export type AdminFaceDecision = z.infer<typeof adminFaceDecisionSchema>;
 // ─── The text queue ───────────────────────────────────────────────────────
 
 export const adminTextQueueQuerySchema = pageQuerySchema.extend({ limit: queueLimit(20) });
-/** People with texts waiting, by account: the shape the text decisions answer. */
-export const adminTextQueueSchema = pageSchema(adminTextItemSchema);
+
+/** Where a banned word stands in a text: `[start, end)`, counted as JavaScript counts a string. */
+const caughtRanges = z.array(z.tuple([z.number().int().min(0), z.number().int().positive()])).min(1);
+
+/** The words of the banned list in a person's waiting texts, for the reader's eye alone: nothing is decided by them. Absent where none is. */
+export const adminCaughtTextsSchema = z.object({
+  about: caughtRanges.optional(),
+  job: caughtRanges.optional(),
+  prompts: z.array(z.object({ position: z.number().int().min(0).max(2), ranges: caughtRanges })).optional(),
+  opener: caughtRanges.optional(),
+});
+export type AdminCaughtTexts = z.infer<typeof adminCaughtTextsSchema>;
+
+/** A person's texts in the queue: the shape the text decisions answer, with the words that were caught. */
+export const adminTextQueueItemSchema = adminTextItemSchema.extend({ caught: adminCaughtTextsSchema.optional() });
+export type AdminTextQueueItem = z.infer<typeof adminTextQueueItemSchema>;
+
+/** People with texts waiting, by account. */
+export const adminTextQueueSchema = pageSchema(adminTextQueueItemSchema).extend({
+  /** Everyone waiting, and since when the first of them, at least: a text waits since the last change of its profile or before. */
+  waiting: z.number().int().nonnegative(),
+  oldestAt: timeSchema.optional(),
+});
+export type AdminTextQueue = z.infer<typeof adminTextQueueSchema>;
 
 // ─── Reports ──────────────────────────────────────────────────────────────
 
@@ -222,10 +251,21 @@ export const adminTextQueueSchema = pageSchema(adminTextItemSchema);
 export const REPORT_ANSWER_HOURS = 24;
 export const REPORT_ANSWER_MS = REPORT_ANSWER_HOURS * 3_600_000;
 
+/**
+ * A report of these may mean that somebody is in danger now: the live
+ * snapshot counts them as urgent, the panel lists them first and shows whom
+ * to call, and none is ever closed along with another.
+ */
+export const REPORT_DANGER_REASONS = ['threat', 'child_safety'] as const satisfies readonly ReportReason[];
+export const isDangerReport = (reason: ReportReason): boolean => (REPORT_DANGER_REASONS as readonly ReportReason[]).includes(reason);
+
 export const adminReportViews = ['queue', 'mine', 'unassigned', 'resolved'] as const;
 export const adminReportViewSchema = z.enum(adminReportViews);
 export type AdminReportView = z.infer<typeof adminReportViewSchema>;
 export const adminReportListQuerySchema = pageQuerySchema.extend({ view: adminReportViewSchema.default('queue') });
+/** A page of reports; an open view also says how many it has, and since when the first of them waits. */
+export const adminReportListSchema = pageSchema(adminReportSummarySchema).extend({ waiting: z.number().int().nonnegative().optional(), oldestAt: timeSchema.optional() });
+export type AdminReportList = z.infer<typeof adminReportListSchema>;
 
 /** An outside authority's record of a report. */
 export const adminFilingSchema = z.object({
@@ -305,6 +345,21 @@ export const adminReportDetailSchema = adminReportSummarySchema.extend({
   history: z.array(adminReportHistoryEntrySchema),
   /** For a child-safety report, whom to contact (the app's settings), when set. */
   childSafetyContact: z.object({ name: z.string().nullable(), email: z.string().nullable() }).optional(),
+  /** users.locale of the reported person: a message to them is written in the language of its first two letters. */
+  locale: z.string().optional(),
+  /**
+   * What was decided about the reported person besides, newest first (up to
+   * 10): the warnings, suspensions, bans and shadowbans not taken on this
+   * report. Only for a caller who may read people (users.read).
+   */
+  record: z.array(adminActionSchema).optional(),
+  /**
+   * For a report of danger ({@link REPORT_DANGER_REASONS}): the numbers to
+   * call where whoever filed it lives (else the reported person; the app's
+   * settings, as its safety page shows them). `country` null: not known, the
+   * numbers of any other country.
+   */
+  emergency: z.object({ country: z.string().nullable(), numbers: z.array(emergencyNumberSchema) }).optional(),
 });
 export type AdminReportDetail = z.infer<typeof adminReportDetailSchema>;
 
@@ -388,6 +443,25 @@ export const adminReportCloseRequestSchema = z.strictObject({
 });
 export const adminReportCloseSchema = z.object({ items: z.array(adminReportSummarySchema) });
 
+const onReport = { sameTarget: adminReportCloseRequestSchema.shape.sameTarget };
+/**
+ * A penalty for the person a report is about, which closes the report with
+ * it: both are written, or neither, and of two admins one is told that it is
+ * closed already. Each `kind` takes what the penalty itself takes
+ * ({@link adminPenaltySchemas}); `signIn` (a ban) also refuses what the
+ * person signs in with (their devices, phone and Google account) for as long.
+ */
+export const adminReportPenaltyRequestSchema = z.discriminatedUnion('kind', [
+  adminPenaltySchemas.warn.omit({ reportId: true }).extend({ kind: z.literal('warn'), ...onReport }),
+  adminPenaltySchemas.suspend.omit({ reportId: true }).extend({ kind: z.literal('suspend'), ...onReport }),
+  adminPenaltySchemas.ban.omit({ reportId: true }).extend({ kind: z.literal('ban'), ...onReport, signIn: z.boolean().optional() }),
+  adminPenaltySchemas.shadowban.omit({ reportId: true }).extend({ kind: z.literal('shadowban'), ...onReport }),
+]);
+export type AdminReportPenaltyRequest = z.infer<typeof adminReportPenaltyRequestSchema>;
+/** The reports it closed (the one asked first), and the record. */
+export const adminReportPenaltySchema = adminReportCloseSchema.extend({ action: adminActionSchema, sideEffects: sideEffectsSchema });
+export type AdminReportPenalty = z.infer<typeof adminReportPenaltySchema>;
+
 export const adminHoldAndFileRequestSchema = z.strictObject({
   authority: filingAuthority.schema,
   externalRef: z.string().trim().min(1).max(200).optional(),
@@ -408,6 +482,25 @@ export const adminHoldCreateRequestSchema = z.strictObject({
   authorityRef: z.string().trim().min(1).max(200).optional(),
 });
 export const adminHoldReleaseRequestSchema = z.strictObject({ reason: z.string().trim().min(1).max(500) });
+
+// ─── Blocked phones ───────────────────────────────────────────────────────
+
+/** At most a page of them at once. */
+export const ADMIN_BANS_OPENED_MAX = 50;
+
+/** Bans removed together: what one cause closed (a person's phones, number and Google account), all of them or none. */
+export const adminDeviceBansOpenSchema = z.strictObject({
+  ids: z
+    .array(idSchema)
+    .min(1)
+    .max(ADMIN_BANS_OPENED_MAX)
+    .refine((list) => new Set(list).size === list.length, 'each ban once'),
+  /** Kept in the audit row of each. */
+  reason: z.string().trim().min(1).max(500),
+});
+/** The ones this press removed: one that somebody else removed meanwhile is not among them. */
+export const adminDeviceBansOpenedSchema = z.object({ opened: z.array(idSchema) });
+export type AdminDeviceBansOpened = z.infer<typeof adminDeviceBansOpenedSchema>;
 
 // ─── Appeals ──────────────────────────────────────────────────────────────
 

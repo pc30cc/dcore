@@ -1,4 +1,4 @@
-import { adminDeviceBanListSchema, adminDeviceBanPageSchema, problemSchemaFor } from '@app/shared';
+import { adminDeviceBanListSchema, adminDeviceBanPageSchema, adminDeviceBansOpenedSchema, problemSchemaFor } from '@app/shared';
 import { hashDomains } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -302,6 +302,53 @@ describe.skipIf(!hasInfrastructure)('admin: device bans', () => {
     const removed = await admin(h, `/v1/admin/device-bans/${id}`, { reason: 'They are 18 now.' }, { token: owner.accessToken, method: 'DELETE' });
     expect(removed.statusCode, removed.body).toBe(204);
     expect((await auditRows(db, { action: 'device_ban.delete', targetType: BAN_TARGET, targetId: id })).map((a) => a.detail?.['reason'])).toEqual(['They are 18 now.']);
+  });
+
+  it('opens what one cause closed in one press: a row each, all of it or none, and never what the owner alone may open', async () => {
+    const person = await signedUp();
+    const close = async () => {
+      const res = await as('admin', '/v1/admin/device-bans', { from: 'user', user: person.publicUid, kinds: ['device', 'phone', 'google'], reason: 'Several accounts' });
+      return adminDeviceBanListSchema.parse(res.json()).items.map((b) => b.id);
+    };
+    const left = async (ids: readonly string[]) => (await row<{ n: number }>(db, `SELECT count(*)::integer AS n FROM device_bans WHERE id = ANY($1::bigint[])`, [ids])).n;
+    const ids = await close();
+    expect(ids).toHaveLength(2);
+    // Not without a reason, not the same one twice, not by a role that cannot.
+    expect((await as('admin', '/v1/admin/device-bans/open', { ids, reason: ' ' })).statusCode).toBe(400);
+    expect((await as('admin', '/v1/admin/device-bans/open', { ids: [ids[0], ids[0]], reason: 'x' })).statusCode).toBe(400);
+    expect((await as('admin', '/v1/admin/device-bans/open', { ids: [], reason: 'x' })).statusCode).toBe(400);
+    expect((await as('support', '/v1/admin/device-bans/open', { ids, reason: 'x' })).statusCode).toBe(403);
+    // One of them is the server's own: nothing is opened, also not the other two.
+    const { id: automatic } = await row<{ id: string }>(
+      db,
+      `INSERT INTO device_bans (id, expires_at, kind, value_hash, reason) VALUES (id_next(), now() + interval '365 days', 2, $1, 'under_age') RETURNING id::text`,
+      [h.app.secrets.hasher.hash(hashDomains.phone, phone('ir')).hash],
+    );
+    const refused = await as('admin', '/v1/admin/device-bans/open', { ids: [...ids, automatic], reason: 'x' });
+    expect(refused.statusCode).toBe(403);
+    expect(json(refused)).toMatchObject({ reason: 'automatic_ban' });
+    expect(await left([...ids, automatic])).toBe(3);
+    // Nothing without its audit row.
+    await refuseAudit(db, 'device_ban.delete');
+    expect((await as('admin', '/v1/admin/device-bans/open', { ids, reason: 'x' })).statusCode).toBe(500);
+    await refuseAudit(db);
+    expect(await left(ids)).toBe(2);
+
+    const res = await as('admin', '/v1/admin/device-bans/open', { ids: [...ids].reverse(), reason: ' It was a brother. ' });
+    expect(res.statusCode, res.body).toBe(200);
+    // A statement a ban, and one for their audit rows.
+    expect(statements(res)).toBe(3);
+    expect(adminDeviceBansOpenedSchema.parse(res.json()).opened).toEqual([...ids].sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1)));
+    expect(await left(ids)).toBe(0);
+    for (const id of ids) expect((await auditRows(db, { action: 'device_ban.delete', targetType: BAN_TARGET, targetId: id })).map((a) => a.detail?.['reason'])).toEqual(['It was a brother.']);
+    expect((await as('admin', '/v1/admin/device-bans/open', { ids, reason: 'Again.' })).statusCode).toBe(404);
+
+    // One of them was opened by somebody else meanwhile: the rest is opened, and only what this press did is said.
+    const again = await close();
+    await as('moderator', `/v1/admin/device-bans/${again[0]}`, { reason: 'Mine.' }, 'DELETE');
+    const rest = await as('admin', '/v1/admin/device-bans/open', { ids: again, reason: 'The rest.' });
+    expect(adminDeviceBansOpenedSchema.parse(rest.json()).opened).toEqual([again[1]]);
+    expect((await auditRows(db, { action: 'device_ban.delete', targetType: BAN_TARGET, targetId: again[0]! })).map((a) => a.detail?.['reason'])).toEqual(['Mine.']);
   });
 
   it('bans a number or a device the server already refuses in a row of its own: the automatic ban keeps its author and stays the owner\'s to remove', async () => {

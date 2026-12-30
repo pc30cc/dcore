@@ -65,6 +65,7 @@ import { adminPhotoRoutes } from './routes/adminPhotos.js';
 import { adminVideoRoutes } from './routes/adminVideos.js';
 import { adminFaceCheckRoutes } from './routes/adminFaceChecks.js';
 import { adminReportRoutes } from './routes/adminReports.js';
+import { adminReviewPeopleRoutes } from './routes/adminReviewPeople.js';
 import { adminTermRoutes } from './routes/adminTerms.js';
 import { adminTextRoutes } from './routes/adminTexts.js';
 import { adminUserActionRoutes } from './routes/adminUserActions.js';
@@ -434,6 +435,7 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(adminPhotoRoutes);
   await app.register(adminVideoRoutes);
   await app.register(adminFaceCheckRoutes);
+  await app.register(adminReviewPeopleRoutes);
   await app.register(adminReportRoutes);
   await app.register(adminAppealRoutes);
   await app.register(adminTermRoutes);

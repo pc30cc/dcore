@@ -7,6 +7,8 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { I18nProvider } from '../src/i18n/I18nProvider';
 import { useI18n } from '../src/i18n/useI18n';
 import { resetAuthForTests } from '../src/lib/auth';
+import { resetDecisionsForTests } from '../src/lib/decisions';
+import { resetPressesForTests } from '../src/lib/doublePress';
 import { setFetchForTests } from '../src/lib/http';
 import { queryClient } from '../src/lib/queries';
 import { setRuntimeConfigForTests } from '../src/lib/runtimeConfig';
@@ -38,6 +40,8 @@ export interface Call {
   authorization: string | null;
   /** The panel's language the request named (`accept-language`), if any. */
   language: string | null;
+  /** Whether it goes on when the page it was sent from is closed. */
+  keepalive: boolean;
 }
 
 /** A JSON body, `[status, body]`, or a Response (or a promise of one). */
@@ -60,6 +64,7 @@ export function fakeApi(handlers: Record<string, Handler>) {
       credentials: init?.credentials,
       authorization: headers.get('authorization'),
       language: headers.get('accept-language'),
+      keepalive: init?.keepalive === true,
     };
     const key = `${call.method} ${call.path}`;
     const handler = handlers[key];
@@ -95,6 +100,8 @@ export function resetPanel(): void {
   setRuntimeConfigForTests({ ok: true, config: { apiOrigin: API, cdnOrigin: null, persianFont: null, defaultLocale: 'en' } });
   resetSessionForTests();
   resetAuthForTests();
+  resetDecisionsForTests();
+  resetPressesForTests();
   queryClient.clear();
 }
 

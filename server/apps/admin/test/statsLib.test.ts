@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { csvText } from '../src/lib/csv';
-import { factsOf } from '../src/lib/format';
+import { factsOf, listOf } from '../src/lib/format';
 import {
   addMicros,
   apiCsvName,
@@ -309,6 +309,17 @@ describe('mixed-direction facts and ratios', () => {
     expect(statsCsvRows(table)).toEqual([['plus، ۱ ماه', 0.7812]]);
     expect(statsCellText(0.781234, table.columns[1]!, 'fa')).toBe('۰٫۷۸');
     expect(formatRatio(1.5, 'en')).toBe('1.50');
+  });
+});
+
+describe('a short list as one phrase', () => {
+  it('has a comma between its first items and none before «و»', () => {
+    const plain = (text: string) => text.replaceAll('\u200f', '');
+    expect(plain(listOf(['۱ عکس', 'ویدیو', '۲ نوشته'], 'fa'))).toBe('۱ عکس، ویدیو و ۲ نوشته');
+    expect(plain(listOf(['۱ عکس', 'ویدیو'], 'fa'))).toBe('۱ عکس و ویدیو');
+    // What somebody wrote stays as it is.
+    expect(plain(listOf(['الف', 'ب', 'پ، و ت'], 'fa'))).toBe('الف، ب و پ، و ت');
+    expect(listOf(['1 photo', 'the video', '2 texts'], 'en')).toBe('1 photo, the video, and 2 texts');
   });
 });
 

@@ -48,7 +48,8 @@ describe('what waits', () => {
       ['/moderation/reports', 'Urgent reportsSomebody may be at risk2'],
       // The urgent are not counted twice; three have waited past the hours the team answers in.
       ['/moderation/reports', 'Reports3 have waited over 24 hours21'],
-      ['/moderation/photos', 'New photosNobody has looked at them yet37'],
+      // Videos, face checks and texts of new people wait too: each is judged once, with everything of theirs.
+      ['/moderation/people', 'New photosSee each person once, with everything of theirs37'],
       ['/moderation/videos', 'New videosNobody has looked at them yet6'],
       ['/moderation/faces', 'Face checksThey get no badge until somebody looks9'],
       ['/moderation/texts', 'New textsProfiles with words to look at12'],
@@ -101,17 +102,38 @@ describe('what waits', () => {
       live({ queues: { ...answer.queues!, photoWait: { since: new Date(Date.parse(answer.at) - minutes * 60_000).toISOString(), alertMinutes } } });
     const photos = async (given: AdminStatsLive) => {
       const view = renderPanel('/', controlsApi({}, undefined, { ...statsHandlers, ...records(), 'GET /v1/admin/stats/live': () => given }));
-      const text = (await waits()).getAllByRole('link').find((link) => link.getAttribute('href') === '/moderation/photos')?.textContent;
+      const text = (await waits()).getAllByRole('link').find((link) => link.getAttribute('href') === '/moderation/people')?.textContent;
       view.unmount();
       // The next one asks the server anew.
       resetPanel();
       signInRole('superadmin');
       return text;
     };
-    expect(await photos(waited(150, 120))).toBe('New photosThe oldest has waited 2.5 hr37');
-    expect(await photos(waited(90, 120))).toBe('New photosNobody has looked at them yet37');
+    // In the words of the photo queue: hours, and days with their hours.
+    expect(await photos(waited(150, 120))).toBe('New photosThe oldest has waited 2 hr37');
+    expect(await photos(waited(29 * 60 + 20, 120))).toBe('New photosThe oldest has waited 1 day 5 hr37');
+    expect(await photos(waited(90, 120))).toBe('New photosSee each person once, with everything of theirs37');
     // 0: the alert is off, and nobody has said what is long.
-    expect(await photos(waited(600, 0))).toBe('New photosNobody has looked at them yet37');
+    expect(await photos(waited(600, 0))).toBe('New photosSee each person once, with everything of theirs37');
+  });
+
+  it('leads new photos to the photos alone while nothing else of new people waits', async () => {
+    const none = { count: 0, more: false };
+    const some = { count: 2, more: false };
+    const rest = { photoWait: null, reports: none, urgentReports: none, overdueReports: none, appeals: none, tickets: none };
+    const photos = async (given: Record<string, typeof none>) => {
+      const view = renderPanel('/', controlsApi({}, undefined, { ...statsHandlers, ...records(), 'GET /v1/admin/stats/live': () => live({ queues: { photos: some, videos: none, faces: none, texts: none, ...rest, ...given } }) }));
+      const link = (await waits()).getAllByRole('link')[0];
+      const read = [link?.getAttribute('href'), link?.textContent];
+      view.unmount();
+      resetPanel();
+      signInRole('superadmin');
+      return read;
+    };
+    expect(await photos({})).toEqual(['/moderation/photos', 'New photosNobody has looked at them yet2']);
+    for (const kind of ['videos', 'faces', 'texts']) expect(await photos({ [kind]: some }), kind).toEqual(['/moderation/people', 'New photosSee each person once, with everything of theirs2']);
+    // What waits elsewhere is about other people.
+    expect(await photos({ appeals: some })).toEqual(['/moderation/photos', 'New photosNobody has looked at them yet2']);
   });
 
   it('says so when nothing is left', async () => {

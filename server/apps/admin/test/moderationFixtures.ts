@@ -126,6 +126,7 @@ export function reportSummary(id: string, overrides: Partial<AdminReportSummary>
 export function reportDetail(id: string, overrides: Partial<AdminReportDetail> = {}): AdminReportDetail {
   return {
     ...reportSummary(id),
+    locale: 'en',
     details: 'They kept writing after I asked them to stop.',
     conversationId: '5001',
     evidenceAt: '2026-11-25T09:01:00.000Z',

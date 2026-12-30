@@ -195,7 +195,7 @@ describe.skipIf(!hasInfrastructure)('admin: dashboard and statistics', () => {
     expect(adminStatsLiveSchema.parse((await get(superAdmin, '/v1/admin/stats/live')).json()).queues?.photoWait).toEqual({ since: null, alertMinutes: 0 });
   });
 
-  it('counts the face checks that wait while the check is on, and names no such queue while it is off or in an older snapshot', async () => {
+  it('counts the face checks that wait, also those sent before the check was turned off, and names no such queue once it is off and none waits, or in an older snapshot', async () => {
     const queues = async () => adminStatsLiveSchema.parse((await get(superAdmin, '/v1/admin/stats/live')).json()).queues;
     const write = async (faces: number | undefined) => {
       const body = JSON.parse(snapshot(today)) as { db: Record<string, unknown> };
@@ -203,9 +203,13 @@ describe.skipIf(!hasInfrastructure)('admin: dashboard and statistics', () => {
       await h.redis.set(h.app.keys.statsLive(), JSON.stringify(body), 'EX', 600);
     };
     await write(6);
+    expect((await queues())?.faces).toEqual({ count: 6, more: false });
+    await write(0);
     expect(await queues()).not.toHaveProperty('faces');
     await setAppConfig(h, 'profile.face_check', { enabled: true, keep_days: 7, super_like: true });
     try {
+      expect((await queues())?.faces).toEqual({ count: 0, more: false });
+      await write(6);
       expect((await queues())?.faces).toEqual({ count: 6, more: false });
       await write(10_001);
       expect((await queues())?.faces).toEqual({ count: 10_000, more: true });

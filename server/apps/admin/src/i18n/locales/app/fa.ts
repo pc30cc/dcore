@@ -19,8 +19,8 @@ export const fa = {
   'auditAction.auth.review_account_remove': 'حذف حساب بازبینی',
 
   // New-profile review states
-  'review.state.waiting': 'در انتظار بررسی',
-  'review.state.needs_changes': 'نیازمند اصلاح',
+  'review.state.waiting': 'در انتظار',
+  'review.state.needs_changes': 'منتظر اصلاح',
   'review.state.rejected': 'ردشده',
 
   // Refusals of the settings, brand, providers and review routes
@@ -434,8 +434,17 @@ export const fa = {
   // New-profile review
   'profiles.title': 'پروفایل‌های تازه',
   'profiles.view': 'نمایش',
-  'profiles.signedUp': 'ثبت‌نام: {date}',
-  'profiles.rounds': 'دفعات بررسی: {count}',
+  'profiles.focused': 'پروفایل در حال بررسی',
+  'profiles.done': 'پروفایل تازه‌ای در انتظار نیست',
+  'profiles.letIn': 'وارد شود',
+  'profiles.yes.effect': 'با «وارد شود» دیگران او را می‌بینند',
+  'profiles.photosWait': '{count} عکس هنوز تأیید نشده و به دیگران نشان داده نمی‌شود.',
+  'profiles.language': 'زبان او {language}',
+  'profiles.sendBack.title': '{name} هنوز وارد نشود',
+  'profiles.sendBack.how': 'چه شود',
+  'profiles.sendBack.ready': 'جمله‌های آماده',
+  'profiles.signedUp': '{date} ثبت‌نام کرده',
+  'profiles.rounds': '{count} بار بررسی شده',
   'profiles.noPhotos': 'هنوز عکسی نیست',
   'profiles.needsChanges': 'درخواست اصلاح',
   'profiles.refuse': 'رد',
@@ -445,16 +454,13 @@ export const fa = {
   'profiles.lastDecision.rejected': 'رد، {time}',
   'profiles.message': 'پیام به {name}',
   'profiles.note': 'یادداشت برای تیم',
-  'profiles.needsChanges.title': 'درخواست اصلاح از {name}',
-  'profiles.needsChanges.effect': 'کاربر این پیام را می‌خواند و می‌تواند پروفایل را ویرایش کند و دوباره بفرستد.',
+  'profiles.needsChanges.effect': 'او این پیام را می‌خواند و می‌تواند پروفایلش را درست کند و دوباره بفرستد.',
   'profiles.needsChanges.send': 'فرستادن',
-  'profiles.refuse.title': 'رد پروفایل {name}',
-  'profiles.refuse.effect': 'کاربر این پیام را می‌خواند؛ پروفایل از دیگران پنهان می‌ماند.',
-  'profiles.approved': 'تأیید شد.',
+  'profiles.refuse.effect': 'او این پیام را می‌خواند و پروفایلش از دیگران پنهان می‌ماند.',
   'profiles.sentBack': 'برای اصلاح برگردانده شد.',
   'profiles.refused': 'رد شد.',
-  'profiles.empty.needsChanges': 'پروفایلی در انتظار اصلاح نیست.',
-  'profiles.empty.rejected': 'پروفایل ردشده‌ای نیست.',
+  'profiles.empty.needsChanges': 'پروفایلی منتظر اصلاح نیست',
+  'profiles.empty.rejected': 'پروفایل ردشده‌ای نیست',
 
   // Storage
   'auditTarget.storage': 'فضای ذخیره',

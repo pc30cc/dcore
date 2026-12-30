@@ -20,14 +20,15 @@ import { appealDecisionSchema, type AppealDecision } from './safety.js';
  * authority), legal holds and appeals. People are raw ids here (the API
  * turns them into public ids); codes stay codes, times are epoch ms.
  *
- * Every list is keyset-paged from an index (`LIMIT n + 1`, nothing
- * counted): the photo queue by id from photos_review_queue_idx, photos
- * approved before a day by (decided_at, id) from photos_approved_idx, the text
- * queue by account from the two review indexes of 0027, the report queue by
- * (priority, id) from reports_queue_idx or reports_assignee_idx, closed
- * reports by (resolved_at, id) from reports_resolved_idx, holds and appeals
- * by id. Each write is one statement that locks what it changes and answers
- * the state after it; the API writes the audit row in the same transaction.
+ * Every list is keyset-paged from an index (`LIMIT n + 1`; how many wait is
+ * a count of its own, up to a cap): the photo queue by id from
+ * photos_review_queue_idx, photos approved before a day by (decided_at, id)
+ * from photos_approved_idx, the text queue by account from the two review
+ * indexes of 0027, the report queue by (priority, id) from reports_queue_idx
+ * or reports_assignee_idx, closed reports by (resolved_at, id) from
+ * reports_resolved_idx, holds and appeals by id. Each write is one statement
+ * that locks what it changes and answers the state after it; the API writes
+ * the audit row in the same transaction.
  */
 
 const id = adminIdText;
@@ -87,6 +88,19 @@ export const adminPhotoQueue = defineQuery(
     return rows.map((r) => queuePhotoRow.parse(r.item));
   },
 );
+
+/** The statement of that queue's count (exported for the plan checks of the tests). */
+export function adminPhotosWaitingStatement(cap: number): SqlFragment {
+  return sql`SELECT count(w.id)::integer AS waiting
+               FROM (SELECT ph.id FROM photos ph JOIN users u ON u.id = ph.user_id
+                      WHERE ph.status = 2 AND u.status NOT IN (7, 8) LIMIT ${cap}::integer) w`;
+}
+
+/** How many photos wait for a human, counted up to `cap` (photos_review_queue_idx); deleted accounts left out. */
+export const adminPhotosWaiting = defineQuery({ name: 'adminModeration.photosWaiting', statements: 1 }, async (db, cap: number): Promise<number> => {
+  const row = await one<{ waiting: number }>(db, adminPhotosWaitingStatement(cap));
+  return row.waiting;
+});
 
 const approvedPhotoRow = queuePhotoRow.extend({ approvedAtMs: epochMs });
 export interface AdminApprovedPhotoRow extends z.infer<typeof approvedPhotoRow> {
@@ -229,6 +243,32 @@ export const adminTextQueue = defineQuery(
   },
 );
 
+/**
+ * Who has a text waiting and since when, from the same three review indexes,
+ * up to `cap` rows of each (a person may come more than once). A text has no
+ * time of its own: it waits at least since the profile, or the opening
+ * question, last changed.
+ */
+export function waitingTextsSql(cap: number): SqlFragment {
+  return sql`(SELECT p.user_id, p.updated_at AS at FROM profiles p
+               WHERE p.text_state = 1 AND (p.about IS NOT NULL OR p.job_title IS NOT NULL) ORDER BY p.user_id LIMIT ${cap}::integer)
+             UNION ALL
+             (SELECT pp.user_id, p.updated_at FROM profile_prompts pp JOIN profiles p ON p.user_id = pp.user_id
+               WHERE pp.status = 1 ORDER BY pp.user_id LIMIT ${cap}::integer)
+             UNION ALL
+             (SELECT o.user_id, o.updated_at FROM profile_openers o WHERE o.status = 1 ORDER BY o.user_id LIMIT ${cap}::integer)`;
+}
+
+/** How many people have a text waiting and since when, at least, the first of them (null: nobody). One statement. */
+export const adminTextsWaiting = defineQuery({ name: 'adminModeration.textsWaiting', statements: 1 }, async (db, cap: number): Promise<{ waiting: number; oldestAtMs: number | null }> => {
+  const row = await one<{ waiting: number; oldest: string | null }>(
+    db,
+    sql`SELECT count(DISTINCT t.user_id)::integer AS waiting, ${ms(sql`min(t.at)`)} AS oldest
+          FROM (${waitingTextsSql(cap)}) t JOIN users u ON u.id = t.user_id AND u.status NOT IN (7, 8)`,
+  );
+  return { waiting: row.waiting, oldestAtMs: row.oldest === null ? null : Number(row.oldest) };
+});
+
 // ─── Reports ──────────────────────────────────────────────────────────────
 
 export type AdminReportListView = 'queue' | 'mine' | 'unassigned' | 'resolved';
@@ -285,6 +325,24 @@ export const adminReportList = defineQuery({ name: 'adminModeration.reports', st
   const rows = await many<{ p: number; at: string | null; item: unknown }>(db, adminReportListStatement(options));
   return rows.map((r) => ({ report: parseAdminReportRow(r.item), priority: r.p, resolvedKey: r.at }));
 });
+
+/**
+ * How many open reports a view has, up to `cap`, and the first of them that
+ * was filed (null: none; its id says when). One statement, from the view's
+ * own index.
+ */
+export const adminReportsWaiting = defineQuery(
+  { name: 'adminModeration.reportsWaiting', statements: 1 },
+  async (db, options: { view: Exclude<AdminReportListView, 'resolved'>; adminId: number; cap: number }): Promise<{ waiting: number; oldestId: string | null }> => {
+    const whose = options.view === 'mine' ? sql` AND r.assigned_to = ${options.adminId}::integer` : options.view === 'unassigned' ? sql` AND r.assigned_to IS NULL` : sql``;
+    const row = await one<{ waiting: number; oldest: string | null }>(
+      db,
+      sql`SELECT count(o.id)::integer AS waiting, min(o.id)::text AS oldest
+            FROM (SELECT r.id FROM reports r WHERE r.status IN (1, 2)${whose} ORDER BY r.priority DESC, r.id LIMIT ${options.cap}::integer) o`,
+    );
+    return { waiting: row.waiting, oldestId: row.oldest };
+  },
+);
 
 const filingRow = z.object({ authority: z.number().int(), externalRef: z.string().nullable(), filedAtMs: epochMs, filedBy: adminRef.nullable() });
 export type AdminFilingRow = z.infer<typeof filingRow>;
@@ -354,8 +412,14 @@ export interface AdminReportDetailRow {
   holds: AdminHoldRow[];
   filing: AdminFilingRow | null;
   actions: AdminActionRow[];
+  /** The reported person's penalties not taken on this report, newest first (up to 10). */
+  record: AdminActionRow[];
   otherOpen: AdminReportRow[];
   history: AdminReportHistoryRow[];
+  /** users.locale of the reported person. */
+  locale: string;
+  /** The country of whoever filed it, else of the reported person. */
+  country: string | null;
 }
 
 /** A row of a report's history: who did what when (never the address or the detail: those are the audit log's, audit.read). */
@@ -366,8 +430,9 @@ export type AdminReportHistoryRow = z.infer<typeof reportHistoryRow>;
  * A report's page in one statement: the report, its filings (the evidence
  * items, without the chat), the active holds naming it
  * (legal_holds_report_idx), its filing, the reported person's actions on it
- * (moderation_actions_user_idx; `withShadowbans` false: shadowbans are left
- * out inside the limit), their other open reports (up to 10,
+ * and their other penalties, up to 10 (moderation_actions_user_idx;
+ * `withShadowbans` false: shadowbans are left out inside the limit), their
+ * other open reports (up to 10,
  * reports_target_idx) and its audit rows (up to 20, audit_log_target_idx).
  */
 export const adminReportDetail = defineQuery({ name: 'adminModeration.report', statements: 1 }, async (db, reportId: string, options: { withShadowbans: boolean }): Promise<AdminReportDetailRow | null> => {
@@ -385,6 +450,13 @@ export const adminReportDetail = defineQuery({ name: 'adminModeration.report', s
                                   WHERE m.user_id = rep.target_id AND m.report_id = rep.id
                                     AND (${options.withShadowbans}::boolean OR m.kind <> 4)
                                   ORDER BY m.id DESC LIMIT 50) x), '[]'::jsonb) AS actions,
+               coalesce((SELECT jsonb_agg(x.item ORDER BY x.id DESC)
+                           FROM (SELECT m.id, admin_action_json(m) AS item FROM moderation_actions m
+                                  WHERE m.user_id = rep.target_id AND m.report_id IS DISTINCT FROM rep.id AND m.kind IN (1, 2, 3, 4)
+                                    AND (${options.withShadowbans}::boolean OR m.kind <> 4)
+                                  ORDER BY m.id DESC LIMIT 10) x), '[]'::jsonb) AS record,
+               (SELECT u.locale FROM users u WHERE u.id = rep.target_id) AS locale,
+               coalesce((SELECT u.country FROM users u WHERE u.id = rep.reporter_id), (SELECT u.country FROM users u WHERE u.id = rep.target_id)) AS country,
                coalesce((SELECT jsonb_agg(x.item ORDER BY x.id DESC)
                            FROM (SELECT r.id, ${adminReportRowSql} AS item
                                    FROM reports r JOIN users tu ON tu.id = r.target_id LEFT JOIN users ru ON ru.id = r.reporter_id
@@ -414,8 +486,11 @@ export const adminReportDetail = defineQuery({ name: 'adminModeration.report', s
     holds: z.array(holdRow).parse(row['holds']),
     filing: filingRow.nullable().parse(row['filing']),
     actions: z.array(adminActionRowSchema).parse(row['actions']),
+    record: z.array(adminActionRowSchema).parse(row['record']),
     otherOpen: z.array(z.unknown()).parse(row['other_open']).map(parseAdminReportRow),
     history: z.array(reportHistoryRow).parse(row['history']),
+    locale: z.string().parse(row['locale']),
+    country: z.string().nullable().parse(row['country']),
   };
 });
 

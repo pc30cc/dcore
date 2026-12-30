@@ -112,6 +112,7 @@ const SAME_FOR_ONE: readonly MessageKey[] = [
   'providers.applied.older',
   'grantDialog.daysQuick',
   'jobs.dead.deleted',
+  'queue.undo.more',
 ];
 
 /** The counts of a template written before a word without a plural choice: `{count} admins`. */

@@ -7,7 +7,6 @@ import {
   adminErrorCodes,
   adminFieldCodes,
   adminForbiddenReasons,
-  adminReportViews,
   adminTicketViews,
   adminUserFilters,
   appealStatus,
@@ -26,7 +25,6 @@ import {
   consentKind,
   deviceBanKind,
   errorCodes,
-  evidenceRoleSchema,
   fieldType,
   filingAuthority,
   gender,
@@ -272,8 +270,6 @@ describe('server values the panel shows have words in every language', () => {
       ['chats.state.', matchState.names],
       ['chats.call.', callOutcome.names.filter((outcome) => outcome !== 'completed')],
       ['users.filter.', adminUserFilters],
-      ['reports.view.', adminReportViews],
-      ['evidence.from.', evidenceRoleSchema.options],
       ['banKind.', deviceBanKind.names],
       ['termMatch.', bannedTermMatch.names],
       ['termSeverity.', bannedTermSeverity.names],
@@ -562,7 +558,7 @@ const KEY_CALLS = new Set(['t', 'translate', 'say', 'cn', 'err', 'amount', 'form
  * in their own language, and the key caps of the shortcuts (the queues',
  * the jump-to palette's and the lists').
  */
-const ALLOWED_LITERALS = new Set(['gold', 'sub.gold', 'cons.boost.5', 'm1', 'USD', '∞', 'A', 'R', 'J', 'K', 'Esc', '—', '·', '×', 'English', 'فارسی', 'Türkçe']);
+const ALLOWED_LITERALS = new Set(['gold', 'sub.gold', 'cons.boost.5', 'm1', 'USD', '∞', 'A', 'R', 'J', 'K', 'Z', 'Esc', '—', '·', '×', 'English', 'فارسی', 'Türkçe']);
 
 interface Literal {
   where: string;
@@ -659,13 +655,13 @@ describe('the pages', () => {
 const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'action.preset.', 'appConfig.calls.confirm.title.', 'appConfig.calls.kind.', 'appealStatus.', 'auditAction.', 'auditTarget.', 'authority.',
   'banKind.', 'brakes.about.', 'brakes.for.', 'campaign.hold.', 'campaignLink.', 'campaignStatus.', 'campaigns.filter.', 'changes.day.', 'changes.say.', 'changes.side.', 'changes.way.', 'chats.call.', 'chats.endedBy.', 'chats.state.',
-  'consentKind.', 'control.', 'controls.filter.', 'controls.review.until.', 'dashboard.queue.', 'dashboard.stream.', 'deck.part.', 'deck.weight.', 'deckReason.', 'deviceBans.reason.', 'devices.', 'evidence.from.',
+  'consentKind.', 'control.', 'controls.filter.', 'controls.review.until.', 'dashboard.queue.', 'dashboard.stream.', 'deck.part.', 'deck.weight.', 'deckReason.', 'deviceBans.reason.', 'devices.',
   'explore.kind.', 'facePrompt.', 'faceStatus.', 'fieldKind.', 'frame.health.', 'gender.', 'grantDialog.start.', 'grants.filter.', 'grants.state.', 'holdKind.', 'integrity.', 'intention.',
   'jobs.backups.drill.outcome.', 'jobs.backups.kvCopy.outcome.', 'jobs.backups.offsite.', 'jobs.backups.outcome.', 'jobs.backups.why.', 'jobs.dead.kind.', 'jobs.dead.reason.',
   'jobs.parent.', 'jobs.partitions.period.', 'jobs.summary.', 'jobs.task.', 'kind.action.', 'ledgerReason.', 'messageFlag.', 'messageKind.', 'modFlag.', 'moment.', 'permission.', 'permissionArea.',
   'pack.', 'period.', 'product.what.',
   'photoStatus.', 'place.', 'productKind.', 'promptKind.', 'providers.source.', 'purchase.refund.', 'purchaseState.', 'reason.face.', 'reason.moderation.', 'reason.photo.', 'reason.text.',
-  'report.event.', 'reportContext.', 'reportReason.', 'reports.view.', 'reportStatus.', 'requestStatus.', 'resolution.', 'review.state.', 'revokeReason.', 'role.', 'search.page.',
+  'reportContext.', 'reportReason.', 'reportStatus.', 'requestStatus.', 'resolution.', 'review.state.', 'revokeReason.', 'role.', 'search.page.',
   'sessionIntegrity.', 'stats.metric.', 'stats.provider.',
   'stats.stage.', 'status.account.', 'storage.code.', 'storage.field.', 'storage.jurisdiction.', 'storage.preset.', 'storage.protocol.',
   'storage.recent.', 'storage.remove.block.', 'storage.role.', 'storage.state.', 'storage.test.step.', 'storage.tls.', 'storage.verdict.',
