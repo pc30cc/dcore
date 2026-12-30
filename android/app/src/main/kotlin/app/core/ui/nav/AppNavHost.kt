@@ -66,6 +66,7 @@ import app.core.feature.splash.updateRequired
 import app.core.feature.support.HelpRoute
 import app.core.feature.support.SupportRoute
 import app.core.feature.support.SupportThreadRoute
+import app.core.feature.verify.FaceCheckRoute
 import app.core.model.Config
 import app.core.push.CampaignDestination
 import app.core.push.CampaignLink
@@ -108,6 +109,9 @@ import kotlinx.serialization.Serializable
 
 /** Today's ghazal of Hafez, over the tabs. */
 @Serializable data object PoemKey : NavKey
+
+/** The face check, over the tabs or the profile editor. */
+@Serializable data object FaceCheckKey : NavKey
 
 /** Social, opened on its first view, or on the plans (a plan's notification). */
 @Serializable data class SocialKey(val start: SocialStart = SocialStart.Home) : NavKey
@@ -233,8 +237,15 @@ fun AppNavHost(config: Config?) {
                 is OpenTarget.FirstMessage -> backStack.openOver(FirstChatKey(requestId = target.requestId))
                 OpenTarget.Chats -> { backStack.backToMain(); tabs.trySend(MainTab.CHATS) }
                 OpenTarget.Likes -> { backStack.backToMain(); tabs.trySend(MainTab.LIKES) }
-                // The face check's page is not built yet: its result stands on the own profile.
-                OpenTarget.Profile, OpenTarget.FaceCheck -> { backStack.backToMain(); tabs.trySend(MainTab.HOME) }
+                OpenTarget.Profile -> { backStack.backToMain(); tabs.trySend(MainTab.HOME) }
+                OpenTarget.FaceCheck ->
+                    if (graph.config.config.value?.verification?.enabled == true) {
+                        backStack.openOver(FaceCheckKey)
+                    } else {
+                        // Switched off since: the own profile.
+                        backStack.backToMain()
+                        tabs.trySend(MainTab.HOME)
+                    }
 
                 // content
 
@@ -325,6 +336,7 @@ fun AppNavHost(config: Config?) {
                             )
                         }
                         entry<PoemKey> { PoemRoute(onBack = { backStack.pop(PoemKey) }) }
+                        entry<FaceCheckKey> { FaceCheckRoute(onBack = { backStack.pop(FaceCheckKey) }, onPhotos = { backStack.goTo(EditProfileKey) }) }
                         entry<InviteKey> { InviteRoute(onBack = { backStack.pop(InviteKey) }) }
                         entry<SocialKey> { key -> SocialRoute(onBack = { backStack.pop(key) }, onOpenChat = { id -> backStack.push(ChatKey(id)) }, start = key.start) }
                         entry<HelpKey> { HelpRoute(onBack = { backStack.pop(HelpKey) }, onContact = { backStack.push(SupportKey) }) }
@@ -421,6 +433,13 @@ private fun NavBackStack<NavKey>.replaceTop(current: NavKey, next: NavKey) {
     }
 }
 
+/** Opens [key]; if it is open already, what lies over it closes instead (the profile editor and the face check lead to each other). */
+private fun NavBackStack<NavKey>.goTo(key: NavKey) {
+    val at = indexOf(key)
+    if (at < 0) return push(key)
+    Snapshot.withMutableSnapshot { while (lastIndex > at) removeLastOrNull() }
+}
+
 /** Back to the tabs, closing what is open over them. */
 private fun NavBackStack<NavKey>.backToMain() {
     Snapshot.withMutableSnapshot { removeAll { it.isOverMain() } }
@@ -429,7 +448,7 @@ private fun NavBackStack<NavKey>.backToMain() {
 /** The screens that open over the main tabs. */
 private fun NavKey.isOverMain(): Boolean =
     this is ChatKey || this is FirstChatKey || this is EditProfileKey || this is DeleteAccountKey ||
-        this is PhoneNumberKey || this is MyReportsKey || this is HelpKey || this is BlockedKey || this is StandingKey || this is SupportKey || this is SupportThreadKey || this is InviteKey || this is SocialKey
+        this is PhoneNumberKey || this is MyReportsKey || this is HelpKey || this is BlockedKey || this is StandingKey || this is SupportKey || this is SupportThreadKey || this is InviteKey || this is SocialKey || this is FaceCheckKey
 
 /** Makes [key] the only entry, in one snapshot so no frame sees the stack empty. */
 private fun NavBackStack<NavKey>.replaceAll(key: NavKey) {

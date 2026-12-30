@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Why, and how it goes -->
+    <string name="verify_title">نشون بده خودتی</string>
+    <string name="verify_why_line">یه دقیقه بیشتر طول نمی‌کشه و نشان تأییدشده می‌گیری.</string>
+    <string name="verify_why_gift">یه دقیقه طول می‌کشه: نشان تأییدشده می‌گیری، یه سوپرلایک هم هدیه‌ی ماست.</string>
+    <string name="verify_film_title">چند ثانیه فیلم از چهره‌ات</string>
+    <string name="verify_film_line">دو تا حرکت ساده می‌گیم؛ همون‌ها رو انجام بده.</string>
+    <string name="verify_team_title">یه نفر از تیم نگاهش می‌کنه</string>
+    <string name="verify_team_line">با عکس‌هات مقایسه می‌کنه. هیچ ماشینی تصمیم نمی‌گیره.</string>
+    <string name="verify_gone_title">بعد از جواب پاک می‌شه</string>
+    <string name="verify_gone_line">روی پروفایلت نمی‌ره. صدا هم ضبط نمی‌شه.</string>
+    <string name="verify_private">ویدیوت رو فقط تیم بررسی می‌بینه، نه هیچ‌کس دیگه.</string>
+    <string name="verify_start">شروع</string>
+    <string name="verify_later">بعداً</string>
+    <string name="verify_retake">دوباره بگیر</string>
+    <!-- Where it stands -->
+    <string name="verify_half_title">نصفه موند</string>
+    <string name="verify_half_line">از اول یه ویدیوی تازه بگیر.</string>
+    <string name="verify_half_go">از اول</string>
+    <string name="verify_unseen_title">نرسیدیم ببینیمش</string>
+    <string name="verify_unseen_line">ببخش، ویدیوت رو به‌موقع ندیدیم و پاک شد. این بار حساب نیست.</string>
+    <string name="verify_lapsed_title">عکس اصلیت عوض شد</string>
+    <string name="verify_lapsed_line">برای برگشتن نشان، یه بار دیگه نشون بده خودتی.</string>
+    <string name="verify_many_title">برای امروز کافیه</string>
+    <string name="verify_many_line">امروز سه بار امتحان کردی. یه کم استراحت کن و با حوصله دوباره بیا.</string>
+    <string name="verify_opens">%1$s دوباره می‌تونی</string>
+    <string name="verify_opens_today">امروز ساعت %1$s</string>
+    <string name="verify_opens_tomorrow">فردا ساعت %1$s</string>
+    <string name="verify_no_photo_title">اول یه عکس واضح بذار</string>
+    <string name="verify_no_photo_line">یه عکس واضح از خودت بذار جای عکس اصلی. وقتی تأیید شد، ویدیوت رو با همون مقایسه می‌کنیم.</string>
+    <string name="verify_no_photo_go">رفتن به عکس‌ها</string>
+    <string name="verify_photo_waits_title">عکس اصلیت هنوز تأیید نشده</string>
+    <string name="verify_photo_waits_line">داریم نگاهش می‌کنیم. همین که تأیید شد، نشون بده خودتی.</string>
+    <string name="verify_unread_title">الان نشد</string>
+    <string name="verify_other_line">این بخش الان در دسترس نیست.</string>
+    <string name="verify_old_line">برای این کار اپ رو به‌روز کن.</string>
+    <!-- The camera -->
+    <string name="verify_camera_title">برای این کار دوربین لازمه</string>
+    <string name="verify_camera_asks">فقط برای همین چند ثانیه. میکروفون رو نمی‌خوایم.</string>
+    <string name="verify_camera_allow">اجازه می‌دم</string>
+    <string name="verify_camera_refused">اجازه‌اش رو از تنظیمات گوشی بده.</string>
+    <string name="verify_camera_missing_title">دوربین جلو باز نشد</string>
+    <string name="verify_camera_missing_line">این کار با دوربین جلوی گوشی انجام می‌شه. گوشی رو یه بار خاموش و روشن کن یا با یه گوشی دیگه بیا.</string>
+    <string name="verify_camera_taken">دوربین دست یه برنامه‌ی دیگه‌ست. اون رو ببند تا باز بشه.</string>
+    <string name="verify_camera_opens">دوربین داره باز می‌شه…</string>
+    <string name="verify_frame">صورتت رو بیار توی قاب</string>
+    <string name="verify_tip">یه جای پرنور وایسا، تنها و بدون عینک آفتابی.</string>
+    <string name="verify_ready">آماده‌ام</string>
+    <string name="verify_steady">آماده باش</string>
+    <string name="verify_turn_right">سرت رو آروم به راست بچرخون</string>
+    <string name="verify_turn_left">سرت رو آروم به چپ بچرخون</string>
+    <string name="verify_smile">یه لبخند بزن</string>
+    <string name="verify_blink">چند بار پلک بزن</string>
+    <string name="verify_done">تموم شد، عالی بود!</string>
+    <string name="verify_rolling">بی‌صدا ضبط می‌شه</string>
+    <!-- The film, and sending it -->
+    <string name="verify_look_title">واضح افتادی؟</string>
+    <string name="verify_look_line">صورتت باید روشن و کامل توی قاب باشه.</string>
+    <string name="verify_left_title">ویدیوت هنوز نرسیده</string>
+    <string name="verify_left_line">یه قدم مونده.</string>
+    <string name="verify_send">بفرست</string>
+    <string name="verify_send_again">دوباره بفرست</string>
+    <string name="verify_sending">داریم می‌فرستیمش…</string>
+    <string name="verify_sending_line">تا برسه، از این صفحه بیرون نرو.</string>
+    <string name="verify_leave_title">هنوز نفرستادیش</string>
+    <string name="verify_leave_body">اگه بری، ویدیوت پاک می‌شه.</string>
+    <string name="verify_leave_stay">می‌مونم</string>
+    <string name="verify_leave_go">می‌رم</string>
+    <string name="verify_film_said">ویدیوی چهره‌ات</string>
+    <!-- What went wrong -->
+    <string name="verify_trouble_offline">اینترنتت رو چک کن و دوباره امتحان کن.</string>
+    <string name="verify_trouble_unsent">ویدیوت فرستاده نشد. اینترنتت رو چک کن.</string>
+    <string name="verify_trouble_busy">الان نمی‌شه. چند لحظه‌ی دیگه دوباره امتحان کن.</string>
+    <string name="verify_trouble_fast">یه کم صبر کن و دوباره امتحان کن.</string>
+    <string name="verify_trouble_not_arrived">ویدیوت کامل نرسید. دوباره بفرستش.</string>
+    <string name="verify_trouble_heavy">ویدیوت سنگین شد. یه بار دیگه بگیر.</string>
+    <string name="verify_trouble_unreadable">این ویدیو درست ضبط نشد. دوباره بگیر.</string>
+    <string name="verify_trouble_late">مهلت این ویدیو تموم شد. یه بار دیگه بگیر.</string>
+    <string name="verify_trouble_cut">وسطش قطع شد. یه بار دیگه بگیر.</string>
+    <!-- The answers -->
+    <string name="verify_sent_title">رسید!</string>
+    <string name="verify_sent_line">یه نفر از تیم نگاهش می‌کنه و نتیجه رو خبرت می‌کنیم.</string>
+    <string name="verify_waits_title">داریم نگاهش می‌کنیم</string>
+    <string name="verify_waits_line">یه نفر از تیم ویدیوت رو با عکس‌هات مقایسه می‌کنه. خبرت می‌کنیم.</string>
+    <string name="verify_waits_tip">تا جواب نیومده، عکس اصلیت رو عوض نکن.</string>
+    <string name="verify_waits_bell">بزن تا روشنشون کنی و جواب بهت برسه.</string>
+    <string name="verify_yes_title">خودتی!</string>
+    <string name="verify_yes_line">تأیید شدی. از حالا نشان تأییدشده کنار اسمته.</string>
+    <string name="verify_yes_seen">بقیه این‌طوری می‌بیننت</string>
+    <string name="verify_yes_gift">یه سوپرلایک هم هدیه گرفتی.</string>
+    <string name="verify_yes_go">عالیه</string>
+    <string name="verify_badge_title">تأییدشده‌ای</string>
+    <string name="verify_badge_line">همه کنار اسمت نشان تأییدشده رو می‌بینن.</string>
+    <string name="verify_no_title">این بار نشد</string>
+    <string name="verify_no_line">این بار نتونستیم تأییدش کنیم.</string>
+    <string name="verify_no_photos">دیدن عکس‌ها</string>
+    <string name="verify_help_photo">عکس اصلیت باید چهره‌ی خودت رو واضح نشون بده.</string>
+    <string name="verify_help_light">رو به پنجره یا یه چراغ وایسا.</string>
+    <string name="verify_help_slow">هر حرکت رو آروم و کامل انجام بده.</string>
+    <string name="verify_help_alone">فقط صورت خودت توی قاب باشه.</string>
+    <!-- The ways to it -->
+    <string name="verify_card_line">چند ثانیه از چهره‌ات فیلم بگیر تا نشان تأییدشده بگیری.</string>
+    <string name="verify_card_gift">نشان تأییدشده بگیر؛ یه سوپرلایک هم هدیه‌ی ماست.</string>
+    <string name="verify_home_line">یه دقیقه‌ای نشان تأییدشده بگیر</string>
+    <string name="verify_home_yes">تأیید شدی؛ بزن و نشانت رو ببین</string>
+    <string name="verify_home_later">فعلاً نشون نده</string>
+    <string name="verify_badge_get">گرفتن نشان تأییدشده</string>
+    <!-- The badge, explained -->
+    <string name="verify_about_open">نشان تأییدشده یعنی چی؟</string>
+    <string name="verify_about_line">یه نفر از تیم ویدیوی چهره‌ی این آدم رو با عکس‌هاش مقایسه کرده. این نشان خریدنی نیست.</string>
+    <string name="verify_about_me">من هم می‌خوام</string>
+    <!-- Another main photo -->
+    <string name="verify_photo_title">عکس اصلی عوض بشه؟</string>
+    <string name="verify_photo_line">اگه عکس اصلیت رو عوض کنی نشان تأییدشده برداشته می‌شه و باید دوباره نشون بدی خودتی.</string>
+    <string name="verify_photo_waits">ویدیوت رو داریم با همین عکس مقایسه می‌کنیم. اگه عوضش کنی، باید دوباره نشون بدی خودتی.</string>
+    <string name="verify_photo_go">عوضش کن</string>
+    <string name="verify_photo_stay">بی‌خیال</string>
+</resources>

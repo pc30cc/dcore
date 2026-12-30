@@ -94,6 +94,10 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import app.core.feature.profile.OwnPhotos
 import app.core.feature.profile.ProfileVideoWork
+import app.core.feature.verify.FaceClips
+import app.core.feature.verify.FaceMarks
+import app.core.feature.verify.FaceSender
+import app.core.feature.verify.OwnFaceCheck
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -260,6 +264,8 @@ class AppGraph(private val app: Application) {
                 if (purchasesHolder.isInitialized()) purchases.clear()
                 if (ownPhotosHolder.isInitialized()) ownPhotos.reset()
                 if (profileVideoHolder.isInitialized()) profileVideo.reset()
+                faceClips.forget()
+                faceCheck.clear()
                 preferences.rememberSignIn(null)
                 support.clear()
                 referrals.clear()
@@ -305,6 +311,15 @@ class AppGraph(private val app: Application) {
 
     /** The profile video on its way up: it outlives the editor (feature/profile). */
     val profileVideo: ProfileVideoWork by profileVideoHolder
+
+    /** The face check's film, for the minutes it exists: a folder of its own in the cache (feature/verify). */
+    val faceClips: FaceClips by lazy { FaceClips(java.io.File(app.cacheDir, FaceClips.FOLDER), appScope, diag) }
+
+    /** Where the person stands with the face check, for its page and every way to it (feature/verify). */
+    val faceCheck: OwnFaceCheck by lazy { OwnFaceCheck(api, FaceMarks(secureStore), clock).also { it.follow(realtime.events, appScope) } }
+
+    /** Takes that film to the team. */
+    val faceSender: FaceSender by lazy { FaceSender(api, blobs, clock, diag) }
 
     /** The cards' video players (two at most) and their disk cache. */
     val videoPlayers: ProfileVideoPlayers by lazy { ProfileVideoPlayers(app, java.io.File(app.cacheDir, ProfileVideoPlayers.FOLDER)) }

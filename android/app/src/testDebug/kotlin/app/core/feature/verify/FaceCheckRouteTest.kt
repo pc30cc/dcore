@@ -1,0 +1,189 @@
+package app.core.feature.verify
+
+import android.Manifest
+import android.app.ActivityManager
+import android.app.LocaleManager
+import android.os.LocaleList
+import android.os.SystemClock
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.core.app.ActivityOptionsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.core.CoreApp
+import app.core.LocalAppGraph
+import app.core.R
+import app.core.appGraph
+import app.core.brand.AppBrand
+import app.core.i18n.LocalAppName
+import app.core.model.Config as AppConfig
+import app.core.net.Backend
+import app.core.net.SampleApi
+import app.core.push.OpenTarget
+import app.core.screens.TourPhotos
+import app.core.ui.components.LocalVerifiedBadges
+import app.core.ui.nav.AppNavHost
+import app.core.ui.theme.AppTheme
+import app.core.ui.theme.Templates
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The face check on the app's own graph and the sample server: the push of
+ * an answer opens its page, and the camera is asked for only behind
+ * «شروع», where the page has said what for; refused twice, the way is the
+ * phone's settings. Nothing of it costs a start.
+ */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "fa-w411dp-h891dp-xhdpi")
+class FaceCheckRouteTest {
+
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val app: CoreApp get() = ApplicationProvider.getApplicationContext()
+    private val api: SampleApi get() = app.appGraph.api as SampleApi
+
+    /** The system's question about a permission, which stands there until the test answers it. */
+    private class Question : ActivityResultRegistry(), ActivityResultRegistryOwner {
+        override val activityResultRegistry: ActivityResultRegistry get() = this
+        val asked = mutableListOf<Any?>()
+        private var code = 0
+
+        override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+            asked += input
+            code = requestCode
+        }
+
+        fun answer(given: Boolean) = dispatchResult(code, given)
+    }
+
+    private val question = Question()
+
+    @After
+    fun tearDown() {
+        System.clearProperty(Backend.SAMPLE_PROPERTY)
+    }
+
+    private fun open(content: @Composable (AppConfig) -> Unit) {
+        System.setProperty(Backend.SAMPLE_PROPERTY, "true")
+        shadowOf(app.getSystemService(ActivityManager::class.java)).setMemoryInfo(ActivityManager.MemoryInfo().apply { totalMem = 8L shl 30 })
+        app.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags("fa")
+        val graph = app.appGraph
+        graph.config.start()
+        TourPhotos.install(app)
+        compose.setContent {
+            val config by graph.config.config.collectAsStateWithLifecycle()
+            AppTheme(template = Templates.White) {
+                CompositionLocalProvider(
+                    LocalAppGraph provides graph,
+                    LocalAppName provides AppBrand.appName,
+                    LocalVerifiedBadges provides (config?.verification?.enabled == true),
+                    LocalActivityResultRegistryOwner provides question,
+                ) {
+                    Surface(Modifier.fillMaxSize()) { config?.let { content(it) } }
+                }
+            }
+        }
+    }
+
+    private fun str(@StringRes id: Int) = app.resources.getString(id)
+
+    private fun there(@StringRes id: Int) = compose.onAllNodes(hasText(str(id)) or hasContentDescription(str(id))).fetchSemanticsNodes().isNotEmpty()
+
+    private fun waitFor(@StringRes id: Int) = compose.waitUntil(20_000) { there(id) }
+
+    private fun press(@StringRes id: Int) {
+        compose.onNode(hasText(str(id)) and hasClickAction()).performClick()
+        compose.waitForIdle()
+    }
+
+    /** Somebody reads the system's question about the camera and says no; [again]: it would put it once more. */
+    private fun refuse(again: Boolean) {
+        shadowOf(compose.activity.packageManager).setShouldShowRequestPermissionRationale(Manifest.permission.CAMERA, again)
+        SystemClock.sleep(FaceCheckModel.NOT_SHOWN_MS + 50)
+        compose.runOnUiThread { question.answer(given = false) }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun theCameraIsAskedForBehindTheStartAndRefusedTwiceTheWayIsTheSettings() {
+        val left = mutableListOf<String>()
+        open { FaceCheckRoute(onBack = { left += "back" }, onPhotos = { left += "photos" }) }
+        waitFor(R.string.verify_start)
+        assertEquals("not before they know what for", emptyList<Any?>(), question.asked)
+
+        press(R.string.verify_start)
+        refuse(again = true)
+        waitFor(R.string.verify_camera_asks)
+        press(R.string.verify_camera_allow)
+        refuse(again = false)
+        waitFor(R.string.verify_camera_refused)
+        assertEquals("the camera and nothing else", List<Any?>(2) { Manifest.permission.CAMERA }, question.asked)
+        press(R.string.action_open_settings)
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(app).nextStartedActivity.action)
+
+        // Allowed there: coming back goes on by itself, and not to the page that asks.
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitUntil(20_000) { !there(R.string.verify_camera_refused) }
+        assertFalse(there(R.string.verify_start))
+
+        assertTrue(left.isEmpty())
+        assertFalse("none of it costs one of the day's three", "me.verification.start" in api.requestLog)
+    }
+
+    @Test
+    fun puttingItOffLeavesAndIsRemembered() {
+        val left = mutableListOf<String>()
+        open { FaceCheckRoute(onBack = { left += "back" }, onPhotos = {}) }
+        waitFor(R.string.verify_later)
+        press(R.string.verify_later)
+        assertEquals(listOf("back"), left)
+        val own = app.appGraph.faceCheck
+        compose.waitUntil(10_000) {
+            compose.waitForIdle()
+            own.kept.value?.putOff(app.appGraph.clock.nowMillis(), days = 1) == true
+        }
+    }
+
+    @Test
+    fun theAnswersPushOpensThePageAndBackIsTheAppBehindIt() {
+        open { AppNavHost(it) }
+        compose.waitUntil(30_000) { there(R.string.tab_home) }
+        compose.runOnUiThread { app.appGraph.push.links.open(OpenTarget.FaceCheck) }
+        waitFor(R.string.verify_start)
+        assertTrue(there(R.string.verify_private))
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(10_000) { !there(R.string.verify_start) }
+        assertNull("taken once", app.appGraph.push.links.pending.value)
+    }
+}
