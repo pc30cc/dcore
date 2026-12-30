@@ -71,6 +71,8 @@
     <string name="google_unlink_needs_phone">Giriş yapabilmen için önce bir telefon numarası ekle.</string>
     <string name="google_link_no_account">Bu telefonda Google hesabı yok.</string>
     <string name="google_link_failed">Olmadı. Tekrar dene.</string>
+    <string name="phone_change_kicker">Yeni numara, aynı hesap</string>
+    <string name="phone_add_kicker">Girişin bir yolu daha</string>
     <string name="phone_change_title">Yeni numaran ne?</string>
     <string name="phone_change_lead">Ona bir kod göndereceğiz. Onayladığında eskisi yerine bununla giriş yaparsın.</string>
     <string name="phone_add_lead">Ona bir kod göndereceğiz. Onayladığında bununla da giriş yapabilirsin.</string>

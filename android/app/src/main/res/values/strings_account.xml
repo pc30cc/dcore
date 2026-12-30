@@ -75,6 +75,8 @@
     <string name="google_unlink_needs_phone">Add a phone number first, so you can still sign in.</string>
     <string name="google_link_no_account">There’s no Google account on this phone.</string>
     <string name="google_link_failed">That didn’t work. Try again.</string>
+    <string name="phone_change_kicker">New number, same account</string>
+    <string name="phone_add_kicker">One more way in</string>
     <string name="phone_change_title">What’s your new number?</string>
     <string name="phone_change_lead">We’ll send a code to it. Once it’s confirmed, you sign in with it instead of the old one.</string>
     <string name="phone_add_lead">We’ll send a code to it. Once it’s confirmed, you can sign in with it too.</string>

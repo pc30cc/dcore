@@ -71,6 +71,8 @@
     <string name="google_unlink_needs_phone">اول یه شماره‌ی موبایل اضافه کن تا بتونی وارد بشی.</string>
     <string name="google_link_no_account">روی این گوشی حساب گوگلی نیست.</string>
     <string name="google_link_failed">نشد. دوباره امتحان کن.</string>
+    <string name="phone_change_kicker">شماره‌ی تازه، همون حساب</string>
+    <string name="phone_add_kicker">یه راه دیگه برای ورود</string>
     <string name="phone_change_title">شماره‌ی جدیدت چنده؟</string>
     <string name="phone_change_lead">یه کد براش می‌فرستیم. وقتی تأییدش کنی، از این به بعد با این شماره وارد می‌شی، نه شماره‌ی قبلی.</string>
     <string name="phone_add_lead">یه کد براش می‌فرستیم. وقتی تأییدش کنی، با این شماره هم می‌تونی وارد شی.</string>
@@ -131,7 +133,7 @@
     <string name="units_imperial">مایل و فوت</string>
     <string name="settings_location_home">شهر من</string>
     <string name="settings_location_none">انتخاب نشده</string>
-    <string name="settings_location_finding">در حال پیدا کردن جات…</string>
+    <string name="settings_location_finding">داریم جات رو پیدا می‌کنیم…</string>
     <string name="settings_location_pick">انتخاب شهر</string>
     <string name="settings_location_pick_hint">شهری که خودت انتخاب می‌کنی، هفته‌ای یک بار عوض می‌شه.</string>
     <string name="settings_location_weekly">شهرت رو هفته‌ای یک بار می‌تونی خودت عوض کنی. به‌جاش از جای خودت استفاده کن.</string>
@@ -233,7 +235,7 @@
     <string name="devices_last_used">آخرین استفاده: %1$s</string>
     <string name="devices_sign_out">خارج کن</string>
     <string name="devices_unknown">یه گوشی دیگه</string>
-    <string name="devices_confirm_title">از %1$s خارج بشی؟</string>
+    <string name="devices_confirm_title">از %1$s خارج می‌شی؟</string>
     <string name="devices_confirm_body">حسابت روی اون گوشی بسته می‌شه و برای ورود دوباره کد می‌خواد.</string>
     <string name="devices_keep">بمونه</string>
     <string name="devices_end_failed">خارج نشد. یه بار دیگه امتحان کن.</string>
