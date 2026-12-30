@@ -40,8 +40,9 @@ function changeOf(now: number | null, before: number | null, day: string, t: Tra
  * Yesterday in four figures, each with the way it goes: who joined, who
  * found each other, what was sold (or said, for whom the money is not to
  * be seen), and how many of a week's new people are still here a week later.
+ * What was sold leads to the purchases themselves for who may read them.
  */
-export function DayCards({ revenue }: { revenue: boolean }) {
+export function DayCards({ revenue, purchases }: { revenue: boolean; purchases: boolean }) {
   const { t, locale } = useI18n();
   const [range] = useState(() => statsRange(DAYS));
   const [stayRange] = useState(() => statsRange(STAY_DAYS));
@@ -68,6 +69,7 @@ export function DayCards({ revenue }: { revenue: boolean }) {
     const money = now === null ? null : shortMoney(now, data?.currency ?? 'IRR', locale);
     return (
       <DayCard
+        to={purchases ? '/revenue/purchases' : undefined}
         label={t('today.sales')}
         loading={sales.isPending}
         value={money?.figure ?? null}
@@ -114,6 +116,7 @@ export function DayCards({ revenue }: { revenue: boolean }) {
 }
 
 function DayCard({
+  to = '/stats',
   label,
   value,
   unit,
@@ -122,6 +125,7 @@ function DayCard({
   same,
   loading,
 }: {
+  to?: string | undefined;
   label: string;
   /** Null: not counted yet. */
   value: ReactNode;
@@ -134,7 +138,7 @@ function DayCard({
 }) {
   const { t } = useI18n();
   return (
-    <Link to="/stats" className="grid min-w-0 content-between gap-2 rounded-2xl border bg-card p-4 shadow-card transition-[box-shadow,border-color] duration-160 ease-standard hover:border-border-strong hover:shadow-raised sm:px-[1.125rem]">
+    <Link to={to} className="grid min-w-0 content-between gap-2 rounded-2xl border bg-card p-4 shadow-card transition-[box-shadow,border-color] duration-160 ease-standard hover:border-border-strong hover:shadow-raised sm:px-[1.125rem]">
       <span className="text-[0.8125rem] leading-5 font-medium text-secondary-foreground">{label}</span>
       {loading ? (
         <Skeleton aria-hidden="true" className="h-9 w-24" />

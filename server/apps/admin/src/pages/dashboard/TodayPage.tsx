@@ -84,7 +84,7 @@ export function TodayPage() {
             {work.size > 0 && <WaitingCard tasks={tasks} kinds={work.size} counted={data.queues !== null} className={cn(work.size > 1 && 'xl:order-2')} />}
             <OnlineHero data={data} />
           </div>
-          <DayCards revenue={seesMoney} />
+          <DayCards revenue={seesMoney} purchases={can(me, 'billing.read')} />
           <div className={cn('grid grid-cols-1 items-start gap-4 sm:gap-5', seesControls && 'xl:grid-cols-2')}>
             {seesControls && (controls.isError && items.length === 0 ? <LoadError error={controls.error} onRetry={() => void controls.refetch()} /> : <AtHandCard items={items} draft={draft} />)}
             <div className="grid min-w-0 gap-4 sm:gap-5">
