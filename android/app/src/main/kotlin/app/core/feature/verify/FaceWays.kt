@@ -55,30 +55,39 @@ enum class FaceOffer {
 
     /** The yes came, and they have not seen it. */
     Yes,
+
+    /** Not known yet: this phone's own marks are being read. Its place is kept, so what it says does not push the page down. */
+    Soon,
 }
 
 /**
  * What Home may say now, or null for nothing. It offers only what can be
  * done at once: with an approved main photo, no film on its way, starts
  * left, and not within [days] of a «later». A yes nobody has seen comes
- * before all of that.
+ * before all of that. [kept] is null while it is being read.
  */
-internal fun faceOffer(profile: OwnProfile, said: Verification?, kept: OwnFaceCheck.Kept, now: Instant, days: Int): FaceOffer? {
+internal fun faceOffer(profile: OwnProfile, said: Verification?, kept: OwnFaceCheck.Kept?, now: Instant, days: Int): FaceOffer? {
     val at = now.toEpochMilli()
     return when {
-        kept.news -> FaceOffer.Yes
+        kept?.news == true -> FaceOffer.Yes
         profile.verified || said?.state == VerificationStatus.Verified -> null
         profile.faceCheckPhoto != MainPhoto.Approved -> null
-        kept.waits(at) || kept.putOff(at, days) -> null
         said?.state == VerificationStatus.Unknown || said?.nextStartAt?.isAfter(now) == true -> null
+        kept == null -> FaceOffer.Soon
+        kept.waits(at) || kept.putOff(at, days) -> null
         else -> FaceOffer.Try
     }
 }
 
-/** [faceOffer] for Home, while the face check is on and the panel has it stand there. Coming into view it asks about a film that waits. */
+/**
+ * [faceOffer] for Home, while the face check is on and the panel has it
+ * stand there. Coming into view it reads what this phone knows, together
+ * with the page and not only once the [profile] is there, and asks about a
+ * film that waits.
+ */
 @Composable
 internal fun rememberFaceOffer(profile: OwnProfile?): FaceOffer? {
-    if (profile == null || !LocalVerifiedBadges.current || !rememberControl(AppControls.FaceHome)) return null
+    if (!LocalVerifiedBadges.current || !rememberControl(AppControls.FaceHome)) return null
     val graph = LocalAppGraph.current
     val own = graph.faceCheck
     val scope = rememberCoroutineScope()
@@ -88,7 +97,8 @@ internal fun rememberFaceOffer(profile: OwnProfile?): FaceOffer? {
     }
     val said by own.said.collectAsStateWithLifecycle()
     val kept by own.kept.collectAsStateWithLifecycle()
-    return kept?.let { faceOffer(profile, said, it, graph.clock.now(), rememberControl(AppControls.FaceHomeDays)) }
+    val days = rememberControl(AppControls.FaceHomeDays)
+    return profile?.let { faceOffer(it, said, kept, graph.clock.now(), days) }
 }
 
 /** The face check as Home's next step: a tap opens its page, and the cross sends it away for a while. A yes that came has the badge itself, and no cross. */
@@ -113,6 +123,7 @@ internal fun FaceStrip(offer: FaceOffer, onOpen: () -> Unit, onLater: () -> Unit
             )
         },
     )
+    FaceOffer.Soon -> Unit
 }
 
 /** Where the badge will stand after one's own name on a photo: its empty outline in the badge's own place, so nothing moves when it comes. A tap leads to it. */
