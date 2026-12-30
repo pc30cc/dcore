@@ -1,4 +1,4 @@
-import { adminDecideVideo, adminUserVideo, adminVideoQueue, type AdminQueueVideoRow } from '@app/db';
+import { adminDecideVideo, adminUserVideo, adminVideoQueue, adminVideosWaiting, type AdminQueueVideoRow } from '@app/db';
 import {
   adminUserVideoBodySchema,
   adminVideoApproveRequestSchema,
@@ -57,6 +57,8 @@ import type { DecideOptions } from './adminPhotos.js';
 const videoParams = z.object({ id: idSchema });
 const userParams = z.object({ id: publicUidSchema });
 const videoCursor = z.object({ id: idSchema });
+/** Waiting videos are counted up to this many. */
+const WAITING_CAP = 10_000;
 /** Reasons only the automatic checks set, or that a video never has. */
 const NOT_AN_ADMIN_REASON: ReadonlySet<PhotoRejectReason> = new Set(['unreadable', 'no_face']);
 
@@ -181,14 +183,15 @@ export const adminVideoRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/moderation/videos',
     {
       preHandler: app.requirePermission('moderation.read'),
-      config: { pgBudget: 1 },
+      // The list, and how many wait.
+      config: { pgBudget: 2 },
       schema: { tags, summary: 'Profile videos waiting for a human, oldest first', querystring: adminVideoQueueQuerySchema, response: { 200: adminVideoQueueSchema } },
     },
     async (request) => {
       const { limit, cursor } = request.query;
       const key = readCursorKey(videoCursor, cursor);
-      const rows = await adminVideoQueue(app.pg, { afterId: key?.id ?? null, limit: limit + 1 });
-      return pageOf(rows, limit, (row) => queueVideoOf(app, row), (row) => ({ id: row.id }));
+      const [rows, waiting] = await Promise.all([adminVideoQueue(app.pg, { afterId: key?.id ?? null, limit: limit + 1 }), adminVideosWaiting(app.pg, WAITING_CAP)]);
+      return { ...pageOf(rows, limit, (row) => queueVideoOf(app, row), (row) => ({ id: row.id })), waiting };
     },
   );
 

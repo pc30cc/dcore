@@ -188,6 +188,17 @@ export const adminVideoQueue = defineQuery(
   },
 );
 
+/** How many videos wait for a human, counted up to `cap` (profile_videos_review_idx); deleted accounts left out. */
+export const adminVideosWaiting = defineQuery({ name: 'profileVideos.waiting', statements: 1 }, async (db, cap: number): Promise<number> => {
+  const row = await one<{ waiting: number }>(
+    db,
+    sql`SELECT count(w.id)::integer AS waiting
+          FROM (SELECT v.id FROM profile_videos v JOIN users u ON u.id = v.user_id
+                 WHERE v.status = 2 AND u.status NOT IN (7, 8) LIMIT ${cap}::integer) w`,
+  );
+  return row.waiting;
+});
+
 const videoDecisionSchema = z.union([
   z.object({ outcome: z.enum(['missing', 'processing']) }),
   // Already as asked, decided otherwise than the admin saw, or rejected (its files are gone: never approved again).

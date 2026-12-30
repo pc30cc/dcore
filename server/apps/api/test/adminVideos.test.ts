@@ -95,9 +95,11 @@ describe.skipIf(!hasInfrastructure)('admin: profile videos', () => {
 
     const page = await send('/v1/admin/moderation/videos?limit=2');
     expect(page.statusCode, page.body).toBe(200);
-    expect(statements(page)).toBe(1);
+    expect(statements(page)).toBe(2);
     const body = adminVideoQueueSchema.parse(page.json());
     expect(body.items.map((v) => v.id)).toEqual([first, second]);
+    // All of them, whatever the page holds: the queue says how many wait.
+    expect(body.waiting).toBe(3);
     expect(body.items[0]).toMatchObject({
       modFlags: ['nudity', 'possible_minor'],
       durationMs: 12_480,
@@ -109,7 +111,7 @@ describe.skipIf(!hasInfrastructure)('admin: profile videos', () => {
     expect(body.items[0]?.posterUrl).toContain(`https://cdn.test.invalid/${profileVideoPosterKey(a.publicUid, first)}?`);
     const next = adminVideoQueueSchema.parse((await send(`/v1/admin/moderation/videos?limit=2&cursor=${body.nextCursor}`)).json());
     expect(next.items.map((v) => v.id)).toEqual([third]);
-    expect(next.nextCursor).toBeNull();
+    expect(next).toMatchObject({ nextCursor: null, waiting: 3 });
     expect((await send('/v1/admin/moderation/videos?cursor=bm9wZQ')).statusCode).toBe(400);
     expect((await send('/v1/admin/moderation/videos', 'admin')).statusCode).toBe(200);
     expect((await send('/v1/admin/moderation/videos', 'support')).statusCode).toBe(403);

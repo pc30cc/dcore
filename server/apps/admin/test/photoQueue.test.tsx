@@ -220,6 +220,20 @@ describe('the photo queue', () => {
     expect(held?.pages.flatMap((it) => it.items.map((item) => item.id))).toEqual(['13', '14']);
   });
 
+  it('says how many wait in all, the ones no page has brought yet too, and one less with each decision', async () => {
+    const api = queueApi({
+      'GET /v1/admin/moderation/photos': ({ query }) => (query['cursor'] ? new Promise(() => undefined) : { ...page([photo('12', 2), photo('13', 3)], 'more'), waiting: 25 }),
+    });
+    renderPanel('/moderation/photos', api);
+    await screen.findByText('Photo 1 of 25', LIVE);
+    await see();
+    key('KeyA', 'a');
+    expect(await screen.findByText(/Photo 1 of 24$/, LIVE)).toBeTruthy();
+    // Taken back, it waits again.
+    key('KeyZ', 'z');
+    expect(await screen.findByText(/Photo 1 of 25$/, LIVE)).toBeTruthy();
+  });
+
   it('rejects with R and one press on a reason, by its digit too', async () => {
     const api = queueApi();
     renderPanel('/moderation/photos', api);

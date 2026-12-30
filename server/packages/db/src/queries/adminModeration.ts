@@ -20,14 +20,15 @@ import { appealDecisionSchema, type AppealDecision } from './safety.js';
  * authority), legal holds and appeals. People are raw ids here (the API
  * turns them into public ids); codes stay codes, times are epoch ms.
  *
- * Every list is keyset-paged from an index (`LIMIT n + 1`, nothing
- * counted): the photo queue by id from photos_review_queue_idx, photos
- * approved before a day by (decided_at, id) from photos_approved_idx, the text
- * queue by account from the two review indexes of 0027, the report queue by
- * (priority, id) from reports_queue_idx or reports_assignee_idx, closed
- * reports by (resolved_at, id) from reports_resolved_idx, holds and appeals
- * by id. Each write is one statement that locks what it changes and answers
- * the state after it; the API writes the audit row in the same transaction.
+ * Every list is keyset-paged from an index (`LIMIT n + 1`; how many wait is
+ * a count of its own, up to a cap): the photo queue by id from
+ * photos_review_queue_idx, photos approved before a day by (decided_at, id)
+ * from photos_approved_idx, the text queue by account from the two review
+ * indexes of 0027, the report queue by (priority, id) from reports_queue_idx
+ * or reports_assignee_idx, closed reports by (resolved_at, id) from
+ * reports_resolved_idx, holds and appeals by id. Each write is one statement
+ * that locks what it changes and answers the state after it; the API writes
+ * the audit row in the same transaction.
  */
 
 const id = adminIdText;
@@ -87,6 +88,19 @@ export const adminPhotoQueue = defineQuery(
     return rows.map((r) => queuePhotoRow.parse(r.item));
   },
 );
+
+/** The statement of that queue's count (exported for the plan checks of the tests). */
+export function adminPhotosWaitingStatement(cap: number): SqlFragment {
+  return sql`SELECT count(w.id)::integer AS waiting
+               FROM (SELECT ph.id FROM photos ph JOIN users u ON u.id = ph.user_id
+                      WHERE ph.status = 2 AND u.status NOT IN (7, 8) LIMIT ${cap}::integer) w`;
+}
+
+/** How many photos wait for a human, counted up to `cap` (photos_review_queue_idx); deleted accounts left out. */
+export const adminPhotosWaiting = defineQuery({ name: 'adminModeration.photosWaiting', statements: 1 }, async (db, cap: number): Promise<number> => {
+  const row = await one<{ waiting: number }>(db, adminPhotosWaitingStatement(cap));
+  return row.waiting;
+});
 
 const approvedPhotoRow = queuePhotoRow.extend({ approvedAtMs: epochMs });
 export interface AdminApprovedPhotoRow extends z.infer<typeof approvedPhotoRow> {

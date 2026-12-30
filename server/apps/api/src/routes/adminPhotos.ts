@@ -1,4 +1,4 @@
-import { adminApprovedPhotos, adminDecidePhoto, adminKeepPhoto, adminPhotoQueue, type AdminQueuePhotoRow, type PhotoDecisionOutcome } from '@app/db';
+import { adminApprovedPhotos, adminDecidePhoto, adminKeepPhoto, adminPhotoQueue, adminPhotosWaiting, type AdminQueuePhotoRow, type PhotoDecisionOutcome } from '@app/db';
 import {
   adminPhotoApproveRequestSchema,
   adminPhotoDecisionSchema,
@@ -60,6 +60,8 @@ import { adminIdOf } from './adminAuth.js';
 const photoParams = z.object({ id: idSchema });
 const photoCursor = z.object({ id: idSchema });
 const approvedCursor = z.object({ at: exactTimeKeySchema, id: idSchema });
+/** Waiting photos are counted up to this many. */
+const WAITING_CAP = 10_000;
 
 /** What a decision asked for beside other parts of a person needs to know: the part is judged only while it still waits. */
 export interface DecideOptions {
@@ -229,7 +231,8 @@ export const adminPhotoRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/moderation/photos',
     {
       preHandler: app.requirePermission('moderation.read'),
-      config: { pgBudget: 1 },
+      // The list, and how many wait.
+      config: { pgBudget: 2 },
       schema: { tags, summary: 'Photos waiting for a human, oldest first, or the ones approved before a day', querystring: adminPhotoQueueQuerySchema, response: { 200: adminPhotoQueueSchema } },
     },
     async (request) => {
@@ -239,8 +242,8 @@ export const adminPhotoRoutes: FastifyPluginAsyncZod = async (app) => {
         return pageOf(rows, limit, (row) => queuePhotoOf(app, row), (row) => ({ at: row.approvedAt, id: row.id }));
       }
       const key = readCursorKey(photoCursor, cursor);
-      const rows = await adminPhotoQueue(app.pg, { afterId: key?.id ?? null, limit: limit + 1 });
-      return pageOf(rows, limit, (row) => queuePhotoOf(app, row), (row) => ({ id: row.id }));
+      const [rows, waiting] = await Promise.all([adminPhotoQueue(app.pg, { afterId: key?.id ?? null, limit: limit + 1 }), adminPhotosWaiting(app.pg, WAITING_CAP)]);
+      return { ...pageOf(rows, limit, (row) => queuePhotoOf(app, row), (row) => ({ id: row.id })), waiting };
     },
   );
 

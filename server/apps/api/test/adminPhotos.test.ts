@@ -97,9 +97,11 @@ describe.skipIf(!hasInfrastructure)('admin: the photo and text queues', () => {
 
       const page = await send('/v1/admin/moderation/photos?limit=2');
       expect(page.statusCode, page.body).toBe(200);
-      expect(statements(page)).toBe(1);
+      expect(statements(page)).toBe(2);
       const body = adminPhotoQueueSchema.parse(page.json());
       expect(body.items.map((p) => p.id)).toEqual([first, second]);
+      // All of them, whatever the page holds: the queue says how many wait.
+      expect(body.waiting).toBe(3);
       expect(body.items[0]).toMatchObject({
         modFlags: ['nudity', 'possible_minor'],
         user: { id: a.publicUid, name: 'Queue A', age: 30, gender: 'woman', country: 'TR', verified: false },
@@ -109,7 +111,7 @@ describe.skipIf(!hasInfrastructure)('admin: the photo and text queues', () => {
       expect(body.items[0]?.others[0]?.thumbUrl).toMatch(/^https:\/\/cdn\.test\.invalid\//);
       const next = adminPhotoQueueSchema.parse((await send(`/v1/admin/moderation/photos?limit=2&cursor=${body.nextCursor}`)).json());
       expect(next.items.map((p) => p.id)).toEqual([third]);
-      expect(next.nextCursor).toBeNull();
+      expect(next).toMatchObject({ nextCursor: null, waiting: 3 });
       expect((await send('/v1/admin/moderation/photos?cursor=bm9wZQ')).statusCode).toBe(400);
     });
 
@@ -138,6 +140,7 @@ describe.skipIf(!hasInfrastructure)('admin: the photo and text queues', () => {
         [second, '2025-03-10T08:00:00.500Z'],
       ]);
       expect(body.items[1]).toMatchObject({ user: { id: a.publicUid, name: 'Again A' }, others: [{ id: waiting, status: 'review' }] });
+      expect(body.waiting).toBeUndefined();
       const next = adminPhotoQueueSchema.parse((await send(`/v1/admin/moderation/photos?approvedBefore=2025-04-01&limit=2&cursor=${body.nextCursor}`)).json());
       expect(next.items.map((p) => p.id)).toEqual([third]);
       expect(next.nextCursor).toBeNull();

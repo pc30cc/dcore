@@ -88,7 +88,8 @@ export const adminQueuePhotoSchema = z.object({
   others: z.array(z.object({ id: idSchema, status: photoStatus.schema, thumbUrl: httpUrl.optional() })),
 });
 export type AdminQueuePhoto = z.infer<typeof adminQueuePhotoSchema>;
-export const adminPhotoQueueSchema = pageSchema(adminQueuePhotoSchema);
+/** `waiting`: every photo waiting for a human; left out for the photos approved before a day. */
+export const adminPhotoQueueSchema = pageSchema(adminQueuePhotoSchema).extend({ waiting: z.number().int().nonnegative().optional() });
 
 /**
  * `unreadable` is the worker's own code (a file that is not a photo) and
@@ -126,7 +127,10 @@ export const adminQueueVideoSchema = z.object({
   user: adminQueuePersonSchema,
 });
 export type AdminQueueVideo = z.infer<typeof adminQueueVideoSchema>;
-export const adminVideoQueueSchema = pageSchema(adminQueueVideoSchema);
+export const adminVideoQueueSchema = pageSchema(adminQueueVideoSchema).extend({
+  /** Every video waiting for a human. */
+  waiting: z.number().int().nonnegative(),
+});
 
 /**
  * `from`: the video's status as the admin saw it; one decided otherwise
