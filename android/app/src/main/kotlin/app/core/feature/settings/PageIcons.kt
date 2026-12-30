@@ -37,6 +37,17 @@ internal object PageIcons {
         )
     }
 
+    /** The phone keeps the notifications away. */
+    val BellOff: ImageVector by lazy {
+        icon(
+            "bellOff",
+            "M4,4l16,16",
+            "M9.3,5.6A6,6 0 0,1 18,11v3.5",
+            "M6.6,8.4A6,6 0 0,0 6,11v5.5L4.5,18H15.5",
+            "M10,20.5a2,2 0 0,0 4,0",
+        )
+    }
+
     val Gift: ImageVector by lazy {
         icon(
             "gift",

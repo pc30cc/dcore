@@ -48,6 +48,7 @@ import app.core.LocalAppGraph
 import app.core.R
 import app.core.brand.AppBrand
 import app.core.feature.auth.PhoneNumbers
+import app.core.feature.call.openNotificationSettings
 import app.core.feature.card.UnitChoice
 import app.core.feature.chat.listTime
 import app.core.feature.chat.rememberChatClock
@@ -395,6 +396,8 @@ fun SettingsRoute(links: SettingsLinks) {
                 state.notifications,
                 loaded = state.loaded,
                 onDismiss = close,
+                blocked = notificationsBlocked(),
+                onAllow = { openNotificationSettings(context) },
                 onOffers = { on ->
                     if (on) askIfBlocked()
                     model.setOffers(on)

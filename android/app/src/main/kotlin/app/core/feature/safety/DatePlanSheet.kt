@@ -30,9 +30,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
-import androidx.core.app.NotificationManagerCompat
 import app.core.R
+import app.core.feature.call.openNotificationSettings
 import app.core.feature.chat.rememberChatClock
+import app.core.feature.settings.NotificationsOffNote
+import app.core.feature.settings.notificationsBlocked
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
@@ -85,7 +87,7 @@ fun DatePlanSheet(
     var place by rememberSaveable { mutableStateOf("") }
     var checkIn by rememberSaveable { mutableStateOf(true) }
     var checkInHours by rememberSaveable { mutableLongStateOf(DatePlan.DEFAULT_CHECK_IN.toHours()) }
-    val notificationsOn = remember { NotificationManagerCompat.from(context).areNotificationsEnabled() }
+    val unseen = notificationsBlocked()
     val plan = DatePlan(day, DatePlan.TIMES[timeIndex], place.trim(), if (checkIn) Duration.ofHours(checkInHours) else null)
     val starts = plan.startsAt(today, zone)
     val checkInAt = plan.checkInAt(today, zone, Instant.now())
@@ -134,7 +136,7 @@ fun DatePlanSheet(
                 )
                 SettingsRow(
                     title = brandString(R.string.safety_checkin_switch),
-                    subtitle = brandString(if (notificationsOn) R.string.safety_checkin_hint else R.string.safety_checkin_notifications_off),
+                    subtitle = brandString(R.string.safety_checkin_hint),
                     end = RowEnd.Switch(checkIn) { checkIn = it },
                     icon = AppIcons.Clock,
                     tint = t.tints.mint,
@@ -147,6 +149,10 @@ fun DatePlanSheet(
                         onSelect = { checkInHours = DatePlan.CHECK_IN_HOURS[it] },
                         modifier = Modifier.padding(top = Space.sm),
                     )
+                }
+                // A reminder the phone would not show is no reminder.
+                Unfolding(checkIn && unseen) {
+                    NotificationsOffNote(brandString(R.string.safety_checkin_notifications_off), { openNotificationSettings(context) }, Modifier.padding(top = Space.md))
                 }
                 Unfolding(plan.place.isNotEmpty()) { Preview(text, Modifier.padding(top = PlanLayout.section)) }
                 QuietActions(Modifier.padding(top = Space.md)) {

@@ -44,6 +44,8 @@
     <string name="settings_notify_previews">İsimleri ve mesajları göster</string>
     <string name="settings_notify_previews_about">Kapalıyken bildirim yalnızca yeni bir şey olduğunu söyler, kilit ekranında da.</string>
     <string name="settings_notifications_offers">Teklifler</string>
+    <string name="settings_notify_blocked">Bildirimler telefonunda kapalı</string>
+    <string name="settings_notify_blocked_line">Bunların hiçbiri sana ulaşmaz. Açmak için dokun.</string>
     <string name="settings_privacy">Gizlilik ve güvenlik</string>
     <string name="settings_account">Hesap</string>
     <string name="settings_help">Yardım</string>

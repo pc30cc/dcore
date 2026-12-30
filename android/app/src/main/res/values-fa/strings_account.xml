@@ -44,6 +44,8 @@
     <string name="settings_notify_previews">نمایش اسم و متن پیام</string>
     <string name="settings_notify_previews_about">خاموش باشه، اعلان فقط می‌گه یه چیز تازه داری؛ روی صفحه‌ی قفل هم.</string>
     <string name="settings_notifications_offers">پیشنهادها</string>
+    <string name="settings_notify_blocked">اعلان‌ها توی گوشیت خاموشه</string>
+    <string name="settings_notify_blocked_line">هیچ‌کدوم از این‌ها بهت نمی‌رسه. بزن تا روشنشون کنی.</string>
     <string name="settings_privacy">حریم خصوصی و ایمنی</string>
     <string name="settings_account">حساب</string>
     <string name="settings_help">کمک و پشتیبانی</string>

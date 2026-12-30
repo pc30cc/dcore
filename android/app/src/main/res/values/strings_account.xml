@@ -48,6 +48,9 @@
     <string name="settings_notify_previews">Show names and messages</string>
     <string name="settings_notify_previews_about">Off: a notification only says there’s something new, even on the lock screen.</string>
     <string name="settings_notifications_offers">Offers</string>
+    <!-- The phone itself keeps the app's notifications away: said over the switches, with the way to its settings. -->
+    <string name="settings_notify_blocked">Notifications are off on your phone</string>
+    <string name="settings_notify_blocked_line">None of these will reach you. Tap to turn them on.</string>
     <string name="settings_privacy">Privacy and safety</string>
     <string name="settings_account">Account</string>
     <string name="settings_help">Help</string>

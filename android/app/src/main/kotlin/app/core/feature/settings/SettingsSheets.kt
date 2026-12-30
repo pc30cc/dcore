@@ -50,8 +50,10 @@ import app.core.ui.components.SettingsRow
 import app.core.ui.components.SheetBody
 import app.core.ui.components.SheetChoiceRow
 import app.core.ui.components.TemplatePicker
+import app.core.ui.components.Unfolding
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.Space
 import app.core.ui.theme.Tint
 import java.time.Instant
 
@@ -120,6 +122,8 @@ internal fun unitsValue(choice: UnitChoice): Int = when (choice) {
  * never asks it), then whether names and message text show in a
  * notification (off: generic texts, the lock screen included). Until the
  * account's own values are read ([loaded]) the switches cannot be moved.
+ * While the phone itself keeps the app's notifications away ([blocked]) the
+ * sheet says so first, and [onAllow] opens the phone's own settings.
  */
 @Composable
 internal fun NotificationsSheet(
@@ -127,12 +131,17 @@ internal fun NotificationsSheet(
     loaded: Boolean,
     onDismiss: () -> Unit,
     onOffers: (Boolean) -> Unit = {},
+    blocked: Boolean = false,
+    onAllow: () -> Unit = {},
     onChange: (NotificationPrefsPatch) -> Unit,
 ) {
     val p = prefs ?: NotificationPrefs()
     val tints = AppTheme.template.tints
     AppBottomSheet(onDismissRequest = onDismiss) {
         SheetBody(title = brandString(R.string.settings_notifications)) {
+            Unfolding(blocked) {
+                NotificationsOffNote(brandString(R.string.settings_notify_blocked_line), onAllow, Modifier.padding(top = Space.xs, bottom = SettingsLayout.noteBottom))
+            }
             SwitchRow(R.string.settings_notify_matches, AppIcons.Sparkle, tints.violet, p.matches, loaded, first = true) { onChange(NotificationPrefsPatch(matches = it)) }
             SwitchRow(R.string.settings_notify_likes, AppIcons.HeartLine, tints.rose, p.likes, loaded) { onChange(NotificationPrefsPatch(likes = it)) }
             SwitchRow(R.string.settings_notify_messages, AppIcons.Chat, tints.sky, p.messages, loaded) { onChange(NotificationPrefsPatch(messages = it)) }
