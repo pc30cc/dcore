@@ -75,7 +75,6 @@ import app.core.feature.chat.WholeWords
 import app.core.feature.hints.AskedLine
 import app.core.feature.hints.HintRow
 import app.core.feature.hints.HintTones
-import app.core.feature.hints.MAX_HINTS
 import app.core.feature.hints.lastOf
 import app.core.feature.hints.roomFor
 import app.core.feature.paywall.LocalPaywall
@@ -367,6 +366,9 @@ private fun LetterForm(
     val roomy = roomFor(lines = 8)
     val both = roomFor(lines = 12)
     val asked = lastOf(facts.question)
+    // Their question takes one of the places the panel gives to first words, as on the match's page.
+    val openers = if (facts.question == null) facts.openers else facts.openers.dropLast(1)
+    val offered = lastOf(openers.takeIf { it.isNotEmpty() }).orEmpty()
     val focus = remember { FocusRequester() }
     // Someone who has not answered yet is greeted by name. It goes into the message itself, so it carries no direction marks.
     val greeted = facts.openers.associateWith { brandString(R.string.letter_opener, card.name.trim(), it) }
@@ -382,9 +384,9 @@ private fun LetterForm(
                 }
             }
         }
-        Comes((if (facts.question == null) roomy else both) && !over && !none && facts.openers.isNotEmpty()) {
+        Comes((if (facts.question == null) roomy else both) && !over && !none && openers.isNotEmpty()) {
             HintRow(
-                facts.openers.take(if (facts.question == null) MAX_HINTS else MAX_HINTS - 1),
+                offered,
                 HintTones.onPhoto(),
                 onChoose = {
                     touch(Touch.Select)

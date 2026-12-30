@@ -380,7 +380,8 @@ class ChatViewModel(
         viewModelScope.launch {
             val since = state.first { it.starts }.conversation?.createdAt ?: return@launch
             val words = with.words(conversationId, since)
-            val before = with.before(conversationId)
+            // Only a phone that has forgotten their profile needs them, and unsealing takes a moment the row would wait for.
+            val before = if (state.value.peerCard == null) with.before(conversationId) else emptyList()
             ui.update { it.copy(begins = it.begins.copy(words = words, before = before)) }
         }
         viewModelScope.launch {

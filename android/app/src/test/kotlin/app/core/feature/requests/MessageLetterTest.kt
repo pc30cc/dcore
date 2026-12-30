@@ -5,6 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalView
@@ -91,6 +94,16 @@ class MessageLetterTest {
         maxLength: Int = 500,
         name: String = "Negar",
         answer: suspend () -> RequestSendResult = { good },
+    ) = show({ facts }, overPhoto, reduced, maxLength, name, answer)
+
+    /** [facts] as they change while the letter is open. */
+    private fun show(
+        facts: () -> LetterFacts,
+        overPhoto: Boolean = false,
+        reduced: Boolean = false,
+        maxLength: Int = 500,
+        name: String = "Negar",
+        answer: suspend () -> RequestSendResult = { good },
     ) {
         compose.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
         compose.setContent {
@@ -109,7 +122,7 @@ class MessageLetterTest {
                         onClosed = { closes++ },
                         onSent = { starts++ },
                         maxLength = maxLength,
-                        facts = facts,
+                        facts = facts(),
                         send = { text, id -> sent += text; ids += id; answer() },
                     )
                 }
@@ -333,6 +346,25 @@ class MessageLetterTest {
         send().performClick()
         compose.waitForIdle()
         assertEquals(listOf("By the sea"), sent)
+    }
+
+    /** The panel says how many first words there are at once ([app.core.controls.AppControls.HintsCount]); their question takes one of the places, also where there is only one. */
+    @Test
+    fun theirQuestionTakesOneOfThePlaces() {
+        var facts by mutableStateOf(LetterFacts(openers = listOf("Damavand?", "Tea or coffee?")))
+        show(facts = { facts })
+        compose.onNodeWithText("Damavand?").assertIsDisplayed()
+        compose.onNodeWithText("Tea or coffee?").assertIsDisplayed()
+
+        facts = facts.copy(question = "Where was the best tea of your life?")
+        compose.waitForIdle()
+        compose.onNodeWithText("Damavand?").assertIsDisplayed()
+        compose.onNodeWithText("Tea or coffee?").assertDoesNotExist()
+
+        facts = facts.copy(openers = listOf("Damavand?"))
+        compose.waitForIdle()
+        compose.onNodeWithText("\u2068Negar\u2069 asks: Where was the best tea of your life?").assertIsDisplayed()
+        compose.onNodeWithText("Damavand?").assertDoesNotExist()
     }
 
     @Test

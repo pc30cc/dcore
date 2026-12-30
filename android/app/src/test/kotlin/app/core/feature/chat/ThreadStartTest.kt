@@ -1,9 +1,12 @@
 package app.core.feature.chat
 
+import android.view.View
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -15,9 +18,16 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.feature.card.ScreenTestData
 import app.core.feature.card.isolate
@@ -40,6 +50,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.lang.reflect.Proxy
 
 /**
@@ -86,8 +97,11 @@ class ThreadStartTest {
         begins = begins,
     )
 
+    private var view: View? = null
+
     private fun show() {
         compose.setContent {
+            view = LocalView.current
             AppTheme(template = Templates.of(Templates.WHITE)) {
                 CompositionLocalProvider(LocalRemoteImages provides false) {
                     ChatScreen(state, actions, messageMax = 2_000, catalog = ScreenTestData.catalog)
@@ -163,6 +177,77 @@ class ThreadStartTest {
         show()
         assertEquals(before.take(2), listOf(words(0), words(1)))
         assertEquals("nothing new was made", emptyList<List<String>>(), offered)
+    }
+
+    /** Their question comes when it comes: what stood there glides up out of its way and never hops, the couplet growing small with it. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theQuestionThatComesLateMakesNothingHop() {
+        show()
+        val way = frames(::matched) { state = thread(ThreadBeginning(question = TEA)) }
+        assertTrue("it goes up: $way", way.last() < way.first() - 24.dp)
+        assertTrue("only up: $way", way.zipWithNext { a, b -> b - a }.max() < 1.dp)
+        val back = frames(::matched) { state = thread() }
+        assertTrue("and only down again: $back", back.zipWithNext { a, b -> b - a }.min() > (-1).dp && back.last() > back.first() + 24.dp)
+    }
+
+    /** The first words are made a moment after the page is drawn: it glides up from over the composer to make them room. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theFirstWordsThatComeAMomentLaterMakeNothingLeap() {
+        state = thread(ThreadBeginning(words = FirstWords.None))
+        show()
+        val way = frames(::matched) { state = thread() }
+        val all = way.first() - way.last()
+        assertTrue("they need the room: $way", all > 16.dp)
+        assertTrue("in one frame: $way", way.zipWithNext { a, b -> a - b }.max() < all / 3)
+    }
+
+    private fun matched() = compose.onNode(isHeading() and hasText("matched", substring = true, ignoreCase = true)).getBoundsInRoot().top
+
+    /** Where [what] is in every frame of what [change] sets going. */
+    private fun frames(what: () -> Dp, change: () -> Unit): List<Dp> {
+        compose.mainClock.autoAdvance = false
+        val way = mutableListOf(what())
+        change()
+        repeat(40) {
+            compose.mainClock.advanceTimeByFrame()
+            way += what()
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        return way
+    }
+
+    /** The page glides up over the keyboard frame by frame, and none of those frames makes anything on it again. */
+    @Test
+    fun itGlidesUpOverTheKeyboardWithoutBeingMadeAgain() {
+        state = thread(ThreadBeginning(question = TEA))
+        show()
+        val low = compose.onNodeWithText(TEA).getBoundsInRoot().top
+        compose.mainClock.autoAdvance = false
+        keyboard(300)
+        // What goes when the keyboard comes (the faces, the button, the couplet) has set out.
+        repeat(4) { compose.mainClock.advanceTimeByFrame() }
+        val before = made()
+        repeat(6) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals("made again on the way", before, made())
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertTrue(compose.onNodeWithText(TEA).getBoundsInRoot().top < low)
+    }
+
+    /** How often anything was composed again. */
+    private fun made(): Long = Recomposer.runningRecomposers.value.sumOf { it.changeCount }
+
+    private fun keyboard(dp: Int) {
+        compose.runOnUiThread {
+            val insets = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, (dp * compose.density.density).toInt()))
+                .setVisible(WindowInsetsCompat.Type.ime(), dp > 0)
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(view!!, insets)
+        }
     }
 
     private companion object {

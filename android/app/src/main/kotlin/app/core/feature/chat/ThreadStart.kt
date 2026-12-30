@@ -1,6 +1,8 @@
 package app.core.feature.chat
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -8,6 +10,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +55,7 @@ import app.core.feature.hints.roomFor
 import app.core.feature.hints.softEnds
 import app.core.feature.match.MatchPhoto
 import app.core.feature.match.ownMatchPhoto
+import app.core.feature.poem.PoetCouplet
 import app.core.feature.poem.SharedCoupletCard
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
@@ -100,8 +104,10 @@ internal fun ThreadStart(
     val question = state.begins.question
     val asked = lastOf(question)
     val answering = question != null && keyboardUp()
-    val lift by animateFloatAsState(if (answering) -1f else 0f, if (LocalReducedMotion.current) snap() else tween(Motion.MEDIUM_MS), label = "start")
-    BoxWithConstraints(Modifier.fillMaxSize().padding(remember(room) { room.lines(StartLayout.edge) }), contentAlignment = BiasAlignment(0f, lift)) {
+    val lift = animateFloatAsState(if (answering) -1f else 0f, if (LocalReducedMotion.current) snap() else tween(Motion.MEDIUM_MS), label = "start")
+    // Read where the page is placed: on its way up over the keyboard nothing on it is made again.
+    val lifted = remember(lift) { Alignment { size, space, direction -> BiasAlignment(0f, lift.value).align(size, space, direction) } }
+    BoxWithConstraints(Modifier.fillMaxSize().padding(remember(room) { room.lines(StartLayout.edge) }), contentAlignment = lifted) {
         // Who it is stands in the bar as well; the question is nowhere else, so on a short page the faces make room for it.
         val faces = question == null || (!answering && maxHeight >= StartLayout.roomy * ((1f + LocalDensity.current.fontScale) / 2f))
         val scroll = rememberScrollState()
@@ -133,11 +139,27 @@ internal fun ThreadStart(
                     )
                 }
             }
-            Comes(state.couplet != null && !answering) {
-                SharedCoupletCard(state.couplet, if (question == null) Modifier.padding(top = Space.xl) else Modifier.padding(top = Space.md).widthIn(max = smallCouplet()))
-            }
+            Comes(state.couplet != null && !answering) { StartCouplet(state.couplet, small = question != null) }
         }
     }
+}
+
+/** The couplet of these two, [small] under a question. It turns into the other size where it stands, and what is over it glides along. */
+@Composable
+private fun StartCouplet(couplet: PoetCouplet?, small: Boolean) {
+    val still = LocalReducedMotion.current
+    AnimatedContent(
+        small,
+        transitionSpec = {
+            if (still) {
+                fadeIn(tween(Motion.REDUCED_MS)) togetherWith fadeOut(tween(Motion.REDUCED_MS)) using null
+            } else {
+                fadeIn(tween(Motion.MEDIUM_MS)) togetherWith fadeOut(tween(Motion.SHORT_MS)) using SizeTransform(clip = false) { _, _ -> tween(Motion.MEDIUM_MS) }
+            }
+        },
+        contentAlignment = Alignment.TopCenter,
+        label = "couplet",
+    ) { SharedCoupletCard(couplet, if (it) Modifier.padding(top = Space.md).widthIn(max = smallCouplet()) else Modifier.padding(top = Space.xl)) }
 }
 
 /** How wide the couplet is under a question: small, and in large type as wide as a half line of it needs to stay whole. */
@@ -223,7 +245,7 @@ internal fun FirstWordsRow(state: ChatUiState, catalog: Catalog, shown: Boolean,
     LaunchedEffect(words) { if (state.peerCard != null && words.isNotEmpty()) offered(words) }
     val row = lastOf(words.takeIf { it.isNotEmpty() }?.let { if (state.begins.words == FirstWords.Best) it.take(BEST_WORDS) else it })
     val room = state.begins.question == null || roomFor(lines = 8)
-    AnimatedVisibility(shown && room && words.isNotEmpty(), enter = fadeIn(tween(Motion.MEDIUM_MS)), exit = fadeOut(tween(Motion.SHORT_MS)) + shrinkVertically(tween(Motion.MEDIUM_MS))) {
+    Comes(shown && room && words.isNotEmpty()) {
         HintRow(
             row.orEmpty(),
             HintTones.onPage(threadInk().capsule, t.shadows.segShadow),

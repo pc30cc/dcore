@@ -4,6 +4,7 @@ import app.core.common.FakeClock
 import app.core.model.Config
 import app.core.model.Controls
 import app.core.storage.MemorySecretStore
+import app.core.storage.SecretStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
@@ -12,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.time.Duration
 
 /** A match nobody has written in: the words it was offered wait on the phone, and after a day the best of them come once more. */
@@ -57,6 +59,21 @@ class QuietMatchesTest {
         assertEquals(emptyList<String>(), quiet.words("1"))
         quiet.keep("1", listOf("Tea?"))
         assertEquals(listOf("Tea?"), quiet.words("1"))
+    }
+
+    /** A phone with no room left loses what it was offered, and nothing else: the chat it belongs to goes on. */
+    @Test
+    fun `a full phone stops nobody`() = runTest {
+        val full = object : SecretStore by store {
+            override suspend fun writeSecret(name: String, value: String?) = throw IOException("no space left on device")
+        }
+        quiet.keep("1", listOf("Tea?"))
+        val quiet = QuietMatches(full)
+        quiet.keep("2", listOf("Coffee?"))
+        assertTrue("offered as if for the first time", quiet.again("1"))
+        quiet.forget("1")
+        quiet.clear()
+        assertEquals(emptyList<String>(), quiet.words("2"))
     }
 
     @Test

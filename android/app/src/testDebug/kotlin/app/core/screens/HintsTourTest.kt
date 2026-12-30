@@ -314,7 +314,10 @@ class HintsTourTest : PictureTour() {
         shoot("sheet-idea")
         type(LONG_QUESTION + " بعدش چی؟")
         shoot("sheet-too-long")
+        // Over the keyboard it is written, not only seen.
+        type(LONG_QUESTION)
         keyboard()
+        type(LONG_QUESTION + " بعدش چی؟")
         shoot("sheet-too-long-keyboard")
         keyboard(0)
         type("آیدیم @negar_67 رو داری؟")

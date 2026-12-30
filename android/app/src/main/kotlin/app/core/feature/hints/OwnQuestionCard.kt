@@ -44,7 +44,7 @@ internal fun OwnQuestionPart(ui: OwnQuestionUi, name: String, onOpen: () -> Unit
             mine != null -> OwnQuestionCard(mine, name, onOpen)
             ui.read -> InviteCard(brandString(R.string.opener_add), AppIcons.Pencil, Modifier.fillMaxWidth(), onOpen)
             ui.failed -> {
-                HelperLine(brandString(R.string.error_generic))
+                HelperLine(brandString(if (ui.offline) R.string.error_offline else R.string.error_generic))
                 TextAction(brandString(R.string.action_try_again), onRetry)
             }
             else -> Box(Modifier.fillMaxWidth().height(EditorLayout.invite).skeleton(RoundedCornerShape(AppTheme.template.radii.xl)))

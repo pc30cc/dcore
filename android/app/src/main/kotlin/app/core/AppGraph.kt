@@ -422,6 +422,7 @@ class AppGraph(private val app: Application) {
                 deck.online()
                 ImageLoading.online()
             },
+            onGone = { quietMatches.forget(it) },
         )
     }
 

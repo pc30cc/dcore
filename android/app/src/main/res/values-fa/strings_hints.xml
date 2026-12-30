@@ -5,7 +5,7 @@
     <string name="hint_theirs">گفتی %1$s دوست داری؛ %2$s</string>
     <string name="hint_theirs_2">پس %1$s دوست داری! %2$s</string>
     <string name="hint_dish">غذای %1$s</string>
-    <string name="hint_pet_both">هر دومون %1$s داریم! اسم مال تو چیه؟</string>
+    <string name="hint_pet_both">هر دومون %1$s داریم! مال تو اسمش چیه؟</string>
     <string name="hint_pet_theirs">گفتی %1$s داری؛ اسمش چیه؟</string>
     <string name="hint_language_both">هر دومون %1$s بلدیم! کلمه‌ی محبوبت توش چیه؟</string>
     <string name="hint_language_theirs">گفتی %1$s بلدی؛ یه جمله‌ی قشنگ یادم می‌دی؟</string>
@@ -58,7 +58,7 @@
     <string name="hint_ask_gardening">گل محبوبت کدومه؟</string>
     <string name="hint_ask_cars">ماشین رویاهات چیه؟</string>
     <string name="hint_ask_history">کدوم دوره‌اش برات جذاب‌تره؟</string>
-    <string name="hint_ask_tongues">الان سراغ کدوم زبانی؟</string>
+    <string name="hint_ask_tongues">الان کدوم زبان رو یاد می‌گیری؟</string>
     <string name="hint_ask_poetry">حافظ یا سعدی؟</string>
     <string name="hint_ask_poetry_2">یه بیت که همیشه یادته؟</string>
     <string name="hint_ask_board_games">کدومش رو همیشه می‌بری؟</string>
