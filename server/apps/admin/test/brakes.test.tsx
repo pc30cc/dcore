@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { brakeIds, type BrakeId } from '@app/shared';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { compile } from 'tailwindcss';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rowId } from '../src/components/control/row';
 import { controlTitle } from '../src/components/control/words';
@@ -350,6 +353,20 @@ describe('the red line on every page', () => {
     await waitFor(() => expect(strip()).not.toBeNull());
     expect(strip()!.textContent).toContain('2 things are closed');
     expect(within(strip()!).getByText('New photos and videos and Sales').className).not.toContain('sr-only');
+  });
+
+  it('steps aside with the bar of places while something is typed on a phone, whatever they wear themselves', async () => {
+    renderPanel(page, brakesApi({ 'open.sales': shut(HOUR) }));
+    await waitFor(() => expect(strip()).not.toBeNull());
+    const css = readFileSync(path.resolve(import.meta.dirname, '../src/index.css'), 'utf8');
+    const [, which, how] = /:focus\) \{\s*--shell-foot: 0px;\s*& ([^{]+) \{([^}]+)\}/.exec(css)!;
+    const aside = [...document.querySelectorAll<HTMLElement>(which!)];
+    expect(aside.map((each) => each.dataset.slot).sort()).toEqual(['brake-strip', 'phone-bar']);
+    // The rule is in the base layer: what a class of theirs sets too (they are both `flex`) wins over it.
+    const { build } = await compile('@theme { --breakpoint-lg: 64rem; } @tailwind utilities;');
+    const own = build(aside.flatMap((each) => [...each.classList]));
+    expect(own).toMatch(/\sdisplay: flex;/);
+    for (const [property] of how!.matchAll(/[a-z-]+(?=:)/g)) expect(own).not.toMatch(new RegExp(`\\s${property}:`));
   });
 
   it('counts by the server’s clock on a phone whose own is ten minutes behind', async () => {
