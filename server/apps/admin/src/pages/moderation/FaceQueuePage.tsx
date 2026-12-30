@@ -36,7 +36,8 @@ const WIDE = '(min-width: 64rem)';
 const SETTLE_MS = 250;
 const DAY_MS = 24 * 3_600_000;
 
-const promptIcon: Readonly<Record<VerificationPrompt, LucideIcon>> = { turn_right: ArrowRight, turn_left: ArrowLeft, smile: Smile, blink: Eye };
+/** A turn as the clip shows it: the file is no mirror, so a head that turns to the person's own right goes to the left of the picture (`facePrompt.*` says so too). */
+const promptIcon: Readonly<Record<VerificationPrompt, LucideIcon>> = { turn_right: ArrowLeft, turn_left: ArrowRight, smile: Smile, blink: Eye };
 
 const statusTone: Readonly<Record<AdminQueueFace['earlier'][number]['status'], 'muted' | 'warning' | 'success' | 'destructive'>> = {
   started: 'muted',
@@ -456,7 +457,6 @@ function LockedClip() {
 /** What the person was asked to do, in order, and how their earlier checks ended, newest first. */
 function Brief({ check }: { check: AdminQueueFace }) {
   const { t, locale } = useI18n();
-  const turns = check.prompts.some((prompt) => prompt === 'turn_right' || prompt === 'turn_left');
   return (
     <dl className="mx-4 mb-3 grid gap-x-5 rounded-lg bg-muted px-3.5 py-2.5 text-[0.8125rem] sm:mx-5 sm:mb-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-y-1.5">
       <dt className={PART}>{t('faces.prompts')}</dt>
@@ -475,7 +475,6 @@ function Brief({ check }: { check: AdminQueueFace }) {
             );
           })}
         </ol>
-        {turns && <span className="text-xs text-muted-foreground">{t('faces.prompts.side')}</span>}
       </dd>
       <dt className={PART}>{t('faces.earlier')}</dt>
       <dd className="grid min-h-6 content-center">

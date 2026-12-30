@@ -77,9 +77,10 @@ describe('the face check queue', () => {
     expect(video.getAttribute('aria-label')).toBe('Face check clip of Person 1');
     // Its bytes were asked of the API, which records the view: once, though the effect ran twice.
     expect(api.of(clipOf('51'))).toHaveLength(1);
-    // The movements in the order asked, from the person's own side.
-    expect(within(pane()).getAllByRole('listitem').slice(0, 2).map((row) => row.textContent)).toEqual(['1Head to the right', '2Smile']);
-    expect(within(pane()).getByText('Right and left as they see it')).toBeTruthy();
+    // The movements in the order asked, a turn as the clip shows it: it is no mirror, so the person's right is the picture's left.
+    const asked = () => within(pane()).getAllByRole('listitem').slice(0, 2);
+    expect(asked().map((row) => row.textContent)).toEqual(['1Head to the left of the picture', '2Smile']);
+    expect(asked()[0]!.querySelector('svg')?.classList.contains('lucide-arrow-left')).toBe(true);
     // The main photo large, the others a tap away.
     const large = within(pane()).getByRole('img', { name: 'Main photo' });
     expect(large.getAttribute('src')).toBe('https://cdn.test/p/510-1080.webp');
@@ -88,6 +89,9 @@ describe('the face check queue', () => {
     expect(within(pane()).getByText('Their first check.')).toBeTruthy();
     // No address of a clip anywhere on the page: only the bytes in memory.
     expect(container.innerHTML).not.toMatch(/https?:[^"']*\.mp4|fc\//);
+    key('KeyJ', 'j');
+    expect(asked().map((row) => row.textContent)).toEqual(['1Blink', '2Head to the right of the picture']);
+    expect(asked()[1]!.querySelector('svg')?.classList.contains('lucide-arrow-right')).toBe(true);
   });
 
   it('gives the badge with A once the clip is there, not before, and lets the clip go', async () => {
@@ -276,6 +280,7 @@ describe('the face check queue', () => {
     });
     renderPanel('/moderation/faces', api);
     await waitForClip();
+    await waitFor(() => expect(approve().disabled).toBe(false));
     key('KeyA', 'a');
     expect(await screen.findByText('The face check is off.')).toBeTruthy();
   });
@@ -287,7 +292,7 @@ describe('the face check queue', () => {
     expect(await screen.findByText('بررسی ۱ از ۱', LIVE)).toBeTruthy();
     expect(screen.getByText('قدیمی‌ترین ۳ ساعت منتظر مانده')).toBeTruthy();
     const region = screen.getByRole('region', { name: 'بررسی باز' });
-    expect(within(region).getByText('سر به راست')).toBeTruthy();
+    expect(within(region).getByText('سر به چپ تصویر')).toBeTruthy();
     key('KeyR', 'ق');
     const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText('همان نفر نیست')).toBeTruthy();
