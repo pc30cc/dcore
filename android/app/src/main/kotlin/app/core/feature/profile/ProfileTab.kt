@@ -1,35 +1,47 @@
 package app.core.feature.profile
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -47,7 +59,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.core.LocalAppGraph
 import app.core.R
-import app.core.feature.auth.brandPlural
+import app.core.feature.boost.BoostHost
+import app.core.feature.boost.boostsLeft
+import app.core.feature.boost.messagesLeft
+import app.core.feature.boost.superlikesLeft
 import app.core.feature.card.DetailsSource
 import app.core.feature.card.ProfileDetailsDialog
 import app.core.feature.chat.rememberChatClock
@@ -80,7 +95,6 @@ import app.core.ui.components.ProgressBar
 import app.core.ui.components.SecondaryButton
 import app.core.ui.components.SettingsGroup
 import app.core.ui.components.SettingsRow
-import app.core.ui.components.listBottomPadding
 import app.core.ui.components.skeleton
 import app.core.ui.components.tabTopInsets
 import app.core.ui.icons.AppIcons
@@ -88,9 +102,10 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.HeroStyle
 import app.core.ui.theme.Space
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.launch
 
 /**
- * The Profile tab (m16): the account as its holder sees it, by the
+ * One's own profile (m16), over the tabs: the account as its holder sees it, by the
  * template's hero switch. Bleed (neon): the main photo as a 420 dp header
  * under the status bar with the top scrim, fading into the page, the glass
  * settings button at the top end, the name in `--type-h1` at 384 dp. Framed
@@ -98,9 +113,10 @@ import kotlinx.coroutines.flow.filterIsInstance
  * photo in the middle, the name and the line centred, nothing fading.
  *
  * Then «ویرایش پروفایل» (primary) and «پیش‌نمایش» (secondary) side by
- * side, and one group: completion (a thin bar and the percentage), the
- * subscription and the super likes. Nothing else: no plan pill, no task
- * list, no icons on rows. Face verification has its row once there is a
+ * side, the store ([Store]: the subscription, and what is left of the
+ * messages, the boosts and the super likes), and one group: completion (a
+ * thin bar and the percentage) and the invites. Nothing else: no task list,
+ * no icons on rows. Face verification has its row once there is a
  * flow to open from it (the badge after the name shows a verified account).
  *
  * Settings stays reachable whatever `GET /v1/me` answers: while it loads and
@@ -108,35 +124,42 @@ import kotlinx.coroutines.flow.filterIsInstance
  * deleting the account live there).
  */
 @Composable
-fun ProfileTab(onOpenSettings: () -> Unit = {}, onOpenEdit: () -> Unit = {}, onOpenInvite: () -> Unit = {}) {
+fun ProfileRoute(onBack: () -> Unit, onOpenSettings: () -> Unit, onOpenEdit: () -> Unit, onOpenInvite: () -> Unit) {
     val graph = LocalAppGraph.current
     val paywall = LocalPaywall.current
-    val model: OwnProfileModel = viewModel(factory = viewModelFactory { initializer { OwnProfileModel(graph.api) } })
+    val model: OwnProfileModel = viewModel(factory = viewModelFactory { initializer { OwnProfileModel(graph.api, graph.api::cachedMe) } })
     val state by model.state.collectAsStateWithLifecycle()
     val config by graph.config.config.collectAsStateWithLifecycle()
     val entitlements by graph.entitlements.entitlements.collectAsStateWithLifecycle()
-    // Each time the tab comes into view (back from editing, too): the read is revalidated, so it is cheap.
+    // Each time the page comes into view (back from editing, too): the read is revalidated, so it is cheap.
     LaunchedEffect(Unit) { model.refresh() }
     // A photo or a text the team decided on shows its new state at once; so does what changed while the app was away.
     LaunchedEffect(model) { graph.realtime.events.filterIsInstance<RealtimeEvent.ProfileModerated>().collect { model.refresh() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refresh() }
-    LaunchedEffect(graph) { graph.entitlements.ensure() }
+    val scope = rememberCoroutineScope()
+    // The store's counts too: what was sent since, a new day's messages, a purchase elsewhere.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        model.refresh()
+        scope.launch { graph.entitlements.refresh() }
+    }
     var preview by rememberSaveable { mutableStateOf(false) }
 
     val me = state.me
-    val actions = MyProfileActions(
-        onSettings = onOpenSettings,
-        onEdit = onOpenEdit,
-        onPreview = { preview = true },
-        onPlan = { paywall.plans(PaywallEntry.GENERAL) },
-        onPacks = { paywall.packs(WalletItem.Superlike, PaywallEntry.GENERAL) },
-        onInvite = onOpenInvite.takeIf { config?.referral?.enabled == true },
-    )
-    Box(Modifier.fillMaxSize().background(AppTheme.template.colors.bg)) {
+    BoostHost(Modifier.background(AppTheme.template.colors.bg)) { boost ->
+        val actions = MyProfileActions(
+            onSettings = onOpenSettings,
+            onEdit = onOpenEdit,
+            onPreview = { preview = true },
+            onPlan = { paywall.plans(PaywallEntry.GENERAL) },
+            onMessages = { paywall.packs(WalletItem.Dm, PaywallEntry.MESSAGES) },
+            onBoost = boost.ask,
+            onSuperlikes = { paywall.packs(WalletItem.Superlike, PaywallEntry.GENERAL) },
+            onInvite = onOpenInvite.takeIf { config?.referral?.enabled == true },
+            onBack = onBack,
+        )
         when {
-            me?.profile != null -> MyProfile(me, entitlements, config?.planNames.orEmpty(), actions, fields = config?.catalog?.fields.orEmpty())
-            state.loading -> MyProfileSkeleton(onOpenSettings)
-            else -> MyProfileFailed(stepErrorText(state.error) ?: brandString(R.string.error_generic), onRetry = model::refresh, onOpenSettings = onOpenSettings)
+            me?.profile != null -> MyProfile(me, entitlements, config?.planNames.orEmpty(), actions, fields = config?.catalog?.fields.orEmpty(), boostMinutes = boost.minutesLeft)
+            state.loading -> MyProfileSkeleton(onBack, onOpenSettings)
+            else -> MyProfileFailed(stepErrorText(state.error) ?: brandString(R.string.error_generic), onRetry = model::refresh, onOpenSettings = onOpenSettings, onBack = onBack)
         }
     }
 
@@ -156,23 +179,26 @@ fun ProfileTab(onOpenSettings: () -> Unit = {}, onOpenEdit: () -> Unit = {}, onO
     }
 }
 
-/** What the tab's buttons and rows do. */
+/** What the page's buttons and rows do. */
 class MyProfileActions(
     val onSettings: () -> Unit,
     val onEdit: () -> Unit,
     val onPreview: () -> Unit,
     val onPlan: () -> Unit,
-    val onPacks: () -> Unit,
+    val onMessages: () -> Unit,
+    val onBoost: () -> Unit,
+    val onSuperlikes: () -> Unit,
     /** Invite friends; null while invites are off. */
     val onInvite: (() -> Unit)? = null,
+    val onBack: (() -> Unit)? = null,
 )
 
 /**
- * The tab drawn from [me] (its profile is there), [entitlements] and the plans' names: see [ProfileTab].
+ * The page drawn from [me] (its profile is there), [entitlements] and the plans' names: see [ProfileRoute].
  * [fields] are the catalogue's, for the completeness row's next step.
  */
 @Composable
-fun MyProfile(me: Me, entitlements: Entitlements?, planNames: Map<String, String>, actions: MyProfileActions, fields: List<FieldDef> = emptyList()) {
+fun MyProfile(me: Me, entitlements: Entitlements?, planNames: Map<String, String>, actions: MyProfileActions, fields: List<FieldDef> = emptyList(), boostMinutes: Int? = null) {
     val t = AppTheme.template
     val profile = me.profile ?: return
     val language = screenLanguage()
@@ -221,10 +247,11 @@ fun MyProfile(me: Me, entitlements: Entitlements?, planNames: Map<String, String
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(start = Space.gutter, end = MeLayout.headerEnd, top = MeLayout.titleTop)
+                            .padding(start = if (actions.onBack != null) MeLayout.backStart else Space.gutter, end = MeLayout.headerEnd, top = MeLayout.titleTop)
                             .heightIn(min = MeLayout.titleHeight),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        actions.onBack?.let { AppIconButton(AppIcons.Back, brandString(R.string.ui_back), it) }
                         Text(
                             brandString(R.string.tab_profile),
                             style = t.type.h1,
@@ -252,8 +279,10 @@ fun MyProfile(me: Me, entitlements: Entitlements?, planNames: Map<String, String
                 }
                 Spacer(Modifier.height(MeLayout.rowsGapFramed))
             }
-            Rows(profile.completeness, nextStepText(profile.completeness, nextStep(profile, fields)), entitlements, planNames, actions)
-            Spacer(Modifier.height(listBottomPadding))
+            Store(entitlements, planNames, boostMinutes, actions)
+            Spacer(Modifier.height(MeLayout.storeBottom))
+            Rows(profile.completeness, nextStepText(profile.completeness, nextStep(profile, fields)), actions)
+            Spacer(Modifier.height(Space.lg + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()))
         }
         if (bleed) {
             AppIconButton(
@@ -266,6 +295,18 @@ fun MyProfile(me: Me, entitlements: Entitlements?, planNames: Map<String, String
                     .padding(top = statusTop + MeLayout.titleTop, end = MeLayout.glassEnd)
                     .semantics { traversalIndex = -1f },
             )
+            actions.onBack?.let { back ->
+                AppIconButton(
+                    AppIcons.Back,
+                    brandString(R.string.ui_back),
+                    back,
+                    kind = IconButtonKind.Glass,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = statusTop + MeLayout.titleTop, start = MeLayout.glassEnd)
+                        .semantics { traversalIndex = -2f },
+                )
+            }
         }
     }
 }
@@ -337,16 +378,13 @@ private fun TwoButtons(first: @Composable () -> Unit, second: @Composable () -> 
 
 /**
  * Completion (with the one step that adds the most, «یه قدم تا …», until
- * 100), the plan, the super likes. The plan and the super likes say
- * nothing until the entitlements are read (a paying account never sees
- * «رایگان» on the way). Under the completion bar, until 100, one line on
+ * 100) and the invites. Under the completion bar, until 100, one line on
  * why completion matters.
  */
 @Composable
-private fun Rows(completeness: Int, step: String?, entitlements: Entitlements?, planNames: Map<String, String>, actions: MyProfileActions) {
+private fun Rows(completeness: Int, step: String?, actions: MyProfileActions) {
     val t = AppTheme.template
     val language = screenLanguage()
-    val superlikes = entitlements?.wallet?.superlike ?: 0
     SettingsGroup(Modifier.padding(horizontal = Space.gutter)) {
         val percent = completeness.coerceIn(0, 100)
         SettingsRow(
@@ -368,20 +406,6 @@ private fun Rows(completeness: Int, step: String?, entitlements: Entitlements?, 
             },
             onClick = actions.onEdit,
         )
-        SettingsRow(
-            brandString(R.string.me_plan),
-            value = planValue(entitlements, planNames),
-            divider = true,
-            minHeight = MeLayout.row,
-            onClick = actions.onPlan,
-        )
-        SettingsRow(
-            brandString(R.string.me_packs),
-            value = entitlements?.let { brandPlural(R.plurals.me_packs_value, superlikes, Numerals.format(superlikes, language)) },
-            divider = true,
-            minHeight = MeLayout.row,
-            onClick = actions.onPacks,
-        )
         actions.onInvite?.let { invite ->
             SettingsRow(
                 brandString(R.string.invite_row),
@@ -390,6 +414,90 @@ private fun Rows(completeness: Int, step: String?, entitlements: Entitlements?, 
                 onClick = invite,
             )
         }
+    }
+}
+
+/**
+ * The store at the top of the profile: the subscription as one large card
+ * (the plan and its date to someone who has one; an offer to someone who
+ * does not), and under it what is left of the messages, the boosts and the
+ * super likes, each a way to more. Nothing is said until the entitlements
+ * are read: a paying account never sees «رایگان» on the way.
+ */
+@Composable
+private fun Store(entitlements: Entitlements?, planNames: Map<String, String>, boostMinutes: Int?, actions: MyProfileActions) {
+    val t = AppTheme.template
+    val c = t.colors
+    val language = screenLanguage()
+    val shape = RoundedCornerShape(t.radii.card)
+    val paid = entitlements?.let { PlanKey.isPaid(it.plan) } == true
+    val line = if (paid) planDateLine(entitlements) else brandString(R.string.me_store_line).takeIf { entitlements != null }
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter), verticalArrangement = Arrangement.spacedBy(MeLayout.buttonGap)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(t.paints.likeFill)
+                .clickable(role = Role.Button, onClick = actions.onPlan)
+                .heightIn(min = MeLayout.planCard)
+                .padding(Space.lgx)
+                .semantics(mergeDescendants = true) {},
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.md),
+        ) {
+            Column(Modifier.weight(1f)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(brandString(R.string.me_plan), style = t.type.h2, color = c.onLike)
+                    planValue(entitlements, planNames)?.let { Text(it, style = t.type.label, color = c.onLike) }
+                }
+                if (line != null) Text(line, style = t.type.bodySm, color = c.onLike, modifier = Modifier.padding(top = Space.xs))
+            }
+            if (paid || entitlements == null) {
+                Icon(AppIcons.ChevronEnd, contentDescription = null, tint = c.onLike, modifier = Modifier.size(MeLayout.chevron))
+            } else {
+                Text(
+                    brandString(R.string.me_store_see),
+                    style = t.type.chipStrong,
+                    color = c.like,
+                    maxLines = 1,
+                    modifier = Modifier.background(c.onLike, CircleShape).padding(horizontal = Space.lg, vertical = Space.sm),
+                )
+            }
+        }
+        val unlimited = brandString(R.string.me_unlimited)
+        val said: (Int?) -> String = { it?.let { n -> Numerals.format(n, language) } ?: unlimited }
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(MeLayout.buttonGap)) {
+            StoreTile(AppIcons.Message, brandString(R.string.me_store_messages), entitlements?.let { said(it.messagesLeft()) }, actions.onMessages)
+            StoreTile(
+                AppIcons.Bolt,
+                brandString(R.string.ui_boost),
+                boostMinutes?.let { brandString(R.string.me_boost_minutes, Numerals.format(it, language)) } ?: entitlements?.let { said(it.boostsLeft()) },
+                actions.onBoost,
+            )
+            StoreTile(AppIcons.Star, brandString(R.string.deck_action_superlike), entitlements?.let { said(it.superlikesLeft()) }, actions.onSuperlikes)
+        }
+    }
+}
+
+@Composable
+private fun RowScope.StoreTile(icon: ImageVector, label: String, left: String?, onClick: () -> Unit) {
+    val t = AppTheme.template
+    Column(
+        Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(t.radii.card))
+            .background(t.colors.surface2)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = Space.sm, vertical = Space.md)
+            .semantics(mergeDescendants = true) {},
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        Icon(icon, contentDescription = null, tint = t.colors.primary, modifier = Modifier.size(MeLayout.tileIcon))
+        // The number's place is kept while it is not known, so the tile does not grow under a finger.
+        Text(left.orEmpty(), style = t.type.h3, color = t.colors.text, textAlign = TextAlign.Center, minLines = 1)
+        Text(label, style = t.type.bodySm, color = t.colors.text2, textAlign = TextAlign.Center)
     }
 }
 
@@ -416,16 +524,17 @@ internal fun planDateLine(entitlements: Entitlements?): String? {
     return brandString(if (e.autoRenew == true) R.string.me_plan_renews else R.string.me_plan_ends, day)
 }
 
-/** The header row while there is no profile to draw (loading, failed): the settings button at its end. */
+/** The header row while there is no profile to draw (loading, failed): the way back, and the settings button at its end. */
 @Composable
-private fun SettingsHeader(onOpenSettings: () -> Unit) {
+private fun SettingsHeader(onBack: (() -> Unit)?, onOpenSettings: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = Space.gutter, end = MeLayout.headerEnd, top = MeLayout.titleTop)
+            .padding(start = MeLayout.backStart, end = MeLayout.headerEnd, top = MeLayout.titleTop)
             .heightIn(min = MeLayout.titleHeight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (onBack != null) AppIconButton(AppIcons.Back, brandString(R.string.ui_back), onBack)
         Spacer(Modifier.weight(1f))
         AppIconButton(AppIcons.Settings, brandString(R.string.settings_title), onOpenSettings)
     }
@@ -433,9 +542,9 @@ private fun SettingsHeader(onOpenSettings: () -> Unit) {
 
 /** The account could not be read: why, «دوباره امتحان کن», and the settings button where it always is. */
 @Composable
-internal fun MyProfileFailed(text: String, onRetry: () -> Unit, onOpenSettings: () -> Unit) {
+internal fun MyProfileFailed(text: String, onRetry: () -> Unit, onOpenSettings: () -> Unit, onBack: (() -> Unit)? = null) {
     Column(Modifier.fillMaxSize().tabTopInsets()) {
-        SettingsHeader(onOpenSettings)
+        SettingsHeader(onBack, onOpenSettings)
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             EmptyState(title = text, action = brandString(R.string.action_try_again), onAction = onRetry)
         }
@@ -444,17 +553,17 @@ internal fun MyProfileFailed(text: String, onRetry: () -> Unit, onOpenSettings: 
 
 /** While the first read is on its way: the frame with grey blocks where the name and the rows go. */
 @Composable
-private fun MyProfileSkeleton(onOpenSettings: () -> Unit) {
+private fun MyProfileSkeleton(onBack: () -> Unit, onOpenSettings: () -> Unit) {
     val t = AppTheme.template
     Column(Modifier.fillMaxSize().tabTopInsets()) {
-        SettingsHeader(onOpenSettings)
+        SettingsHeader(onBack, onOpenSettings)
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter)) {
             Spacer(Modifier.height(MeLayout.avatarTop))
             Box(Modifier.align(Alignment.CenterHorizontally).size(MeLayout.avatar).clip(CircleShape).skeleton(CircleShape))
             Spacer(Modifier.height(MeLayout.nameTopFramed))
             Box(Modifier.align(Alignment.CenterHorizontally).size(MeLayout.skeletonNameWidth, MeLayout.skeletonNameHeight).skeleton(CircleShape))
             Spacer(Modifier.height(MeLayout.skeletonRowsTop))
-            Box(Modifier.fillMaxWidth().height(MeLayout.row * 3).skeleton(androidx.compose.foundation.shape.RoundedCornerShape(t.radii.card)))
+            Box(Modifier.fillMaxWidth().height(MeLayout.row * 3).skeleton(RoundedCornerShape(t.radii.card)))
         }
     }
 }
@@ -479,6 +588,11 @@ private object MeLayout {
     val rowsGapBleed: Dp = 24.dp
     val rowsGapFramed: Dp = 22.dp
     val row: Dp = 58.dp
+    val backStart: Dp = 4.dp
+    val storeBottom: Dp = 16.dp
+    val planCard: Dp = 96.dp
+    val chevron: Dp = 20.dp
+    val tileIcon: Dp = 24.dp
     val barTop: Dp = 8.dp
     /** Between the completion bar and the line under it. */
     val whyTop: Dp = 6.dp

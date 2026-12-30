@@ -194,12 +194,13 @@ export function boostPeriod(now: number = Date.now()): { period: string; resetsA
   return { period: `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`, resetsAtMs, ttlSeconds: 32 * 86_400 };
 }
 
-/** The quota keys of a person now: daily likes, weekly super likes, daily direct messages, monthly boosts. */
+/** The quota keys of a person now: daily likes, weekly super likes, daily direct messages and the week's gift of them, monthly boosts. */
 export function quotaKeys(keys: KeyBuilder, userId: string, now: number = Date.now()) {
   return {
     likes: keys.quota('likes', userId, utcDay(now)),
     superlikes: keys.quota('sl', userId, isoWeek(now)),
     dm: keys.quota('dm', userId, utcDay(now)),
+    dmGift: keys.quota('dmg', userId, isoWeek(now)),
     boosts: keys.quota('boost', userId, boostPeriod(now).period),
   };
 }
@@ -231,6 +232,8 @@ export interface QuotaCounters {
   likes: number;
   superlikes: number;
   dm: number;
+  /** Of the week's gift. */
+  dmGift: number;
   boosts: number;
   /** What runs: its end (epoch ms), or null. */
   boostEndsMs: number | null;
@@ -250,10 +253,11 @@ function count(value: string | null | undefined): number {
 /** The counters, what runs (`boost:<uid>`) and the version in one round trip to kv-core. */
 export async function readQuotaUse(redis: Redis, keys: KeyBuilder, userId: string, now: number = Date.now()): Promise<QuotaCounters> {
   const q = quotaKeys(keys, userId, now);
-  const [likes, superlikes, dm, boosts, boost, version, walletVersion] = await redis.mget(
+  const [likes, superlikes, dm, dmGift, boosts, boost, version, walletVersion] = await redis.mget(
     q.likes,
     q.superlikes,
     q.dm,
+    q.dmGift,
     q.boosts,
     keys.boostActive(userId),
     keys.entitlementsVersion(userId),
@@ -264,6 +268,7 @@ export async function readQuotaUse(redis: Redis, keys: KeyBuilder, userId: strin
     likes: count(likes),
     superlikes: count(superlikes),
     dm: count(dm),
+    dmGift: count(dmGift),
     boosts: count(boosts),
     boostEndsMs: running?.endsMs ?? null,
     boostKind: running?.kind ?? null,
@@ -343,6 +348,15 @@ export interface EntitlementsInput {
   now?: number | undefined;
 }
 
+/** The free first messages a person has: the day's, and the week's gift once those are used, as one count. */
+function messagesQuota(plan: PlanLike | undefined, use: QuotaCounters, dayResetsAtMs: number, weekResetsAtMs: number) {
+  const daily = planLimitOf(plan, 'daily_dm');
+  const gift = planLimitOf(plan, 'weekly_dm_gift');
+  if (daily < 0 || gift < 0) return { limit: -1, used: use.dm, resetsAt: wireTime(dayResetsAtMs) };
+  // Each counted within its own limit: a day used on a larger plan takes nothing from the gift.
+  return { limit: daily + gift, used: Math.min(use.dm, daily) + Math.min(use.dmGift, gift), resetsAt: wireTime(daily > 0 ? dayResetsAtMs : weekResetsAtMs) };
+}
+
 export function buildEntitlements({ base, plans, use, manageUrl, now = Date.now() }: EntitlementsInput): Entitlements {
   const plan = bestPlanOf(plans, base.plans);
   // Any plan key: a plan made in the panel is named as itself.
@@ -365,7 +379,7 @@ export function buildEntitlements({ base, plans, use, manageUrl, now = Date.now(
     quotas: {
       likes: { limit: planLimitOf(plan, 'daily_likes'), used: use.likes, resetsAt: wireTime(day.resetsAtMs) },
       superlikes: { limit: planLimitOf(plan, 'weekly_superlikes'), used: use.superlikes, resetsAt: wireTime(week.resetsAtMs) },
-      dm: { limit: planLimitOf(plan, 'daily_dm'), used: use.dm, resetsAt: wireTime(day.resetsAtMs) },
+      dm: messagesQuota(plan, use, day.resetsAtMs, week.resetsAtMs),
       boosts: { limit: planLimitOf(plan, 'monthly_boosts'), used: use.boosts, resetsAt: wireTime(month.resetsAtMs) },
     },
     chatMedia: {
@@ -379,7 +393,7 @@ export function buildEntitlements({ base, plans, use, manageUrl, now = Date.now(
 }
 
 /** Moves when the wire object gains or changes a field, so a 304 never keeps a body of an older shape. */
-const ENTITLEMENTS_WIRE_FORMAT = 5;
+const ENTITLEMENTS_WIRE_FORMAT = 6;
 
 /**
  * The ETag of the entitlements a base and the counters give, decided
@@ -390,7 +404,7 @@ const ENTITLEMENTS_WIRE_FORMAT = 5;
 export function entitlementsEtag(base: EntitlementBase, configFingerprint: string, use: QuotaCounters, now: number = Date.now()): string {
   const h = createHash('sha256')
     .update(
-      [ENTITLEMENTS_WIRE_FORMAT, base.n, base.w, base.d, base.st, configFingerprint, use.likes, use.superlikes, use.dm, use.boosts, use.boostEndsMs ?? 0, use.boostKind ?? ''].join('|'),
+      [ENTITLEMENTS_WIRE_FORMAT, base.n, base.w, base.d, base.st, configFingerprint, use.likes, use.superlikes, use.dm, use.dmGift, use.boosts, use.boostEndsMs ?? 0, use.boostKind ?? ''].join('|'),
     )
     .update([utcDay(now), isoWeek(now), boostPeriod(now).period].join('|'))
     .digest('base64url')

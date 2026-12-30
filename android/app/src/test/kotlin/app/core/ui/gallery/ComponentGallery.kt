@@ -309,7 +309,7 @@ object ComponentGallery {
             PhotoBox(0, 150, backdrop) {
                 Box(Modifier.fillMaxSize().background(AppTheme.template.paints.photoScrimBottom))
                 Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)) {
-                    DeckActions({}, {}, {}, {}, {}, backdrop = backdrop, modifier = Modifier.padding(horizontal = 0.dp))
+                    DeckActions({}, {}, {}, backdrop = backdrop, modifier = Modifier.padding(horizontal = 0.dp))
                 }
             }
             Caption("Physical LTR row: rewind, pass, super like, like, boost.")

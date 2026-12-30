@@ -20,6 +20,7 @@
     <string name="error_offline">İnternet yok.</string>
     <string name="tab_discover">Keşfet</string>
     <string name="tab_explore">Göz at</string>
+    <string name="discover_for_you">Sana özel</string>
     <string name="tab_likes">Beğeniler</string>
     <string name="tab_chats">Sohbetler</string>
     <string name="tab_profile">Profil</string>

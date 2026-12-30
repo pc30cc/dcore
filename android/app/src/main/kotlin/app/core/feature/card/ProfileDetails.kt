@@ -183,6 +183,7 @@ fun ProfileDetailsDialog(
     startPhoto: Int = 0,
     onPhoto: (Int) -> Unit = {},
     onOpenChat: ((Id) -> Unit)? = null,
+    superlikesLeft: Int? = null,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -192,6 +193,7 @@ fun ProfileDetailsDialog(
             card, catalog, source, onDismiss, onPass, onLike, onSuperlike, onLikeItem,
             onMessage = onMessage, onReport = onReport, onBlock = onBlock, notice = notice, onNoticeShown = onNoticeShown,
             onReportPhoto = onReportPhoto, writing = writing, onWriteEnd = onWriteEnd, startPhoto = startPhoto, onPhoto = onPhoto, onOpenChat = onOpenChat,
+            superlikesLeft = superlikesLeft,
         )
     }
 }
@@ -213,8 +215,8 @@ fun ProfileDetailsDialog(
  * and block), so a close is on screen at every scroll position.
  *
  * Pass and like float at the bottom corners (not for a match: [source]
- * [DetailsSource.Match]); a super like goes from the like-a-photo sheet.
- * [onSuperlike] is no longer drawn here.
+ * [DetailsSource.Match]), with the message and, given [onSuperlike], a super
+ * like between them ([superlikesLeft], when counted, is said with it).
  *
  * [onReportPhoto] adds «گزارش این عکس» to «بیشتر» while it is opened over the
  * photos (the first screen), for the photo shown when it was opened.
@@ -227,9 +229,10 @@ fun ProfileDetails(
     onDismiss: () -> Unit,
     onPass: () -> Unit,
     onLike: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") onSuperlike: (() -> Unit)?,
+    onSuperlike: (() -> Unit)?,
     onLikeItem: (LikeTarget) -> Unit,
     modifier: Modifier = Modifier,
+    superlikesLeft: Int? = null,
     /** "Write to them": a message request before matching (not offered for a match). */
     onMessage: (() -> Unit)? = null,
     onReport: (() -> Unit)? = null,
@@ -488,6 +491,8 @@ fun ProfileDetails(
                 onPass = onPass,
                 onLike = onLike,
                 onMessage = writeTo,
+                onSuperlike = onSuperlike,
+                superlikesLeft = superlikesLeft,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     // The animated insets are read while measuring, so their frames re-measure the row, never recompose the page.
@@ -1007,13 +1012,19 @@ private fun DetailsBar(card: ProfileCard, number: (Int) -> String, statusTop: Dp
     }
 }
 
-/** Pass at the left and like at the right (68 dp each), whatever the reading direction, as on the deck; writing to them between the two. */
+/** Pass at the left and like at the right (68 dp each), whatever the reading direction, as on the deck; a super like and writing to them between the two. */
 @Composable
-private fun PassAndLike(source: DetailsSource, clear: Boolean, backdrop: GlassBackdrop, onPass: () -> Unit, onLike: () -> Unit, onMessage: (() -> Unit)?, modifier: Modifier) {
+private fun PassAndLike(source: DetailsSource, clear: Boolean, backdrop: GlassBackdrop, onPass: () -> Unit, onLike: () -> Unit, onMessage: (() -> Unit)?, onSuperlike: (() -> Unit)?, superlikesLeft: Int?, modifier: Modifier) {
+    val number = rememberNumbers()
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             DeckActionButton(DeckAction.Pass, onPass, description = brandString(R.string.deck_action_pass), clear = clear, backdrop = backdrop)
-            if (onMessage != null) DeckActionButton(DeckAction.Message, onMessage, size = DetailsLayout.message, clear = clear, backdrop = backdrop)
+            if (onSuperlike != null) {
+                val name = brandString(R.string.deck_action_superlike)
+                val said = superlikesLeft?.let { "$name. ${brandString(R.string.deck_superlikes_left, number(it))}" } ?: name
+                DeckActionButton(DeckAction.SuperLike, onSuperlike, description = said, clear = clear, backdrop = backdrop)
+            }
+            if (onMessage != null) DeckActionButton(DeckAction.Message, onMessage, clear = clear, backdrop = backdrop)
             DeckActionButton(
                 DeckAction.Like,
                 onLike,
@@ -1065,8 +1076,6 @@ private object DetailsLayout {
     val chromeButton = 48.dp
     /** How far a finger goes sideways to turn the photo. */
     val swipe = 36.dp
-    /** Writing to them: the largest of the three buttons. */
-    val message = 74.dp
     val headerBelowStatus = 8.dp
     val headerSide = 8.dp
     val photoBelowHeader = 4.dp

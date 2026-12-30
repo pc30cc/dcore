@@ -77,6 +77,7 @@ import app.core.ui.components.ChoiceChip
 import app.core.ui.components.ChoiceKind
 import app.core.ui.components.ConversationRow
 import app.core.ui.components.EmptyState
+import app.core.ui.components.LocalProfileButton
 import app.core.ui.components.RowTicks
 import app.core.ui.components.badgeCount
 import app.core.ui.components.listBottomPadding
@@ -204,7 +205,7 @@ private fun ListHeader(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = Space.gutter, end = ChatsLayout.headerEnd, top = ChatsLayout.headerTop)
+            .padding(start = if (LocalProfileButton.current != null && !searching) ChatsLayout.profileStart else Space.gutter, end = ChatsLayout.headerEnd, top = ChatsLayout.headerTop)
             .heightIn(min = ChatsLayout.headerHeight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -220,6 +221,10 @@ private fun ListHeader(
             LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             AppIconButton(AppIcons.Close, brandString(R.string.action_close), onCloseSearch)
         } else {
+            LocalProfileButton.current?.let { profile ->
+                profile()
+                Spacer(Modifier.width(ChatsLayout.profileGap))
+            }
             Text(
                 brandString(R.string.tab_chats),
                 style = t.type.h1,
@@ -517,6 +522,9 @@ private object ChatsLayout {
     val headerTop = 12.dp
     val headerHeight = 52.dp
     val headerEnd = 2.dp
+    val profileGap = 4.dp
+    /** The profile button's 48 dp target, its photo on the gutter. */
+    val profileStart = 14.dp
     val connectionPad = 6.dp
 
     val skeletonTop = 14.dp

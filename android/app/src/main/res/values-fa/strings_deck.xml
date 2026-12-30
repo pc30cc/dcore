@@ -134,6 +134,11 @@
     <string name="likes_superlike">سوپرلایک</string>
     <string name="likes_hidden_person">یه نفر لایکت کرده. با اشتراک دیده می‌شه.</string>
     <string name="likes_empty_action">برو به کشف</string>
+    <string name="likes_empty_boost">بیشتر دیده شو</string>
+    <plurals name="likes_views_strip">
+        <item quantity="one">%1$s نفر پروفایلت رو دیده</item>
+        <item quantity="other">%1$s نفر پروفایلت رو دیدن</item>
+    </plurals>
     <string name="likes_more_failed">لایک‌های بیشتر باز نشد.</string>
     <string name="likes_open_profile">پروفایل %1$s</string>
     <string name="likes_pass_done">%1$s رو رد کردی.</string>

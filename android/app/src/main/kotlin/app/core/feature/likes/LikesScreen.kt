@@ -4,7 +4,6 @@ import app.core.feature.card.birthdayWish
 import app.core.feature.card.CongratulateButton
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -89,6 +90,9 @@ import app.core.feature.chat.ReportSheet
 import app.core.feature.chat.cautionReason
 import app.core.feature.chat.shownCaution
 import app.core.i18n.Numerals
+import app.core.feature.auth.brandPlural
+import app.core.feature.boost.BoostButton
+import app.core.feature.boost.BoostHost
 import app.core.i18n.brandString
 import app.core.media.BlurHashImage
 import app.core.media.LocalPhotoCache
@@ -115,6 +119,7 @@ import app.core.ui.components.ChipRow
 import app.core.ui.components.ChoiceChip
 import app.core.ui.components.ChoiceKind
 import app.core.ui.components.EmptyState
+import app.core.ui.components.LocalProfileButton
 import app.core.ui.components.LocalTabBarSpace
 import app.core.ui.components.Pill
 import app.core.ui.components.PillKind
@@ -250,38 +255,41 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
         LikesSource.SecondLook -> LikesScreen(secondState, catalog, commentMax, secondActions, modifier, onBack = back, hiddenCautions = hidden)
         LikesSource.QuickPasses -> LikesScreen(quickState, catalog, commentMax, quickActions, modifier, onBack = back, hiddenCautions = hidden)
         LikesSource.Views -> LikesScreen(viewsState, catalog, commentMax, viewsActions, modifier, onBack = back, hiddenCautions = hidden)
-        // The Likes tab never shows an Explore list (that is its own tab).
+        // The Likes tab never shows an Explore list (that is Discover's).
         LikesSource.Likes, LikesSource.Explore -> {
             // The other lists, while they hold someone.
             val sections = listOfNotNull(
                 secondState.total.takeIf { secondState.status == LikesStatus.Ready && it > 0 }?.let { LikesSource.SecondLook to it },
                 quickState.total.takeIf { quickOn && quickState.status == LikesStatus.Ready && it > 0 }?.let { LikesSource.QuickPasses to it },
-                viewsState.total.takeIf { viewsState.status == LikesStatus.Ready && it > 0 }?.let { LikesSource.Views to it },
             )
-            LikesScreen(
-                state = state,
-                catalog = catalog,
-                commentMax = commentMax,
-                actions = actions,
-                modifier = modifier,
-                sections = sections,
-                hiddenCautions = hidden,
-                onSection = { to ->
-                    when (to) {
-                        LikesSource.Views -> views
-                        LikesSource.QuickPasses -> quick
-                        else -> second
-                    }.start()
-                    section = to
-                },
-            )
+            BoostHost { boost ->
+                LikesScreen(
+                    state = state,
+                    catalog = catalog,
+                    commentMax = commentMax,
+                    actions = actions,
+                    modifier = modifier,
+                    sections = sections,
+                    hiddenCautions = hidden,
+                    onSection = { to ->
+                        when (to) {
+                            LikesSource.Views -> views
+                            LikesSource.QuickPasses -> quick
+                            else -> second
+                        }.start()
+                        section = to
+                    },
+                    views = viewsState.takeIf { it.status == LikesStatus.Ready && it.total > 0 },
+                    boost = boost,
+                )
+            }
         }
     }
 }
 
 private const val SECOND_LOOK_KEY = "likes.second-look"
 private const val QUICK_KEY = "likes.quick-passes"
-internal const val VIEWS_KEY = "likes.views"
+private const val VIEWS_KEY = "likes.views"
 
 /** The screen's actions on [vm]; [onPassed] hears a pass from an open profile, [hideCaution] a caution put away. */
 internal fun likesActions(
@@ -346,9 +354,14 @@ fun LikesScreen(
     onSection: (LikesSource) -> Unit = {},
     onBack: (() -> Unit)? = null,
     header: (@Composable () -> Unit)? = null,
-    @StringRes title: Int? = null,
+    /** Drawn in place of the title row (Explore's, under Discover's header). */
+    top: (@Composable () -> Unit)? = null,
     /** Keys of the cautions put away ([app.core.feature.chat.CautionKeys.like]). */
     hiddenCautions: Set<String> = emptySet(),
+    /** Who viewed the profile, as the strip over the likes; a tap opens their list. */
+    views: LikesUiState? = null,
+    /** «بیشتر دیده شو»: a bolt in the title row, and the button while there are no likes. */
+    boost: BoostButton? = null,
 ) {
     val t = AppTheme.template
     val number = rememberNumbers()
@@ -401,17 +414,27 @@ fun LikesScreen(
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             // The title row as on Chats (`.thead`): 52 dp, the title centred in it, so it does not move between the tabs.
-            Row(
+            val profile = LocalProfileButton.current?.takeIf { onBack == null }
+            val start = when {
+                onBack != null -> LikesLayout.backStart
+                profile != null -> LikesLayout.profileStart
+                else -> Space.gutter
+            }
+            if (top != null) top() else Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = if (onBack != null) LikesLayout.backStart else Space.gutter, end = Space.gutter, top = LikesLayout.titleTop)
+                    .padding(start = start, end = if (boost != null) LikesLayout.boostEnd else Space.gutter, top = LikesLayout.titleTop)
                     .heightIn(min = LikesLayout.titleHeight),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onBack != null) AppIconButton(AppIcons.Back, brandString(R.string.ui_back), onBack)
+                if (profile != null) {
+                    profile()
+                    Spacer(Modifier.width(LikesLayout.profileGap))
+                }
                 Text(
                     brandString(
-                        title ?: when (state.source) {
+                        when (state.source) {
                             LikesSource.Likes -> R.string.tab_likes
                             LikesSource.SecondLook -> R.string.likes_second_look
                             LikesSource.QuickPasses -> R.string.likes_quick_passes
@@ -425,6 +448,10 @@ fun LikesScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
+                if (boost != null && state.items.isNotEmpty()) {
+                    val on = boost.minutesLeft != null
+                    AppIconButton(AppIcons.Bolt, boost.label(brandString(R.string.likes_empty_boost)), boost.ask, tint = if (on) t.colors.primary else null)
+                }
             }
             val ready = state.status == LikesStatus.Ready && state.items.isNotEmpty()
             if (header != null) {
@@ -432,6 +459,7 @@ fun LikesScreen(
             } else if (ready || sections.isNotEmpty()) {
                 FilterChips(state, filter, number, sections, onSection) { filter = it }
             }
+            if (views != null) ViewsStrip(views) { onSection(LikesSource.Views) }
             if (state.status == LikesStatus.Loading && state.items.isEmpty()) {
                 SkeletonGrid()
             } else {
@@ -453,6 +481,10 @@ fun LikesScreen(
                             Pane(brandString(R.string.likes_views_empty), brandString(if (onBack != null) R.string.ui_back else R.string.likes_empty_action), actions::browse, R.drawable.empty_views)
                         state.items.isEmpty() && state.source == LikesSource.Explore ->
                             Pane(brandString(R.string.explore_empty), brandString(R.string.likes_empty_action), actions::browse, R.drawable.empty_explore)
+                        state.items.isEmpty() && boost != null ->
+                            Pane(brandString(R.string.likes_empty_title), boost.label(brandString(R.string.likes_empty_boost)), boost.ask, R.drawable.empty_likes, primary = true) {
+                                TextAction(brandString(R.string.likes_empty_action), actions::browse)
+                            }
                         state.items.isEmpty() -> Pane(brandString(R.string.likes_empty_title), brandString(R.string.likes_empty_action), actions::browse, R.drawable.empty_likes)
                         else -> {
                             LikesGrid(
@@ -910,11 +942,53 @@ internal fun SkeletonGrid() {
     }
 }
 
-/** The title and one action, centred (empty, offline, failed). */
+/**
+ * «۵ نفر پروفایلت رو دیدن» with the latest of them: blurred while the plan
+ * hides them. The count is the server's own.
+ */
 @Composable
-private fun Pane(title: String, action: String, onAction: () -> Unit, @DrawableRes photo: Int? = null) {
+private fun ViewsStrip(views: LikesUiState, onClick: () -> Unit) {
+    val t = AppTheme.template
+    val shape = RoundedCornerShape(t.radii.card)
+    val count = Numerals.format(views.total, rememberLanguage()) + if (views.totalPlus) "+" else ""
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = Space.gutter, end = Space.gutter, top = LikesLayout.stripTop)
+            .clip(shape)
+            .background(t.colors.surface2)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = LikesLayout.stripMin)
+            .padding(horizontal = Space.md, vertical = Space.sm)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.md),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(-LikesLayout.stripOverlap)) {
+            for (item in views.items.take(STRIP_FACES)) {
+                Box(Modifier.size(LikesLayout.stripFace).clip(CircleShape).background(t.colors.surface2).padding(2.dp).clip(CircleShape)) {
+                    val face = item.liker?.photos?.firstOrNull()
+                    if (face != null) PhotoImage(face, null, Modifier.fillMaxSize(), alignment = LikesLayout.photoAlignment) else BlurHashImage(item.blurhash, Modifier.fillMaxSize())
+                }
+            }
+        }
+        Text(
+            brandPlural(R.plurals.likes_views_strip, views.total, count),
+            style = t.type.bodyStrong,
+            color = t.colors.text,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(AppIcons.ChevronEnd, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(20.dp))
+    }
+}
+
+private const val STRIP_FACES = 3
+
+/** The title and one action, centred (empty, offline, failed), with [more] under it. */
+@Composable
+private fun Pane(title: String, action: String, onAction: () -> Unit, @DrawableRes photo: Int? = null, primary: Boolean = false, more: (@Composable () -> Unit)? = null) {
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = listBottomPadding), contentAlignment = Alignment.Center) {
-        EmptyState(title = title, action = action, onAction = onAction, photo = photo)
+        EmptyState(title = title, action = action, onAction = onAction, photo = photo, primary = primary, more = more)
     }
 }
 
@@ -928,6 +1002,17 @@ private object LikesLayout {
 
     /** Second Look's back button: its 48 dp target starts 4 dp in, so the arrow lines up with the gutter. */
     val backStart = 4.dp
+
+    /** The profile button's 48 dp target, its photo on the gutter; the bolt's at the other end. */
+    val profileStart = 14.dp
+    val profileGap = 4.dp
+    val boostEnd = 8.dp
+
+    /** «۵ نفر پروفایلت رو دیدن»: up to three faces, each over a third of the last. */
+    val stripTop = 8.dp
+    val stripMin = 64.dp
+    val stripFace = 40.dp
+    val stripOverlap = 14.dp
 
     /** The chips' 48 dp targets start 6 dp under the title row (the chips themselves at 104). */
     val chipsTop = 6.dp

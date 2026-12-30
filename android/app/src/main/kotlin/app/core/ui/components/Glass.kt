@@ -149,16 +149,15 @@ data class GlassStyle(
             return GlassStyle(t.colors.callBtnFill, t.colors.callBtnFill, t.sizes.callBlur, t.colors.callBtnLine)
         }
 
-        /** A round action resting on a photo: clear glass ([tinted]: the like's colour in it), turning [solid] (0 to 1) as the page takes the photo's place. */
+        /** A round action resting on a photo: clear glass, turning [solid] (0 to 1) as the page takes the photo's place; [edge] is how much its rim shows. */
         @Composable
-        fun photoAction(tinted: Color?, solid: Float): GlassStyle {
+        fun photoAction(solid: Float, edge: Float = 0.5f): GlassStyle {
             val c = AppTheme.template.colors
-            val end = tinted ?: c.actFill
             return GlassStyle(
-                fill = lerp(tinted?.copy(alpha = 0.5f) ?: Color.White.copy(alpha = 0.18f), end, solid),
-                fallback = lerp(tinted?.copy(alpha = 0.8f) ?: Color(0x7A100E16), end, solid),
+                fill = lerp(Color.White.copy(alpha = 0.18f), c.actFill, solid),
+                fallback = lerp(Color(0x7A100E16), c.actFill, solid),
                 blur = 18.dp,
-                stroke = lerp(Color.White.copy(alpha = 0.5f), if (tinted != null) Color.White.copy(alpha = 0f) else c.actLine, solid),
+                stroke = lerp(Color.White.copy(alpha = edge), c.actLine, solid),
             )
         }
 

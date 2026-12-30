@@ -62,9 +62,16 @@ fun EmptyState(
     action: String? = null,
     onAction: (() -> Unit)? = null,
     @DrawableRes photo: Int? = null,
+    /** The action is the page's own offer, not a way out of it. */
+    primary: Boolean = false,
+    /** Under the action. */
+    more: (@Composable () -> Unit)? = null,
 ) {
     EmptyStateLayout(title, body, modifier, photo) {
-        if (action != null && onAction != null) SecondaryButton(action, onAction, small = true)
+        if (action != null && onAction != null) {
+            if (primary) PrimaryButton(action, onAction, medium = true, fullWidth = false) else SecondaryButton(action, onAction, small = true)
+        }
+        more?.invoke()
     }
 }
 

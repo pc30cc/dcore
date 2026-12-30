@@ -20,23 +20,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.feature.card.rememberNumbers
 import app.core.feature.chat.ConversationsRoute
 import app.core.feature.deck.DeckRoute
+import app.core.feature.deck.DiscoverHeader
 import app.core.feature.explore.ExploreRoute
 import app.core.feature.likes.LikesRoute
 import app.core.feature.likes.LikesTotal
 import app.core.feature.match.LocalMatchMessages
 import app.core.feature.match.MatchMessages
-import app.core.feature.profile.ProfileTab
+import app.core.feature.profile.OwnPhotoImage
+import app.core.feature.profile.OwnProfileModel
+import app.core.feature.profile.mainPhoto
 import app.core.i18n.brandString
 import app.core.model.Id
 import app.core.sync.firstTalks
 import app.core.ui.components.AppTabBar
+import app.core.ui.components.AvatarFocus
+import app.core.ui.components.LocalOverTabs
+import app.core.ui.components.LocalProfileButton
+import app.core.ui.components.OverTabs
+import app.core.ui.components.ProfileButton
+import app.core.ui.components.closerFace
 import app.core.ui.components.LocalBottomBarRoom
 import app.core.ui.components.LocalTabBarSpace
 import app.core.ui.components.glassSource
@@ -59,13 +74,11 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-/** The five main tabs. The order is the bar's, start to end in the reading direction. */
+/** The three main tabs. The order is the bar's, start to end in the reading direction. */
 enum class MainTab(@StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
     DISCOVER(R.string.tab_discover, AppIcons.Discover, AppIcons.DiscoverSolid),
-    EXPLORE(R.string.tab_explore, AppIcons.Compass, AppIcons.Compass),
     LIKES(R.string.tab_likes, AppIcons.HeartLine, AppIcons.Heart),
     CHATS(R.string.tab_chats, AppIcons.Chat, AppIcons.ChatSolid),
-    PROFILE(R.string.tab_profile, AppIcons.Profile, AppIcons.ProfileSolid),
 }
 
 /**
@@ -80,13 +93,14 @@ enum class MainTab(@StringRes val label: Int, val icon: ImageVector, val selecte
  * other tabs. Every tab but the deck starts under the
  * status bar; the deck places its own header.
  *
- * Discover is the deck, Likes the likes list, Chats the conversations
+ * Discover is the deck, or Explore's lists by the switch in its header; Likes the
+ * likes list, Chats the conversations
  * (feature/deck, feature/likes, feature/chat). A thread opens over the
  * tabs ([onOpenChat]; [onOpenFirst] with someone not matched yet); a match's
  * first message goes out through [LocalMatchMessages] and then opens its
  * thread. A notification that names a tab selects it ([tabRequests]).
- * Settings and the profile editor open over the tabs too ([onOpenSettings],
- * [onOpenEditProfile]).
+ * One's own profile opens over the tabs too, from the round photo in each
+ * one's header ([onOpenProfile]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable
@@ -94,16 +108,21 @@ fun MainRoute(
     onOpenChat: (Id) -> Unit = {},
     onOpenFirst: (Id) -> Unit = {},
     tabRequests: Flow<MainTab> = emptyFlow(),
-    onOpenSettings: () -> Unit = {},
-    onOpenEditProfile: () -> Unit = {},
-    onOpenInvite: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     onOpenSocial: () -> Unit = {},
     onDeleteAccount: () -> Unit = {},
     onOpenStanding: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(MainTab.DISCOVER) }
-    BackHandler(enabled = tab != MainTab.DISCOVER) { tab = MainTab.DISCOVER }
-    LaunchedEffect(tabRequests) { tabRequests.collect { tab = it } }
+    var exploring by rememberSaveable { mutableStateOf(false) }
+    // The deck itself is in front: neither another tab nor Explore's lists.
+    val deck = tab == MainTab.DISCOVER && !exploring
+    val toDeck = {
+        tab = MainTab.DISCOVER
+        exploring = false
+    }
+    BackHandler(enabled = !deck) { if (tab != MainTab.DISCOVER) tab = MainTab.DISCOVER else exploring = false }
+    LaunchedEffect(tabRequests) { tabRequests.collect { if (it == MainTab.DISCOVER) toDeck() else tab = it } }
     val chat: (Id?) -> Unit = { id -> if (id != null) onOpenChat(id) else tab = MainTab.CHATS }
     // An updated text to accept: a card over everything, the account's deletion still within reach.
     TermsUpdateGate(onDeleteAccount)
@@ -118,10 +137,10 @@ fun MainRoute(
     val backdrop = rememberGlassBackdrop()
     // The tab in front runs to the bottom of the window, under the bar. The deck of a full-bleed template always
     // does, whatever it shows at the moment: its card must have its size from the first frame it is drawn in.
-    val under = floating || tab != MainTab.DISCOVER || t.switches.deck == DeckStyle.Bleed
+    val under = floating || !deck || t.switches.deck == DeckStyle.Bleed
     // What the docked bar's glass blurs on the other tabs: the page itself.
     val pages = rememberGlassBackdrop()
-    val page = !floating && tab != MainTab.DISCOVER
+    val page = !floating && !deck
     if (!floating && !t.dark) SystemBarsOverride(BarIcons(lightStatus = false, lightNavigation = false, ownNavigationGround = true))
 
     // A plain dot on Chats while anything is unread (the count is said, not drawn).
@@ -154,54 +173,77 @@ fun MainRoute(
     LaunchedEffect(room, barHeight) { room.height = barHeight }
     DisposableEffect(room) { onDispose { room.height = 0.dp } }
 
+    val own: OwnProfileModel = viewModel(factory = viewModelFactory { initializer { OwnProfileModel(graph.api, graph.api::cachedMe) } })
+    val mine by own.state.collectAsStateWithLifecycle()
+    // Back from the profile, too: its first photo may be another one now.
+    LaunchedEffect(own) { own.refresh() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { own.refresh() }
+    val face = mine.me?.profile?.mainPhoto
+    val profileButton: @Composable () -> Unit = {
+        ProfileButton(onOpenProfile, face?.let { { OwnPhotoImage(it, Modifier.fillMaxSize().closerFace(), alignment = AvatarFocus) } })
+    }
+
+    val over = remember { OverTabs() }
+    // What lies under it is out of reach for a finger; for TalkBack too.
+    val covered = if (over.content != null) Modifier.clearAndSetSemantics {} else Modifier
     PagePhotoBox(Modifier.fillMaxSize()) {
         CompositionLocalProvider(
+            LocalOverTabs provides over,
             LocalTabBarSpace provides if (under) barHeight else 0.dp,
             LocalMatchMessages provides messages,
+            LocalProfileButton provides profileButton,
         ) {
-            Box((if (under) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(bottom = barHeight)).then(if (page) Modifier.glassSource(pages) else Modifier)) {
+            Box(covered.then(if (under) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(bottom = barHeight)).then(if (page) Modifier.glassSource(pages) else Modifier)) {
                 // A start that lands on another tab (a notification's) counts as drawn there; the deck reports itself.
-                if (tab != MainTab.DISCOVER) ReportDrawn()
+                if (!deck) ReportDrawn()
                 when (tab) {
-                    MainTab.DISCOVER -> DeckRoute(
-                        onOpenChat = chat,
-                        onOpenProfile = { tab = MainTab.PROFILE },
-                        backdrop = backdrop,
-                        onPhotoBehindBar = { deckPhoto = it },
-                        onOpenSocial = onOpenSocial,
-                        onOpenExplore = { tab = MainTab.EXPLORE },
-                    )
-                    MainTab.EXPLORE -> ExploreRoute(
-                        onOpenChat = chat,
-                        onBrowse = { tab = MainTab.DISCOVER },
-                        modifier = Modifier.tabTopInsets(),
-                    )
+                    MainTab.DISCOVER -> if (exploring) {
+                        ExploreRoute(
+                            onOpenChat = chat,
+                            onBrowse = toDeck,
+                            top = { DiscoverHeader(exploring = true, onExploring = { exploring = it }) },
+                        )
+                    } else {
+                        DeckRoute(
+                            onOpenChat = chat,
+                            onOpenProfile = onOpenProfile,
+                            backdrop = backdrop,
+                            onPhotoBehindBar = { deckPhoto = it },
+                            onOpenSocial = onOpenSocial,
+                            onOpenExplore = { exploring = true },
+                        )
+                    }
                     MainTab.LIKES -> LikesRoute(
                         onOpenChat = chat,
-                        onBrowse = { tab = MainTab.DISCOVER },
+                        onBrowse = toDeck,
                         modifier = Modifier.tabTopInsets(),
                         onTotal = graph.likesFeed::listed,
                     )
                     MainTab.CHATS -> ConversationsRoute(
                         onOpen = onOpenChat,
                         onOpenFirst = onOpenFirst,
-                        onBrowse = { tab = MainTab.DISCOVER },
+                        onBrowse = toDeck,
                         modifier = Modifier.tabTopInsets(),
                     )
-                    MainTab.PROFILE -> ProfileTab(onOpenSettings = onOpenSettings, onOpenEdit = onOpenEditProfile, onOpenInvite = onOpenInvite)
                 }
             }
         }
         AppTabBar(
             tabs = tabs,
             selected = tab.ordinal,
-            onSelect = { tab = MainTab.entries[it] },
-            modifier = Modifier
+            onSelect = {
+                val next = MainTab.entries[it]
+                // Discover again, from Explore: back to the deck.
+                if (next == tab && next == MainTab.DISCOVER) exploring = false
+                tab = next
+            },
+            modifier = covered
                 .align(Alignment.BottomCenter)
                 .onSizeChanged { barHeight = with(density) { it.height.toDp() } },
-            overPhoto = tab == MainTab.DISCOVER && deckPhoto,
+            overPhoto = deck && deckPhoto,
             backdrop = if (page) pages else backdrop,
         )
+        over.content?.invoke()
     }
 }
 

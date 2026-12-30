@@ -1,6 +1,7 @@
 package app.core.ui.icons
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -19,10 +20,13 @@ import androidx.compose.ui.unit.dp
  */
 object AppIcons {
 
-    private class Spec(val d: String, val fill: Boolean)
+    private class Spec(val d: String, val fill: Boolean, val hollow: Boolean = false)
 
     private fun line(d: String) = Spec(d, fill = false)
     private fun solid(d: String) = Spec(d, fill = true)
+
+    /** Filled, with what lies inside another part of it left open. */
+    private fun hollow(d: String) = Spec(d, fill = true, hollow = true)
 
     /** The line width on the 24-unit grid; a few small glyphs are drawn heavier, as the design draws them. */
     private const val LINE = 1.8f
@@ -50,7 +54,7 @@ object AppIcons {
         )
         for (part in parts) {
             if (part.fill) {
-                builder.addPath(pathData = addPathNodes(part.d), fill = SolidColor(Color.Black))
+                builder.addPath(pathData = addPathNodes(part.d), pathFillType = if (part.hollow) PathFillType.EvenOdd else PathFillType.NonZero, fill = SolidColor(Color.Black))
             } else {
                 builder.addPath(
                     pathData = addPathNodes(part.d),
@@ -200,6 +204,17 @@ object AppIcons {
     val Speaker: ImageVector by lazy { icon("speaker", line("M4,9.5h3.2L12,5.5v13l-4.8,-4H4z"), line("M15.5,9.2a4,4 0 0,1 0,5.6"), line("M18,6.8a7.4,7.4 0 0,1 0,10.4")) }
     /** The speaker crossed out: sound off. */
     val SpeakerOff: ImageVector by lazy { icon("speakerOff", line("M4,9.5h3.2L12,5.5v13l-4.8,-4H4z"), line("M15.5,9.5l5,5"), line("M20.5,9.5l-5,5")) }
+    /** A round bubble with its three dots cut out: writing to someone, on the actions under a photo. */
+    val MessageSolid: ImageVector by lazy {
+        icon(
+            "messageSolid",
+            hollow(
+                "M12,3.4c5.2,0 9.3,3.5 9.3,8s-4.1,8 -9.3,8c-1.1,0 -2.2,-0.2 -3.2,-0.5L4.6,21c-0.6,0.3 -1.2,-0.2 -1.1,-0.8l0.7,-3.6" +
+                    "C3.3,15.2 2.7,13.4 2.7,11.4c0,-4.5 4.1,-8 9.3,-8z" + circle(8f, 11.45f, 1.25f) + circle(12f, 11.45f, 1.25f) + circle(16f, 11.45f, 1.25f),
+            ),
+        )
+    }
+
     /** A message (the call screen's way back to the chat). */
     val Message: ImageVector by lazy {
         mirrored("message", line("M6.8,4.4h10.4a3,3 0 0,1 3,3v6.9a3,3 0 0,1 -3,3h-6.1l-4.6,3.5v-3.5h0.3a3,3 0 0,1 -3,-3V7.4a3,3 0 0,1 3,-3z"))

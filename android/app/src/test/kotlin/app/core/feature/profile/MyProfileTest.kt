@@ -15,6 +15,8 @@ import app.core.model.Me
 import app.core.model.OwnPhoto
 import app.core.model.OwnProfile
 import app.core.model.PhotoStatus
+import app.core.model.Quota
+import app.core.model.Quotas
 import app.core.model.Wallet
 import app.core.ui.theme.AppTemplate
 import app.core.ui.theme.AppTheme
@@ -68,7 +70,10 @@ class MyProfileTest {
                         onEdit = { calls += "edit" },
                         onPreview = { calls += "preview" },
                         onPlan = { calls += "plan" },
-                        onPacks = { calls += "packs" },
+                        onMessages = { calls += "messages" },
+                        onBoost = { calls += "boost" },
+                        onSuperlikes = { calls += "superlikes" },
+                        onBack = { calls += "back" },
                     ),
                 )
             }
@@ -127,7 +132,8 @@ class MyProfileTest {
         compose.onNodeWithText("Free").assertIsDisplayed()
         // No row that only says it does not work yet.
         assertEquals(0, count("Verify your face"))
-        compose.onNodeWithText("1 super like").assertIsDisplayed()
+        compose.onNode(hasText("Super like") and hasText("1")).assertIsDisplayed()
+        compose.onNodeWithText("See plans").assertIsDisplayed()
         // Every row once (the subscription is not a second section), and nothing about the server's API.
         assertEquals(1, count("Subscription"))
         assertEquals(0, count("API"))
@@ -145,7 +151,8 @@ class MyProfileTest {
     fun thePlanIsNamedByTheCatalogue() {
         show(me(), Entitlements(plan = "premium", wallet = Wallet(superlike = 5)))
         compose.onNodeWithText("Premium").assertIsDisplayed()
-        compose.onNodeWithText("5 super likes").assertIsDisplayed()
+        compose.onNode(hasText("Super like") and hasText("5")).assertIsDisplayed()
+        compose.onNodeWithText("See plans").assertDoesNotExist()
     }
 
     @Test
@@ -155,9 +162,21 @@ class MyProfileTest {
         compose.onNodeWithText("Preview").performClick()
         compose.onNodeWithText("Profile completion").performClick()
         compose.onNodeWithText("Subscription").performClick()
-        compose.onNodeWithText("Super likes and boosts").performClick()
+        compose.onNodeWithText("Messages").performClick()
+        compose.onNodeWithText("Boost").performClick()
+        compose.onNodeWithText("Super like").performClick()
         compose.onNode(hasContentDescription("Settings")).performClick()
-        assertEquals(listOf("edit", "preview", "edit", "plan", "packs", "settings"), calls)
+        compose.onNode(hasContentDescription("Back")).performClick()
+        assertEquals(listOf("edit", "preview", "edit", "plan", "messages", "boost", "superlikes", "settings", "back"), calls)
+    }
+
+    @Test
+    fun theStoreCountsThePlansAndTheWalletTogether() {
+        val quotas = Quotas(superlikes = Quota(limit = -1), dm = Quota(limit = 10, used = 4), boosts = Quota(limit = 1, used = 1))
+        show(me(), Entitlements(plan = "plus", quotas = quotas, wallet = Wallet(dm = 30, boost = 2)))
+        compose.onNode(hasText("Messages") and hasText("36")).assertIsDisplayed()
+        compose.onNode(hasText("Boost") and hasText("2")).assertIsDisplayed()
+        compose.onNode(hasText("Super like") and hasText("Unlimited")).assertIsDisplayed()
     }
 
     @Test
@@ -165,7 +184,8 @@ class MyProfileTest {
         show(me(), entitlements = null)
         // A paying account never sees «Free» on the way to its plan.
         assertEquals(0, count("Free"))
-        assertEquals(0, count("super like"))
+        assertEquals(0, count("Unlimited"))
+        assertEquals(0, count("See plans"))
         compose.onNodeWithText("Subscription").assertIsDisplayed()
     }
 
@@ -250,7 +270,7 @@ class MyProfileTest {
     fun persianNumbersArePersian() {
         show(me())
         compose.onNodeWithText("۷۰٪").assertIsDisplayed()
-        compose.onNodeWithText("۱ سوپرلایک").assertIsDisplayed()
+        compose.onNode(hasText("سوپرلایک") and hasText("۱")).assertIsDisplayed()
         compose.onNodeWithText("Tehran، Industrial designer").assertIsDisplayed()
     }
 }

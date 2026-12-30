@@ -237,7 +237,7 @@ class ScreenGoldensTest {
         val chatsActions = idle<ConversationsActions>()
         val threadActions = idle<ChatActions>()
         val storeActions = idle<StoreActions>()
-        val profileActions = MyProfileActions(onSettings = {}, onEdit = {}, onPreview = {}, onPlan = {}, onPacks = {})
+        val profileActions = MyProfileActions(onSettings = {}, onEdit = {}, onPreview = {}, onPlan = {}, onMessages = {}, onBoost = {}, onSuperlikes = {})
 
         val deck = DeckUiState(deck = DeckState(cards = listOf(ScreenTestData.negar, ScreenTestData.elif), status = DeckStatus.Ready))
 

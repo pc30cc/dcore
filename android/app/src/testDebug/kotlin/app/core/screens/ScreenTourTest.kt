@@ -620,7 +620,7 @@ class ScreenTourTest {
         // The likes page is read once (its total is the tab's count).
         tab(R.string.tab_likes)
         waitFor(hasText(str(R.string.likes_see_all)), timeoutMs = 20_000)
-        tab(R.string.tab_profile)
+        openProfile()
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("m16-my-profile")
@@ -704,7 +704,7 @@ class ScreenTourTest {
         start(signedIn = true) { sample -> runBlocking { sample.stageOwnProfile() } }
         runBlocking { app.graph.preferences.rememberSignIn("+989123456789") }
         waitFor(hasContentDescription(str(R.string.deck_action_like)) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
-        tab(R.string.tab_profile)
+        openProfile()
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
         compose.onAllNodes(hasContentDescription(str(R.string.settings_title)) and hasClickAction())[0].performClick()
         waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
@@ -773,7 +773,7 @@ class ScreenTourTest {
             }
         }
         waitFor(hasContentDescription(str(R.string.deck_action_like)) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
-        tab(R.string.tab_profile)
+        openProfile()
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
         compose.onAllNodes(hasContentDescription(str(R.string.settings_title)) and hasClickAction())[0].performClick()
         waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
@@ -994,7 +994,7 @@ class ScreenTourTest {
         }
         val answered = server.supportRequests.first { it.status == TicketStatus.Answered }
         waitFor(hasContentDescription(str(R.string.deck_action_like)) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
-        tab(R.string.tab_profile)
+        openProfile()
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
         compose.onAllNodes(hasContentDescription(str(R.string.settings_title)) and hasClickAction())[0].performClick()
         waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
@@ -1300,7 +1300,7 @@ class ScreenTourTest {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val like = hasContentDescription(str(R.string.deck_action_like)) and isEnabled() and !hasAnyAncestor(isDialog())
         waitFor(like, timeoutMs = 20_000)
-        tab(R.string.tab_profile)
+        openProfile()
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
         compose.onAllNodes(hasContentDescription(str(R.string.settings_title)) and hasClickAction())[0].performClick()
         waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
@@ -1449,7 +1449,7 @@ class ScreenTourTest {
         start(signedIn = true) { sample -> server = sample }
         val like = str(R.string.deck_action_like)
         waitFor(hasContentDescription(like) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
-        tab(R.string.tab_profile)
+        openProfile()
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
         compose.onNodeWithText(str(R.string.invite_row)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         waitFor(hasTestTag(INVITE_LINK), timeoutMs = 20_000)
@@ -1827,6 +1827,17 @@ class ScreenTourTest {
             node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }?.any { action -> action.label == details } == true
         }
         waitFor(card, timeoutMs = 20_000)
+        // From the card itself the sheet comes over the deck: no profile opens under it, so the photo stays put.
+        compose.onNode(hasLabel(str(R.string.request_write_to)) and hasClickAction()).performClick()
+        waitFor(hasText(str(R.string.request_send_hint)), timeoutMs = 10_000)
+        compose.onAllNodes(isDialog()).assertCountEquals(0)
+        compose.onAllNodes(hasText(str(R.string.tab_chats))).assertCountEquals(0)
+        compose.waitForIdle()
+        capture("write-over-card")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor(card, timeoutMs = 10_000)
+        compose.onAllNodes(hasText(str(R.string.request_send_hint))).assertCountEquals(0)
+
         compose.onAllNodes(card)[0].performCustomAccessibilityActionWithLabel(details)
         waitFor(isDialog())
         // "Write to them" is between pass and like on the profile.
@@ -1870,6 +1881,12 @@ class ScreenTourTest {
      * leave its ripple's last fade frame in Robolectric's drawing, a grey
      * cell that a phone redraws away.
      */
+    /** One's own profile, from the round photo in the tab's header. */
+    private fun openProfile() {
+        compose.onNode(hasContentDescription(str(R.string.tab_profile)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
     private fun tab(label: Int) {
         compose.onNodeWithText(str(label)).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()

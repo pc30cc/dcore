@@ -97,7 +97,6 @@ class TemplateContrastTest {
         // Deck actions: on the photo in neon (worst case white under the fill), on the page in white.
         val actUnder = c.actFill.compositeOver(white)
         pair("$name pass and rewind icon/act-fill", c.actIcon, actUnder, Contrast.AA_LARGE)
-        pair("$name boost icon/act-fill", c.boostIcon, actUnder, Contrast.AA_LARGE)
         pair("$name super icon/super-fill", c.superIcon, c.superFill.compositeOver(white), Contrast.AA_LARGE)
         pair("$name header button icon/glass solid", c.onGlass, c.glassSolid.compositeOver(white), Contrast.AA_LARGE)
         // Text on photos, a white pixel under the layer.

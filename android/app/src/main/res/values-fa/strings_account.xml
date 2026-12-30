@@ -16,11 +16,13 @@
     <string name="me_plan_renews">تمدید خودکار در %1$s</string>
     <string name="me_plan_ends">پایان در %1$s</string>
     <string name="me_free">رایگان</string>
-    <string name="me_packs">سوپرلایک و بوست</string>
-    <plurals name="me_packs_value">
-        <item quantity="one">%1$s سوپرلایک</item>
-        <item quantity="other">%1$s سوپرلایک</item>
-    </plurals>
+    <!-- The store at the top of the profile: the subscription's card, and what is left of each. -->
+    <string name="me_store_line">بیشتر پیام بده و راحت‌تر آشنا شو</string>
+    <string name="me_store_see">دیدن اشتراک‌ها</string>
+    <string name="me_store_messages">پیام</string>
+    <string name="me_unlimited">نامحدود</string>
+    <!-- %1$s: how many minutes the running boost has left. -->
+    <string name="me_boost_minutes">%1$s دقیقه</string>
 
     <string name="edit_photos">عکس‌ها</string>
     <string name="edit_prompts">سؤال‌ها</string>

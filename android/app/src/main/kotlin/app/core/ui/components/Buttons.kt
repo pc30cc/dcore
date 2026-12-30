@@ -241,9 +241,10 @@ fun TextAction(
 /**
  * How a bare icon button looks. Every kind is a 48 dp target.
  * [Glass] sits on photos: `--glass-fill` blurred (glass on) or
- * `--glass-solid` with `--glass-shadow` (glass off).
+ * `--glass-solid` with `--glass-shadow` (glass off). [Photo] is the clear
+ * glass of the deck's own actions, white icon in every template.
  */
-enum class IconButtonKind { Plain, Tonal, Line, Glass }
+enum class IconButtonKind { Plain, Tonal, Line, Glass, Photo }
 
 /**
  * An icon button: 48 × 48 always ([size] is what is drawn; the touch area
@@ -265,6 +266,7 @@ fun AppIconButton(
     val t = AppTheme.template
     val iconTint = tint ?: when (kind) {
         IconButtonKind.Glass -> t.colors.onGlass
+        IconButtonKind.Photo -> t.colors.onPhoto
         else -> t.colors.text
     }
     val interaction = remember { MutableInteractionSource() }
@@ -294,11 +296,11 @@ fun AppIconButton(
             IconButtonKind.Line -> Box(inner.border(1.5.dp, t.colors.lineStrong, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(iconSize))
             }
-            IconButtonKind.Glass -> GlassBox(CircleShape, GlassStyle.photoChrome(), inner, backdrop) {
+            IconButtonKind.Glass, IconButtonKind.Photo -> GlassBox(CircleShape, if (kind == IconButtonKind.Photo) GlassStyle.photoAction(0f) else GlassStyle.photoChrome(), inner, backdrop) {
                 Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(iconSize))
             }
         }
-        if (pressed && kind != IconButtonKind.Glass) {
+        if (pressed && kind != IconButtonKind.Glass && kind != IconButtonKind.Photo) {
             Box(Modifier.size(size).clip(CircleShape).background(t.colors.text.copy(alpha = 0.10f)))
         }
     }

@@ -106,6 +106,11 @@ class ExploreViewModelTest {
     }
 
     @Test
+    fun theVisitorsAreLeftToTheLikesTab() {
+        assertEquals(listOf("top", "marriage"), ExploreUiState(ExploreStatus.Ready, listOf(top, visitors, marriage)).lists().tabs.map { it.id })
+    }
+
+    @Test
     fun offlineIsSaidAndTheTabsAreReadWhenTheNetworkIsBack() = runTest(dispatcher) {
         failure = ApiError.Network(IOException("down"))
         val vm = model()

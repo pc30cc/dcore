@@ -139,6 +139,11 @@
     <string name="likes_superlike">Super like</string>
     <string name="likes_hidden_person">Someone who likes you. Hidden on your plan.</string>
     <string name="likes_empty_action">Discover people</string>
+    <string name="likes_empty_boost">Get seen more</string>
+    <plurals name="likes_views_strip">
+        <item quantity="one">%1$s person viewed your profile</item>
+        <item quantity="other">%1$s people viewed your profile</item>
+    </plurals>
     <string name="likes_more_failed">More likes didn’t load.</string>
     <string name="likes_open_profile">%1$s’s profile</string>
     <string name="likes_pass_done">You passed on %1$s.</string>

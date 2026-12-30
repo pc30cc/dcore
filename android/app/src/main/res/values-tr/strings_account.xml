@@ -16,11 +16,13 @@
     <string name="me_plan_renews">%1$s tarihinde yenilenir</string>
     <string name="me_plan_ends">%1$s tarihinde biter</string>
     <string name="me_free">Ücretsiz</string>
-    <string name="me_packs">Süper beğeni ve boost</string>
-    <plurals name="me_packs_value">
-        <item quantity="one">%1$s süper beğeni</item>
-        <item quantity="other">%1$s süper beğeni</item>
-    </plurals>
+    <!-- The store at the top of the profile: the subscription's card, and what is left of each. -->
+    <string name="me_store_line">Daha çok mesaj, daha çok tanışma</string>
+    <string name="me_store_see">Planları gör</string>
+    <string name="me_store_messages">Mesaj</string>
+    <string name="me_unlimited">Sınırsız</string>
+    <!-- %1$s: how many minutes the running boost has left. -->
+    <string name="me_boost_minutes">%1$s dk</string>
 
     <string name="edit_photos">Fotoğraflar</string>
     <string name="edit_prompts">Sorular</string>

@@ -51,17 +51,17 @@ class SwipeThresholdsTest {
     }
 
     @Test
-    fun upOpensTheProfileDownDoesNothing() {
-        assertEquals(SwipeDecision.Details, decide(dx = 10f, dy = -h * 0.2f))
-        assertEquals(SwipeDecision.Details, decide(dx = 0f, dy = -h * 0.1f, vy = -1_500f * density))
+    fun upIsASuperLikeAndDownNothing() {
+        assertEquals(SwipeDecision.Superlike, decide(dx = 10f, dy = -h * 0.27f))
+        assertEquals(SwipeDecision.Superlike, decide(dx = 0f, dy = -h * 0.15f, vy = -1_500f * density))
         assertEquals(SwipeDecision.Cancel, decide(dx = 0f, dy = h * 0.4f, vy = 2_000f * density))
         assertEquals(SwipeDecision.Cancel, decide(dx = 0f, dy = -h * 0.25f, vy = 1_500f * density))
     }
 
     @Test
     fun theDominantAxisDecides() {
-        // Mostly up with a little sideways: details, not a like.
-        assertEquals(SwipeDecision.Details, decide(dx = w * 0.15f, dy = -h * 0.3f))
+        // Mostly up with a little sideways: a super like, not a like.
+        assertEquals(SwipeDecision.Superlike, decide(dx = w * 0.15f, dy = -h * 0.3f))
         // Mostly sideways with a little up: a like.
         assertEquals(SwipeDecision.Like, decide(dx = w * 0.35f, dy = -h * 0.1f))
     }

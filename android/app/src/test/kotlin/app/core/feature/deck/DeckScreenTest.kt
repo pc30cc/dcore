@@ -32,6 +32,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasClickAction
@@ -169,6 +170,8 @@ class DeckScreenTest {
             }
         }
     }
+
+    private fun passed(card: ProfileCard) = ready(card).let { it.copy(deck = it.deck.copy(rewindable = ScreenTestData.elif.id)) }
 
     private fun ready(vararg cards: ProfileCard) = DeckUiState(deck = DeckState(cards = cards.toList(), status = DeckStatus.Ready))
 
@@ -373,17 +376,40 @@ class DeckScreenTest {
     }
 
     @Test
-    fun rewindAndBoostAreInTheRow() {
+    fun theRewindIsThereOnlyAfterAPassAndTheRestIsOffTheCard() {
         show(ready(ScreenTestData.negar))
+        compose.onNodeWithContentDescription("Undo last pass").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Boost").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Super like").assertDoesNotExist()
+        show(passed(ScreenTestData.negar))
         compose.onNodeWithContentDescription("Undo last pass").performClick()
-        compose.onNodeWithContentDescription("Boost").performClick()
-        assertEquals(listOf("rewind", "boost"), actions.calls)
+        assertEquals(listOf("rewind"), actions.calls)
+    }
+
+    @Test
+    fun draggingTheCardUpSendsASuperLike() {
+        for (dark in listOf(false, true)) {
+            actions.swipes.clear()
+            show(ready(ScreenTestData.negar, ScreenTestData.elif), dark)
+            compose.onNodeWithContentDescription("\u2068Negar\u2069, 27", substring = true).performTouchInput {
+                swipe(androidx.compose.ui.geometry.Offset(centerX, height * 0.7f), androidx.compose.ui.geometry.Offset(centerX, height * 0.2f), durationMillis = 600)
+            }
+            compose.waitForIdle()
+            assertEquals(listOf(ScreenTestData.negar.id to SwipeAction.Superlike), actions.swipes)
+        }
+    }
+
+    @Test
+    fun theHeaderLeadsToExplore() {
+        show(ready(ScreenTestData.negar))
+        compose.onNodeWithText("Explore").performClick()
+        assertEquals(listOf("explore"), actions.calls)
     }
 
     @Test
     @Config(qualifiers = "+fa")
     fun persianRewindIsNotNamedBack() {
-        show(ready(ScreenTestData.negar))
+        show(passed(ScreenTestData.negar))
         compose.onNodeWithContentDescription("برگردوندن آخرین رد").performClick()
         assertEquals(listOf("rewind"), actions.calls)
         // Exact match: no button on the deck is read as the back button's word.
@@ -393,23 +419,16 @@ class DeckScreenTest {
     @Test
     @Config(qualifiers = "+tr")
     fun turkishRewindHasItsOwnName() {
-        show(ready(ScreenTestData.negar))
+        show(passed(ScreenTestData.negar))
         compose.onNodeWithContentDescription("Son geçişi geri al").performClick()
         assertEquals(listOf("rewind"), actions.calls)
     }
 
     @Test
-    fun aRunningBoostSaysItsMinutes() {
-        val endsAt = Instant.now().plusSeconds(10 * 60)
-        show(ready(ScreenTestData.negar).copy(entitlements = Entitlements(boostEndsAt = endsAt)))
-        compose.onNodeWithContentDescription("Boosted for", substring = true).assertExists()
-    }
-
-    @Test
-    fun aRunningSpotlightSaysSo() {
-        val endsAt = Instant.now().plusSeconds(10 * 60)
-        show(ready(ScreenTestData.negar).copy(entitlements = Entitlements(boostEndsAt = endsAt, boostKind = BoostKind.Spotlight)))
-        compose.onNodeWithContentDescription("In the spotlight for", substring = true).assertExists()
+    fun aRunningSpotlightSaysSoAtTheEndOfTheDeck() {
+        val deck = DeckState(status = DeckStatus.Exhausted, suggestions = listOf(DeckSuggestion.Boost))
+        show(DeckUiState(deck = deck, entitlements = Entitlements(boostEndsAt = Instant.now().plusSeconds(10 * 60), boostKind = BoostKind.Spotlight)))
+        compose.onNodeWithText("In the spotlight for", substring = true).assertExists()
     }
 
     @Test
@@ -464,8 +483,9 @@ class DeckScreenTest {
     @Test
     fun theSuperLikeButtonSaysHowManyAreLeft() {
         val entitlements = Entitlements(quotas = Quotas(superlikes = Quota(limit = 1, used = 0)), wallet = Wallet(superlike = 2))
-        show(ready(ScreenTestData.negar).copy(entitlements = entitlements))
-        compose.onNodeWithContentDescription("Super like. 3 super likes left").assertExists()
+        show(ready(ScreenTestData.negar).copy(entitlements = entitlements, details = ScreenTestData.negar))
+        compose.onNodeWithContentDescription("Super like. 3 super likes left").performClick()
+        assertEquals(listOf("fromDetails:Superlike"), actions.calls)
     }
 
     @Test
@@ -782,12 +802,6 @@ class DeckScreenTest {
         val unlimited = Entitlements(quotas = Quotas(superlikes = Quota(limit = -1)))
         show(ready(ScreenTestData.negar).copy(sheet = DeckSheet.LikeItem(target), entitlements = unlimited))
         compose.onNodeWithText("Send a super like").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
-    fun theHeaderMarkIsNamedForTalkBack() {
-        show(ready(ScreenTestData.negar))
-        compose.onNodeWithContentDescription("Logo").assertExists()
     }
 
     @Test

@@ -2,6 +2,7 @@ package app.core.feature.deck
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.core.feature.boost.superlikesLeft
 import app.core.feature.card.LikeTarget
 import app.core.feature.match.MatchPhoto
 import app.core.feature.match.isFinal
@@ -113,15 +114,7 @@ data class DeckUiState(
      * apart).
      */
     val superlikesLeft: Int?
-        get() = entitlements?.let { e ->
-            val quota = e.quotas.superlikes
-            val fromQuota = when {
-                quota == null -> 0
-                quota.unlimited -> return@let null
-                else -> quota.left
-            }
-            fromQuota + e.wallet.superlike
-        }
+        get() = entitlements?.superlikesLeft()
 }
 
 private data class Local(
