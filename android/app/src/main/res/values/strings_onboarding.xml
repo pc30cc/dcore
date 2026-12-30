@@ -85,6 +85,7 @@
 
     <string name="onboarding_prompts_title">Answer a few questions</string>
     <string name="onboarding_prompts_max">Up to %1$s.</string>
+    <string name="onboarding_prompts_least">At least one, up to %1$s.</string>
     <string name="onboarding_prompts_change">Change</string>
     <string name="onboarding_prompts_add">Add another</string>
     <string name="onboarding_prompts_pick">Pick a question</string>

@@ -23,6 +23,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.CoreApp
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.controls.ControlsHere
+import app.core.controls.LocalControls
 import app.core.feature.auth.ActiveChallenge
 import app.core.feature.auth.CodeError
 import app.core.feature.auth.CodePage
@@ -44,11 +46,14 @@ import app.core.feature.onboarding.SignUpStage
 import app.core.feature.onboarding.SignUpTheme
 import app.core.feature.onboarding.StepOpening
 import app.core.i18n.AppLanguage
+import app.core.model.Controls
 import app.core.model.OtpChannel
 import app.core.net.Backend
 import app.core.ui.components.PrimaryButton
 import java.time.Duration
 import kotlinx.coroutines.cancel
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -275,6 +280,23 @@ class DoorTourTest : PictureTour() {
         compose.onNodeWithText(app.getString(R.string.onboarding_prompts_add)).performScrollTo().performClick()
         compose.waitForIdle()
         write("list")
+    }
+
+    /** The same step where the panel lets nobody pass it: it says that one answer is asked for. */
+    @Test @Config(qualifiers = "+fa") fun oneAnswerAskedLight() = oneAnswerAsked()
+    @Test @Config(qualifiers = "+fa-night") fun oneAnswerAskedDark() = oneAnswerAsked()
+
+    private fun oneAnswerAsked() {
+        part = "questions-"
+        val at = signUp()
+        val noPassing = ControlsHere(Controls(JsonObject(mapOf("signup.answers_skip" to JsonPrimitive(false)))))
+        show(emptyMap()) {
+            CompositionLocalProvider(LocalControls provides noPassing) {
+                SignUpTheme { OnboardingSteps(at.at(OnboardingStep.Prompts, 8).copy(prompts = emptyList()), at.model, emptyList(), back = {}) }
+            }
+        }
+        compose.waitForIdle()
+        write("one-asked")
     }
 
     // MARK: - The end

@@ -123,7 +123,7 @@ fun PromptsStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: St
         chrome = chrome,
         title = brandString(R.string.onboarding_prompts_title),
         opening = StepOpening(brandString(R.string.onboarding_prompts_kicker), R.drawable.signup_prompts),
-        subtitle = brandString(R.string.onboarding_prompts_max, Numerals.format(max, screenLanguage())),
+        subtitle = brandString(if (passable) R.string.onboarding_prompts_max else R.string.onboarding_prompts_least, Numerals.format(max, screenLanguage())),
         onSkip = if (passable) ({ model.submitPrompts(skip = true) }) else null,
         error = stepErrorText(state.error),
         actions = {

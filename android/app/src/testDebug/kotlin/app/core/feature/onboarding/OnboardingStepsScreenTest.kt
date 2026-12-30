@@ -557,7 +557,9 @@ class OnboardingStepsScreenTest {
     fun withNoPassingOverTheStepWaitsForOneAnswer() {
         val model = answers(said = noPassing)
         compose.onNodeWithText("رد شو").assertDoesNotExist()
+        // The way on is closed until there is one, and the page says so.
         compose.onNodeWithText("ادامه").assertIsNotEnabled()
+        compose.onNodeWithText("حداقل یکی، حداکثر ۳ تا.").assertIsDisplayed()
         compose.onNodeWithText(TRIP).performClick()
         compose.waitForIdle()
         answer().performTextInput("ماسوله")
@@ -572,6 +574,33 @@ class OnboardingStepsScreenTest {
         compose.onNodeWithText("یه سؤال دیگه").assertDoesNotExist()
         compose.onNodeWithText("رد شو").assertIsDisplayed().performClick()
         compose.waitUntil(5_000) { model.state.value.step != before }
+    }
+
+    @Test
+    fun passingTakenBackWhileTheStepIsInFrontLeavesAWayOn() {
+        var said by mutableStateOf(Controls.Own)
+        val model = model(locale = "fa")
+        persian {
+            val state by model.state.collectAsStateWithLifecycle()
+            CompositionLocalProvider(LocalControls provides ControlsHere(said)) { PromptsStep(state, model, chrome) }
+        }
+        compose.waitUntil(5_000) { model.state.value.config != null }
+        compose.onNodeWithText("رد شو").assertIsDisplayed()
+        compose.onNodeWithText("تا ۳ تا.").assertIsDisplayed()
+        said = noPassing
+        compose.waitForIdle()
+        compose.onNodeWithText("رد شو").assertDoesNotExist()
+        compose.onNodeWithText("حداقل یکی، حداکثر ۳ تا.").assertIsDisplayed()
+        compose.onNodeWithText(TRIP).performClick()
+        compose.waitForIdle()
+        answer().performTextInput("ماسوله")
+        compose.onNodeWithText("ادامه").assertIsEnabled()
+        // Given back while somebody writes: the words stay, and so does the way on.
+        said = Controls.Own
+        compose.waitForIdle()
+        compose.onNodeWithText("رد شو").assertIsDisplayed()
+        assertEquals("ماسوله", model.state.value.prompts.single().answer)
+        compose.onNodeWithText("ادامه").assertIsEnabled()
     }
 
     private val noPassing = Controls(JsonObject(mapOf("signup.answers_skip" to JsonPrimitive(false))))
