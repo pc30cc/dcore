@@ -96,6 +96,7 @@ import app.core.feature.card.rememberNumbers
 import app.core.i18n.brandString
 import app.core.ui.components.GlassBackdrop
 import app.core.ui.components.LiquidStyle
+import app.core.ui.components.lineTall
 import app.core.ui.components.liquidGlass
 import app.core.ui.components.pressScale
 import app.core.ui.icons.AppIcons
@@ -174,7 +175,7 @@ internal fun Composer(
     focus: FocusRequester = remember { FocusRequester() },
 ) {
     val t = AppTheme.template
-    val tall = lineTall()
+    val tall = capsuleTall()
     val shape = RoundedCornerShape(tall / 2)
     val style = remember(t) { footGlass(t) }
     val hold = remember { Hold() }
@@ -201,9 +202,9 @@ internal fun Composer(
 
 /** One line of the capsule: 52 dp, and more where the letters are large. What stands beside the words is in its middle, and a recording takes no less than the words did. */
 @Composable
-private fun lineTall(): Dp {
-    val line = AppTheme.template.type.bodyLg.lineHeight
-    return with(LocalDensity.current) { maxOf(ComposerLayout.tall, line.toDp() + ComposerLayout.fieldTop * 2) }
+private fun capsuleTall(): Dp {
+    val words = AppTheme.template.type.bodyLg
+    return with(LocalDensity.current) { maxOf(ComposerLayout.tall, lineTall(words) + ComposerLayout.fieldTop * 2) }
 }
 
 /** How much of the longest message is written, once it is close to it. */

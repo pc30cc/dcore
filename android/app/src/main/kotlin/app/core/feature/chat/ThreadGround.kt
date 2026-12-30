@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -38,20 +39,27 @@ import kotlin.math.sin
 
 /**
  * What a thread is drawn on. Light: the page takes the tint the other side's
- * bubbles have elsewhere, and their bubbles are white on it. Dark: the page
- * stays the app's own and the bubbles are the lighter ones.
+ * bubbles have elsewhere, and their bubbles are white on it, a little over it
+ * ([shade]). Dark: the page stays the app's own and the bubbles are the
+ * lighter ones, which needs no shade.
  */
 @Immutable
-internal class ThreadInk(val ground: Color, val theirs: Color, val capsule: Color, val star: Color)
+internal class ThreadInk(val ground: Color, val theirs: Color, val capsule: Color, val star: Color, val shade: BubbleShade?)
 
 @Composable
 internal fun threadInk(): ThreadInk {
     val t = AppTheme.template
-    val c = t.colors
-    return if (t.dark) {
-        ThreadInk(ground = c.bg, theirs = c.bubbleIn, capsule = c.surface2, star = c.text.copy(alpha = 0.03f))
-    } else {
-        ThreadInk(ground = c.bubbleIn, theirs = c.surface1, capsule = c.surface1, star = c.primary.copy(alpha = 0.045f))
+    val density = LocalDensity.current
+    return remember(t, density) {
+        val c = t.colors
+        if (t.dark) {
+            ThreadInk(ground = c.bg, theirs = c.bubbleIn, capsule = c.surface2, star = c.text.copy(alpha = 0.03f), shade = null)
+        } else {
+            ThreadInk(
+                ground = c.bubbleIn, theirs = c.surface1, capsule = c.surface1, star = c.primary.copy(alpha = 0.045f),
+                shade = t.shadows.segShadow.filterNot { it.inset }.takeIf { it.isNotEmpty() }?.let { BubbleShade(it, t.radii.lg, t.radii.bubbleTail, density) },
+            )
+        }
     }
 }
 

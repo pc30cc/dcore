@@ -219,7 +219,7 @@ private fun threadStatus(state: ChatUiState): ThreadStatus? {
     val presence = state.presence
     val seen = presence?.lastSeenAt
     return when {
-        state.typing -> ThreadStatus(brandString(R.string.chat_typing), live = true)
+        state.typing -> ThreadStatus(listOf(brandString(R.string.chat_typing), brandString(R.string.chat_typing_least)), live = true)
         presence?.online ?: (state.conversation?.peer?.online == true) -> ThreadStatus(brandString(R.string.chat_online), live = true)
         seen != null -> ThreadStatus(lastSeenWays(clock, seen, rememberToday(now)), live = false)
         else -> null

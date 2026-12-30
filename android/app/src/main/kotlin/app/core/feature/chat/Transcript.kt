@@ -142,7 +142,7 @@ internal fun Transcript(
     val newestOwn = items.firstOrNull { it is ChatItem.Bubble && it.message.mine && it.unsent == null }?.key
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val bubbleMax = (maxWidth * BUBBLE_SHARE).coerceAtMost(TranscriptLayout.widest)
-        val lines = remember(clock, actions, menu, ink.ground, waves, bubbleMax, state.readReceiptsLocked, onSheet, onLink) {
+        val lines = remember(clock, actions, menu, ink, waves, bubbleMax, state.readReceiptsLocked, onSheet, onLink) {
             ThreadLines(
                 list, clock, actions, menu, ink, waves, latestPace, bubbleMax,
                 readsLocked = state.readReceiptsLocked,
@@ -485,7 +485,7 @@ private fun TypingBubble(name: String, ink: ThreadInk, modifier: Modifier) {
                     scaleY = grow.value
                     transformOrigin = TransformOrigin(0f, 1f)
                 }
-                .outerShadow(shape, t.shadows.segShadow)
+                .bubbleShade(ink, mine = false, tail = true)
                 .clip(shape)
                 .background(ink.theirs)
                 .padding(horizontal = TranscriptLayout.typingPadH, vertical = TranscriptLayout.typingPadV)

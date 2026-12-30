@@ -48,6 +48,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -208,6 +209,11 @@ class ChatTourTest {
         state = open(said)
         settle()
         capture("talk")
+        state = open(said).copy(typing = true)
+        settle()
+        capture("typing")
+        state = open(said)
+        settle()
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(12)
         settle()
         capture("talk-older")
@@ -360,6 +366,7 @@ class ChatTourTest {
             newMatches = SampleData.people.take(3).mapIndexed { i, card -> chat(rows.size + i, card).copy(lastMessage = null, unread = 0, createdAt = now.minus(Duration.ofHours(3L + i))) },
             conversations = rows,
             typing = setOf(rows[1].id),
+            drafts = mapOf(rows[5].id to "شنبه که برگشتم بریم همون‌جا؟"),
             loading = false,
             connection = RealtimeHealth.CONNECTED,
             own = own,
@@ -427,11 +434,11 @@ class ChatTourTest {
     private val actions = silent<ChatActions>()
 
     /** Actions that do nothing, and say so where they are asked. */
-    private inline fun <reified T> silent(): T = Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ ->
+    private inline fun <reified T> silent(): T = Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { self, method, args ->
         when (method.name) {
             "send", "startRecording" -> true
             "hashCode" -> 1
-            "equals" -> false
+            "equals" -> self === args[0]
             "toString" -> "actions"
             else -> null
         }
@@ -488,7 +495,11 @@ class ChatTourTest {
 
     /** Holds the finger on the bubble that says [text], as long as it takes for its menu to come. */
     private fun lift(text: String) {
-        compose.onAllNodes(hasContentDescription(text, substring = true))[0].performSemanticsAction(SemanticsActions.OnLongClick)
+        val bubble = hasContentDescription(text, substring = true)
+        // On a small phone with large letters it is further up than the screen.
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(bubble)
+        settle()
+        compose.onAllNodes(bubble)[0].performSemanticsAction(SemanticsActions.OnLongClick)
         settle()
     }
 

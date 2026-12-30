@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,7 +79,6 @@ import app.core.ui.components.BubbleTime
 import app.core.ui.components.BubbleWords
 import app.core.ui.components.ChatBubbleFrame
 import app.core.ui.components.LocalPhotoOrigins
-import app.core.ui.components.bubbleShape
 import app.core.ui.components.rememberPhotoOrigin
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
@@ -86,7 +86,6 @@ import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
 import app.core.ui.theme.Touch
-import app.core.ui.theme.outerShadow
 import app.core.ui.theme.rememberHaptics
 
 /**
@@ -239,7 +238,7 @@ private fun Bubble(item: ChatItem.Bubble, lines: ThreadLines, playback: VoicePla
             maxWidth = lines.bubbleMax,
             theirs = lines.ink.theirs,
             own = if (mine) Modifier.ownBubbleFill(lines.list) else null,
-            modifier = if (look == Look.Bubble) Modifier.bubbleShadow(mine, tail) else Modifier,
+            modifier = if (look == Look.Bubble) Modifier.bubbleShade(lines.ink, mine, tail) else Modifier,
             interaction = Modifier
                 .onPlaced { touch.bubble = it }
                 .pointerInput(touch) {
@@ -311,13 +310,6 @@ private fun Bubble(item: ChatItem.Bubble, lines: ThreadLines, playback: VoicePla
             onDismiss = { viewing = false },
         )
     }
-}
-
-/** Their bubbles stand a little over a light page; on the dark one they are lighter than it already. */
-@Composable
-internal fun Modifier.bubbleShadow(mine: Boolean, tail: Boolean): Modifier {
-    val t = AppTheme.template
-    return if (mine || t.dark) this else outerShadow(bubbleShape(mine, tail, t.radii.lg, t.radii.bubbleTail), t.shadows.segShadow)
 }
 
 private const val HEART = "❤️"
@@ -414,7 +406,8 @@ private fun EmojiMessage(emoji: String, fresh: Boolean, ends: BubbleEnd?) {
             MovingEmoji(emoji, BubbleLayout.moving, Modifier.padding(BubbleLayout.emojiPad), times = if (fresh) 2 else 1)
         } else {
             val size = with(LocalDensity.current) { (if (count == 1) BubbleLayout.emojiOne else BubbleLayout.emojiFew).toSp() }
-            Text(emoji, style = t.type.body.copy(fontSize = size, lineHeight = size * 1.24f), maxLines = 1, softWrap = false)
+            // The phone's own font stands an emoji in the middle of its line; the app's would lift it off the time under it.
+            Text(emoji, style = t.type.body.copy(fontFamily = FontFamily.Default, fontSize = size, lineHeight = size * 1.24f), maxLines = 1, softWrap = false)
         }
         ends?.invoke(t.colors.text3, t.colors.primary)
     }

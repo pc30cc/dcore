@@ -20,6 +20,8 @@
     <string name="chat_push_missing_title">Notifications can’t reach this phone</string>
     <string name="chat_push_missing_body">Google Play services aren’t on this phone, so new messages arrive only while the app is open.</string>
     <string name="chat_typing">typing…</string>
+    <!-- The same where the line has no room for it. -->
+    <string name="chat_typing_least">typing</string>
     <string name="chat_typing_a11y">%1$s is typing</string>
     <string name="chat_online">Online</string>
     <string name="chat_seen_today">last seen today at %1$s</string>

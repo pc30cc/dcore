@@ -55,6 +55,7 @@ import app.core.model.MessageKind
 import app.core.model.ProblemCodes
 import app.core.sync.ChatErrors
 import app.core.ui.components.GlassBackdrop
+import app.core.ui.components.lineTall
 import app.core.ui.components.liquidGlass
 import app.core.ui.components.pressScale
 import app.core.ui.icons.AppIcons
@@ -373,7 +374,7 @@ internal fun pillAtRight(kind: MessageKind, rtl: Boolean): Boolean = rtl && kind
 
 /** How tall the capsule of reactions is: as its letters are. */
 @Composable
-private fun pillTall(): Dp = with(LocalDensity.current) { AppTheme.template.type.labelSm.lineHeight.toDp() } + (ReactionLayout.ring + ReactionLayout.padV) * 2
+private fun pillTall(): Dp = LocalDensity.current.lineTall(AppTheme.template.type.labelSm) + (ReactionLayout.ring + ReactionLayout.padV) * 2
 
 /** How far the capsule hangs under its bubble: all of it but the little that lies on the edge, so it never covers the words. */
 @Composable

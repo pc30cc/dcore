@@ -15,6 +15,8 @@
     <string name="chat_push_missing_title">اعلان‌ها به این گوشی نمی‌رسن</string>
     <string name="chat_push_missing_body">سرویس‌های گوگل‌پلی روی این گوشی نیست؛ پیام‌های تازه فقط وقتی اپ بازه می‌رسن.</string>
     <string name="chat_typing">داره می‌نویسه…</string>
+    <!-- The same where the line has no room for it. -->
+    <string name="chat_typing_least">می‌نویسه</string>
     <string name="chat_typing_a11y">%1$s داره می‌نویسه</string>
     <string name="chat_online">آنلاین</string>
     <string name="chat_seen_today">آخرین بازدید امروز ساعت %1$s</string>

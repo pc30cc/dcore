@@ -45,6 +45,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -251,9 +252,13 @@ fun ticksTag(ticks: BubbleTicks): String = "chat.ticks.${ticks.name.lowercase()}
 /** The two checks of a read message, on `--bubble-out`. */
 private val READ_TICKS = Color(0xFF8BE4FF)
 
-/** [BubbleWords] for words with nothing special in them. */
-@Composable
-fun BubbleWords(text: String, style: TextStyle, color: Color, end: @Composable () -> Unit) = BubbleWords(AnnotatedString(text), style, color, end = end)
+/**
+ * How tall one line of [style] is laid out: its line height as a share of its
+ * letters and in whole pixels, which is how the text itself takes it. A phone
+ * set to larger text grows large sizes less than small ones, so the line
+ * height by itself would come out too low.
+ */
+internal fun Density.lineTall(style: TextStyle): Dp = ceil(style.fontSize.toPx() * style.lineHeight.value / style.fontSize.value).toDp()
 
 /**
  * A bubble's words with [end] (its time) on the last line while it fits there,

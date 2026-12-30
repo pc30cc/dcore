@@ -57,7 +57,7 @@ internal fun CallMessage(item: ChatItem.Call, me: PublicUid?, lines: ThreadLines
             maxWidth = lines.bubbleMax,
             theirs = lines.ink.theirs,
             own = if (mine) Modifier.ownBubbleFill(lines.list) else null,
-            modifier = Modifier.bubbleShadow(mine, tail = true),
+            modifier = Modifier.bubbleShade(lines.ink, mine, tail = true),
             interaction = Modifier
                 .then(if (onCallBack != null) Modifier.clickable(onClick = onCallBack) else Modifier)
                 .clearAndSetSemantics {
