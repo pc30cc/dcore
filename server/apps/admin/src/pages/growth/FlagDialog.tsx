@@ -16,6 +16,7 @@ import { flagBody, flagFormOf, flagKeys, flagServerProblems, newFlagForm, redigi
 import { focusFirstTypingInput } from '@/lib/dialogFocus';
 import { formatPlain } from '@/lib/format';
 import { asApiError } from '@/lib/http';
+import { onlyCountry } from '@/lib/market';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
 import { showToast } from '@/lib/toast';
@@ -143,7 +144,7 @@ export function FlagDialog({
               )}
             </Field>
             <div className="grid gap-5 border-t pt-5">
-              {allows('countries') && <CountryPicker id="flag-countries" label={t('flags.countries')} value={form.countries} onChange={(countries) => set({ countries })} />}
+              {onlyCountry === null && allows('countries') && <CountryPicker id="flag-countries" label={t('flags.countries')} value={form.countries} onChange={(countries) => set({ countries })} />}
               {allows('stores') && (
                 <div className="grid gap-2">
                   <span className="text-sm font-medium">{t('flags.stores')}</span>

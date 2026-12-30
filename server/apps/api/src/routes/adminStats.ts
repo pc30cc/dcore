@@ -426,6 +426,7 @@ export const adminStatsRoutes: FastifyPluginAsyncZod<{ now?: (() => number) | un
             code,
             country: city.country,
             names: { en: city.en || city.name, fa: city.fa || city.en || city.name, tr: city.tr || city.en || city.name },
+            ...(city.province === undefined ? {} : { province: city.province }),
             // The city table's centre (public data), never a person's position.
             at: { lat: roundTo2(city.lat), lng: roundTo2(city.lng) },
             ...counts,

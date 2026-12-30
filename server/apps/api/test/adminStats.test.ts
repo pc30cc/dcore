@@ -11,6 +11,7 @@ import {
   adminStatsRevenueSchema,
   adminStatsSeriesSchema,
   adminStatsSourcesSchema,
+  provinceOf,
   statsAddDays,
   statsDay,
 } from '@app/shared';
@@ -475,6 +476,8 @@ describe.skipIf(!hasInfrastructure)('admin: dashboard and statistics', () => {
     expect(body.places[0]).toMatchObject({ code: String(city.id), country: 'IR', women: 7, men: 6, nonBinary: null, total: 13 });
     expect(body.places[0]!.names?.en.length).toBeGreaterThan(0);
     expect(body.places[0]!.names?.fa.length).toBeGreaterThan(0);
+    // A city of Iran comes with its province.
+    expect(provinceOf(body.places[0]!.province!)?.en).toBe('Tehran');
     // The city's centre from the city table, to 2 decimals (about a kilometre).
     const record = h.app.cities.get(city.id)!;
     const at = body.places[0]!.at!;

@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import type { Wording } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { useAppConfig } from '@/lib/appSettings';
+import { onlyCountry } from '@/lib/market';
 import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
 import { PendingPage } from './PendingPage';
@@ -75,7 +76,8 @@ export function AppConfigPage() {
     notice: notices[card] ?? null,
     setNotice: (text) => setNotices((held) => ({ ...held, [card]: text })),
   });
-  const versionOf = (...keys: AdminConfigKey[]) => keys.map((key) => items[key]?.version ?? '').join(':');
+  // A version is made from the value alone: two cards that both say "off" have the same one, so the name stands before it.
+  const versionOf = (...keys: AdminConfigKey[]) => keys.map((key) => `${key}=${items[key]?.version ?? ''}`).join(':');
   const writesAny = config.data.items.some((item) => item.write !== null && can(me, item.write));
   const retention = config.data.items.filter((item) => item.key.startsWith('retention.'));
 
@@ -100,7 +102,7 @@ export function AppConfigPage() {
         {items['deck.quick_pass_ms'] && <QuickPassCard key={versionOf('deck.quick_pass_ms')} item={items['deck.quick_pass_ms']} {...notice('quickPass')} />}
         {items['profile.face_check'] && <FaceCheckCard key={versionOf('profile.face_check')} item={items['profile.face_check']} {...notice('faceCheck')} />}
         {items['profile.links'] && <ProfileLinksCard key={versionOf('profile.links')} item={items['profile.links']} {...notice('profileLinks')} />}
-        {items['signup.countries'] && <CountriesCard key={versionOf('signup.countries')} item={items['signup.countries']} {...notice('countries')} />}
+        {onlyCountry === null && items['signup.countries'] && <CountriesCard key={versionOf('signup.countries')} item={items['signup.countries']} {...notice('countries')} />}
         {items['limits.rates'] && <LimitsCard key={versionOf('limits.rates')} item={items['limits.rates']} {...notice('limits')} />}
         {items['safety.hide'] && <HideCard key={versionOf('safety.hide')} item={items['safety.hide']} {...notice('hide')} />}
         {items['legal.versions'] && items['safety.child_safety_contact'] && (

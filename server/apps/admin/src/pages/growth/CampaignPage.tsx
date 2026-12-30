@@ -27,7 +27,6 @@ import { numberInput, useDigitsFollowLocale } from '@/lib/appConfigForm';
 import {
   campaignFormOf,
   campaignFormSaved,
-  campaignGenders,
   campaignIdValid,
   campaignKeys,
   campaignLinkTargets,
@@ -57,7 +56,9 @@ import {
   type CampaignProblems,
 } from '@/lib/campaigns';
 import { formatDateTime, formatNumber, todayDay } from '@/lib/format';
+import { gendersOffered } from '@/lib/genders';
 import { asApiError, type ApiError } from '@/lib/http';
+import { onlyCountry } from '@/lib/market';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
 import { can } from '@/lib/session';
@@ -631,11 +632,11 @@ function AudienceCard({
           </span>
           <Segmented label={t('campaign.store')} value={form.store} options={campaignStores} text={(store) => t(`store.${store}`)} onChange={(store) => set({ store })} className="w-full sm:w-80" />
         </div>
-        <CountryPicker id="campaign-countries" label={t('campaign.countries')} value={form.countries} onChange={(countries) => set({ countries })} />
+        {onlyCountry === null && <CountryPicker id="campaign-countries" label={t('campaign.countries')} value={form.countries} onChange={(countries) => set({ countries })} />}
         <CityPicker id="campaign-cities" label={t('campaign.cities')} value={form.cities} countries={form.countries} names={names} error={err('cities')} onChange={(cities) => set({ cities })} />
         <div className="grid gap-2">
           <ChoiceLabel id="campaign-genders" label={t('campaign.genders')} everyone={form.genders.length === 0} />
-          <CheckPills label={t('campaign.genders')} options={campaignGenders} value={form.genders} text={(g) => t(`gender.${g}`)} onChange={(genders) => set({ genders })} />
+          <CheckPills label={t('campaign.genders')} options={gendersOffered(form.genders)} value={form.genders} text={(g) => t(`gender.${g}`)} onChange={(genders) => set({ genders })} />
         </div>
         <div className="grid gap-2">
           <ChoiceLabel id="campaign-plans" label={t('campaign.plans')} everyone={form.plans.length === 0} />

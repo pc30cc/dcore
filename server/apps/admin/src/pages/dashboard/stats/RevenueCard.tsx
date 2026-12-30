@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { hasMessage, type Translate } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { factsOf, formatNumber, regionName } from '@/lib/format';
+import { onlyCountry } from '@/lib/market';
 import {
   addMicros,
   cardState,
@@ -195,17 +196,19 @@ function Revenue({ data, currency, range }: { data: AdminStatsRevenue; currency:
             rows: data.byStore.map((s) => [t(`store.${s.store}`), s.grossMicros, s.refundMicros]),
           }}
         />
-        <Breakdown
-          title={t('stats.revenue.byCountry')}
-          table={{
-            columns: [
-              { label: t('stats.revenue.col.country'), kind: 'text' },
-              { label: t('stats.revenue.gross'), kind: 'money', currency },
-              { label: t('stats.revenue.payments'), kind: 'count', narrow: 'sm' },
-            ],
-            rows: data.byCountry.map((c) => [c.region === 'ZZ' ? t('stats.revenue.unknownCountry') : regionName(c.region, locale), c.grossMicros, c.payments]),
-          }}
-        />
+        {onlyCountry === null && (
+          <Breakdown
+            title={t('stats.revenue.byCountry')}
+            table={{
+              columns: [
+                { label: t('stats.revenue.col.country'), kind: 'text' },
+                { label: t('stats.revenue.gross'), kind: 'money', currency },
+                { label: t('stats.revenue.payments'), kind: 'count', narrow: 'sm' },
+              ],
+              rows: data.byCountry.map((c) => [c.region === 'ZZ' ? t('stats.revenue.unknownCountry') : regionName(c.region, locale), c.grossMicros, c.payments]),
+            }}
+          />
+        )}
         <Breakdown
           title={t('stats.revenue.byProduct')}
           className="lg:col-span-2"

@@ -220,6 +220,7 @@ export const tr = {
   'stats.places.country.col': 'Ülke',
   'stats.places.city': 'Şehir {code}',
   'stats.places.col.place': 'Yer',
+  'stats.places.col.province': 'İl',
   'stats.places.col.code': 'Kod',
   'stats.places.women': 'Kadın',
   'stats.places.men': 'Erkek',

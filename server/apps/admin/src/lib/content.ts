@@ -33,6 +33,7 @@ import { apiRequest } from './api';
 import { inDigitsOf } from './appConfigForm';
 import type { Translate } from '@/i18n/translate';
 import { asciiDigits, formatNumber } from './format';
+import { inIran, onlyCountry } from './market';
 import { fieldMessage } from './problemText';
 import { queryClient, type Page } from './queries';
 import { can, sessionState } from './session';
@@ -291,9 +292,18 @@ export function textsProblem(form: TextsForm, max: number): MessageKey | null {
 
 // ─── Fields ─────────────────────────────────────────────────────────────────
 
-/** The kinds in the order the creation form offers them. */
-export const fieldKinds: readonly FieldType[] = ['single', 'multi', 'number', 'text', 'country'];
+/** The kinds in the order the creation form offers them: a province or a city where the app is for Iran, a country where it is for several. */
+export const fieldKinds: readonly FieldType[] = [
+  'single',
+  'multi',
+  'number',
+  'text',
+  ...(inIran ? (['place'] as const) : []),
+  ...(onlyCountry === null ? (['country'] as const) : []),
+];
 export const isChoice = (kind: FieldType) => kind === 'single' || kind === 'multi';
+/** A country, a province or a city: chosen from the app's own list, in the profile's editor only. */
+export const isPlace = (kind: FieldType) => kind === 'country' || kind === 'place';
 export const DEFAULT_MAX_CHOICES = 3;
 
 export interface OptionForm {
@@ -380,8 +390,9 @@ export const canFilter = (form: Pick<FieldForm, 'kind' | 'heightFilter'>) => isC
 /**
  * A form with the rules that tie its switches together applied, as the
  * server applies them: a short text is private; a private field has no
- * filter; a paid filter is a filter; a sensitive field or a country is not
- * asked at sign-up; a number filters only as the height filter.
+ * filter; a paid filter is a filter; a sensitive field and one chosen from
+ * a long list ({@link isPlace}) are not asked at sign-up; a number filters
+ * only as the height filter.
  */
 export function settleField(form: FieldForm): FieldForm {
   const next = { ...form };
@@ -392,7 +403,7 @@ export function settleField(form: FieldForm): FieldForm {
   }
   if (!next.public || !canFilter(next)) next.filterable = false;
   if (!next.filterable) next.premiumFilter = false;
-  if (next.sensitive || next.kind === 'country') next.required = false;
+  if (next.sensitive || isPlace(next.kind)) next.required = false;
   return next;
 }
 

@@ -407,6 +407,16 @@
 }
 
 /*
+ * Digits of one width keep Latin figures in line in a column. The Persian
+ * ones are drawn as wide as they are: «۱» is a stroke, and in the room of a
+ * whole digit ten reads as two numbers («۱ ۰»). A column still ends in line.
+ */
+[lang|="fa"] .tabular-nums,
+[lang|="fa"].tabular-nums {
+  font-variant-numeric: normal;
+}
+
+/*
  * Every control's keyboard focus: two rings, the surface and then the
  * accent (lighter in the dark theme), outside the control. Unlayered, so it
  * holds over any control's own focus classes; the transparent outline is

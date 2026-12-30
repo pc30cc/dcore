@@ -21,6 +21,7 @@ import {
 import {
   ADMIN_USER_STATS_DAYS,
   ADMIN_USER_STATS_MATCHES,
+  onlyCountryOf,
   PUBLIC_UID_PATTERN,
   adminActionPageSchema,
   adminReasonsSchema,
@@ -223,7 +224,7 @@ export const adminUserRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       let hits: AdminUserHit[];
       const byId = PUBLIC_UID_PATTERN.test(q) ? app.publicIds.user.decodeId(q) : null;
-      const e164 = byId === null ? normalizePhone(q) : null;
+      const e164 = byId === null ? normalizePhone(q, onlyCountryOf(app.brand)) : null;
       if (e164 !== null) {
         // Linking a number to an account: metered (the budget of the device-ban lookup) and audited, as that lookup.
         const ticket = await takeAdminLimit(app, request, PHONE_LOOKUP_LIMIT, PHONE_LOOKUPS_PER_HOUR);

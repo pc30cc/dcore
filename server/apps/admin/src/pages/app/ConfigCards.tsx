@@ -121,6 +121,7 @@ import {
 import { appKeys, latestChange, putConfig, storeConfigItem } from '@/lib/appSettings';
 import { asciiDigits, formatPlain, languageName, listOf, regionName } from '@/lib/format';
 import { asApiError } from '@/lib/http';
+import { onlyCountry } from '@/lib/market';
 import { openerFormOf, openerIdeaRow, openerIdeasCheck, sameIdeas, type OpenerForm, type OpenerIdeaRow } from '@/lib/openerForm';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
@@ -892,7 +893,8 @@ const emergencyKindLabel: Readonly<Record<EmergencyKind, MessageKey>> = {
 /**
  * One list of numbers (a country's or the fallback): each a kind and a
  * number, 1 to `EMERGENCY_NUMBERS_MAX` of them; the last one stays (a
- * country without numbers is removed instead).
+ * country without numbers is removed instead). Without a `place` they are
+ * the only list there is, and no country is named.
  */
 function EmergencyNumbersEditor({
   id,
@@ -904,7 +906,7 @@ function EmergencyNumbersEditor({
   onChange,
 }: {
   id: string;
-  place: string;
+  place: string | null;
   rows: readonly EmergencyNumberRow[];
   /** The country's row, or null for the fallback. */
   country: number | null;
@@ -928,7 +930,7 @@ function EmergencyNumbersEditor({
               <div className="flex items-center gap-2">
                 <NativeSelect
                   className="h-9 w-40 shrink-0 text-sm"
-                  aria-label={t('appConfig.emergency.kindIn', { place })}
+                  aria-label={place === null ? t('appConfig.emergency.kindOf') : t('appConfig.emergency.kindIn', { place })}
                   value={row.kind}
                   disabled={!writable}
                   onChange={(event) => setRow(i, { kind: event.target.value as EmergencyKind })}
@@ -944,7 +946,7 @@ function EmergencyNumbersEditor({
                   inputMode="tel"
                   maxLength={15}
                   className="h-9 w-32 font-mono tabular-nums"
-                  aria-label={t('appConfig.emergency.numberIn', { place })}
+                  aria-label={place === null ? t('appConfig.emergency.number') : t('appConfig.emergency.numberIn', { place })}
                   aria-invalid={Boolean(error)}
                   aria-describedby={error ? errorId : undefined}
                   readOnly={!writable}
@@ -958,7 +960,7 @@ function EmergencyNumbersEditor({
                     size="icon"
                     className="text-muted-foreground hover:text-destructive"
                     disabled={rows.length <= 1}
-                    aria-label={t('appConfig.emergency.removeNumber', { place })}
+                    aria-label={place === null ? t('appConfig.emergency.removeOne') : t('appConfig.emergency.removeNumber', { place })}
                     onClick={() => onChange(rows.filter((_, j) => j !== i))}
                   >
                     <Trash2 aria-hidden="true" />
@@ -985,12 +987,17 @@ function EmergencyNumbersEditor({
   );
 }
 
-/** `safety.emergency`: the numbers the app offers in an emergency, per country, and those for every other country. */
+/**
+ * `safety.emergency`: the numbers the app offers in an emergency, per
+ * country, and those for every other country. Where the app is for one
+ * country they are one list, saved as that country's and as everybody
+ * else's: whoever the app could not place is offered the same.
+ */
 export function EmergencyCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
   const { t, locale } = useI18n();
   const id = useId();
   const stored = item.value as AppConfig['safety.emergency'];
-  const [initial, setInitial] = useState(() => emergencyFormOf(stored, locale));
+  const [initial, setInitial] = useState(() => emergencyFormOf(onlyCountry === null ? stored : { numbers: {}, fallback: stored.numbers[onlyCountry] ?? stored.fallback }, locale));
   const [form, setForm] = useState<EmergencyForm>(initial);
   useDigitsFollowLocale(locale, emergencyInDigitsOf, setInitial, setForm);
   const [problems, setProblems] = useState<Problems>({});
@@ -1018,10 +1025,26 @@ export function EmergencyCard({ item, ...notice }: { item: AdminConfigItem } & C
       notice.setNotice((t) => t('form.fixMarked'));
       return;
     }
-    void save([{ item, value: checked.value }]);
+    const { fallback } = checked.value;
+    void save([{ item, value: onlyCountry === null ? checked.value : { numbers: { ...stored.numbers, [onlyCountry]: fallback }, fallback } }]);
   }
 
   const listError = problemOf(fieldErrors, t, 'numbers');
+  const discard = () => {
+    setForm(initial);
+    setProblems({});
+    setFieldErrors({});
+    notice.setNotice(null);
+  };
+  if (onlyCountry !== null) {
+    return (
+      <SettingsCard icon={Siren} title={t('appConfig.emergency.title')} writable={writable} dirty={dirty} saving={saving} notice={notice.notice} changed={latestChange([item])} onSubmit={submit} onDiscard={discard}>
+        <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.emergency.aboutOne')}</p>
+        <EmergencyNumbersEditor id={id} place={null} rows={form.fallback} country={null} problems={[problems, fieldErrors]} writable={writable} onChange={(fallback) => update({ ...form, fallback })} />
+        {listError && <p className="text-sm text-destructive">{listError}</p>}
+      </SettingsCard>
+    );
+  }
   return (
     <SettingsCard
       className="lg:col-span-2"
@@ -1034,12 +1057,7 @@ export function EmergencyCard({ item, ...notice }: { item: AdminConfigItem } & C
       notice={notice.notice}
       changed={latestChange([item])}
       onSubmit={submit}
-      onDiscard={() => {
-        setForm(initial);
-        setProblems({});
-        setFieldErrors({});
-        notice.setNotice(null);
-      }}
+      onDiscard={discard}
     >
       <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.emergency.about')}</p>
       {form.countries.length > 0 && (

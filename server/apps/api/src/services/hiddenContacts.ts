@@ -1,5 +1,5 @@
 import { addHiddenContact, hiddenContactsOf, removeHiddenContacts, type HiddenContactAdded } from '@app/db';
-import { wireTime, type HiddenContact, type HiddenContacts, type HiddenContactsSwitch } from '@app/shared';
+import { onlyCountryOf, wireTime, type HiddenContact, type HiddenContacts, type HiddenContactsSwitch } from '@app/shared';
 import {
   BLOCK_DECK_DELAY_MS,
   SAFETY_QUEUE,
@@ -74,7 +74,7 @@ export class HiddenContactsService {
   async add(ownerId: string, phone: string): Promise<HiddenContact> {
     const { app } = this;
     const settings = this.open();
-    const e164 = normalizePhone(phone);
+    const e164 = normalizePhone(phone, onlyCountryOf(app.brand));
     if (e164 === null) throw new HttpProblem('phone_invalid');
     const hashes = phoneHashes(app, e164);
     const current = hashes[0];

@@ -523,11 +523,11 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
       const body = adminReasonsSchema.parse(res.json());
       expect(body.moderation.find((r) => r.reason === 'harassment')?.texts).toEqual({
         en: 'You harassed or bullied other members.',
-        fa: 'شما دیگر کاربران را آزار داده‌اید یا مزاحمشان شده‌اید.',
+        fa: 'بقیه رو آزار دادی یا مزاحمشون شدی.',
         tr: 'Diğer üyeleri taciz ettiniz veya rahatsız ettiniz.',
       });
       expect(body.photo.map((r) => r.reason)).toContain('unreadable');
-      expect(body.text.find((r) => r.reason === 'other')?.texts.fa).toBe('این متن تأیید نشد.');
+      expect(body.text.find((r) => r.reason === 'other')?.texts.fa).toBe('این نوشته تأیید نشد.');
       // Listed whatever the rules say (a photo refused before keeps its text); whether to offer it is `photoRules`.
       expect(body.photo.find((r) => r.reason === 'dress')?.texts.fa).toBe('این عکس با قوانین اپ جور نیست؛ یه عکس با پوشش معمولی بذار.');
       expect(body.photoRules).toEqual({ dress: false, alertMinutes: 120 });

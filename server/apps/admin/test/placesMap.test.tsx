@@ -9,6 +9,7 @@ import { messages } from '../src/i18n/messages';
 import { useI18n } from '../src/i18n/useI18n';
 import { ISO_NUMERIC_TO_ALPHA2 } from '../src/lib/countryNumeric';
 import { classBreaks, classColor, classOf, classRanges, dotRadius, MAP_NO_DATA, MAP_NO_DATA_STROKE, MAP_RAMP } from '../src/lib/placesMap';
+import { IranMap } from '../src/pages/dashboard/stats/IranMap';
 import { PlacesMap } from '../src/pages/dashboard/stats/PlacesMap';
 import { resetPanel } from './panel';
 
@@ -252,6 +253,43 @@ describe('the places map', () => {
     expect(screen.getByRole('img', { name: 'Map of active profiles: no place to draw' })).toBeTruthy();
     expect(container.querySelector('path[data-code]')).toBeNull();
     expect(container.querySelector('[data-table-only]')).toBeNull();
+  });
+
+  it('is of Iran’s provinces where the app is for Iran alone: a dot a city, told with its province', () => {
+    const cities = [
+      place('112931', 1873, { country: 'IR', names: { en: 'Tehran', fa: 'تهران', tr: 'Tahran' }, province: 8, at: { lat: 35.69, lng: 51.42 } }),
+      place('1159301', 90, { country: 'IR', names: { en: 'Zahedan', fa: 'زاهدان', tr: 'Zahidan' }, province: 16, at: { lat: 29.5, lng: 60.86 } }),
+      // A city the table does not know: no centre.
+      place('999999999', 30, { country: 'ZZ' }),
+      // Every cell withheld: nothing to draw.
+      place('115019', 0, { country: 'IR', women: null, names: { en: 'Shiraz', fa: 'شیراز', tr: 'Şiraz' }, province: 17, at: { lat: 29.61, lng: 52.53 } }),
+    ];
+    function Iran() {
+      return <IranMap i18n={useI18n()} places={cities} name={(p) => p.names?.en ?? `City ${p.code}`} />;
+    }
+    const { container } = render(
+      <I18nProvider>
+        <Iran />
+      </I18nProvider>,
+    );
+    const map = screen.getByRole('img', { name: 'Map of active profiles by city; the largest: Tehran 1,873 and Zahedan 90' });
+    expect(map.getAttribute('dir')).toBe('ltr');
+    expect(container.querySelectorAll('path[data-province]')).toHaveLength(31);
+    const dots = [...container.querySelectorAll('circle[data-city]')];
+    expect(dots.map((dot) => dot.getAttribute('data-city'))).toEqual(['112931', '1159301']);
+    const [tehran, zahedan] = dots.map((dot) => ({ x: Number(dot.getAttribute('cx')), y: Number(dot.getAttribute('cy')) }));
+    // The south-east is to the right of the capital and below it, inside the drawing.
+    expect(zahedan!.x).toBeGreaterThan(tehran!.x);
+    expect(zahedan!.y).toBeGreaterThan(tehran!.y);
+    const svg = container.querySelector('svg')!;
+    expect(zahedan!.x).toBeLessThan(Number(svg.getAttribute('width')));
+    expect(zahedan!.y).toBeLessThan(Number(svg.getAttribute('height')));
+    fireEvent.pointerDown(dots[1]!, { clientX: 300, clientY: 80, pointerType: 'touch' });
+    expect(map.nextElementSibling?.textContent).toBe('Zahedan, Sistan and Baluchestan, Total 90');
+    expect(container.querySelector('circle[data-active]')).not.toBeNull();
+    fireEvent.pointerMove(container.querySelector('path[data-province="17"]')!);
+    expect(map.nextElementSibling?.textContent).toBe('');
+    expect(container.querySelector('[data-table-only]')?.textContent).toBe('1 place is only in the table: City 999999999');
   });
 
   it('is not mirrored in Persian, and writes Persian digits', () => {

@@ -28,6 +28,13 @@ export const MAP_NO_DATA = 'var(--border)';
  */
 export const MAP_NO_DATA_STROKE = 'var(--input)';
 
+/** Land, and shapes without a figure: that fill and that outline. */
+export const MAP_LAND = { fill: MAP_NO_DATA, stroke: MAP_NO_DATA_STROKE, strokeWidth: 0.75, strokeLinejoin: 'round' } as const;
+/** A city's dot. */
+export const MAP_DOT = { fill: 'var(--chart-1)', fillOpacity: 0.85, stroke: 'var(--card)', strokeWidth: 1.25 } as const;
+/** The picked place's ring; the pointer goes through it to the shape under it. */
+export const MAP_ACTIVE = { fill: 'none', stroke: 'var(--foreground)', strokeWidth: 1.5, strokeLinejoin: 'round', pointerEvents: 'none' } as const;
+
 /**
  * The classes' upper bounds, ascending, the last one the largest value:
  * quantiles of the values, so a few large places do not leave the rest in

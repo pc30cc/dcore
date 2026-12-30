@@ -1,4 +1,4 @@
-import { otpPrefixCap, sessionIntegrity, smsProvidersFor, type OtpChallenge, type SessionIntegrity } from '@app/shared';
+import { onlyCountryOf, otpPrefixCap, sessionIntegrity, smsProvidersFor, type OtpChallenge, type SessionIntegrity } from '@app/shared';
 import { LimitUnavailableError, SmsRoutingError, hashDomains, ipRateKey, type Limit, type OtpPurpose } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { HttpProblem } from '../lib/problem.js';
@@ -27,14 +27,21 @@ const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const DIGITS = new Map<string, string>([...'۰۱۲۳۴۵۶۷۸۹', ...'٠١٢٣٤٥٦٧٨٩'].map((d, i): [string, string] => [d, String(i % 10)]));
 
+/** A mobile number as it is written inside Iran: 0912…, or without its first zero, or with the country's code and no plus. */
+const IN_IRAN = /^(?:0|98)?(9[0-9]{9})$/;
+
 /**
  * The number as E.164, or null. Spaces, dashes, dots and brackets are
  * dropped and Persian or Arabic digits read as digits; +98 numbers must be
- * mobile numbers (the only ones that take an SMS there).
+ * mobile numbers (the only ones that take an SMS there). In an app for Iran
+ * alone (`only`, the brand's one country) a number is also taken as people
+ * write it there, without the country's code.
  */
-export function normalizePhone(input: string): string | null {
+export function normalizePhone(input: string, only: string | null = null): string | null {
   if (input.length > 40) return null;
   const compact = input.replace(/[\s\u200c\u200e\u200f().-]/g, '').replace(/[۰-۹٠-٩]/g, (d) => DIGITS.get(d) ?? d);
+  const inIran = only === 'IR' ? IN_IRAN.exec(compact)?.[1] : undefined;
+  if (inIran !== undefined) return `+98${inIran}`;
   const e164 = compact.startsWith('00') ? `+${compact.slice(2)}` : compact;
   if (!/^\+[1-9][0-9]{7,14}$/.test(e164)) return null;
   if (e164.startsWith('+98') && !/^\+989[0-9]{9}$/.test(e164)) return null;
@@ -68,7 +75,7 @@ export interface StartInput {
 
 /** Sends a code (or, for a review account, makes a challenge with none to send). */
 export async function startOtp(app: FastifyInstance, request: FastifyRequest, input: StartInput): Promise<OtpChallenge> {
-  const e164 = normalizePhone(input.phone);
+  const e164 = normalizePhone(input.phone, onlyCountryOf(app.brand));
   if (e164 === null) throw new HttpProblem('phone_invalid');
   const settings = app.authSettings.get();
   const phoneHash = app.otp.phoneKeyHash(e164);

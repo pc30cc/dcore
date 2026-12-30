@@ -1,4 +1,4 @@
-import { CAMPAIGN_LIMITS, type CampaignCity } from '@app/shared';
+import { CAMPAIGN_LIMITS, type CampaignCity, type Locale } from '@app/shared';
 import { MapPin, Plus, Search, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
@@ -10,6 +10,9 @@ import { cityLabel, cityOutside, useCitySearch, useNearbyCities, withNearby } fr
 import { regionName } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
+
+/** What a city's name is told with: its province where the table knows it, else its country. */
+const within = (city: CampaignCity, locale: Locale): string | null => city.region ?? (city.country ? regionName(city.country, locale) : null);
 
 /** How long the typing must pause before the field asks the API (60 searches a minute per admin). */
 const PAUSE_MS = 300;
@@ -99,7 +102,7 @@ export function CityPicker({
             const name = cityLabel(city, locale, t);
             const outside = cityOutside(city, countries);
             return (
-              <Badge key={city.id} variant={outside ? 'destructive' : 'default'} className="gap-1 pe-1" title={city.country ? regionName(city.country, locale) : undefined}>
+              <Badge key={city.id} variant={outside ? 'destructive' : 'default'} className="gap-1 pe-1" title={within(city, locale) ?? undefined}>
                 <bdi>{name}</bdi>
                 {outside && <span className="sr-only">{t('campaign.cities.outside')}</span>}
                 <button
@@ -151,12 +154,12 @@ export function CityPicker({
                 <button
                   type="button"
                   className="flex min-h-10 w-full items-center gap-3 px-3 text-start text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
-                  aria-label={t('campaign.cities.add', { name: city.name, country: regionName(city.country, locale) })}
+                  aria-label={t('campaign.cities.add', { name: city.name, country: within(city, locale) ?? '' })}
                   onClick={() => add(city)}
                 >
                   <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <bdi className="min-w-0 flex-1 truncate">{city.name}</bdi>
-                  <span className="shrink-0 text-xs text-muted-foreground">{regionName(city.country, locale)}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{within(city, locale)}</span>
                 </button>
               </li>
             ))}
