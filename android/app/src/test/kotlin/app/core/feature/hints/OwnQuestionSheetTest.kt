@@ -1,11 +1,14 @@
 package app.core.feature.hints
 
+import android.view.View
+import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -13,6 +16,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -26,6 +31,12 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.feature.card.isolate
 import app.core.model.Config
@@ -46,9 +57,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowWindowManagerImpl
 import org.robolectric.annotation.Config as Phone
 import java.io.IOException
 
@@ -93,6 +108,7 @@ class OwnQuestionSheetTest {
     private var open by mutableStateOf(false)
     private var season by mutableStateOf<Season?>(null)
     private val ended = mutableListOf<Done>()
+    private var view: View? = null
 
     private fun on(enabled: Boolean) = Config(opener = OpenerConfig(enabled = enabled, ideas = listOf(TEA, NIGHT)))
 
@@ -101,6 +117,7 @@ class OwnQuestionSheetTest {
     private fun Editor() {
         val model = model ?: OwnQuestionModel(api, config).also { model = it }
         val ui by model.state.collectAsState()
+        view = LocalView.current
         AppTheme(template = Templates.of(Templates.WHITE)) {
             CompositionLocalProvider(LocalSeason provides season) {
                 OwnQuestionPart(ui, "Sam", onOpen = { open = true }, onRetry = model::read)
@@ -204,6 +221,116 @@ class OwnQuestionSheetTest {
         compose.waitUntil(5_000) { ended.isNotEmpty() }
         assertEquals(listOf(Done.Reading), ended)
         compose.onNodeWithText("We’re reading it. Others see it once it’s approved.", substring = true).assertIsDisplayed()
+    }
+
+    /** With the keyboard up only a few lines of the sheet are seen on a small phone, and the reason is one of them. */
+    @Test
+    @Phone(qualifiers = "fa-w320dp-h640dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `over the keyboard of a small phone, what is too long says so in sight`() {
+        show()
+        compose.onNodeWithText("یه سؤال بنویس").performClick()
+        compose.waitForIdle()
+        keyboard(230)
+        assertEquals(120, lengthOf(LONGEST))
+        field.performTextInput(LONGEST)
+        field.performTextInput(" و")
+        inSight("یه کم کوتاه‌ترش کن؛ تا ۱۲۰ حرف جا داره.")
+        inSight("۱۲۲ از ۱۲۰")
+    }
+
+    /** In large words the longest question fills what is seen of the sheet by itself, also with the keyboard down. */
+    @Test
+    @Phone(qualifiers = "fa-w320dp-h640dp-xhdpi", fontScale = 1.5f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `in large words on a small phone, why the longest question was not taken stands in sight`() {
+        show()
+        compose.onNodeWithText("یه سؤال بنویس").performClick()
+        compose.waitForIdle()
+        keyboard(0)
+        api.saving = { throw ApiError.Http(422, Problem(422, ProblemCodes.TEXT_REFUSED, members = JsonObject(mapOf("reason" to JsonPrimitive("contact"))))) }
+        field.performTextReplacement(LONGEST.dropLast(1) + "!")
+        compose.onNodeWithText("ذخیره").performClick()
+        inSight("شماره، آیدی و لینک اینجا نمی‌شه. فقط یه سؤال بنویس.")
+
+        // The answer to a save can be that it was declined; that is said in the sheet too.
+        val declined = "اینجا جای خرید و فروش نیست، نه برای خودت نه برای کس دیگه."
+        api.saving = { OwnOpener(it, TextState.Rejected, declined) }
+        field.performTextReplacement(LONGEST)
+        compose.onNodeWithText("ذخیره").performClick()
+        inSight(declined)
+    }
+
+    /** The field grows in the sheet around it, which follows the line that is written. */
+    @Test
+    @Phone(qualifiers = "fa-w320dp-h640dp-xhdpi", fontScale = 1.5f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `in large words on a small phone, the line that is written stays over the keyboard`() {
+        show()
+        compose.onNodeWithText("یه سؤال بنویس").performClick()
+        compose.waitForIdle()
+        keyboard(230)
+        val written = StringBuilder()
+        for (word in LONGEST.split(" ").dropLast(3)) {
+            field.performTextInput(if (written.isEmpty()) word else " $word")
+            written.append(if (written.isEmpty()) word else " $word")
+            lastLineInSight("after «$word»")
+        }
+        compose.onNodeWithText("ذخیره").performClick()
+        compose.waitUntil(5_000) { ended.isNotEmpty() }
+        compose.waitForIdle()
+
+        // The keyboard comes over a long question that is there, with the caret at its end.
+        keyboard(0)
+        compose.onNodeWithText(written.toString()).performClick()
+        compose.waitForIdle()
+        keyboard(0)
+        field.requestFocus()
+        lastLineInSight("before the keyboard")
+        keyboard(230)
+        lastLineInSight("once the keyboard is up")
+    }
+
+    /** The count stands right under the last line. */
+    private fun lastLineInSight(moment: String) {
+        val end = said(" از ۱۲۰").top - 8.dp
+        assertTrue("$moment the last line ends ${end - seen()} below what can be read", end - seen() <= 1.dp)
+        assertTrue("$moment the last line stands under the title", end > title())
+    }
+
+    /** [words] can be read where they stand, between the title and the edge where what scrolls turns pale above the button. */
+    private fun inSight(words: String) {
+        assertTrue("«$words» ends ${below(words)} below what can be read", below(words) <= 1.dp)
+        assertTrue("«$words» stands under the title", said(words).top >= title())
+    }
+
+    /** How far [words] end below what can be read of the sheet. */
+    private fun below(words: String) = said(words).bottom - seen()
+
+    private fun seen() = compose.onNodeWithText("ذخیره").getUnclippedBoundsInRoot().top - ACTION_TOP - PALE
+
+    private fun said(words: String): DpRect {
+        compose.waitForIdle()
+        return compose.onNode(hasText(words, substring = true) and hasAnyAncestor(isDialog()), useUnmergedTree = true).getUnclippedBoundsInRoot()
+    }
+
+    private fun title() = compose.onNode(hasText("سؤال شروع من") and hasAnyAncestor(isDialog())).getUnclippedBoundsInRoot().bottom
+
+    /** The bars of a phone and a keyboard [dp] tall, for the page and for the sheet's own window. */
+    private fun keyboard(dp: Int) {
+        compose.runOnUiThread {
+            val page = view!!
+            val windows = Shadow.extract<ShadowWindowManagerImpl>(page.context.getSystemService(WindowManager::class.java)).views
+            fun px(dp: Int) = (dp * compose.density.density).toInt()
+            val insets = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, px(24), 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, px(24)))
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, px(dp)))
+                .setVisible(WindowInsetsCompat.Type.ime(), dp > 0)
+                .build()
+            (listOf(page) + windows).distinct().forEach { ViewCompat.dispatchApplyWindowInsets(it, insets) }
+        }
+        compose.waitForIdle()
     }
 
     /** What was refused went with the sheet: the next time it is about the question that is there, and nothing is wrong with that. */
@@ -354,5 +481,12 @@ class OwnQuestionSheetTest {
     private companion object {
         const val TEA = "Where did you have the best tea of your life?"
         const val NIGHT = "Early mornings or late nights?"
+
+        /** As long as one may be. */
+        const val LONGEST = "اگه همین الان یه بلیت یه‌طرفه به هر جای دنیا که دلت بخواد تو دستت بود، کجا می‌رفتی و اولین کاری که اونجا می‌کردی چی بود؟"
+
+        /** Between what scrolls and the button, and the pale edge of what scrolls (`SheetBody`, `SoftScroll`). */
+        val ACTION_TOP = 16.dp
+        val PALE = 24.dp
     }
 }
