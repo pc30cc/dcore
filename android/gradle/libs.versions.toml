@@ -49,6 +49,14 @@ tink = "1.24.0"
 # One version for every media3 artifact. 1.11.1 is the newest stable on
 # Google Maven (2026-09-11; 1.12.0 was at rc01 on 2026-12-17).
 media3 = "1.11.1"
+# What the screens are drawn with. backdrop 2.0.1 is the last built with the
+# Compose of our BOM (2.0.2 pulls 1.13.0); konfetti's 3.x is an alpha. All read
+# on Maven Central, 2026-12-30. Apache-2.0, except konfetti (ISC).
+backdrop = "2.0.1"
+kyantShapes = "1.2.1"
+lottie = "6.7.1"
+konfetti = "2.2.0"
+telephoto = "0.19.0"
 
 # Store SDKs. Each is a dependency of ONE flavor only (app/build.gradle.kts),
 # and tools/check-store-separation.sh proves the other flavor's APK has none
@@ -133,6 +141,13 @@ media3-database = { group = "androidx.media3", name = "media3-database", version
 media3-ui-compose = { group = "androidx.media3", name = "media3-ui-compose", version.ref = "media3" }
 media3-transformer = { group = "androidx.media3", name = "media3-transformer", version.ref = "media3" }
 media3-effect = { group = "androidx.media3", name = "media3-effect", version.ref = "media3" }
+
+# Glass that bends the light under it (ui/components/Glass), animated pictures, confetti, and photos that zoom.
+backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "backdrop" }
+kyant-shapes = { group = "io.github.kyant0", name = "shapes", version.ref = "kyantShapes" }
+lottie-compose = { group = "com.airbnb.android", name = "lottie-compose", version.ref = "lottie" }
+konfetti-compose = { group = "nl.dionsegijn", name = "konfetti-compose", version.ref = "konfetti" }
+telephoto-coil = { group = "me.saket.telephoto", name = "zoomable-image-coil3", version.ref = "telephoto" }
 
 # Cafe Bazaar (bazaarImplementation only).
 poolakey = { group = "com.github.cafebazaar.Poolakey", name = "poolakey", version.ref = "poolakey" }

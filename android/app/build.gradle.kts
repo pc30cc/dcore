@@ -857,6 +857,13 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.gif)
 
+    // Drawing: glass that bends the light under it, animated pictures, confetti, photos that zoom.
+    implementation(libs.backdrop)
+    implementation(libs.kyant.shapes)
+    implementation(libs.lottie.compose)
+    implementation(libs.konfetti.compose)
+    implementation(libs.telephoto.coil)
+
     // Profile videos (media/ProfileVideo*, feature/card/CardVideo): ExoPlayer
     // with a disk cache, its Compose surface, and Transformer for the clip
     // made on the phone. The same media3 version for each.
