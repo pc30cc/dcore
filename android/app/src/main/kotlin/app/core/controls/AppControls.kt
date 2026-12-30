@@ -4,7 +4,10 @@ import app.core.feature.home.HomePart
 import app.core.feature.main.MainTab
 import app.core.model.ChoiceControl
 import app.core.model.Control
+import app.core.model.NumberControl
 import app.core.model.OrderControl
+import app.core.model.SentencesControl
+import app.core.model.SwitchControl
 
 /**
  * Every control this build follows, each read where its place is drawn
@@ -21,8 +24,20 @@ object AppControls {
     /** The tab the app opens with; one that is not in the bar gives way to the bar's first. */
     val TabsFirst = ChoiceControl("tabs.first", MainTab.HOME, MainTab.entries - MainTab.SETTINGS, later = true)
 
+    /** First words offered where a first message is written, made from the two profiles (`feature/hints`). */
+    val Hints = SwitchControl("chat.hints", own = true)
+
+    /** How many of them at once. */
+    val HintsCount = NumberControl("chat.hints_count", own = 3, range = 1..3)
+
+    /** A match this old without a word is offered the two best of them once more, and then none. */
+    val HintsAgainHours = NumberControl("chat.hints_again_hours", own = 24, range = 6..72)
+
+    /** What is offered where two profiles give nothing to begin with. */
+    val HintSentences = SentencesControl("chat.hint_sentences")
+
     /** Home under its greeting. A part that is on and has nothing to show is not drawn. */
     val HomeParts = OrderControl("home.parts", HomePart.entries, later = true)
 
-    val all: List<Control<*>> = listOf(TabsOrder, TabsFirst, HomeParts)
+    val all: List<Control<*>> = listOf(TabsOrder, TabsFirst, Hints, HintsCount, HintsAgainHours, HintSentences, HomeParts)
 }

@@ -47,7 +47,7 @@ describe('the control centre', () => {
   it('shows a place of the app at a time, and sends nothing before it is published', async () => {
     const api = controlsApi();
     renderPanel('/control/chats', api);
-    await screen.findByRole('tab', { name: 'Chats, 7 controls', selected: true });
+    await screen.findByRole('tab', { name: 'Chats, 11 controls', selected: true });
     expect(document.getElementById(rowId('seasons'))).toBeNull();
     expect(capsule()).toBeNull();
 
@@ -56,7 +56,7 @@ describe('the control centre', () => {
     expect(row('calls.video').getByText(/^On/).textContent).toBe('OnOff');
     expect(capsule()?.textContent).toContain('1 change');
     // A place with something waiting says so.
-    expect(screen.getByRole('tab', { name: 'Chats, 7 controls (not published yet)' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Chats, 11 controls (not published yet)' })).toBeTruthy();
     expect(api.sent()).toEqual([]);
 
     const dialog = await review();
@@ -293,6 +293,7 @@ describe('the phone beside the page', () => {
 
   /** What a control changes shows in the scene as a whole, or only while it is looked at. */
   const NO_SPOT: readonly ControlId[] = ['tabs.first'];
+  const LOOKED_AT: readonly ControlId[] = ['chat.nudge', 'chat.hints'];
 
   function phone(shown: ControlScreen, values: Partial<Record<ControlId, ControlValue>>, looked: Looked | null) {
     return render(
@@ -313,7 +314,7 @@ describe('the phone beside the page', () => {
 
   it.each(controlIds.filter((id) => controlOf(id).kind === 'switch'))('looks different with %s off', (id) => {
     const { screen: shown } = controlOf(id);
-    const looked: Looked | null = id === 'chat.nudge' ? { id } : null;
+    const looked: Looked | null = LOOKED_AT.includes(id) ? { id } : null;
     const seen = (value: boolean) => {
       const view = phone(shown, { 'profile.video': true, [id]: value }, looked);
       const { innerHTML } = view.container;
@@ -321,6 +322,27 @@ describe('the phone beside the page', () => {
       return innerHTML;
     };
     expect(seen(true)).not.toBe(seen(false));
+  });
+
+  it('goes back to the beginning of a chat while the first words are looked at, with what this page says of them', () => {
+    const words = (id: ControlId, values: Partial<Record<ControlId, ControlValue>> = {}) => {
+      const view = phone('chats', values, { id });
+      const row = view.container.querySelector(`[data-control="${id}"]`);
+      const seen = { row: row === null ? null : [...row.querySelectorAll('[data-flow]')].map((chip) => chip.getAttribute('data-flow')), all: view.container.textContent };
+      view.unmount();
+      return seen;
+    };
+    expect(words('chat.hints').row).toHaveLength(3);
+    expect(words('chat.hints', { 'chat.hints': false }).row).toBeNull();
+    expect(words('chat.hints_count', { 'chat.hints_count': 1 }).row).toHaveLength(1);
+    // The best two of a silent match, and since when it is one.
+    expect(words('chat.hints_again_hours').row).toHaveLength(2);
+    expect(words('chat.hints_again_hours').all).toContain('دیروز مچ شدین24 hours');
+    expect(words('chat.hints_again_hours', { 'chat.hints_again_hours': 6 }).all).toContain('امروز مچ شدین6 hours');
+    expect(words('chat.hints_again_hours', { 'chat.hints_again_hours': 72 }).all).toContain('۳ روز پیش مچ شدین72 hours');
+    // The sentences of this page, else the app's own.
+    expect(words('chat.hint_sentences').row).toEqual(['چای یا قهوه؟', 'کوه یا دریا؟', 'آخر هفته چی‌کاره‌ای؟']);
+    expect(words('chat.hint_sentences', { 'chat.hint_sentences': ['سلام، خوبی؟', 'چه خبر؟', 'کجای تهرانی؟', 'اهل کجایی؟'] }).row).toEqual(['سلام، خوبی؟', 'چه خبر؟', 'کجای تهرانی؟']);
   });
 
   it('opens with the page the app opens with, and orders its bar', () => {
