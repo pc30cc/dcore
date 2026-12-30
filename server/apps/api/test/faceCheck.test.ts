@@ -1,8 +1,20 @@
-import { configSchema, meSchema, openedProfileCardSchema, preferencesSchema, verificationPrompt, verificationSchema, verificationTicketSchema, type VerificationTicket } from '@app/shared';
+import {
+  configSchema,
+  FACE_CHECK_MAX_BYTES,
+  meSchema,
+  openedProfileCardSchema,
+  preferencesSchema,
+  verificationPrompt,
+  verificationSchema,
+  verificationTicketSchema,
+  verificationUploadTicketSchema,
+  type VerificationTicket,
+} from '@app/shared';
 import { CdnUrlSigner, FakeObjectStorage, faceCheckJobIds, faceCheckUploadKey, type MediaStore } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { STATEMENTS_HEADER } from '../src/plugins/pgBudget.js';
+import { FACE_CHECK_REQUESTS_PER_HOUR, FACE_CHECK_STARTS_PER_DAY } from '../src/routes/faceCheck.js';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { drawFacePrompts } from '../src/services/verification.js';
 import { call, json, migratedDatabase, problemExt, row, rows, seedUser, setAppConfig, startHarness, statements, type CallOptions, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
@@ -12,10 +24,11 @@ import { hasInfrastructure } from './support.js';
 /**
  * The face check as the person's app meets it: switched off, every route of
  * it answers as a path that does not exist and "verified only" stays off;
- * switched on, a start (its two movements, its upload, who may and how
- * often), the submit (the file held to its bounds, a refused one replaced
- * by another, one job however often it is sent), every state the read
- * answers, and that no answer, card or log line says where a clip is.
+ * switched on, a start (its two movements, who may and how often), the
+ * upload (a link for the clip's exact size, never past the check), the
+ * submit (the file held to its bounds, a refused one replaced by another,
+ * one job however often it is sent), every state the read answers, and that
+ * no answer, card or log line says where a clip is.
  */
 
 /** An MP4's first box, `ftyp`, then video-looking bytes. */
@@ -83,10 +96,23 @@ describe.skipIf(!hasInfrastructure)('the face check (PostgreSQL, Valkey)', () =>
   const stored = async (user: SeededUser, checkId: string) => (await storage.headObject('uploads', faceCheckUploadKey(user.publicUid, checkId))) !== null;
   const jobOf = (checkId: string) => jobs.jobs.filter((job) => job.id === faceCheckJobIds.process(checkId));
 
+  const link = (user: SeededUser, checkId: string, bytes: unknown) => call(h, `/v1/me/verification/${checkId}/upload`, { method: 'POST', token: user.token, body: { bytes } });
+
   async function started(user: SeededUser): Promise<VerificationTicket> {
     const res = await start(user);
     expect(res.statusCode, res.body).toBe(201);
     return verificationTicketSchema.strict().parse(res.json());
+  }
+
+  async function linked(user: SeededUser, checkId: string, bytes: number) {
+    const res = await link(user, checkId, bytes);
+    expect(res.statusCode, res.body).toBe(201);
+    return verificationUploadTicketSchema.strict().parse(res.json()).upload;
+  }
+
+  /** The clip as the app sends it: a link for its size, then the PUT. */
+  async function film(user: SeededUser, checkId: string, file: Buffer = mp4(4_096)): Promise<void> {
+    storage.upload((await linked(user, checkId, file.length)).url, file, 'video/mp4');
   }
 
   async function where(user: SeededUser, options: CallOptions = {}) {
@@ -100,13 +126,14 @@ describe.skipIf(!hasInfrastructure)('the face check (PostgreSQL, Valkey)', () =>
   it('does not exist while it is off: every route answers as an unknown path does, whoever asks and whatever is sent', async () => {
     const user = await person('Off');
     const check = await started(user);
-    storage.upload(check.upload.url, mp4(4_096), 'video/mp4');
+    await film(user, check.checkId);
     await setAppConfig(h, 'profile.face_check', OFF);
     try {
       const headerNames = (res: LightMyRequestResponse) => Object.keys(res.headers).filter((name) => name !== STATEMENTS_HEADER).sort();
       const routes: [method: 'GET' | 'POST', url: string][] = [
         ['GET', '/v1/me/verification'],
         ['POST', '/v1/me/verification'],
+        ['POST', `/v1/me/verification/${check.checkId}/upload`],
         ['POST', `/v1/me/verification/${check.checkId}/submit`],
         ['POST', '/v1/me/verification/not-an-id/submit'],
         ['GET', '/v1/admin/moderation/faces'],
@@ -167,7 +194,7 @@ describe.skipIf(!hasInfrastructure)('the face check (PostgreSQL, Valkey)', () =>
     expect(await own()).toBe(false);
   });
 
-  it('starts with two movements the server kept and a private upload of fifteen minutes, in one statement', async () => {
+  it('starts with two movements the server kept and an hour to send the clip, in one statement', async () => {
     const user = await person('Start');
     expect(await where(user)).toEqual({ state: 'none', superLike: true });
     const res = await start(user);
@@ -175,12 +202,9 @@ describe.skipIf(!hasInfrastructure)('the face check (PostgreSQL, Valkey)', () =>
     expect(statements(res)).toBe(1);
     expect(res.headers['cache-control']).toBe('no-store');
     const ticket = verificationTicketSchema.strict().parse(res.json());
-    expect(ticket.upload.method).toBe('PUT');
-    expect(ticket.upload.url).toContain(`/uploads/${faceCheckUploadKey(user.publicUid, ticket.checkId)}?`);
-    expect(ticket.upload.headers).toEqual({ 'Content-Type': 'video/mp4' });
-    const left = Date.parse(ticket.upload.expiresAt) - Date.now();
-    expect(left).toBeGreaterThan(14 * 60_000);
-    expect(left).toBeLessThanOrEqual(15 * 60_000);
+    const left = Date.parse(ticket.expiresAt) - Date.now();
+    expect(left).toBeGreaterThan(59 * 60_000);
+    expect(left).toBeLessThan(61 * 60_000);
     const kept = await row<{ status: number; method: number; prompts: number[]; photo: boolean }>(
       db,
       `SELECT v.status, v.method, v.prompts, v.photo_id = (SELECT p.id FROM photos p WHERE p.user_id = v.user_id AND p.position = 0) AS photo FROM verifications v WHERE v.id = $1`,
@@ -188,16 +212,73 @@ describe.skipIf(!hasInfrastructure)('the face check (PostgreSQL, Valkey)', () =>
     );
     expect(kept).toEqual({ status: 1, method: 2, prompts: ticket.prompts.map((prompt) => verificationPrompt.code(prompt)), photo: true });
 
-    const now = await where(user);
-    expect(now).toEqual({ state: 'started', checkId: ticket.checkId, expiresAt: expect.any(String) as string, superLike: true });
-    // Longer than the link: a clip sent at its last minute can still be handed over.
-    expect(Date.parse(now.expiresAt!)).toBeGreaterThan(Date.parse(ticket.upload.expiresAt));
+    expect(await where(user)).toEqual({ state: 'started', checkId: ticket.checkId, expiresAt: ticket.expiresAt, superLike: true });
+  });
+
+  it('gives the filmed clip a private link for exactly its size, which storage then holds it to', async () => {
+    const user = await person('Link');
+    const { checkId } = await started(user);
+    const res = await link(user, checkId, 1_800_000);
+    expect(res.statusCode, res.body).toBe(201);
+    expect(statements(res)).toBe(1);
+    expect(res.headers['cache-control']).toBe('no-store');
+    const { upload } = verificationUploadTicketSchema.strict().parse(res.json());
+    expect(upload.method).toBe('PUT');
+    expect(upload.url).toContain(`/uploads/${faceCheckUploadKey(user.publicUid, checkId)}?`);
+    expect(upload.headers).toEqual({ 'Content-Type': 'video/mp4', 'Content-Length': '1800000' });
+    const left = Date.parse(upload.expiresAt) - Date.now();
+    expect(left).toBeGreaterThan(14 * 60_000);
+    expect(left).toBeLessThanOrEqual(15 * 60_000);
+    for (const size of [1, 1_799_999, 1_800_001, 5_000_000]) expect(() => storage.upload(upload.url, Buffer.alloc(size), 'video/mp4'), `${size} bytes`).toThrow(/content length/);
+    expect(await stored(user, checkId)).toBe(false);
+    storage.upload(upload.url, mp4(1_800_000), 'video/mp4');
+
+    // Filmed again: a link for the new clip, in the place of the first; neither costs a start.
+    await film(user, checkId, mp4(900_000));
+    expect((await storage.headObject('uploads', faceCheckUploadKey(user.publicUid, checkId)))?.size).toBe(900_000);
+    expect(await rows(db, `SELECT 1 FROM verifications WHERE user_id = $1`, [user.id])).toHaveLength(1);
+
+    // More than a clip may have: no link, and nothing asked of the database.
+    const large = await link(user, checkId, FACE_CHECK_MAX_BYTES + 1);
+    expect(large.statusCode).toBe(413);
+    expect(codeOf(large)).toBe('payload_too_large');
+    expect(statements(large)).toBe(0);
+    expect((await linked(user, checkId, FACE_CHECK_MAX_BYTES)).headers['Content-Length']).toBe('2500000');
+    for (const bytes of [0, -1, 1.5, '4096', null]) expect(codeOf(await link(user, checkId, bytes)), String(bytes)).toBe('validation_failed');
+  });
+
+  it('gives no link that outlives the check, and none for a check that is sent, over, replaced or somebody else\'s', async () => {
+    const user = await person('Late link');
+    const other = await person('Other link');
+    const first = await started(user);
+    const { checkId } = await started(user);
+    const none = async (who: SeededUser, id: string) => {
+      const res = await link(who, id, 4_096);
+      expect(res.statusCode, res.body).toBe(404);
+      expect(codeOf(res)).toBe('not_found');
+    };
+    await none(user, first.checkId);
+    await none(other, checkId);
+    await none(user, '99999999999');
+
+    const endsIn = (minutes: number) => db.sql.query(`UPDATE verifications SET media_purge_at = now() + make_interval(mins => $2) WHERE id = $1`, [checkId, minutes]);
+    await endsIn(10);
+    const left = Date.parse((await linked(user, checkId, 4_096)).expiresAt) - Date.now();
+    // Two minutes before the check: what was begun in its last second has arrived when the sweep comes.
+    expect(left).toBeGreaterThan(7 * 60_000);
+    expect(left).toBeLessThanOrEqual(8 * 60_000);
+    await endsIn(2);
+    await none(user, checkId);
+    await endsIn(60);
+    await film(user, checkId);
+    expect((await submit(user, checkId)).statusCode).toBe(202);
+    await none(user, checkId);
   });
 
   it('gives a fresh check in place of one that was not sent, three times in 24 hours', async () => {
     const user = await person('Again');
     const first = await started(user);
-    storage.upload(first.upload.url, mp4(4_096), 'video/mp4');
+    await film(user, first.checkId);
     const second = await started(user);
     expect(second.checkId).not.toBe(first.checkId);
     // The first is over, whatever was uploaded for it.
@@ -214,8 +295,37 @@ describe.skipIf(!hasInfrastructure)('the face check (PostgreSQL, Valkey)', () =>
     const startedAt = (await row<{ ms: string }>(db, `SELECT (extract(epoch FROM id_time($1::bigint)) * 1000)::bigint::text AS ms`, [first.checkId])).ms;
     expect(Math.abs(Date.parse(String(ext['resetsAt'])) - (Number(startedAt) + 24 * HOUR_MS))).toBeLessThan(1_000);
     // The third is still there to be sent.
-    storage.upload(third.upload.url, mp4(4_096), 'video/mp4');
+    await film(user, third.checkId);
     expect((await submit(user, third.checkId)).statusCode).toBe(202);
+  });
+
+  it('counts the starts of a day that were made, free ones too, and none that was refused', async () => {
+    const user = await person('Eager', { photos: 0 });
+    for (let i = 0; i <= FACE_CHECK_STARTS_PER_DAY; i += 1) expect(codeOf(await start(user)), `tap ${i + 1}`).toBe('main_photo_required');
+    await seedPhoto(h, user.id, { position: 0, status: 3 });
+    // Each comes back unreadable, which costs none of the three: these are bounded by the day alone.
+    for (let i = 0; i < FACE_CHECK_STARTS_PER_DAY; i += 1) {
+      const { checkId } = await started(user);
+      await db.sql.query(`UPDATE verifications SET submitted_at = now(), decided_at = now(), status = 4, reject_reason = 5 WHERE id = $1`, [checkId]);
+    }
+    const over = await start(user);
+    expect(over.statusCode).toBe(429);
+    expect(codeOf(over)).toBe('rate_limited');
+    expect(Number(over.headers['retry-after'])).toBeGreaterThan(23 * 3_600);
+    expect(await rows(db, `SELECT 1 FROM verifications WHERE user_id = $1`, [user.id])).toHaveLength(FACE_CHECK_STARTS_PER_DAY);
+  });
+
+  it('bounds what an account may ask of each route in an hour, whatever the answer was', async () => {
+    const [user, other] = [await person('Busy hand'), await person('Calm hand')];
+    const { checkId } = await started(user);
+    for (let i = 0; i < FACE_CHECK_REQUESTS_PER_HOUR; i += 1) expect((await link(user, checkId, i % 2 === 0 ? 4_096 : FACE_CHECK_MAX_BYTES + 1)).statusCode).toBe(i % 2 === 0 ? 201 : 413);
+    const over = await link(user, checkId, 4_096);
+    expect(over.statusCode).toBe(429);
+    expect(codeOf(over)).toBe('rate_limited');
+    expect(Number(over.headers['retry-after'])).toBeGreaterThan(0);
+    // Each route counts for itself, and each account.
+    expect(codeOf(await submit(user, checkId))).toBe('upload_missing');
+    expect((await linked(other, (await started(other)).checkId, 4_096)).method).toBe('PUT');
   });
 
   it('refuses a start without an approved main photo, while one is with the team, and once verified', async () => {
@@ -253,7 +363,7 @@ describe.skipIf(!hasInfrastructure)('the face check (PostgreSQL, Valkey)', () =>
     expect(codeOf(early)).toBe('upload_missing');
     expect((await where(user)).state).toBe('started');
 
-    storage.upload(ticket.upload.url, mp4(1_800_000), 'video/mp4');
+    await film(user, ticket.checkId, mp4(1_800_000));
     const res = await submit(user, ticket.checkId);
     expect(res.statusCode, res.body).toBe(202);
     expect(statements(res)).toBe(3);
@@ -283,7 +393,8 @@ describe.skipIf(!hasInfrastructure)('the face check (PostgreSQL, Valkey)', () =>
       [Buffer.alloc(4_096, 1), 415, 'unsupported_media_type'],
       [Buffer.alloc(0), 415, 'unsupported_media_type'],
     ] as const) {
-      storage.upload(ticket.upload.url, file, 'video/mp4');
+      // Put there past the link, as storage that does not hold an upload to its size would take it.
+      await storage.putObject('uploads', faceCheckUploadKey(user.publicUid, ticket.checkId), file, { contentType: 'video/mp4' });
       const res = await submit(user, ticket.checkId);
       expect(res.statusCode, `${file.length} bytes`).toBe(status);
       expect(codeOf(res)).toBe(code);
@@ -291,7 +402,7 @@ describe.skipIf(!hasInfrastructure)('the face check (PostgreSQL, Valkey)', () =>
       expect((await where(user)).state).toBe('started');
     }
     expect(jobOf(ticket.checkId)).toEqual([]);
-    storage.upload(ticket.upload.url, mp4(2_500_000), 'video/mp4');
+    await film(user, ticket.checkId, mp4(2_500_000));
     expect((await submit(user, ticket.checkId)).statusCode).toBe(202);
   });
 
@@ -299,7 +410,7 @@ describe.skipIf(!hasInfrastructure)('the face check (PostgreSQL, Valkey)', () =>
     const user = await person('Photo gone');
     const other = await person('Other');
     const ticket = await started(user);
-    storage.upload(ticket.upload.url, mp4(4_096), 'video/mp4');
+    await film(user, ticket.checkId);
     const foreign = await submit(other, ticket.checkId);
     expect(foreign.statusCode).toBe(404);
     expect(codeOf(foreign)).toBe('not_found');
@@ -376,7 +487,7 @@ describe.skipIf(!hasInfrastructure)('the face check (PostgreSQL, Valkey)', () =>
   it('keeps a sent check when its job cannot be queued, and starts nothing without storage', async () => {
     const user = await person('Queue down');
     const ticket = await started(user);
-    storage.upload(ticket.upload.url, mp4(4_096), 'video/mp4');
+    await film(user, ticket.checkId);
     jobs.failWith = new Error('no queue');
     try {
       const res = await submit(user, ticket.checkId);
@@ -407,7 +518,7 @@ describe.skipIf(!hasInfrastructure)('the face check (PostgreSQL, Valkey)', () =>
     const viewer = await person('Viewer');
     const user = await person('Shown');
     const ticket = await started(user);
-    storage.upload(ticket.upload.url, mp4(4_096), 'video/mp4');
+    await film(user, ticket.checkId);
     expect((await submit(user, ticket.checkId)).statusCode).toBe(202);
     const own = await call(h, '/v1/me', { token: user.token });
     expect((await call(h, '/v1/me', { token: viewer.token })).statusCode).toBe(200);

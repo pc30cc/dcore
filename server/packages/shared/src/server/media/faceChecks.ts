@@ -4,11 +4,12 @@ import { jobId } from '../queues.js';
 /**
  * The clip of a face check: its two files and its jobs.
  *
- * `POST /v1/me/verification` writes the check's row and hands out a
- * presigned PUT to the private bucket, `fcu/<owner>/<checkId>` (`<owner>` the
- * account's public id, so every file of an account is one prefix). The
- * submit checks the upload (its size and its `ftyp` box) and queues
- * `video/face-process`, which writes the clip the team watches,
+ * `POST /v1/me/verification` writes the check's row. Once the clip is
+ * filmed, `POST /v1/me/verification/:checkId/upload` hands out a presigned
+ * PUT to the private bucket, `fcu/<owner>/<checkId>` (`<owner>` the account's
+ * public id, so every file of an account is one prefix), for exactly the
+ * size announced. The submit checks the upload (its size and its `ftyp` box)
+ * and queues `video/face-process`, which writes the clip the team watches,
  * `fc/<owner>/<checkId>.mp4` (in the private bucket too; encoded again,
  * without sound or metadata), deletes the upload and puts the check in the
  * queue. The two keys are worked out from the ids whenever a file is read or
@@ -23,10 +24,12 @@ import { jobId } from '../queues.js';
  * files. The account purge deletes both prefixes.
  */
 
-/** How long the upload link takes a file. */
+/** How long an upload link takes a file (0082's face_check_purge_at() waits as long after the submit). */
 export const FACE_CHECK_UPLOAD_TTL_SECONDS = 15 * 60;
 /** How long a started check waits for its clip to be sent; then it is over and its upload swept. */
 export const FACE_CHECK_SEND_TTL_SECONDS = 3_600;
+/** A check's last link ends this long before the check does: an upload begun in its last second has then arrived when the sweep deletes. */
+export const FACE_CHECK_UPLOAD_MARGIN_SECONDS = 120;
 /** The largest file the worker writes: 15 s at the encoder's maxrate (2.5 Mbit/s), with room for the container and the rate control. */
 export const FACE_CHECK_CLIP_MAX_BYTES = 8 * 1024 * 1024;
 export const FACE_SWEEP_EVERY_MS = 15 * 60_000;

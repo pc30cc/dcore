@@ -63,12 +63,6 @@ describe('S3 storage', () => {
     await expect(storage.presignPut({ bucket: 'private-bucket', key: 'u/1', contentType: 'image/jpeg', contentLength: 0, expiresInSeconds: 60 })).rejects.toThrow(RangeError);
   });
 
-  it('presigns an upload of a file that does not exist yet: the type is signed, the length is not', async () => {
-    const put = await storage.presignPut({ bucket: 'private-bucket', key: 'fcu/abc/1', contentType: 'video/mp4', expiresInSeconds: 900 });
-    expect(new URL(put.url).searchParams.get('X-Amz-SignedHeaders')).toBe('content-type;host');
-    expect(put.headers).toEqual({ 'Content-Type': 'video/mp4' });
-  });
-
   it('signs its own requests and maps 404 to null', async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const s3 = new S3Storage({
@@ -99,12 +93,6 @@ describe('fake object storage', () => {
     expect(() => fake.upload(put.url, new Uint8Array(3), 'image/png')).toThrow(/content type/);
     fake.upload(put.url, new Uint8Array(3), 'image/jpeg');
     expect(await fake.headObject('private-bucket', 'u/9')).toEqual({ size: 3, contentType: 'image/jpeg' });
-    const open = await fake.presignPut({ bucket: 'private-bucket', key: 'fcu/abc/1', contentType: 'video/mp4', expiresInSeconds: 60 });
-    expect(open.headers).toEqual({ 'Content-Type': 'video/mp4' });
-    expect(() => fake.upload(open.url, new Uint8Array(3), 'image/png')).toThrow(/content type/);
-    fake.upload(open.url, new Uint8Array(7), 'video/mp4');
-    expect(await fake.headObject('private-bucket', 'fcu/abc/1')).toEqual({ size: 7, contentType: 'video/mp4' });
-    await fake.deleteObject('private-bucket', 'fcu/abc/1');
     fake.now = () => new Date(Date.now() + 120_000);
     expect(() => fake.upload(put.url, new Uint8Array(3), 'image/jpeg')).toThrow(/expired/);
     await fake.deleteObject('private-bucket', 'u/9');

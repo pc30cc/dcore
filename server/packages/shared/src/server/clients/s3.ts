@@ -15,10 +15,10 @@ import {
 
 /**
  * S3-compatible object storage: presigned URLs for the phone's upload (a PUT
- * to the private bucket whose content type, and length when it is known, are
- * part of the signature) and signed requests for the server's own reads,
- * writes, deletes, listings and bucket-level reads. AWS Signature Version 4,
- * written out so any S3-compatible provider works without the AWS SDK.
+ * to the private bucket whose content type and length are part of the
+ * signature) and signed requests for the server's own reads, writes,
+ * deletes, listings and bucket-level reads. AWS Signature Version 4, written
+ * out so any S3-compatible provider works without the AWS SDK.
  *
  * What leaves this client in an error is a method, a status and a code
  * (`GET 403 AccessDenied`): never a response body (S3's error XML repeats the
@@ -39,11 +39,8 @@ export interface PresignPutInput {
   bucket: string;
   key: string;
   contentType: string;
-  /**
-   * The exact size: S3 refuses a body of another length. Absent when the file does not exist yet (it is recorded
-   * after its link was made): the link then takes any size, and the caller checks the object before it uses it.
-   */
-  contentLength?: number | undefined;
+  /** The exact size: S3 refuses a body of another length. */
+  contentLength: number;
   expiresInSeconds: number;
 }
 
@@ -490,15 +487,14 @@ export class S3Storage implements ObjectStorage {
   }
 
   async presignPut(input: PresignPutInput): Promise<PresignedRequest> {
-    const length = input.contentLength;
-    if (length !== undefined && (!Number.isInteger(length) || length < 1)) throw new RangeError('contentLength must be positive');
+    if (!Number.isInteger(input.contentLength) || input.contentLength < 1) throw new RangeError('contentLength must be positive');
     const date = this.now();
-    const headers = { ...(length === undefined ? {} : { 'content-length': String(length) }), 'content-type': input.contentType };
+    const headers = { 'content-length': String(input.contentLength), 'content-type': input.contentType };
     const url = presignUrl(this.signing('PUT', this.objectUrl(input.bucket, input.key), headers, UNSIGNED, date), input.expiresInSeconds);
     return {
       url: url.toString(),
       method: 'PUT',
-      headers: { 'Content-Type': input.contentType, ...(length === undefined ? {} : { 'Content-Length': String(length) }) },
+      headers: { 'Content-Type': input.contentType, 'Content-Length': String(input.contentLength) },
       expiresAt: new Date(date.getTime() + input.expiresInSeconds * 1_000),
     };
   }
@@ -777,7 +773,7 @@ export class FakeObjectStorage implements ObjectStorage {
   readonly versioning = new Map<string, BucketVersioningStatus>();
   /** Buckets with an object lock configuration (the value: whether it is enabled). */
   readonly objectLock = new Map<string, boolean>();
-  private readonly intents = new Map<string, { bucket: string; key: string; contentType: string; contentLength?: number | undefined; expiresAt: Date }>();
+  private readonly intents = new Map<string, { bucket: string; key: string; contentType: string; contentLength: number; expiresAt: Date }>();
   private counter = 0;
   now: () => Date = () => new Date();
 
@@ -790,8 +786,7 @@ export class FakeObjectStorage implements ObjectStorage {
     const expiresAt = new Date(this.now().getTime() + input.expiresInSeconds * 1_000);
     const url = `https://storage.fake.invalid/${input.bucket}/${input.key}?sig=${this.counter}`;
     this.intents.set(url, { ...input, expiresAt });
-    const length = input.contentLength;
-    return { url, method: 'PUT', headers: { 'Content-Type': input.contentType, ...(length === undefined ? {} : { 'Content-Length': String(length) }) }, expiresAt };
+    return { url, method: 'PUT', headers: { 'Content-Type': input.contentType, 'Content-Length': String(input.contentLength) }, expiresAt };
   }
 
   async presignGet(input: PresignGetInput): Promise<PresignedRequest> {
@@ -809,7 +804,7 @@ export class FakeObjectStorage implements ObjectStorage {
     if (!intent) throw new Error('403: not a presigned URL');
     if (this.now() > intent.expiresAt) throw new Error('403: request has expired');
     if (contentType !== intent.contentType) throw new Error('403: signature does not match (content type)');
-    if (intent.contentLength !== undefined && body.length !== intent.contentLength) throw new Error('403: signature does not match (content length)');
+    if (body.length !== intent.contentLength) throw new Error('403: signature does not match (content length)');
     this.objects.set(FakeObjectStorage.id(intent.bucket, intent.key), { body, contentType });
   }
 

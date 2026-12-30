@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FACE_CHECK_CLIP_MAX_BYTES,
   FACE_CHECK_SEND_TTL_SECONDS,
+  FACE_CHECK_UPLOAD_MARGIN_SECONDS,
   FACE_CHECK_UPLOAD_TTL_SECONDS,
   FACE_SWEEP_EVERY_MS,
   faceCheckClipKey,
@@ -28,7 +29,7 @@ describe('the clip of a face check', () => {
 
   it('takes the file 15 minutes, waits an hour for it to be sent, and is swept well within a day', () => {
     expect(FACE_CHECK_UPLOAD_TTL_SECONDS).toBe(900);
-    expect(FACE_CHECK_SEND_TTL_SECONDS).toBeGreaterThan(FACE_CHECK_UPLOAD_TTL_SECONDS);
+    expect(FACE_CHECK_SEND_TTL_SECONDS).toBeGreaterThan(FACE_CHECK_UPLOAD_TTL_SECONDS + FACE_CHECK_UPLOAD_MARGIN_SECONDS);
     expect(FACE_CHECK_SEND_TTL_SECONDS * 1_000 + FACE_SWEEP_EVERY_MS).toBeLessThan(86_400_000);
     // 15 s at 2.5 Mbit/s, and the rate control's buffer.
     expect(FACE_CHECK_CLIP_MAX_BYTES).toBeGreaterThan((15 * 2_500_000 + 5_000_000) / 8);

@@ -1,12 +1,5 @@
 {
   "checkId": "1287390234923412345",
   "prompts": ["turn_left", "smile"],
-  "upload": {
-    "url": "https://s3.example.com/private-bucket/fcu/bq3vx7k2mze4a/1287390234923412345?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=abc",
-    "method": "PUT",
-    "headers": {
-      "Content-Type": "video/mp4"
-    },
-    "expiresAt": "2026-11-06T09:29:03.120Z"
-  }
+  "expiresAt": "2026-11-06T10:14:03.120Z"
 }

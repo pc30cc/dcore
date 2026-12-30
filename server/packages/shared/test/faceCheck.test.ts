@@ -22,6 +22,8 @@ import {
   verificationRejectReason,
   verificationSchema,
   verificationTicketSchema,
+  verificationUploadSchema,
+  verificationUploadTicketSchema,
 } from '../src/index.js';
 
 const CHECK = '1287390234923412345';
@@ -54,13 +56,20 @@ describe('profile.face_check', () => {
 });
 
 describe('the person\'s side', () => {
-  it('starts with an id, two movements and an upload link whose size is not signed', () => {
-    const ticket = { checkId: CHECK, prompts: ['turn_left', 'smile'], upload: { url: 'https://s3.example.com/p', method: 'PUT', headers: { 'Content-Type': 'video/mp4' }, expiresAt: AT } };
+  it('starts with an id, two movements and until when the clip may be sent', () => {
+    const ticket = { checkId: CHECK, prompts: ['turn_left', 'smile'], expiresAt: AT };
     expect(verificationTicketSchema.parse(ticket)).toEqual(ticket);
     for (const prompts of [['smile'], ['smile', 'blink', 'turn_left'], ['smile', 'wave']]) {
       expect(verificationTicketSchema.safeParse({ ...ticket, prompts }).success, prompts.join()).toBe(false);
     }
     expect(verificationPrompt.names).toEqual(['turn_right', 'turn_left', 'smile', 'blink']);
+  });
+
+  it('gets its upload link for a size it says, once there is a clip to measure', () => {
+    expect(verificationUploadSchema.parse({ bytes: 1_712_345 })).toEqual({ bytes: 1_712_345 });
+    for (const bytes of [0, -1, 1.5, '1712345', undefined]) expect(verificationUploadSchema.safeParse({ bytes }).success, String(bytes)).toBe(false);
+    const upload = { url: 'https://s3.example.com/p', method: 'PUT', headers: { 'Content-Type': 'video/mp4', 'Content-Length': '1712345' }, expiresAt: AT };
+    expect(verificationUploadTicketSchema.parse({ upload })).toEqual({ upload });
     expect(FACE_CHECK_MAX_BYTES).toBe(2_500_000);
   });
 

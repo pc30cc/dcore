@@ -58,6 +58,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['DELETE', '/v1/me/video', '204', false],
   ['GET', '/v1/me/verification', '200', true],
   ['POST', '/v1/me/verification', '201', true],
+  ['POST', '/v1/me/verification/{checkId}/upload', '201', true],
   ['POST', '/v1/me/verification/{checkId}/submit', '202', true],
   // §3.5
   ['PUT', '/v1/devices/current', '204', false],

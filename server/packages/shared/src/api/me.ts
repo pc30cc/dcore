@@ -181,20 +181,29 @@ export const profileVideoCompletedSchema = z.object({ video: ownVideoSchema });
 export type ProfileVideoCompleted = z.infer<typeof profileVideoCompletedSchema>;
 
 /**
- * The face check: `POST /v1/me/verification` picks two movements and hands
- * out a presigned PUT for one MP4 (`FACE_CHECK_MAX_BYTES` at most, valid
- * until `upload.expiresAt`); the app films the face making them in this
- * order, uploads the clip, then `POST /v1/me/verification/:checkId/submit`
- * sends it to the team. A new start takes the place of one not sent yet.
+ * The face check: `POST /v1/me/verification` picks two movements; the app
+ * films the face making them in this order, asks
+ * `POST /v1/me/verification/:checkId/upload` for a presigned PUT of the clip
+ * (one MP4, its size announced and signed), uploads it, then
+ * `POST /v1/me/verification/:checkId/submit` sends it to the team. A new
+ * start takes the place of one not sent yet.
  */
 export const verificationTicketSchema = z.object({
   checkId: idSchema,
   prompts: z.array(verificationPrompt.schema).length(FACE_CHECK_PROMPTS),
-  upload: uploadTargetSchema,
+  /** Until when the clip may be sent. */
+  expiresAt: timeSchema,
 });
 export type VerificationTicket = z.infer<typeof verificationTicketSchema>;
 
 export const verificationParamsSchema = z.object({ checkId: idSchema });
+
+/** The clip's exact size; more than `FACE_CHECK_MAX_BYTES` is answered 413. */
+export const verificationUploadSchema = z.object({ bytes: z.number().int().positive() });
+export type VerificationUpload = z.infer<typeof verificationUploadSchema>;
+
+export const verificationUploadTicketSchema = z.object({ upload: uploadTargetSchema });
+export type VerificationUploadTicket = z.infer<typeof verificationUploadTicketSchema>;
 
 /** `GET /v1/me/verification` and the answer of a submit: where the check stands. */
 export const verificationSchema = z.object({
