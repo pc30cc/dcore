@@ -106,6 +106,7 @@ class SettingsLinks(
     val onSafety: () -> Unit = {},
     val onPhone: (() -> Unit)? = null,
     val onReports: (() -> Unit)? = null,
+    val onHidden: (() -> Unit)? = null,
     val onBlocked: (() -> Unit)? = null,
     val onStanding: (() -> Unit)? = null,
     val onQuestions: (() -> Unit)? = null,
@@ -426,6 +427,7 @@ private fun SettingsPage(links: SettingsLinks, snackbar: SnackbarHostState) {
             loaded = state.loaded,
             incognitoIncluded = entitlements?.features?.incognito == true,
             onDismiss = close,
+            onHidden = links.onHidden,
             onBlocked = onBlocked,
             onStanding = onStanding,
         ) { patch ->

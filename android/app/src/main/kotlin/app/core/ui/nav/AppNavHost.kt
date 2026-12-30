@@ -43,6 +43,7 @@ import app.core.feature.auth.Root
 import app.core.feature.auth.deletionUrl
 import app.core.feature.chat.ChatRoute
 import app.core.feature.chat.FirstChatRoute
+import app.core.feature.hide.HiddenRoute
 import app.core.feature.main.MainRoute
 import app.core.feature.main.MainTab
 import app.core.feature.onboarding.OnboardingRoute
@@ -134,6 +135,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object StandingKey : NavKey
 
 @Serializable data object BlockedKey : NavKey
+
+/** Settings → Privacy and safety → «پنهان از آشناها»: the numbers that must not see this person. */
+@Serializable data object HiddenKey : NavKey
 
 /** The support requests: over Settings, or over the restricted screen. */
 @Serializable data object SupportKey : NavKey
@@ -333,6 +337,7 @@ fun AppNavHost(config: Config?) {
                                     onSafety = { backStack.push(SafetyKey) },
                                     onPhone = { backStack.push(PhoneNumberKey) },
                                     onReports = { backStack.push(MyReportsKey) },
+                                    onHidden = { backStack.push(HiddenKey) },
                                     onBlocked = { backStack.push(BlockedKey) },
                                     onStanding = { backStack.push(StandingKey) },
                                     onQuestions = { backStack.push(HelpKey) },
@@ -345,6 +350,7 @@ fun AppNavHost(config: Config?) {
                         entry<SocialKey> { key -> SocialRoute(onBack = { backStack.pop(key) }, onOpenChat = { id -> backStack.push(ChatKey(id)) }, start = key.start) }
                         entry<HelpKey> { HelpRoute(onBack = { backStack.pop(HelpKey) }, onContact = { backStack.push(SupportKey) }) }
                         entry<MyReportsKey> { MyReportsRoute(onBack = { backStack.pop(MyReportsKey) }) }
+                        entry<HiddenKey> { HiddenRoute(onBack = { backStack.pop(HiddenKey) }) }
                         entry<BlockedKey> { BlockedRoute(onBack = { backStack.pop(BlockedKey) }) }
                         entry<StandingKey> { StandingRoute(onBack = { backStack.pop(StandingKey) }) }
                         entry<PhoneNumberKey> { PhoneChangeRoute(onBack = { backStack.pop(PhoneNumberKey) }) }
@@ -454,7 +460,7 @@ private fun NavKey.isOverMain(): Boolean =
     this is ChatKey || this is FirstChatKey || this is EditProfileKey || this is DeleteAccountKey ||
         this is PhoneNumberKey || this is MyReportsKey || this is HelpKey || this is BlockedKey || this is StandingKey ||
         this is SupportKey || this is SupportThreadKey || this is InviteKey || this is SocialKey || this is SafetyKey ||
-        this is PoemKey || this is FaceCheckKey
+        this is PoemKey || this is FaceCheckKey || this is HiddenKey
 
 /** Makes [key] the only entry, in one snapshot so no frame sees the stack empty. */
 private fun NavBackStack<NavKey>.replaceAll(key: NavKey) {

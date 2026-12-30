@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The way in, among the privacy settings -->
+    <string name="hide_title">Tanıdıklardan gizlen</string>
+    <string name="hide_entry_line">Seni burada görmemesi gerekenler</string>
+    <string name="hide_entry_failed">Numaralardan biri eklenemedi</string>
+    <plurals name="hide_numbers">
+        <item quantity="one">%1$s numara</item>
+        <item quantity="other">%1$s numara</item>
+    </plurals>
+    <!-- The page: what it does, and the two ways to put somebody on the list -->
+    <string name="hide_hero">Buraya eklediğin kişi seni göremez</string>
+    <string name="hide_hero_line">Sonradan katılsa bile.</string>
+    <string name="hide_contacts">Rehberinden</string>
+    <string name="hide_contacts_line">Yalnızca seçtiğin kişi</string>
+    <string name="hide_write">Numarayı yaz</string>
+    <string name="hide_write_line">Telefonunda kayıtlı değilse</string>
+    <string name="hide_limit">Başka bir numarayla gelirse bu işe yaramaz.</string>
+    <plurals name="hide_left_today">
+        <item quantity="one">Bugün %1$s numara daha ekleyebilirsin.</item>
+        <item quantity="other">Bugün %1$s numara daha ekleyebilirsin.</item>
+    </plurals>
+    <plurals name="hide_left_all">
+        <item quantity="one">Listende yalnızca %1$s numaralık yer kaldı.</item>
+        <item quantity="other">Listende yalnızca %1$s numaralık yer kaldı.</item>
+    </plurals>
+    <!-- The list -->
+    <string name="hide_list">Bunlardan gizlisin</string>
+    <string name="hide_empty_title">Burada henüz kimse yok</string>
+    <string name="hide_empty_body">Aileden biri, bir iş arkadaşı, eski bir tanıdık…\nEklediğin her numara aramızda kalır.</string>
+    <string name="hide_unread">Listen açılamadı.</string>
+    <string name="hide_unnamed">Bir numara</string>
+    <string name="hide_coming">Ekleniyor…</string>
+    <string name="hide_since_today">Bugün eklendi</string>
+    <string name="hide_since_yesterday">Dün eklendi</string>
+    <plurals name="hide_since_days">
+        <item quantity="one">%1$s gün önce eklendi</item>
+        <item quantity="other">%1$s gün önce eklendi</item>
+    </plurals>
+    <string name="hide_since_date">Eklendi: %1$s</string>
+    <string name="hide_tail_spoken">%1$s ile biten numara</string>
+    <string name="hide_row_more">%1$s için seçenekler</string>
+    <string name="hide_name_change">Adı değiştir</string>
+    <string name="hide_name_add">Ad ver</string>
+    <string name="hide_name_title">Ona ne diyorsun?</string>
+    <string name="hide_name_field">Ad</string>
+    <string name="hide_remove">Kaldır</string>
+    <string name="hide_remove_all">Hepsini kaldır</string>
+    <!-- Good to know, under the list -->
+    <string name="hide_know">Bilmende fayda var</string>
+    <string name="hide_know_told">Ondan gizlendiğini öğrenmez. Burada olup olmadığını biz de sana söylemeyiz.</string>
+    <string name="hide_know_you">Senin gördüklerin değişmez. Onu görüp beğenirsen eşleşebilirsiniz.</string>
+    <string name="hide_know_match">Şu an eşleşmişseniz sohbetiniz yerinde kalır. Bitirmek için onu engelle.</string>
+    <string name="hide_know_number">İki numarası varsa ikisini de ekle. Numarasız giriş yapan birini tanıyamayız.</string>
+    <!-- Writing a number -->
+    <string name="hide_sheet_title">Kimden gizlenmek istersin?</string>
+    <string name="hide_sheet_number_line">Numaranın kendisini saklamayız.</string>
+    <string name="hide_sheet_name">Ad (isteğe bağlı)</string>
+    <string name="hide_sheet_name_line">Yalnızca bu telefonda kalır; numaranın kime ait olduğunu hatırlaman için.</string>
+    <string name="hide_sheet_action">Beni gizle</string>
+    <!-- What came of it. The first line is the same for every number: never say or hint whether it is a member’s. -->
+    <string name="hide_done">Tamam. Bu numarayla kimse seni bulamaz.</string>
+    <string name="hide_another">Bir tane daha</string>
+    <string name="hide_there">Bu numara zaten listende.</string>
+    <string name="hide_refused">%1$s eklenemedi</string>
+    <string name="hide_refused_unnamed">Bu numara eklenemedi</string>
+    <string name="hide_error_number">Bu bir cep telefonu numarası değil. Şöyle yaz: %1$s</string>
+    <string name="hide_error_contact">Rehberden olmadı. Numarayı buraya yaz.</string>
+    <string name="hide_error_own">Bu senin kendi numaran.</string>
+    <string name="hide_error_soon">Biraz bekle ve yeniden dene.</string>
+    <string name="hide_error_failed">Olmadı. Yeniden dene.</string>
+    <string name="hide_full_title">Listen dolu</string>
+    <string name="hide_full_body">Yeni bir numara için önce birini kaldır.</string>
+    <string name="hide_day_title">Bugünlük bu kadar</string>
+    <string name="hide_day_body">Kalanları yarın ekle.</string>
+    <string name="hide_soon_title">Şimdilik bu kadar</string>
+    <string name="hide_soon_body">Kalanları ekleyebileceğin saat: %1$s.</string>
+    <string name="hide_often_title">Bugün çok denedin</string>
+    <string name="hide_often_body">Yarın yeniden gel.</string>
+    <string name="hide_off_title">Bu bölüm şu an kullanılamıyor</string>
+    <string name="hide_off_body">Eklediğin kişiler seni hâlâ göremiyor.</string>
+    <!-- Taking somebody off the list -->
+    <string name="hide_ask">Artık %1$s kişisinden gizlenmek istemiyor musun?</string>
+    <string name="hide_ask_unnamed">Artık bu numaradan gizlenmek istemiyor musun?</string>
+    <string name="hide_ask_body">Buradaysa ya da gelirse seni görebilir.</string>
+    <string name="hide_ask_yes">Evet, kaldır</string>
+    <string name="hide_ask_no">Hayır, kalsın</string>
+    <string name="hide_ask_all">Hepsi kaldırılsın mı?</string>
+    <string name="hide_ask_all_body">Bu listeden burada olan ya da gelen herkes seni görebilir.</string>
+    <string name="hide_ask_all_yes">Hepsini kaldır</string>
+    <string name="hide_ask_all_no">Hayır, kalsınlar</string>
+    <string name="hide_stayed">Kaldırılamadı</string>
+    <!-- The offer in sign-up -->
+    <string name="hide_offer_kicker">Seni kimin göreceği sana kalmış</string>
+    <string name="hide_offer_title">Ailen ve iş arkadaşların seni görmesin mi?</string>
+    <string name="hide_offer_line">Numaralarını ekle; ilk andan itibaren gizli ol.\nDaha sonra Ayarlar’dan da yapabilirsin.</string>
+    <string name="hide_offer_unread">Rehberini okumayız; yalnızca senin seçtiğin kişiyi görürüz.</string>
+    <string name="hide_offer_untold">Kimsenin haberi olmaz.</string>
+    <string name="hide_offer_add">Birkaç kişi ekle</string>
+    <string name="hide_offer_later">Sonra</string>
+</resources>
