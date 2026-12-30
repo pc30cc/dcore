@@ -70,6 +70,8 @@ function boundedNumbers(key: AdminConfigKey): readonly (readonly [path: readonly
       return (['terms', 'privacy', 'guidelines'] as const).map((field) => [[field], { min: 1, max: ADMIN_CONFIG_BOUNDS.legalVersionMax }] as const);
     case 'limits.rates':
       return (Object.keys(ADMIN_CONFIG_BOUNDS.limits) as (keyof typeof ADMIN_CONFIG_BOUNDS.limits)[]).map((field) => [[field], ADMIN_CONFIG_BOUNDS.limits[field]] as const);
+    case 'safety.hide':
+      return (['per_day', 'max'] as const).map((field) => [[field], ADMIN_CONFIG_BOUNDS.hiddenContacts[field]] as const);
     case 'chat.gif':
       return [[['dailySearchCap'], ADMIN_CONFIG_BOUNDS.gifDailySearchCap]];
     case 'chat.view_once_days':

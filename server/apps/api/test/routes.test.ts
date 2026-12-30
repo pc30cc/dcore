@@ -104,6 +104,11 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['DELETE', '/v1/blocks/{target}', '204', false],
   ['POST', '/v1/reports', '202', true],
   ['GET', '/v1/me/reports', '200', true],
+  // Hidden from people I know
+  ['GET', '/v1/me/hidden-contacts', '200', true],
+  ['POST', '/v1/me/hidden-contacts', '200', true],
+  ['DELETE', '/v1/me/hidden-contacts/{id}', '204', false],
+  ['DELETE', '/v1/me/hidden-contacts', '204', false],
   // §3.13
   ['POST', '/v1/realtime/token', '200', true],
   // §3.14

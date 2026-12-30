@@ -15,6 +15,7 @@ import {
   CountriesCard,
   EmergencyCard,
   GifCard,
+  HideCard,
   LegalCard,
   LimitsCard,
   MaintenanceCard,
@@ -41,6 +42,7 @@ type CardId =
   | 'profileLinks'
   | 'countries'
   | 'limits'
+  | 'hide'
   | 'legal'
   | 'emergency'
   | 'spam'
@@ -48,7 +50,7 @@ type CardId =
 
 /**
  * `/app/config`: the app's settings, one card each (versions, maintenance,
- * sign-up, the review numbers (their own permission), calls, GIFs, view-once photos, quiet-chat reminders, quick passes, profile links, countries, limits, legal, emergency numbers, automatic spam
+ * sign-up, the review numbers (their own permission), calls, GIFs, view-once photos, quiet-chat reminders, quick passes, profile links, countries, limits, hiding from phone numbers, legal, emergency numbers, automatic spam
  * reports, retention). A key the API does
  * not answer is not drawn. Each card is keyed by its settings' versions, so
  * it starts again from what is stored after a save or a newer read; its
@@ -93,6 +95,7 @@ export function AppConfigPage() {
         {items['profile.links'] && <ProfileLinksCard key={versionOf('profile.links')} item={items['profile.links']} {...notice('profileLinks')} />}
         {items['signup.countries'] && <CountriesCard key={versionOf('signup.countries')} item={items['signup.countries']} {...notice('countries')} />}
         {items['limits.rates'] && <LimitsCard key={versionOf('limits.rates')} item={items['limits.rates']} {...notice('limits')} />}
+        {items['safety.hide'] && <HideCard key={versionOf('safety.hide')} item={items['safety.hide']} {...notice('hide')} />}
         {items['legal.versions'] && items['safety.child_safety_contact'] && (
           <LegalCard key={versionOf('legal.versions', 'safety.child_safety_contact')} versions={items['legal.versions']} contact={items['safety.child_safety_contact']} {...notice('legal')} />
         )}

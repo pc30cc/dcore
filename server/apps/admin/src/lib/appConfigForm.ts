@@ -399,6 +399,28 @@ export function limitsCheck(form: LimitsForm): {
   return Object.keys(problems).length > 0 ? { value: null, problems } : { value: out as AppConfig['limits.rates'], problems };
 }
 
+// ─── Hidden from people they know ─────────────────────────────────────────
+
+export const hideLimitNames = ['per_day', 'max'] as const;
+export type HideLimitName = (typeof hideLimitNames)[number];
+
+/** `safety.hide` as typed: the switch, the new numbers a day and the numbers in all. */
+export interface HideForm extends Record<HideLimitName, string> {
+  enabled: boolean;
+}
+
+export function hideFormOf(value: AppConfig['safety.hide'], plain: (n: number) => string): HideForm {
+  return { enabled: value.enabled, per_day: plain(value.per_day), max: plain(value.max) };
+}
+
+export function hideCheck(form: HideForm): { value: AppConfig['safety.hide'] | null; problems: Problems } {
+  const problems: Record<string, Problem> = {};
+  const { hiddenContacts } = ADMIN_CONFIG_BOUNDS;
+  const perDay = inRange(problems, 'per_day', form.per_day, hiddenContacts.per_day.min, hiddenContacts.per_day.max);
+  const max = inRange(problems, 'max', form.max, hiddenContacts.max.min, hiddenContacts.max.max);
+  return perDay === null || max === null ? { value: null, problems } : { value: { enabled: form.enabled, per_day: perDay, max }, problems };
+}
+
 // ─── GIFs ─────────────────────────────────────────────────────────────────
 
 export interface GifForm {

@@ -23,6 +23,7 @@ export const CONFIG_PAGE_KEYS = [
   'deck.quick_pass_ms',
   'profile.links',
   'limits.rates',
+  'safety.hide',
   'legal.versions',
   'safety.child_safety_contact',
   'safety.emergency',

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { AppConfigKey } from '../appConfig.js';
 import { welcomeGradientSchema, welcomeTextSchemas } from '../brand.js';
 import { gender, photoStatus, profileReviewState } from '../codes.js';
+import { HIDDEN_CONTACTS_BOUNDS } from '../hiddenContacts.js';
 import { localeSchema } from '../locale.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { permissions, type Permission } from '../permissions.js';
@@ -41,6 +42,8 @@ export const adminConfigKeys = {
   'calls.enabled': { write: 'config.write' },
   'signup.countries': { write: 'config.write' },
   'limits.rates': { write: 'config.write' },
+  /** Hidden from people I know: the switch, new numbers a day and numbers in all. */
+  'safety.hide': { write: 'config.write' },
   /** GIF search: the switch and the day's provider calls before only cached answers are served. */
   'chat.gif': { write: 'config.write' },
   /** Days a view-once photo waits to be opened. */
@@ -114,6 +117,8 @@ export const ADMIN_CONFIG_BOUNDS = {
     /** Never below the shipped 10: reporting is a safety path. */
     reports_per_day: { min: 10, max: 50 },
   },
+  /** `safety.hide` `per_day` and `max`. */
+  hiddenContacts: HIDDEN_CONTACTS_BOUNDS,
   /** `chat.gif` `dailySearchCap`: 0 serves cached answers only. */
   gifDailySearchCap: { min: 0, max: 1_000_000 },
   /** `chat.view_once_days`. */

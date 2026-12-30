@@ -46,6 +46,7 @@ import { photoCompletedSchema, photoUploadTicketSchema } from './photos.js';
 import { realtimeTokenSchema } from './realtime.js';
 import { gifPageSchema } from './gif.js';
 import { helpDocumentSchema } from './help.js';
+import { hiddenContactSchema, hiddenContactsSchema, hideContactRequestSchema } from './hiddenContacts.js';
 import { referralClaimBodySchema, referralInfoSchema } from './referral.js';
 import {
   socialMapSchema,
@@ -129,6 +130,10 @@ export const responseSchemas = {
   report: reportReceiptSchema,
   /** `GET /v1/me/reports`: one report in each state, the newest first. */
   'my-reports': myReportsSchema,
+  /** `POST /v1/me/hidden-contacts`: the row, whether or not the number belongs to a member. */
+  'hidden-contact': hiddenContactSchema,
+  /** `GET /v1/me/hidden-contacts`: ids and times, the newest first. */
+  'hidden-contacts': hiddenContactsSchema,
   'messages-page': messagesPageSchema,
   'sent-message': sentMessageSchema,
   'sent-view-once': sentMessageSchema,
@@ -183,6 +188,7 @@ export const requestSchemas = {
   'google-link': googleLinkRequestSchema,
   'announcement-event': announcementEventBodySchema,
   'campaign-opened': campaignOpenedBodySchema,
+  'hide-contact': hideContactRequestSchema,
   'referral-claim': referralClaimBodySchema,
   'social-profile': socialProfileBodySchema,
   'social-wave': socialWaveBodySchema,

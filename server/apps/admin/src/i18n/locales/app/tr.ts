@@ -167,6 +167,14 @@ export const tr = {
   'appConfig.limits.messagesPerMinute': 'Dakikada mesaj',
   'appConfig.limits.messagesPerConversation': 'Bir sohbette 10 saniyede mesaj',
   'appConfig.limits.reportsPerDay': 'Günde şikâyet',
+
+  // Hidden from people they know
+  'appConfig.hide.title': 'Tanıdıklardan gizlenme',
+  'appConfig.hide.about':
+    'Kişi, tanıdığı birinin telefon numarasını yazabilir: o numarayla şimdi ya da sonra giriş yapan onu uygulamada hiçbir yerde görmez. Kapatılırsa uygulama bu sayfayı göstermez ve yeni numara alınmaz; gizlenmiş olanlar gizli kalır.',
+  'appConfig.hide.switch': 'Telefon numaralarından gizlenme',
+  'appConfig.hide.perDay': 'Günde yeni numara',
+  'appConfig.hide.max': 'Toplam numara',
   'appConfig.legal.title': 'Yasal',
   'appConfig.legal.terms': 'Kullanım koşulları',
   'appConfig.legal.privacy': 'Gizlilik politikası',

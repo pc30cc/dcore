@@ -91,6 +91,7 @@ import { photoRoutes } from './routes/photos.js';
 import { profileVideoRoutes } from './routes/profileVideo.js';
 import { publicDeletionRoutes } from './routes/publicDeletion.js';
 import { safetyRoutes } from './routes/safety.js';
+import { hiddenContactRoutes } from './routes/hiddenContacts.js';
 import { conversationRoutes } from './routes/conversations.js';
 import { likeRoutes } from './routes/likes.js';
 import { swipeRoutes } from './routes/swipes.js';
@@ -392,6 +393,7 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(gifRoutes, deps.gif ?? {});
   await app.register(requestRoutes);
   await app.register(safetyRoutes);
+  await app.register(hiddenContactRoutes);
   await app.register(authRoutes);
   await app.register(photoRoutes);
   await app.register(profileVideoRoutes);

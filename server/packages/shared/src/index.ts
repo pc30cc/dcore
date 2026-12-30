@@ -7,6 +7,7 @@ export * from './deckFilters.js';
 export * from './birthday.js';
 export * from './exploreCollections.js';
 export * from './health.js';
+export * from './hiddenContacts.js';
 export * from './ids.js';
 export * from './locale.js';
 export * from './pagination.js';

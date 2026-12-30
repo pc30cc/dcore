@@ -165,6 +165,14 @@ export const en = {
   'appConfig.limits.messagesPerMinute': 'Messages a minute',
   'appConfig.limits.messagesPerConversation': 'Messages in one chat in 10 seconds',
   'appConfig.limits.reportsPerDay': 'Reports a day',
+
+  // Hidden from people they know
+  'appConfig.hide.title': 'Hidden from people they know',
+  'appConfig.hide.about':
+    'A person can write the phone number of somebody they know: whoever signs in with it, now or later, never finds them in the app. Turned off, the app does not show this page and no new number is taken; people already hidden stay hidden.',
+  'appConfig.hide.switch': 'Hiding from phone numbers',
+  'appConfig.hide.perDay': 'New numbers a day',
+  'appConfig.hide.max': 'Numbers in all',
   'appConfig.legal.title': 'Legal',
   'appConfig.legal.terms': 'Terms',
   'appConfig.legal.privacy': 'Privacy policy',

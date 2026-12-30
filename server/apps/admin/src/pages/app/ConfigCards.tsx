@@ -3,6 +3,7 @@ import {
   EMERGENCY_NUMBERS_MAX,
   emergencyKinds,
   DECK_QUICK_PASS_MS_DEFAULT,
+  HIDDEN_CONTACTS_DEFAULT,
   PROFILE_LINKS_DEFAULT,
   profileLinkKinds,
   SAFETY_COUNTRIES_MAX,
@@ -12,7 +13,7 @@ import {
   type EmergencyKind,
   type Locale,
 } from '@app/shared';
-import { Archive, ArrowLeft, ArrowRight, BellRing, Earth, Eye, Gauge, ImagePlay, Link2, Lock, Phone, Plus, Scale, ShieldAlert, Siren, Smartphone, Timer, Trash2, UserPlus, Video, Wrench } from 'lucide-react';
+import { Archive, ArrowLeft, ArrowRight, BellRing, Earth, Eye, EyeOff, Gauge, ImagePlay, Link2, Lock, Phone, Plus, Scale, ShieldAlert, Siren, Smartphone, Timer, Trash2, UserPlus, Video, Wrench } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Field } from '@/components/form/Field';
@@ -40,6 +41,9 @@ import {
   fieldsInDigitsOf,
   gifCheck,
   gifFormOf,
+  hideCheck,
+  hideFormOf,
+  hideLimitNames,
   inDigitsOf,
   legalCheck,
   legalFormOf,
@@ -91,6 +95,8 @@ import {
   type EmergencyForm,
   type EmergencyNumberRow,
   type GifForm,
+  type HideForm,
+  type HideLimitName,
   type LegalForm,
   type LegalText,
   type LimitName,
@@ -1202,6 +1208,87 @@ export function LimitsCard({ item, ...notice }: { item: AdminConfigItem } & Card
                   }}
                 />
               )}
+            </Field>
+          );
+        })}
+      </div>
+    </SettingsCard>
+  );
+}
+
+// ─── Hidden from people they know ─────────────────────────────────────────
+
+const hideLabel: Readonly<Record<HideLimitName, MessageKey>> = {
+  per_day: 'appConfig.hide.perDay',
+  max: 'appConfig.hide.max',
+};
+
+const hideInDigitsOf = (form: HideForm, locale: Locale): HideForm => ({ ...form, per_day: inDigitsOf(form.per_day, locale), max: inDigitsOf(form.max, locale) });
+
+/** Hiding from phone numbers: the switch, the new numbers a person may add in a day, and numbers in all. */
+export function HideCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const stored = (item.value as AppConfig['safety.hide'] | null) ?? HIDDEN_CONTACTS_DEFAULT;
+  const [initial, setInitial] = useState(() => hideFormOf(stored, (n) => formatPlain(n, locale)));
+  const [form, setForm] = useState(initial);
+  useDigitsFollowLocale(locale, hideInDigitsOf, setInitial, setForm);
+  const [problems, setProblems] = useState<Problems>({});
+  const [fieldErrors, setFieldErrors] = useState<Problems>({});
+  const writable = useWritable(item);
+  const dirty = form.enabled !== initial.enabled || hideLimitNames.some((name) => asciiDigits(form[name].trim()) !== asciiDigits(initial[name]));
+  const { saving, save } = useSaver(notice, setFieldErrors, (_, path) => ADMIN_CONFIG_BOUNDS.hiddenContacts[path as HideLimitName] ?? null);
+
+  function edit(next: HideForm) {
+    setForm(next);
+    setProblems({});
+    setFieldErrors({});
+    notice.setNotice(null);
+  }
+
+  function submit() {
+    const checked = hideCheck(form);
+    setProblems(checked.problems);
+    if (!checked.value) {
+      notice.setNotice((t) => t('form.fixMarked'));
+      return;
+    }
+    void save([{ item, value: checked.value }]);
+  }
+
+  return (
+    <SettingsCard
+      icon={EyeOff}
+      title={t('appConfig.hide.title')}
+      writable={writable}
+      dirty={dirty}
+      saving={saving}
+      notice={notice.notice}
+      changed={latestChange([item])}
+      onSubmit={submit}
+      onDiscard={() => {
+        setForm(initial);
+        setProblems({});
+        setFieldErrors({});
+        notice.setNotice(null);
+      }}
+    >
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.hide.about')}</p>
+      <SwitchRow id={`${id}-enabled`} label={t('appConfig.hide.switch')} checked={form.enabled} onChange={(enabled) => edit({ ...form, enabled })} />
+      <div className="grid gap-5 sm:grid-cols-2">
+        {hideLimitNames.map((name) => {
+          const { min, max } = ADMIN_CONFIG_BOUNDS.hiddenContacts[name];
+          return (
+            <Field
+              key={name}
+              // Side by side, a label that wraps keeps both inputs on one line.
+              className="sm:row-span-3 sm:grid-rows-subgrid sm:[&>label]:self-end"
+              id={`${id}-${name}`}
+              label={t(hideLabel[name])}
+              hint={t('appConfig.range', { min: formatPlain(min, locale), max: formatPlain(max, locale) })}
+              error={problemOf(problems, t, name) ?? problemOf(fieldErrors, t, name)}
+            >
+              {(control) => <Input {...control} {...numberInput} className="w-32 tabular-nums" value={form[name]} onChange={(event) => edit({ ...form, [name]: event.target.value })} />}
             </Field>
           );
         })}

@@ -415,6 +415,57 @@ describe('/app/config', () => {
     expect(await nudge.findByText('Use a number from 6 to 72.')).toBeTruthy();
   });
 
+  it('saves hiding from phone numbers beside the limits: the switch and the two limits, in the API\'s bounds', async () => {
+    const puts: Call[] = [];
+    const fake = api({ 'PUT /v1/admin/config/safety.hide': configSaved(puts) });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const hide = await card('Hidden from people they know');
+    expect(fake.of('GET /v1/admin/config')[0]!.query['keys']!.split(',')).toContain('safety.hide');
+    const titles = [...document.querySelectorAll('[data-slot="card-title"]')].map((title) => title.textContent);
+    expect(titles[titles.indexOf('Limits per person') + 1]).toBe('Hidden from people they know');
+    // What turning it off does, and what it does not, stands on the card.
+    expect(hide.getByText(/no new number is taken; people already hidden stay hidden\./)).toBeTruthy();
+    const perDay = hide.getByRole<HTMLInputElement>('textbox', { name: 'New numbers a day' });
+    const max = hide.getByRole<HTMLInputElement>('textbox', { name: 'Numbers in all' });
+    expect([perDay.value, max.value]).toEqual(['20', '300']);
+    expect(hide.getByRole('switch', { name: 'Hiding from phone numbers' }).getAttribute('aria-checked')).toBe('true');
+
+    await user.clear(perDay);
+    await user.type(perDay, '101');
+    await user.clear(max);
+    await user.type(max, '0');
+    await user.click(hide.getByRole('button', { name: 'Save' }));
+    expect(hide.getByText('Use a number from 1 to 100.')).toBeTruthy();
+    expect(hide.getByText('Use a number from 1 to 1000.')).toBeTruthy();
+    expect(puts).toHaveLength(0);
+
+    await user.clear(perDay);
+    await user.type(perDay, '۱۵');
+    await user.clear(max);
+    await user.type(max, '200');
+    await user.click(hide.getByRole('switch', { name: 'Hiding from phone numbers' }));
+    await user.click(hide.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.body).toEqual({ value: { enabled: false, per_day: 15, max: 200 }, baseVersion: v('safety.hide') });
+  });
+
+  it('starts hiding from phone numbers at its defaults when nothing is stored, and shows the API\'s refusal at its field', async () => {
+    const list = configList();
+    const fake = api({
+      'GET /v1/admin/config': (call: Call) => ({ items: list(call).items.map((entry) => (entry.key === 'safety.hide' ? { ...entry, value: null, version: v('none') } : entry)) }),
+      'PUT /v1/admin/config/safety.hide': () => problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/value/per_day', code: 'out_of_range', message: 'x' }] }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const hide = await card('Hidden from people they know');
+    expect(hide.getByRole<HTMLInputElement>('textbox', { name: 'New numbers a day' }).value).toBe('20');
+    expect(hide.getByRole<HTMLInputElement>('textbox', { name: 'Numbers in all' }).value).toBe('300');
+    await user.click(hide.getByRole('switch', { name: 'Hiding from phone numbers' }));
+    await user.click(hide.getByRole('button', { name: 'Save' }));
+    expect(await hide.findByText('Use a number from 1 to 100.')).toBeTruthy();
+  });
+
   it('saves the quick-pass window as a bare number of milliseconds, starting from 1500 when nothing is stored', async () => {
     const puts: Call[] = [];
     const list = configList();
