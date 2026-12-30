@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { many, maybeOne, one, sql, type SqlFragment } from '../query.js';
+import { joinSql, many, maybeOne, one, sql, type SqlFragment } from '../query.js';
 import { defineQuery } from './define.js';
 import { adminEpochMs, adminIdText, adminRefRow, adminRefSql, adminUserKept, msOf } from './adminShared.js';
 import { accountViewSchema } from './account.js';
@@ -45,6 +45,20 @@ export const adminUserSummaryRowSchema = adminUserRefRowSchema.extend({
   locale: z.string(),
 });
 export type AdminUserSummaryRow = z.infer<typeof adminUserSummaryRowSchema>;
+
+/** The best plan of a person that runs now, bought or given. */
+const planNowSchema = z.object({ key: z.string(), endsAtMs: epochMs, renews: z.boolean() });
+
+/** The summary with what the list says of a person at a glance. */
+export const adminPersonRowSchema = adminUserSummaryRowSchema.extend({
+  birthDate: z.string().nullable(),
+  gender: z.number().int().nullable(),
+  /** The home city (GeoNames id; the API knows its names). */
+  cityId: z.number().int().nullable(),
+  /** Null: the free one. */
+  plan: planNowSchema.nullable(),
+});
+export type AdminPersonRow = z.infer<typeof adminPersonRowSchema>;
 
 export const adminActionRowSchema = z.object({
   id,
@@ -93,6 +107,9 @@ export const adminUserDetailRowSchema = adminUserSummaryRowSchema.extend({
   deletedVia: z.number().int().nullable(),
   restoreStatus: z.number().int().nullable(),
   onboardingStep: z.number().int(),
+  /** The home city and the best plan running now: read for the page, absent from a write's answer. */
+  cityId: z.number().int().nullable().optional(),
+  plan: planNowSchema.nullable().optional(),
   /** users.install_source and users.install_campaign (0064); absent from a view that predates them. */
   installSource: z.number().int().nullable().optional(),
   installCampaign: z.string().nullable().optional(),
@@ -143,7 +160,101 @@ const exists = adminUserKept;
 
 // ─── The list and search ──────────────────────────────────────────────────
 
+/** The best plan of the person `u` that runs now (subscriptions' key; at most one row per store). */
+const planNow = (user: SqlFragment) => sql`(SELECT jsonb_build_object('key', pl.key, 'endsAtMs', ${ms(sql`s.expires_at`)}, 'renews', s.auto_renew)
+     FROM subscriptions s JOIN plans pl ON pl.id = s.plan_id
+    WHERE s.user_id = ${user} AND s.expires_at > now()
+    ORDER BY pl.rank DESC, s.expires_at DESC
+    LIMIT 1)`;
+
+/** The home city of a person (user_locations' key). */
+const homeCity = (user: SqlFragment) => sql`(SELECT l.home_city_id FROM user_locations l WHERE l.user_id = ${user})`;
+
+/** {@link adminPersonRowSchema} of `u` (users): the summary and three lookups by key. */
+const personRowSql = sql`admin_user_summary(u) || jsonb_build_object(
+  'birthDate', u.birth_date, 'gender', u.gender, 'cityId', ${homeCity(sql`u.id`)}, 'plan', ${planNow(sql`u.id`)})`;
+
 export type AdminUserListFilter = 'pending_review' | 'suspended' | 'banned' | 'shadowbanned' | 'test';
+
+/** "New": accounts of the last week. */
+export const ADMIN_NEWCOMER_DAYS = 7;
+/** "Nobody's like yet" looks at accounts this young: likes are kept 37 days (0005), so for these none kept is none ever. */
+export const ADMIN_UNLIKED_DAYS = 35;
+
+/** What the list may be narrowed to, each part alone or with the others. */
+export interface AdminPeopleFilter {
+  /** One state of the account. */
+  filter?: AdminUserListFilter | undefined;
+  /** The home city (GeoNames id). */
+  cityId?: number | undefined;
+  /** users.gender. */
+  gender?: number | undefined;
+  /** Joined within {@link ADMIN_NEWCOMER_DAYS} days. */
+  newcomers?: boolean | undefined;
+  /** A plan runs now, bought or given. */
+  withPlan?: boolean | undefined;
+  /** An open complaint is about the person. */
+  complaint?: boolean | undefined;
+  /** Active, joined within {@link ADMIN_UNLIKED_DAYS} days, and nobody has liked them. */
+  unliked?: boolean | undefined;
+}
+
+/**
+ * The people a filter finds, as a FROM and a WHERE over `u` (users); with
+ * `among` (a SELECT of `id`), only of those people.
+ *
+ * The narrowest part drives: `among`, then the people complained about,
+ * then those with a plan, then a state of the account, then a city, then
+ * users itself. The bounds on the id stand on the driver's own key, and
+ * every other part is looked up by key for each of its rows (a scalar
+ * subquery, which the planner never turns into a join over a whole table).
+ * So each part reads its own index newest first, and parts together never
+ * read more than the narrowest one holds.
+ */
+export function adminPeopleOf(filter: AdminPeopleFilter, options: { beforeId?: string | null; among?: SqlFragment } = {}): { from: SqlFragment; where: SqlFragment } {
+  const youngest = [...(filter.newcomers ? [ADMIN_NEWCOMER_DAYS] : []), ...(filter.unliked ? [ADMIN_UNLIKED_DAYS] : [])];
+  const within = (key: SqlFragment): SqlFragment => {
+    const before = options.beforeId ? sql` AND ${key} < ${options.beforeId}::bigint` : sql``;
+    return youngest.length === 0 ? before : sql`${before} AND ${key} >= id_floor(now() - make_interval(days => ${Math.min(...youngest)}::integer))`;
+  };
+  const kept = filterOf(filter.filter);
+  const driver = options.among ? 'among' : filter.complaint ? 'complaint' : filter.withPlan ? 'plan' : filter.cityId !== undefined && filter.filter === undefined ? 'city' : 'users';
+  const parts: SqlFragment[] = [];
+  let from: SqlFragment;
+  switch (driver) {
+    case 'among':
+      from = sql`(${options.among}) d JOIN users u ON u.id = d.id`;
+      parts.push(sql`${kept}${within(sql`u.id`)}`);
+      break;
+    case 'complaint':
+      from = sql`(SELECT DISTINCT r.target_id AS id FROM reports r WHERE r.status IN (1, 2)${within(sql`r.target_id`)} ORDER BY 1 DESC) d JOIN users u ON u.id = d.id`;
+      parts.push(kept);
+      break;
+    case 'plan':
+      // A plan bought and one given are two rows of a person: the one of the lower store stands for them.
+      from = sql`subscriptions s JOIN users u ON u.id = s.user_id`;
+      parts.push(
+        sql`s.expires_at > now()${within(sql`s.user_id`)}`,
+        sql`NOT EXISTS (SELECT 1 FROM subscriptions x WHERE x.user_id = s.user_id AND x.store < s.store AND x.expires_at > now())`,
+        kept,
+      );
+      break;
+    case 'city':
+      from = sql`user_locations l JOIN users u ON u.id = l.user_id`;
+      parts.push(sql`l.home_city_id = ${filter.cityId}::integer${within(sql`l.user_id`)}`, kept);
+      break;
+    case 'users':
+      from = sql`users u`;
+      parts.push(sql`${kept}${within(sql`u.id`)}`);
+      break;
+  }
+  if (filter.gender !== undefined) parts.push(sql`u.gender = ${filter.gender}::smallint`);
+  if (filter.cityId !== undefined && driver !== 'city') parts.push(sql`${homeCity(sql`u.id`)} = ${filter.cityId}::integer`);
+  if (filter.withPlan && driver !== 'plan') parts.push(sql`(SELECT s.user_id FROM subscriptions s WHERE s.user_id = u.id AND s.expires_at > now() LIMIT 1) IS NOT NULL`);
+  if (filter.complaint && driver !== 'complaint') parts.push(sql`(SELECT r.id FROM reports r WHERE r.target_id = u.id AND r.status IN (1, 2) LIMIT 1) IS NOT NULL`);
+  if (filter.unliked) parts.push(sql`u.status = 3 AND (SELECT k.actor_id FROM likes k WHERE k.target_id = u.id LIMIT 1) IS NULL`);
+  return { from, where: joinSql(parts, sql` AND `) };
+}
 
 /**
  * The predicate of each filter, with constants the planner proves the
@@ -166,27 +277,45 @@ function filterOf(filter: AdminUserListFilter | undefined): SqlFragment {
   }
 }
 
-export interface AdminUserListOptions {
-  filter?: AdminUserListFilter | undefined;
+export interface AdminUserListOptions extends AdminPeopleFilter {
   beforeId?: string | null | undefined;
   limit: number;
 }
 
 /** The list's statement (exported for the plan checks of the tests). */
 export function adminUserListStatement(options: AdminUserListOptions): SqlFragment {
-  const after = options.beforeId ? sql` AND u.id < ${options.beforeId}::bigint` : sql``;
-  return sql`SELECT admin_user_summary(u) AS s FROM users u WHERE ${filterOf(options.filter)}${after} ORDER BY u.id DESC LIMIT ${options.limit}`;
+  const { from, where } = adminPeopleOf(options, { beforeId: options.beforeId ?? null });
+  return sql`SELECT ${personRowSql} AS s FROM ${from} WHERE ${where} ORDER BY u.id DESC LIMIT ${options.limit}`;
 }
 
 /** Newest first, `limit` rows after `beforeId` (pass the page size + 1). */
-export const adminUserList = defineQuery({ name: 'adminUsers.list', statements: 1 }, async (db, options: AdminUserListOptions): Promise<AdminUserSummaryRow[]> => {
+export const adminUserList = defineQuery({ name: 'adminUsers.list', statements: 1 }, async (db, options: AdminUserListOptions): Promise<AdminPersonRow[]> => {
   const rows = await many<{ s: unknown }>(db, adminUserListStatement(options));
-  return rows.map((r) => adminUserSummaryRowSchema.parse(r.s));
+  return rows.map((r) => adminPersonRowSchema.parse(r.s));
+});
+
+export interface AdminCityCount {
+  cityId: number;
+  people: number;
+}
+
+/** The cities people live in, the fullest first (user_locations_home_city_idx, its keys only). */
+export const adminPeopleCities = defineQuery({ name: 'adminUsers.cities', statements: 1 }, async (db, limit: number): Promise<AdminCityCount[]> => {
+  const rows = await many<{ city_id: number; people: number }>(
+    db,
+    sql`SELECT l.home_city_id AS city_id, count(l.user_id)::integer AS people
+          FROM user_locations l
+         WHERE l.home_city_id IS NOT NULL
+         GROUP BY l.home_city_id
+         ORDER BY people DESC, city_id
+         LIMIT ${limit}`,
+  );
+  return rows.map((r) => ({ cityId: Number(r.city_id), people: Number(r.people) }));
 });
 
 export type AdminUserMatch = 'id' | 'phone' | 'order' | 'token' | 'name' | 'device';
 export interface AdminUserHit {
-  summary: AdminUserSummaryRow;
+  summary: AdminPersonRow;
   matchedBy: AdminUserMatch;
 }
 
@@ -196,13 +325,13 @@ export const adminUserSearchByPhone = defineQuery(
   async (db, hashes: readonly Buffer[]): Promise<AdminUserHit[]> => {
     const rows = await many<{ s: unknown }>(
       db,
-      sql`SELECT admin_user_summary(u) AS s
+      sql`SELECT ${personRowSql} AS s
             FROM auth_identities ai JOIN users u ON u.id = ai.user_id
            WHERE ai.provider = 1 AND ai.subject_hash = ANY(${[...hashes]}::bytea[]) AND u.status <> 8
            ORDER BY u.id DESC
            LIMIT 50`,
     );
-    return rows.map((r) => ({ summary: adminUserSummaryRowSchema.parse(r.s), matchedBy: 'phone' }));
+    return rows.map((r) => ({ summary: adminPersonRowSchema.parse(r.s), matchedBy: 'phone' }));
   },
 );
 
@@ -235,13 +364,13 @@ export const adminUserSearchByText = defineQuery(
       db,
       sql`WITH m AS (${union}),
           best AS (SELECT DISTINCT ON (m.user_id) m.user_id, m.rank, m.d, m.by FROM m ORDER BY m.user_id, m.rank, m.d)
-          SELECT admin_user_summary(u) AS s, b.by
+          SELECT ${personRowSql} AS s, b.by
             FROM best b JOIN users u ON u.id = b.user_id
            WHERE u.status <> 8
            ORDER BY b.rank, b.d, u.id DESC
            LIMIT 50`,
     );
-    return rows.map((r) => ({ summary: adminUserSummaryRowSchema.parse(r.s), matchedBy: r.by }));
+    return rows.map((r) => ({ summary: adminPersonRowSchema.parse(r.s), matchedBy: r.by }));
   },
 );
 
@@ -284,22 +413,23 @@ export const adminUserSearchByDevice = defineQuery(
             SELECT DISTINCT ON (x.user_id) x.user_id, x.id, x.rank, x.last_used
               FROM used x
              ORDER BY x.user_id, x.rank, x.last_used DESC, x.id DESC)
-          SELECT admin_user_summary(u) AS s,
+          SELECT ${personRowSql} AS s,
                  jsonb_build_object('id', b.id::text, 'lastUsedAtMs', ${ms(sql`b.last_used`)}) AS device
             FROM best b JOIN users u ON u.id = b.user_id
            WHERE u.status <> 8
            ORDER BY b.rank, b.last_used DESC, u.id DESC
            LIMIT 50`,
     );
-    return rows.map((r) => ({ summary: adminUserSummaryRowSchema.parse(r.s), matchedBy: 'device', device: deviceUse.parse(r.device) }));
+    return rows.map((r) => ({ summary: adminPersonRowSchema.parse(r.s), matchedBy: 'device', device: deviceUse.parse(r.device) }));
   },
 );
 
 // ─── The user page ────────────────────────────────────────────────────────
 
-/** The user page's header and profile; null for no account or a purged one. */
+/** The user page's header (with the home city and the plan running now) and profile; null for no account or a purged one. */
 export const adminUserView = defineQuery({ name: 'adminUsers.view', statements: 1 }, async (db, userId: string): Promise<AdminUserDetailRow | null> => {
-  const row = await one<{ v: unknown }>(db, sql`SELECT admin_user_view(${userId}::bigint) AS v`);
+  const user = sql`${userId}::bigint`;
+  const row = await one<{ v: unknown }>(db, sql`SELECT admin_user_view(${user}) || jsonb_build_object('cityId', ${homeCity(user)}, 'plan', ${planNow(user)}) AS v`);
   return viewOrNull.parse(row.v);
 });
 
@@ -1124,6 +1254,44 @@ export const adminClearProfileLinks = defineQuery(
     if (!row.found || view === null) return { outcome: 'missing' };
     if (!row.cleared) return { outcome: 'unchanged', view };
     return { outcome: 'cleared', before: { instagram: row.instagram === true, spotify: row.spotify === true }, actionId: input.actionId, view };
+  },
+);
+
+export type AdminVerifiedMarkOutcome =
+  | { outcome: 'missing' }
+  /** No mark to take back (nothing written). */
+  | { outcome: 'not_verified' }
+  | { outcome: 'taken'; view: AdminUserDetailRow };
+
+/** moderation_actions of a mark taken back: kind 8, with the reason's words (its code is "other"). */
+const MARK_TAKEN = { kind: 8, reasonCode: 99 } as const;
+
+/**
+ * Takes the verified mark back: users.is_verified off (its triggers carry
+ * that to discovery and the card) and the record that says why, in one
+ * statement. The check behind the mark stays as it was decided, so the
+ * person may send a new one at once. The view is read before the write:
+ * the mark is off on it here.
+ */
+export const adminTakeVerifiedMark = defineQuery(
+  { name: 'adminUsers.takeVerifiedMark', statements: 1 },
+  async (db, input: { userId: string; actionId: string; adminId: number | null; reasonText: string }): Promise<AdminVerifiedMarkOutcome> => {
+    const row = await one<{ found: boolean; taken: boolean; view: unknown }>(
+      db,
+      sql`WITH u0 AS (
+            SELECT u.id, u.is_verified FROM users u WHERE u.id = ${input.userId}::bigint AND u.status <> 8 FOR NO KEY UPDATE),
+          upd AS (
+            UPDATE users u SET is_verified = false FROM u0 WHERE u.id = u0.id AND u0.is_verified RETURNING u.id),
+          ins AS (
+            INSERT INTO moderation_actions (id, user_id, admin_id, kind, reason_code, reason_text)
+            SELECT ${input.actionId}::bigint, upd.id, ${input.adminId}::integer, ${MARK_TAKEN.kind}::smallint, ${MARK_TAKEN.reasonCode}::smallint, ${input.reasonText}::text
+              FROM upd
+            RETURNING id)
+          SELECT EXISTS (SELECT 1 FROM u0) AS found, EXISTS (SELECT 1 FROM ins) AS taken, admin_user_view(${input.userId}::bigint) AS view`,
+    );
+    const view = viewOrNull.parse(row.view);
+    if (!row.found || view === null) return { outcome: 'missing' };
+    return row.taken ? { outcome: 'taken', view: { ...view, verified: false } } : { outcome: 'not_verified' };
   },
 );
 

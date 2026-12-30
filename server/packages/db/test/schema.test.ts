@@ -208,6 +208,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
 
       // revenue
       ['entitlement_grants', 'reason'], ['entitlement_grants', 'revoke_reason'], ['entitlement_grants', 'revoked_by'], ['wallet_ledger', 'note'],
+      ['gift_groups', 'filter'], ['gift_groups', 'note'], ['gift_groups', 'admin_id'], ['gift_group_people', 'user_id'],
 
       // growth
       ['referral_codes', 'code'],
@@ -242,6 +243,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       // content
 
       // revenue
+      ['gift_groups', 'given'], ['gift_groups', 'what'],
 
       // growth
       ['push_campaigns', 'deeplink'], ['push_campaigns', 'send_mode'], ['feature_flags', 'description'],

@@ -87,13 +87,68 @@ export const adminUserSummarySchema = adminUserRefSchema.extend({
 });
 export type AdminUserSummary = z.infer<typeof adminUserSummarySchema>;
 
-/** The user list's filters, each served by its own index. */
+/** A catalogue text in each language it has (a field, an option, a city): the panel shows its own language's. */
+export const adminLabelsSchema = z.object({ fa: z.string().optional(), en: z.string().optional(), tr: z.string().optional() });
+export type AdminLabels = z.infer<typeof adminLabelsSchema>;
+
+/** A person as the list and the head of their page show them; the fields added are absent from an API that predates them. */
+export const adminPersonSchema = adminUserSummarySchema.extend({
+  gender: gender.schema.nullable().optional(),
+  age: z.number().int().min(0).max(150).nullable().optional(),
+  /** Their home city's names; null: none chosen, or one the city list lacks. */
+  city: adminLabelsSchema.nullable().optional(),
+  /** The best plan running now, bought or given; null: the free one. `renews`: a store renews it by itself. */
+  plan: z.object({ key: z.string(), until: timeSchema, renews: z.boolean() }).nullable().optional(),
+  /** The minute they were last seen, kept for a while; null: longer ago (`lastActiveOn` has the day). */
+  lastSeenAt: timeSchema.nullable().optional(),
+});
+export type AdminPerson = z.infer<typeof adminPersonSchema>;
+
+/** The states of an account the user list can show alone, each served by its own index. */
 export const adminUserFilters = ['pending_review', 'suspended', 'banned', 'shadowbanned', 'test'] as const;
 export const adminUserFilterSchema = z.enum(adminUserFilters);
 export type AdminUserFilter = z.infer<typeof adminUserFilterSchema>;
 
-export const adminUserListQuerySchema = pageQuerySchema.extend({ filter: adminUserFilterSchema.optional() });
-export const adminUserListSchema = pageSchema(adminUserSummarySchema);
+/** A city is its GeoNames id. */
+const CITY_ID_MAX = 2_147_483_647;
+const cityIdSchema = z.number().int().min(1).max(CITY_ID_MAX);
+
+/**
+ * What a group of people has in common, each part alone or with the others:
+ * a home city, woman or man, `new` (joined this week), `plan` (one runs
+ * now), `unliked` (active, joined within five weeks, and nobody has liked
+ * them yet) and `complaint` (an open one is about them). Never a name, a
+ * number or an id of a person.
+ */
+export const adminPeopleFilterSchema = z.strictObject({
+  city: cityIdSchema.optional(),
+  gender: gender.schema.optional(),
+  new: z.literal(true).optional(),
+  plan: z.literal(true).optional(),
+  unliked: z.literal(true).optional(),
+  complaint: z.literal(true).optional(),
+});
+export type AdminPeopleFilter = z.infer<typeof adminPeopleFilterSchema>;
+
+/** A part of a filter in an address: `1`, or left out. */
+const asked = z.literal('1').optional();
+/** The parts of {@link adminPeopleFilterSchema} in the address, with a state of the account (`filter`). */
+export const adminUserListQuerySchema = pageQuerySchema.extend({
+  filter: adminUserFilterSchema.optional(),
+  city: z.coerce.number().int().min(1).max(CITY_ID_MAX).optional(),
+  gender: gender.schema.optional(),
+  new: asked,
+  plan: asked,
+  unliked: asked,
+  complaint: asked,
+});
+export type AdminUserListQuery = z.infer<typeof adminUserListQuerySchema>;
+export const adminUserListSchema = pageSchema(adminPersonSchema);
+export type AdminUserList = z.infer<typeof adminUserListSchema>;
+
+/** `GET /v1/admin/users/cities`: the cities people live in, the fullest first. */
+export const adminPeopleCitiesSchema = z.object({ items: z.array(z.object({ id: cityIdSchema, name: adminLabelsSchema, people: z.number().int().min(1) })) });
+export type AdminPeopleCities = z.infer<typeof adminPeopleCitiesSchema>;
 
 /**
  * Search text: a public id, a phone number, a store order id, a purchase
@@ -104,7 +159,7 @@ export const adminUserSearchRequestSchema = z.strictObject({ q: z.string().trim(
 export const adminUserMatchSchema = z.enum(['id', 'phone', 'order', 'token', 'name', 'device']);
 export const adminUserSearchResultSchema = z.object({
   items: z.array(
-    adminUserSummarySchema.extend({
+    adminPersonSchema.extend({
       matchedBy: adminUserMatchSchema,
       /** A search by device: the account's device found (the one asked for, or its device of the same key) and its last use. */
       device: z.object({ id: idSchema, lastUsedAt: timeSchema }).optional(),
@@ -201,7 +256,7 @@ export const adminUserProfileSchema = z.object({
   links: z.object({ instagram: z.string().nullable(), spotify: z.string().nullable() }).optional(),
 });
 
-export const adminUserDetailSchema = adminUserSummarySchema.extend({
+export const adminUserDetailSchema = adminPersonSchema.extend({
   locale: z.string(),
   gender: gender.schema.nullable(),
   birthDate: dateSchema.nullable(),
@@ -575,7 +630,8 @@ export type AdminBulkReasonTexts = z.infer<typeof adminBulkReasonTextsSchema>;
  * admin typed, which must equal the number of people. A penalty takes what
  * the single route takes, the message per language, and no report.
  */
-const bulkBase = { requestId: z.uuid(), users: bulkUsers, confirm: z.number().int() };
+export const adminBulkBase = { requestId: z.uuid(), users: bulkUsers, confirm: z.number().int() };
+const bulkBase = adminBulkBase;
 
 export const adminBulkSchemas = {
   warn: z.strictObject({ ...bulkBase, reason: moderationReason.schema, reasonTexts: adminBulkReasonTextsSchema.optional(), note: note.optional() }),
@@ -636,8 +692,7 @@ export type AdminBasicsRequest = z.infer<typeof adminBasicsRequestSchema>;
 
 // ─── Details ──────────────────────────────────────────────────────────────
 
-/** A catalogue text in each language it has (a field, an option, a city): the panel shows its own language's. */
-const labelsSchema = z.object({ fa: z.string().optional(), en: z.string().optional(), tr: z.string().optional() });
+const labelsSchema = adminLabelsSchema;
 const optionLabelSchema = z.object({ id: z.number().int(), label: labelsSchema });
 
 /** Where discovery places the person: a city's names and a country code, never a point or a cell. */

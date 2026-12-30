@@ -1,6 +1,7 @@
 export * from './admin.js';
 export * from './adminAppearance.js';
 export * from './adminCatalog.js';
+export * from './adminChatPass.js';
 export * from './adminChats.js';
 export * from './adminModeration.js';
 export * from './adminProblems.js';
@@ -39,6 +40,7 @@ export * from './help.js';
 export * from './pictures.js';
 
 // revenue
+export * from './adminGifts.js';
 export * from './adminRevenue.js';
 
 // growth

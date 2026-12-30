@@ -21,6 +21,26 @@ export const PENALTY_MAX_DAYS = 3_650;
 export const BULK_USERS_MIN = 2;
 export const BULK_USERS_MAX = 50;
 
+/**
+ * The most a gift holds: for one person, for each of several chosen people,
+ * for each of a whole group (gift_groups' own CHECKs hold the group's too).
+ */
+export const GIFT_MAX = {
+  person: { superlike: 1_000, boost: 1_000, spotlight: 1_000, dm: 1_000, plan_days: 366 },
+  chosen: { superlike: 10, boost: 3, spotlight: 3, dm: 10, plan_days: 31 },
+  group: { superlike: 3, boost: 1, plan_days: 7 },
+} as const;
+/** A group gift reaches at most this many people, each at most once in so many days. */
+export const GROUP_GIFT_PEOPLE_MAX = 5_000;
+export const GROUP_GIFT_EVERY_DAYS = 30;
+
+/** How long an admin may read a person's private chats once they are opened. */
+export const CHAT_PASS_MINUTES = 30;
+/** A complaint or a support request opens them while it is open, and so many days after it closed. */
+export const CHAT_PASS_CLOSED_DAYS = 30;
+/** The shortest written reason (the owner's) that opens them. */
+export const CHAT_PASS_NOTE_MIN = 10;
+
 /** The most rows one export carries. */
 export const AUDIT_EXPORT_MAX_ROWS = 10_000;
 
