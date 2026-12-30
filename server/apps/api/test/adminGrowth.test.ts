@@ -111,6 +111,11 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
       expect(res.statusCode, res.body).toBe(200);
     };
     const read = async (id: string) => (await as(marketing, 'GET', `/v1/admin/campaigns/${id}`)).json<{ campaign: Campaign }>().campaign;
+    const listed = async (id: string) => {
+      const res = await as(marketing, 'GET', '/v1/admin/campaigns?limit=50');
+      expect(statements(res)).toBe(1);
+      return res.json<{ items: Campaign[] }>().items.find((item) => item.id === id);
+    };
     const goOn = (id: string, baseRev: number, who = marketing) => as(who, 'POST', `/v1/admin/campaigns/${id}/resume`, { baseRev });
     const scheduled = async (timing: Record<string, unknown> = { mode: 'now' }): Promise<Campaign> => {
       const c = await draft(chief, { timing });
@@ -131,6 +136,10 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     expect(await read(going.id)).toMatchObject({ status: 'sending', hold: 'paused', results: { targeted: 900, sent: 300 } });
     expect(await read(due.id)).toMatchObject({ status: 'scheduled', hold: 'paused' });
     expect(await read(later.id)).not.toHaveProperty('hold');
+    // The list says it too: whoever comes back to them looks for the ones that stand still.
+    expect(await listed(going.id)).toMatchObject({ status: 'sending', hold: 'paused', results: { sent: 300 } });
+    expect(await listed(due.id)).toMatchObject({ status: 'scheduled', hold: 'paused' });
+    expect(await listed(later.id)).not.toHaveProperty('hold');
 
     const shut = await goOn(going.id, going.rev);
     expect(shut.statusCode).toBe(409);
@@ -150,6 +159,7 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     expect(on.statusCode, on.body).toBe(200);
     expect(on.json<{ campaign: Campaign }>().campaign).toMatchObject({ status: 'sending', rev: going.rev });
     expect(on.json<{ campaign: Campaign }>().campaign).not.toHaveProperty('hold');
+    expect(await listed(going.id)).not.toHaveProperty('hold');
     expect(await h.redis.sismember(keys.campaignRunning(), going.id)).toBe(1);
     expect(Number(await h.redis.hget(keys.campaignResumed(), going.id))).toBeGreaterThanOrEqual(since);
     expect((await lastAudit(db, { action: 'campaign.resume', targetType: 8, targetId: going.id }))?.detail).toEqual({ from: 'sending' });

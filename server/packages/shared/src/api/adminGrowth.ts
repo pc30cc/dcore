@@ -212,6 +212,8 @@ export const adminCampaignSummarySchema = z.object({
   /** A local-time campaign's own date and wall time (each person's zone): `startsAt` is that time at UTC+14. */
   local: z.object({ date: dateSchema, time: wallTimeSchema }).optional(),
   updatedAt: timeSchema,
+  /** `paused` only: a brake stopped it, and it waits for somebody. */
+  hold: campaignHoldSchema.extract(['paused']).optional(),
   results: z.object({ sent: count, opened: count }).nullable(),
 });
 export type AdminCampaignSummary = z.infer<typeof adminCampaignSummarySchema>;

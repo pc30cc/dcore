@@ -53,6 +53,22 @@ describe('the campaign list', () => {
     expect(fake.of('GET /v1/admin/campaigns')[0]!.query).toEqual({ limit: '20' });
   });
 
+  it('says which campaigns a brake stopped, so nobody has to open each to find them', async () => {
+    const fake = api({
+      'GET /v1/admin/campaigns': () => ({
+        items: [summaryOf('6', { name: 'Half sent', status: 'sending', hold: 'paused', results: { sent: 300, opened: 12 } }), summaryOf('5', { name: 'Never began', status: 'scheduled', hold: 'paused' }), summaryOf('4', { name: 'On its way', status: 'sending', results: { sent: 9, opened: 1 } })],
+        nextCursor: null,
+      }),
+    });
+    renderPanel('/growth/campaigns', fake);
+    const row = async (name: string) => within((await screen.findByRole('link', { name })).closest('tr')!);
+    for (const name of ['Half sent', 'Never began']) {
+      expect((await row(name)).getByText('Stopped')).toBeTruthy();
+      expect((await row(name)).queryByText(/^(Sending|Scheduled)$/)).toBeNull();
+    }
+    expect((await row('On its way')).getByText('Sending')).toBeTruthy();
+  });
+
   it('filters by state in the address and asks the API for that state only', async () => {
     const fake = api();
     const user = userEvent.setup();

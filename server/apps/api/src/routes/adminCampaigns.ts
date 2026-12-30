@@ -311,16 +311,22 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
       const q = request.query;
       const after = readCursorKey(listCursor, q.cursor);
       const rows = await adminCampaignList(app.pg, { statuses: q.status ? FILTER_STATUSES[q.status]! : null, beforeId: after?.id ?? null, limit: q.limit });
-      // The figures the campaign's page shows: live while it sends and after its end until they are final,
-      // read for the page's rows in one pipeline.
-      const counted = rows.slice(0, q.limit).filter(readsLiveResults);
+      // The figures the campaign's page shows: live while it sends and after its end until they are final, and
+      // whether a brake stopped one that has not ended: read for the page's rows in one pipeline.
+      const shown = rows.slice(0, q.limit);
+      const counted = shown.filter(readsLiveResults);
+      const open = shown.filter((r) => r.status === campaignStatus.code('scheduled') || r.status === campaignStatus.code('sending'));
       const live = new Map<string, LiveResults | null>();
-      if (counted.length > 0) {
+      const stopped = new Set<string>();
+      if (counted.length + open.length > 0) {
         try {
           const pipe = app.redis.pipeline();
           for (const r of counted) pipe.hgetall(app.keys.campaignCounters(r.id)).pfcount(app.keys.campaignOpens(r.id));
+          if (open.length > 0) pipe.hmget(app.keys.campaignHold(), ...open.map((r) => r.id));
           const replies = (await pipe.exec()) ?? [];
           counted.forEach((r, i) => live.set(r.id, liveResultsOfReplies(replies[i * 2], replies[i * 2 + 1])));
+          const holds = replies[counted.length * 2]?.[1];
+          if (Array.isArray(holds)) for (const [i, r] of open.entries()) if (holds[i] === 'paused') stopped.add(r.id);
         } catch (error) {
           request.log.warn({ err: error }, 'campaigns: live figures unreadable');
         }
@@ -340,6 +346,7 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
             ...(r.startsAtMs !== null ? { startsAt: wireTime(r.startsAtMs) } : {}),
             ...(r.sendMode === campaignSendMode.code('local') && r.localDate !== null && r.localMinute !== null ? { local: { date: r.localDate, time: wallTime(r.localMinute) } } : {}),
             updatedAt: wireTime(r.updatedAtMs),
+            ...(stopped.has(r.id) && { hold: 'paused' as const }),
             results: results ? { sent: results.sent, opened: results.opened } : null,
           };
         },
