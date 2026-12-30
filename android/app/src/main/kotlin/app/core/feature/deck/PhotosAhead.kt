@@ -5,6 +5,7 @@ import app.core.media.ImageLoading
 import app.core.media.PhotoUse
 import app.core.model.Photo
 import app.core.model.ProfileCard
+import coil3.annotation.ExperimentalCoilApi
 import coil3.decode.BlackholeDecoder
 import coil3.request.CachePolicy
 import kotlinx.coroutines.coroutineScope
@@ -45,6 +46,7 @@ fun interface PhotoFetcher {
 class CoilPhotoFetcher(context: Context) : PhotoFetcher {
     private val context = context.applicationContext
 
+    @OptIn(ExperimentalCoilApi::class)
     override suspend fun fetch(photo: Photo, ready: Boolean) {
         val request = ImageLoading.request(context, photo, PhotoUse.Screen)
         ImageLoading.loader(context).execute(

@@ -192,7 +192,6 @@
     <string name="filters_limit">Bugün mesafeyi çok değiştirdin. Yarın tekrar dene.</string>
     <string name="likes_show_more">Daha fazla göster</string>
     <string name="likes_second_look">İkinci bakış</string>
-    <string name="likes_second_look_count">İkinci bakış · %1$s</string>
     <string name="likes_second_look_empty">Geçtiğin kimse burada beklemiyor</string>
     <string name="likes_second_look_unlock">Geçtiklerini gör</string>
     <string name="likes_views">Ziyaretler</string>

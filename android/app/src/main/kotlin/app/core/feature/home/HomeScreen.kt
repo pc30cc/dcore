@@ -408,9 +408,9 @@ fun HomeScreen(
         val inset = Modifier.padding(horizontal = Space.gutter)
         HeartRefreshBox(refreshing, actions.onRefresh, Modifier.fillMaxSize(), below = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll).tabTopInsets().padding(bottom = listBottomPadding)) {
-                Greeting(profile?.name, preview.takeIf { profile != null }, entrance.part(0))
+                Greeting(profile?.name, preview.takeIf { profile != null }, Modifier.enters(entrance, 0))
                 Column(Modifier.fillMaxWidth()) {
-                    UnfoldingBanner(banner, entrance.part(0).then(inset).padding(top = Space.sm, bottom = Space.xs))
+                    UnfoldingBanner(banner, Modifier.enters(entrance, 0).then(inset).padding(top = Space.sm, bottom = Space.xs))
                     // Whether the parts have stood here with the account on them: what turns up after that comes in softly.
                     var stood by remember { mutableStateOf(false) }
                     LaunchedEffect(profile != null) { stood = profile != null }
@@ -419,7 +419,7 @@ fun HomeScreen(
                             val gap = HomeLayout.gap(parts.getOrNull(index - 1), part)
                             // The next step folds away with its gap.
                             if (part != HomePart.NextStep) Spacer(Modifier.height(gap))
-                            val place = entrance.part(index + 1).then(if (part == HomePart.Shelf) Modifier else inset)
+                            val place = Modifier.enters(entrance, index + 1).then(if (part == HomePart.Shelf) Modifier else inset)
                             when (part) {
                                 HomePart.Season -> season?.let { SeasonHead(it, place) }
                                 HomePart.Poster -> Poster(own, poster, actions.onRetry, Modifier.onPlaced { overPoster = it.positionInParent().y - first }.then(place)) { current ->
@@ -576,11 +576,7 @@ private fun UnderStatusBar(scroll: ScrollState) {
  */
 @Stable
 private class HomeEntrance(private val clock: Animatable<Float, AnimationVector1D>) {
-    fun part(place: Int): Modifier = Modifier.graphicsLayer {
-        val p = Motion.EmphasizedDecelerate.transform(((clock.value - place * STEP) / PART).coerceIn(0f, 1f))
-        alpha = p
-        translationY = HomeLayout.rise.toPx() * (1f - p)
-    }
+    fun part(place: Int): Float = Motion.EmphasizedDecelerate.transform(((clock.value - place * STEP) / PART).coerceIn(0f, 1f))
 
     fun ring(): Float = Motion.EmphasizedDecelerate.transform(((clock.value - RING_FROM) / RING).coerceIn(0f, 1f))
 
@@ -591,6 +587,13 @@ private class HomeEntrance(private val clock: Animatable<Float, AnimationVector1
         const val RING = 700f
         const val END = RING_FROM + RING
     }
+}
+
+/** One of Home's parts comes into its [place] with [entrance]. */
+private fun Modifier.enters(entrance: HomeEntrance, place: Int): Modifier = graphicsLayer {
+    val p = entrance.part(place)
+    alpha = p
+    translationY = HomeLayout.rise.toPx() * (1f - p)
 }
 
 @Composable

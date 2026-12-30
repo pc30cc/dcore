@@ -265,7 +265,7 @@ internal fun Density.lineTall(style: TextStyle): Dp = ceil(style.fontSize.toPx()
  * under them otherwise. Beside the last of several lines it fits only when
  * the words read the way the screen does: a long English text in a Persian
  * thread ends where the time stands.
- * [words] goes on the words themselves and [onLines] hears how they were
+ * [modifier] goes on the words themselves and [onLines] hears how they were
  * broken into lines (which link a finger fell on).
  */
 @Composable
@@ -273,7 +273,7 @@ fun BubbleWords(
     text: AnnotatedString,
     style: TextStyle,
     color: Color,
-    words: Modifier = Modifier,
+    modifier: Modifier = Modifier,
     onLines: (TextLayoutResult) -> Unit = {},
     end: @Composable () -> Unit,
 ) {
@@ -287,7 +287,7 @@ fun BubbleWords(
                 laidOut[0] = it
                 onLines(it)
             },
-            modifier = words,
+            modifier = modifier,
         )
         Box { end() }
     }) { (wordsOf, endOf), constraints ->

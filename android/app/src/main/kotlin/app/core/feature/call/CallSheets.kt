@@ -125,7 +125,8 @@ private fun GlassSheet(
             Box(Modifier.fillMaxSize().background(t.colors.scrim).clickable(onClick = onDismiss, onClickLabel = brandString(R.string.action_close)))
             val pull = rememberSheetPull(onDismiss)
             Column(
-                rising(reduced)
+                Modifier
+                    .rises(this@AnimatedVisibility, reduced)
                     .offset { IntOffset(0, pull.down.roundToInt()) }
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets(bottom = SheetLook.side)).union(WindowInsets.statusBars))
                     .padding(horizontal = SheetLook.side)
@@ -150,14 +151,16 @@ private fun GlassSheet(
 }
 
 /** The sheet itself comes up from a little below its place; with less motion it only fades in with the dark. */
-private fun AnimatedVisibilityScope.rising(reduced: Boolean): Modifier =
+private fun Modifier.rises(sheet: AnimatedVisibilityScope, reduced: Boolean): Modifier =
     if (reduced) {
-        Modifier
+        this
     } else {
-        Modifier.animateEnterExit(
-            enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 420f)) { it / 3 },
-            exit = slideOutVertically(tween(Motion.SHORT_MS)) { it / 4 },
-        )
+        with(sheet) {
+            animateEnterExit(
+                enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 420f)) { it / 3 },
+                exit = slideOutVertically(tween(Motion.SHORT_MS)) { it / 4 },
+            )
+        }
     }
 
 /**

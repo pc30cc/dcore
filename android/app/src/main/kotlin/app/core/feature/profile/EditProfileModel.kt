@@ -397,7 +397,6 @@ class EditProfileModel(
     /** A recording still running stops with the editor; a take not saved is left to the outbox's sweep (an hour on). */
     override fun onCleared() {
         voice?.capture?.let { if (it.recording) it.cancel() }
-        super.onCleared()
     }
 
     suspend fun removePrompt(prompt: OwnPrompt): SaveOutcome {

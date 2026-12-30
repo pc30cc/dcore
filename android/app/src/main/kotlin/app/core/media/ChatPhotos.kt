@@ -2,6 +2,7 @@ package app.core.media
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.core.graphics.scale
 import app.core.common.Diag
 import app.core.model.ChatMediaUploadRequest
 import app.core.model.Id
@@ -59,7 +60,7 @@ class ChatPhotoPrep(private val prep: PhotoPrep, private val files: MediaFiles, 
 
     private fun encode(bitmap: Bitmap): Encoded? {
         val (width, height) = fitted(bitmap.width, bitmap.height) ?: return null
-        val scaled = if (width == bitmap.width && height == bitmap.height) bitmap else Bitmap.createScaledBitmap(bitmap, width, height, true)
+        val scaled = if (width == bitmap.width && height == bitmap.height) bitmap else bitmap.scale(width, height)
         try {
             for (quality in QUALITIES) {
                 val out = ByteArrayOutputStream(256 * 1024)

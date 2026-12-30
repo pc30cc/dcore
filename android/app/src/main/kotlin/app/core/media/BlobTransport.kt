@@ -22,7 +22,7 @@ import io.ktor.http.content.OutgoingContent
 import io.ktor.http.contentLength
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.ByteWriteChannel
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -164,7 +164,7 @@ class HttpBlobTransport(engine: HttpClientEngine) : BlobTransport {
                 }
                 val declared = response.contentLength()
                 if (declared != null && declared > maxBytes) throw ApiError.Http(TOO_LARGE, Problem(status = TOO_LARGE, code = null))
-                response.bodyAsChannel().readRemaining(maxBytes + 1).readByteArray()
+                response.bodyAsChannel().readBuffer(maxBytes + 1).readByteArray()
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

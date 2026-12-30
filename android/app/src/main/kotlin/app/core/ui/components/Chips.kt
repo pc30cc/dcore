@@ -151,27 +151,27 @@ fun InterestChip(label: String, modifier: Modifier = Modifier, shared: Boolean =
     val shape = RoundedCornerShape(t.radii.chip)
     // The same 48 dp line as a choice chip, so rows of either kind keep 12 dp between them.
     Box(modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-    Box(
-        Modifier
-            .height(44.dp)
-            .then(
-                if (shared) {
-                    Modifier.background(t.colors.primaryTint.compositeOver(t.colors.surface1), shape)
-                } else {
-                    Modifier.background(t.colors.surface1, shape).insetShadow(shape, listOf(hairline(t.colors.line)))
-                },
+        Box(
+            Modifier
+                .height(44.dp)
+                .then(
+                    if (shared) {
+                        Modifier.background(t.colors.primaryTint.compositeOver(t.colors.surface1), shape)
+                    } else {
+                        Modifier.background(t.colors.surface1, shape).insetShadow(shape, listOf(hairline(t.colors.line)))
+                    },
+                )
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label,
+                style = if (shared) t.type.chipStrong else t.type.labelSm,
+                color = if (shared) t.colors.primary else t.colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            style = if (shared) t.type.chipStrong else t.type.labelSm,
-            color = if (shared) t.colors.primary else t.colors.text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+        }
     }
 }
 

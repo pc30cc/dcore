@@ -383,7 +383,7 @@ private fun Words(text: String, color: Color, links: List<LinkSpan>, touch: Link
         remember(text, links) { withLinks(text, links) },
         AppTheme.template.type.body.copy(textDirection = TextDirection.Content),
         color,
-        words = Modifier.onPlaced { touch.words = it },
+        modifier = Modifier.onPlaced { touch.words = it },
         onLines = { touch.lines = it },
     ) { ends?.invoke(Color.Unspecified, Color.Unspecified) }
 }

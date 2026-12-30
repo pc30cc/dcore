@@ -144,7 +144,7 @@ class CallGraph(
             incoming.dealtWith(callId)
             ringDown(callId, missed = end == CallEnd.MISSED || end == CallEnd.CANCELLED)
         },
-        lingerMs = { app.recommendedMillis(CallController.END_LINGER_MS, AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS) },
+        lingerMs = { app.recommendedMillis(CallController.END_LINGER_MS, controls = true) },
         cachedFace = cachedFace,
         hasPermission = { permission -> ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED },
         touchExploration = { app.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true },

@@ -210,7 +210,7 @@ fun GlassBox(
     Box(
         modifier = modifier
             .outerShadow(shape, style.shadow)
-            .then(if (blurs) GlassBlurElement(shape, style, backdrop!!) else GlassFillElement(shape, style)),
+            .then(if (blurs) GlassBlurElement(shape, style, backdrop) else GlassFillElement(shape, style)),
         contentAlignment = contentAlignment,
         content = content,
     )

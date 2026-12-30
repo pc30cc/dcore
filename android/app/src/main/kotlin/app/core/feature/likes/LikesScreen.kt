@@ -796,18 +796,18 @@ private fun PeopleGrid(
         if (loading) {
             if (state.source == LikesSource.Likes && lead == null) {
                 item(key = "line place", span = { GridItemSpan(maxLineSpan) }, contentType = "place") {
-                    Column(tileMotion()) {
+                    Column(Modifier.tileMotion(this)) {
                         UnfoldingBanner(banner, Modifier.padding(bottom = LikesLayout.bannerEnd))
                         LinePlace(Modifier)
                     }
                 }
             }
-            items(SKELETON_TILES, key = { "place:$it" }, contentType = { "place" }) { SkeletonTile(tileMotion()) }
+            items(SKELETON_TILES, key = { "place:$it" }, contentType = { "place" }) { SkeletonTile(Modifier.tileMotion(this)) }
             return@LazyVerticalGrid
         }
         if (state.source == LikesSource.Likes && !filtered) {
             item(key = "line", span = { GridItemSpan(maxLineSpan) }, contentType = "line") {
-                Column(tileMotion().padding(bottom = LikesLayout.lineEnd)) {
+                Column(Modifier.tileMotion(this).padding(bottom = LikesLayout.lineEnd)) {
                     UnfoldingBanner(banner, Modifier.padding(bottom = LikesLayout.bannerEnd))
                     Text(brandString(R.string.likes_line), style = lineStyle(), color = AppTheme.template.colors.text2)
                 }
@@ -818,7 +818,7 @@ private fun PeopleGrid(
             val liker = item.liker
             // The comment's caution under its tile: the row is as tall as its tallest cell.
             val caution = item.shownCaution(hiddenCautions)
-            Column(tileMotion()) {
+            Column(Modifier.tileMotion(this)) {
                 PersonTile(
                     tile = tile,
                     source = state.source,
@@ -848,7 +848,7 @@ private fun PeopleGrid(
         }
         if (tiles.isEmpty()) {
             item(key = "nobody", span = { GridItemSpan(maxLineSpan) }, contentType = "nobody") {
-                EmptyState(brandString(R.string.explore_filter_nobody), tileMotion(), action = brandString(R.string.explore_filter_clear), onAction = onKeepAll)
+                EmptyState(brandString(R.string.explore_filter_nobody), Modifier.tileMotion(this), action = brandString(R.string.explore_filter_clear), onAction = onKeepAll)
             }
         }
         val last = state.items.lastIndex
@@ -859,7 +859,7 @@ private fun PeopleGrid(
                     unlock,
                     LikesTile("more people", state.items[last], last),
                     onOpen = { state.items.firstOrNull { it.liker == null }?.let(actions::open) },
-                    modifier = tileMotion(),
+                    modifier = Modifier.tileMotion(this),
                 )
             }
         }
@@ -884,13 +884,19 @@ private fun LinePlace(modifier: Modifier) {
 
 /** How a tile comes, goes and makes room: a short fade, and the others glide to their new places. */
 @Composable
-private fun LazyGridItemScope.tileMotion(): Modifier {
-    if (LocalReducedMotion.current) return Modifier.animateItem(fadeInSpec = tween(Motion.REDUCED_MS), placementSpec = null, fadeOutSpec = tween(Motion.REDUCED_MS))
-    return Modifier.animateItem(
-        fadeInSpec = tween(Motion.SHORT_MS),
-        placementSpec = spring(dampingRatio = 0.86f, stiffness = 380f, visibilityThreshold = IntOffset.VisibilityThreshold),
-        fadeOutSpec = tween(Motion.MEDIUM_MS),
-    )
+private fun Modifier.tileMotion(tile: LazyGridItemScope): Modifier {
+    val reduced = LocalReducedMotion.current
+    return with(tile) {
+        if (reduced) {
+            animateItem(fadeInSpec = tween(Motion.REDUCED_MS), placementSpec = null, fadeOutSpec = tween(Motion.REDUCED_MS))
+        } else {
+            animateItem(
+                fadeInSpec = tween(Motion.SHORT_MS),
+                placementSpec = spring(dampingRatio = 0.86f, stiffness = 380f, visibilityThreshold = IntOffset.VisibilityThreshold),
+                fadeOutSpec = tween(Motion.MEDIUM_MS),
+            )
+        }
+    }
 }
 
 /** The end of the people read so far: the next page, or why it did not come. */

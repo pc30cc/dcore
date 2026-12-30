@@ -341,8 +341,8 @@ private fun ChatList(
         contentPadding = PaddingValues(top = headerEnd + ChatsLayout.top, bottom = listBottomPadding),
     ) {
         item(key = SEARCH_KEY) { SearchField(onSearch, Modifier.graphicsLayer { alpha = if (fieldShown()) 1f else 0f }) }
-        if (state.pushUnavailable) item(key = "push") { PushNotice(actions::dismissPushNotice, movingRow()) }
-        if (banner != null) item(key = "banner") { PageBannerCard(banner, movingRow().padding(start = Space.gutter, end = Space.gutter, top = ChatsLayout.noticeTop)) }
+        if (state.pushUnavailable) item(key = "push") { PushNotice(actions::dismissPushNotice, Modifier.movingRow(this)) }
+        if (banner != null) item(key = "banner") { PageBannerCard(banner, Modifier.movingRow(this).padding(start = Space.gutter, end = Space.gutter, top = ChatsLayout.noticeTop)) }
         if (state.newMatches.isNotEmpty() || state.hiddenLikes != null) {
             item(key = "tray") {
                 MatchTray(
@@ -352,12 +352,12 @@ private fun ChatList(
                     onLikes = actions::openLikes,
                     onOpen = { actions.open(it.id) },
                     onMenu = { match, spot -> menu.open(trayRow(match), spot, round = true) },
-                    modifier = movingRow().padding(top = ChatsLayout.trayTop),
+                    modifier = Modifier.movingRow(this).padding(top = ChatsLayout.trayTop),
                 )
             }
         }
-        item(key = "filters") { ChatFilters(filter, unread, myTurn, onFilter, movingRow().padding(top = ChatsLayout.filtersTop, bottom = ChatsLayout.filtersBottom)) }
-        if (rows.isEmpty()) item(key = "none") { NothingHere(filter, movingRow()) }
+        item(key = "filters") { ChatFilters(filter, unread, myTurn, onFilter, Modifier.movingRow(this).padding(top = ChatsLayout.filtersTop, bottom = ChatsLayout.filtersBottom)) }
+        if (rows.isEmpty()) item(key = "none") { NothingHere(filter, Modifier.movingRow(this)) }
         chatLines(rows, state, actions, menu, clock, today)
     }
 }
@@ -456,7 +456,7 @@ private fun LazyListScope.chatLines(
     today: LocalDate,
 ) = items(rows, key = { it.key }, contentType = { "line" }) { row ->
     val spot = remember(row.key) { LiftSpot() }
-    val place = movingRow().liftable(menu.lift, row.key, spot)
+    val place = Modifier.movingRow(this).liftable(menu.lift, row.key, spot)
     when (row) {
         is ChatRow.Talk -> ConversationLine(
             row.conversation,

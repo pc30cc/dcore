@@ -18,7 +18,6 @@
     <string name="ui_unread">%1$s unread</string>
     <!-- A tab's label and its badge, as TalkBack reads them. -->
     <string name="ui_tab_badge">%1$s, %2$s</string>
-    <string name="ui_logo">Logo</string>
     <!-- The remove button on a photo slot. -->
     <string name="ui_remove_photo">Remove</string>
     <!-- The template picker in Settings: its title, the three options and the switch that follows the phone's dark mode. -->

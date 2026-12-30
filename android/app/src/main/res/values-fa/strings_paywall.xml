@@ -22,7 +22,7 @@
     <string name="paywall_messages_line">حرفت رو همین حالا بهش بزن.</string>
     <string name="paywall_receipts">پیامت رو خوند؟</string>
     <string name="paywall_receipts_line">دیگه لازم نیست حدس بزنی.</string>
-    <string name="paywall_incognito">ناشناس بگرد</string>
+    <string name="paywall_incognito">نامرئی بگرد</string>
     <string name="paywall_incognito_line">فقط کسایی که لایکشون کردی می‌بیننت.</string>
     <string name="paywall_filters">دقیق‌تر بگرد</string>
     <string name="paywall_filters_line">آدم‌های نزدیک‌تر به سلیقه‌ت رو پیدا کن.</string>

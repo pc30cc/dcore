@@ -3,7 +3,6 @@ package app.core.feature.chat
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,6 +50,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -201,7 +201,7 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit, onOpenSafety: () -> Unit =
                 engine = { ThreadVoiceEngine() },
             ),
             diag = graph.diag,
-            photos = ChatPhotos { uri -> graph.chatPhotoPrep.prepare(Uri.parse(uri)) },
+            photos = ChatPhotos { uri -> graph.chatPhotoPrep.prepare(uri.toUri()) },
             ownProfile = { graph.api.cachedMe()?.profile },
             presence = graph.api::conversationPresence,
             knownCards = KnownCards.shared,
@@ -644,7 +644,7 @@ private fun LinkDialog(url: String, onDismiss: () -> Unit) {
         confirm = brandString(R.string.chat_link_open),
         onConfirm = {
             onDismiss()
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)) }
         },
         dismiss = brandString(R.string.action_cancel),
         onDismiss = onDismiss,

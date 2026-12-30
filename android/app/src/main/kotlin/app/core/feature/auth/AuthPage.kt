@@ -133,7 +133,7 @@ internal fun AuthPage(
         val steps = LocalStepChrome.current
         FramedPage(PageTop(steps, onBack, photo = opening.photo, room = room), modifier) {
             Column(Modifier.fillMaxSize().authTopInsets().authSideInsets().padding(top = SignUpLook.header)) {
-                AuthColumn(scroll, titleTop, Modifier.photoLead(SignUpLook.photoRoom) { room.lead = it }, actions, snackbar, words, Modifier.meltsUnderTheTop(scroll))
+                AuthColumn(scroll, titleTop, actions, snackbar, words, room)
             }
         }
         return
@@ -145,7 +145,7 @@ internal fun AuthPage(
             Row(Modifier.fillMaxWidth().height(PageLayout.topRow).padding(start = PageLayout.backInset), verticalAlignment = Alignment.CenterVertically) {
                 if (onBack != null) AppIconButton(AppIcons.Back, brandString(R.string.ui_back), onBack)
             }
-            AuthColumn(scroll, titleTop, Modifier, actions, snackbar, words)
+            AuthColumn(scroll, titleTop, actions, snackbar, words)
         }
     }
 }
@@ -171,16 +171,15 @@ private fun AuthTitle(title: String, live: Boolean, kicker: String?, modifier: M
     }
 }
 
-/** What scrolls under the top row ([words], laid out by [lead]; [edge] is what becomes of them there), and the actions docked under it. */
+/** What scrolls under the top row ([words]; over a photograph they start below it, in the [room] it leaves, and melt as they come under it again), and the actions docked under it. */
 @Composable
 private fun ColumnScope.AuthColumn(
     scroll: ScrollState,
     titleTop: Dp,
-    lead: Modifier,
     actions: (@Composable ColumnScope.() -> Unit)?,
     snackbar: SnackbarHostState?,
     words: @Composable ColumnScope.() -> Unit,
-    edge: Modifier = Modifier,
+    room: PhotoRoom? = null,
 ) {
     Box(
         Modifier
@@ -191,11 +190,11 @@ private fun ColumnScope.AuthColumn(
         Column(
             Modifier
                 .fillMaxSize()
-                .then(edge)
+                .then(if (room != null) Modifier.meltsUnderTheTop(scroll) else Modifier)
                 .verticalScroll(scroll)
                 .padding(horizontal = Space.gutter)
                 .padding(top = titleTop, bottom = PageLayout.contentBottom)
-                .then(lead),
+                .then(if (room != null) Modifier.photoLead(SignUpLook.photoRoom) { room.lead = it } else Modifier),
             content = words,
         )
         // Content cut by the docked actions fades into the page above them, so the cut reads as "more below".

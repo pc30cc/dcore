@@ -27,7 +27,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -109,7 +110,8 @@ private fun Said(about: String?, words: String) {
 @Composable
 private fun Liked(fact: CardFact.Interests, glass: GlassBackdrop?) {
     val t = AppTheme.template
-    val rows = if (LocalConfiguration.current.screenHeightDp < FactLayout.SHORT_SCREEN) 1 else 2
+    val high = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val rows = if (high < FactLayout.shortScreen) 1 else 2
     Column(verticalArrangement = Arrangement.spacedBy(FactLayout.labelGap)) {
         Text(fact.label, style = t.type.section, color = t.colors.onPhoto2, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Chips(fact.options.indices.toList(), rows) { fact.options.forEach { PhotoChip(it.label, glass, tone = if (it.shared) FactTone.Shared else FactTone.Plain) } }
@@ -219,5 +221,5 @@ private object FactLayout {
     val gold = Color(0xFFFFD166)
 
     /** On a shorter screen (dp) the interests keep to one row. */
-    const val SHORT_SCREEN = 700
+    val shortScreen = 700.dp
 }

@@ -190,7 +190,6 @@
     <string name="filters_limit">امروز فاصله رو زیاد عوض کردی. فردا دوباره امتحان کن.</string>
     <string name="likes_show_more">بیشتر ببین</string>
     <string name="likes_second_look">نگاه دوباره</string>
-    <string name="likes_second_look_count">نگاه دوباره · %1$s</string>
     <string name="likes_second_look_empty">کسی که ردش کرده باشی اینجا منتظر نیست</string>
     <string name="likes_second_look_unlock">ببین کیا رو رد کردی</string>
     <string name="likes_views">بازدیدها</string>

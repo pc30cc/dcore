@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.scale
 import app.core.media.SourceVideo
 import app.core.ui.theme.AppTheme
 import kotlinx.coroutines.Dispatchers
@@ -180,7 +181,7 @@ private fun frameAt(retriever: MediaMetadataRetriever, at: Long, high: Int): Bit
     val whole = retriever.getFrameAtTime(at, near) ?: return null
     val scale = side.toFloat() / maxOf(whole.width, whole.height)
     if (scale >= 1f) return whole
-    return Bitmap.createScaledBitmap(whole, (whole.width * scale).toInt().coerceAtLeast(1), (whole.height * scale).toInt().coerceAtLeast(1), true)
+    return whole.scale((whole.width * scale).toInt().coerceAtLeast(1), (whole.height * scale).toInt().coerceAtLeast(1))
 }
 
 private object FilmLayout {

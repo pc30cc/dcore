@@ -318,9 +318,9 @@ private fun PictureTile(tile: PhotoTile, index: Int, count: Int, signs: () -> Fl
             .then(if (refused) Modifier.border(MosaicLayout.edge, t.colors.error, shape) else Modifier.photoEdge(shape))
             .then(
                 when (tile) {
-                    is PhotoTile.Uploaded -> photoSaid(tile, index, count, onMove, onRemove)
+                    is PhotoTile.Uploaded -> Modifier.photoSaid(tile, index, count, onMove, onRemove)
                     is PhotoTile.Uploading -> brandString(R.string.photo_uploading).let { said -> Modifier.semantics { contentDescription = said } }
-                    is PhotoTile.Failed -> failureSaid(onRetry)
+                    is PhotoTile.Failed -> Modifier.failureSaid(onRetry)
                 },
             ),
     ) {
@@ -367,7 +367,7 @@ private fun statusText(status: PhotoStatus): String? = when (status) {
 
 /** Which photo it is and how it stands, and as actions what a finger does by holding and dragging. */
 @Composable
-private fun photoSaid(tile: PhotoTile.Uploaded, index: Int, count: Int, onMove: (Int, Int) -> Unit, onRemove: () -> Unit): Modifier {
+private fun Modifier.photoSaid(tile: PhotoTile.Uploaded, index: Int, count: Int, onMove: (Int, Int) -> Unit, onRemove: () -> Unit): Modifier {
     val photo = tile.photo
     val said = buildString {
         append(brandString(R.string.photo_position, index + 1, count))
@@ -379,7 +379,7 @@ private fun photoSaid(tile: PhotoTile.Uploaded, index: Int, count: Int, onMove: 
     val earlier = brandString(R.string.photo_move_earlier)
     val later = brandString(R.string.photo_move_later)
     val remove = brandString(R.string.ui_remove_photo)
-    return Modifier.semantics {
+    return semantics {
         contentDescription = said
         customActions = buildList {
             if (index > 0) {
@@ -393,10 +393,10 @@ private fun photoSaid(tile: PhotoTile.Uploaded, index: Int, count: Int, onMove: 
 }
 
 @Composable
-private fun failureSaid(onRetry: () -> Unit): Modifier {
+private fun Modifier.failureSaid(onRetry: () -> Unit): Modifier {
     val said = brandString(R.string.photo_upload_failed)
     val again = brandString(R.string.action_try_again)
-    return Modifier.semantics {
+    return semantics {
         contentDescription = said
         role = Role.Button
         customActions = listOf(CustomAccessibilityAction(again) { onRetry(); true })

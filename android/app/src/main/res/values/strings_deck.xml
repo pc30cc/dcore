@@ -195,7 +195,6 @@
     <string name="filters_limit">You’ve changed the distance a lot today. Try again tomorrow.</string>
     <string name="likes_show_more">Show more</string>
     <string name="likes_second_look">Second look</string>
-    <string name="likes_second_look_count">Second look · %1$s</string>
     <string name="likes_second_look_empty">Nobody you passed is waiting here</string>
     <string name="likes_second_look_unlock">See who you passed</string>
     <string name="likes_views">Views</string>

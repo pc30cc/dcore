@@ -330,13 +330,19 @@ internal fun rememberCallSafety(callId: Id?, toastMs: Long = recommendedToastMil
 @Composable
 internal fun recommendedToastMillis(): Long {
     val context = LocalContext.current
-    return remember(context) { context.recommendedMillis(SAFETY_TOAST_MS, AccessibilityManager.FLAG_CONTENT_TEXT) }
+    return remember(context) { context.recommendedMillis(SAFETY_TOAST_MS) }
 }
 
-/** How long something that leaves by itself after [millis] stays for this phone's reader: longer where the accessibility settings ask for it (Android 10+). */
-internal fun Context.recommendedMillis(millis: Long, flags: Int): Long {
-    val manager = getSystemService(AccessibilityManager::class.java)
-    return if (manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) manager.getRecommendedTimeoutMillis(millis.toInt(), flags).toLong() else millis
+/**
+ * How long a text that leaves by itself after [millis] stays for this
+ * phone's reader, with something to press in it if [controls]: longer where
+ * the accessibility settings ask for it (Android 10+).
+ */
+internal fun Context.recommendedMillis(millis: Long, controls: Boolean = false): Long {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return millis
+    val manager = getSystemService(AccessibilityManager::class.java) ?: return millis
+    val pressed = if (controls) AccessibilityManager.FLAG_CONTENT_CONTROLS else 0
+    return manager.getRecommendedTimeoutMillis(millis.toInt(), AccessibilityManager.FLAG_CONTENT_TEXT or pressed).toLong()
 }
 
 /**

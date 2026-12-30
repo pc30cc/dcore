@@ -400,10 +400,10 @@ private fun Person(@DrawableRes art: Int, shape: Shape, modifier: Modifier, insi
 }
 
 /** A picture in its frame: it comes nearer and goes again with the breath, and lags behind the frame as the pages turn, like something seen through a window. */
-private fun Stage.window(phase: Float): Modifier = Modifier.graphicsLayer {
-    scaleX = WINDOW + WINDOW_BREATH * breath(phase)
+private fun Modifier.window(stage: Stage, phase: Float): Modifier = graphicsLayer {
+    scaleX = WINDOW + WINDOW_BREATH * stage.breath(phase)
     scaleY = scaleX
-    translationX = -distance.value.coerceIn(-1f, 1f) * sign * WINDOW_LAG.toPx()
+    translationX = -stage.distance.value.coerceIn(-1f, 1f) * stage.sign * WINDOW_LAG.toPx()
 }
 
 @Composable
@@ -438,10 +438,10 @@ private fun YesButton(icon: ImageVector, size: Dp) {
 private fun Stage.NearScene() {
     val t = AppTheme.template
     Backdrop()
-    Piece(12.dp, 58.dp, order = 0, depth = 0.5f, tilt = -11f, float = 3.dp, phase = 0.2f, swell = 0.012f) { PhotoCard(R.drawable.welcome_card_left, 160.dp, 220.dp, window(0.5f)) }
-    Piece(188.dp, 58.dp, order = 1, depth = 0.7f, tilt = 11f, float = 3.dp, phase = 0.6f, swell = 0.012f) { PhotoCard(R.drawable.welcome_card_right, 160.dp, 220.dp, window(0.8f)) }
+    Piece(12.dp, 58.dp, order = 0, depth = 0.5f, tilt = -11f, float = 3.dp, phase = 0.2f, swell = 0.012f) { PhotoCard(R.drawable.welcome_card_left, 160.dp, 220.dp, 0.5f) }
+    Piece(188.dp, 58.dp, order = 1, depth = 0.7f, tilt = 11f, float = 3.dp, phase = 0.6f, swell = 0.012f) { PhotoCard(R.drawable.welcome_card_right, 160.dp, 220.dp, 0.8f) }
     Piece(87.dp, 40.dp, order = 2, depth = 1.2f, float = 4.dp, swell = 0.014f) {
-        PhotoCard(R.drawable.welcome_card_nora, 186.dp, 268.dp, window(0.25f)) {
+        PhotoCard(R.drawable.welcome_card_nora, 186.dp, 268.dp, 0.25f) {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f))))
             Row(
                 Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = 40.dp),
@@ -469,14 +469,15 @@ private fun Stage.NearScene() {
     Piece(222.dp, 290.dp, order = 7, depth = 1.7f, float = 4.dp) { Badge(AppIcons.Chat, 54.dp, t.colors.primary) }
 }
 
-/** A deck card: the picture in a page-colour edge. */
+/** A deck card: the picture in a page-colour edge, seen as through a window ([phase] of the breath). */
 @Composable
-private fun PhotoCard(@DrawableRes art: Int, width: Dp, height: Dp, inside: Modifier, over: @Composable BoxScope.() -> Unit = {}) {
+private fun Stage.PhotoCard(@DrawableRes art: Int, width: Dp, height: Dp, phase: Float, over: @Composable BoxScope.() -> Unit = {}) {
+    val stage = this
     val t = AppTheme.template
     val outer = RoundedCornerShape(26.dp)
     val inner = RoundedCornerShape(22.dp)
     Box(Modifier.size(width, height).outerShadow(outer, t.shadows.floatShadow).background(t.colors.bg, outer).padding(4.dp).clip(inner)) {
-        Person(art, inner, Modifier.fillMaxSize(), inside)
+        Person(art, inner, Modifier.fillMaxSize(), Modifier.window(stage, phase))
         over()
     }
 }
@@ -488,8 +489,8 @@ private fun Stage.IntentionsScene() {
     val t = AppTheme.template
     Backdrop()
     // Two people meeting, as the mark's two circles do.
-    Piece(22.dp, 48.dp, order = 0, depth = 0.6f, float = 4.dp, phase = 0.1f, swell = 0.014f) { MeetingFace(R.drawable.welcome_face_first, window(0.35f)) }
-    Piece(164.dp, 48.dp, order = 1, depth = 1f, float = 4.dp, phase = 0.6f, swell = 0.014f) { MeetingFace(R.drawable.welcome_face_second, window(0.85f)) }
+    Piece(22.dp, 48.dp, order = 0, depth = 0.6f, float = 4.dp, phase = 0.1f, swell = 0.014f) { MeetingFace(R.drawable.welcome_face_first, 0.35f) }
+    Piece(164.dp, 48.dp, order = 1, depth = 1f, float = 4.dp, phase = 0.6f, swell = 0.014f) { MeetingFace(R.drawable.welcome_face_second, 0.85f) }
     Piece(148.dp, 172.dp, order = IntroPage.Intentions.heart, depth = 1.5f, float = 3.dp, heart = true) { YesButton(AppIcons.Heart, 64.dp) }
     Piece(20.dp, 24.dp, order = 5, depth = 2f, tilt = -10f, float = 5.dp, phase = 0.3f) { Badge(AppIcons.Sparkle, 46.dp, t.colors.primary) }
     Piece(302.dp, 192.dp, order = 6, depth = 2.2f, tilt = 10f, float = 5.dp, phase = 0.8f) { Badge(AppIcons.CheckBold, 44.dp, t.colors.onlineText) }
@@ -507,7 +508,8 @@ private fun Stage.IntentionsScene() {
 }
 
 @Composable
-private fun MeetingFace(@DrawableRes art: Int, inside: Modifier) {
+private fun Stage.MeetingFace(@DrawableRes art: Int, phase: Float) {
+    val stage = this
     val t = AppTheme.template
     Box(
         Modifier
@@ -518,7 +520,7 @@ private fun MeetingFace(@DrawableRes art: Int, inside: Modifier) {
             .background(t.colors.bg, CircleShape)
             .padding(3.dp),
     ) {
-        Person(art, CircleShape, Modifier.fillMaxSize(), inside)
+        Person(art, CircleShape, Modifier.fillMaxSize(), Modifier.window(stage, phase))
     }
 }
 

@@ -118,7 +118,7 @@ fun WelcomeScreen(
                 if (intro == null) {
                     Spacer(Modifier.weight(1f))
                 } else if (intro) {
-                    IntroHero(pages, Modifier.weight(1f))
+                    IntroHero(pages)
                 } else when (t.switches.hero) {
                     HeroStyle.Bleed -> {
                         BleedHero(pictures, Modifier.weight(1f).fillMaxWidth())
@@ -162,13 +162,13 @@ fun WelcomeScreen(
 
 /** The first-run pages: the mark, the scene, its words and, for more than one, the dots. Another page in view is felt. */
 @Composable
-private fun ColumnScope.IntroHero(pages: List<IntroPage>, scene: Modifier) {
+private fun ColumnScope.IntroHero(pages: List<IntroPage>) {
     val pager = rememberPagerState { pages.size }
     val haptics = rememberHaptics()
     LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.drop(1).collect { haptics(Touch.Select) } }
     Spacer(Modifier.height(IntroLayout.markTop))
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { AppMark(IntroLayout.mark) }
-    IntroScenes(pager, pages, scene.fillMaxWidth())
+    IntroScenes(pager, pages, Modifier.weight(1f).fillMaxWidth())
     Spacer(Modifier.height(IntroLayout.sceneGap))
     IntroTexts(pager, pages, Modifier.align(Alignment.CenterHorizontally).widthIn(max = IntroLayout.textMaxWidth).fillMaxWidth().padding(horizontal = Space.gutter))
     if (pages.size > 1) {

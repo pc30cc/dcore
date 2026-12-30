@@ -403,7 +403,6 @@ class LiveKitRoom(private val context: Context) : CallRoom {
             is AudioDevice.Speakerphone -> AudioRoute.Speaker
             is AudioDevice.WiredHeadset -> AudioRoute.Wired
             is AudioDevice.BluetoothHeadset -> AudioRoute.Bluetooth(device.name)
-            else -> null
         }
     }
 }

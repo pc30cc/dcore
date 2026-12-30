@@ -1,6 +1,5 @@
 package app.core.feature.chat
 
-import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -53,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.core.net.toUri
 import app.core.R
 import app.core.i18n.brandString
 import app.core.media.ImageLoading
@@ -256,7 +256,7 @@ internal fun PhotoSendSheet(uri: String, onSend: (viewOnce: Boolean) -> Unit, on
             // As tall as what stands under it lets it be: on a small phone, or with large letters, the picture gives way.
             Box(Modifier.fillMaxWidth().weight(1f, fill = false).height(ViewOnceLayout.preview), contentAlignment = Alignment.Center) {
                 if (!preview) {
-                    val request = remember(uri) { ImageRequest.Builder(context).data(Uri.parse(uri)).diskCachePolicy(CachePolicy.DISABLED).build() }
+                    val request = remember(uri) { ImageRequest.Builder(context).data(uri.toUri()).diskCachePolicy(CachePolicy.DISABLED).build() }
                     AsyncImage(
                         model = request,
                         contentDescription = brandString(R.string.chat_photo),

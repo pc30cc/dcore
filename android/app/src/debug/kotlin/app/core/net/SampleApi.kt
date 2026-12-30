@@ -2327,7 +2327,7 @@ class SampleApi(
         val thread = liveThread(conversationId)
         if (thread.conversation.state == ConversationState.Ended) fail(404, ProblemCodes.NOT_FOUND)
         // Only the recipient opens one; to the sender it is not there.
-        val message = thread.messages.firstOrNull { it.media?.id == mediaId && it.media?.viewOnce == true && it.senderId != me.id } ?: fail(404, ProblemCodes.NOT_FOUND)
+        val message = thread.messages.firstOrNull { it.media?.id == mediaId && it.media.viewOnce && it.senderId != me.id } ?: fail(404, ProblemCodes.NOT_FOUND)
         if (message.media?.expired == true) fail(410, ProblemCodes.VIEW_ONCE_EXPIRED)
         val now = now()
         val first = viewOnceOpenedAt[mediaId]
@@ -2413,7 +2413,7 @@ class SampleApi(
         val thread = liveThread(conversationId)
         if (thread.conversation.state == ConversationState.Ended) fail(404, ProblemCodes.NOT_FOUND)
         // A view-once photo is read only through its open call.
-        if (thread.messages.none { it.media?.id == mediaId && it.media?.viewOnce != true }) fail(404, ProblemCodes.NOT_FOUND)
+        if (thread.messages.none { it.media?.id == mediaId && !it.media.viewOnce }) fail(404, ProblemCodes.NOT_FOUND)
         ChatMediaLink("$RECORDINGS$mediaId?X-Amz-Signature=sample", now().plusSeconds(600))
     }
 
@@ -3404,7 +3404,7 @@ class SampleApi(
 
     private fun planView(plan: SamplePlan): SocialPlan? {
         val mine = plan.host == null
-        val host = if (mine) ownSocialCard() else hostCard(plan.host!!) ?: return null
+        val host = if (mine) ownSocialCard() else hostCard(plan.host) ?: return null
         return SocialPlan(
             id = plan.id,
             host = host,

@@ -165,20 +165,20 @@ internal fun Transcript(
             modifier = Modifier.fillMaxSize(),
             contentPadding = remember(room) { room.lines(TranscriptLayout.edge) },
         ) {
-            if (state.typing) item(key = "typing") { TypingBubble(peerName(state), ink, threadLine()) }
+            if (state.typing) item(key = "typing") { TypingBubble(peerName(state), ink, Modifier.threadLine(this)) }
             items(if (starts) emptyList() else items, key = { it.key }, contentType = { it::class }) { item ->
                 when (item) {
                     is ChatItem.Bubble -> {
                         val fresh = remember(item.key) { arrivals.consume(item.key) }
-                        BubbleRow(item, lines, playback?.takeIf { it.key == item.key }, newestOwn = item.key == newestOwn, fresh = fresh, modifier = threadLine())
+                        BubbleRow(item, lines, playback?.takeIf { it.key == item.key }, newestOwn = item.key == newestOwn, fresh = fresh, modifier = Modifier.threadLine(this))
                     }
                     is ChatItem.Call -> {
                         val fresh = remember(item.key) { arrivals.consume(item.key) }
-                        CallMessage(item, state.me, lines, fresh, callsBack(item, state), threadLine())
+                        CallMessage(item, state.me, lines, fresh, callsBack(item, state), Modifier.threadLine(this))
                     }
-                    is ChatItem.Day -> DayCapsule(dayHeader(clock, item.date, today), ink, threadLine().then(day.line(item.key)))
-                    is ChatItem.NewFrom -> UnreadLine(item.count, clock, ink, threadLine())
-                    is ChatItem.Intro -> Column(threadLine().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    is ChatItem.Day -> DayCapsule(dayHeader(clock, item.date, today), ink, Modifier.threadLine(this).graphicsLayer { alpha = day.seen(item.key) })
+                    is ChatItem.NewFrom -> UnreadLine(item.count, clock, ink, Modifier.threadLine(this))
+                    is ChatItem.Intro -> Column(Modifier.threadLine(this).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         DayCapsule(introWords(item, clock, now), ink)
                         // What the other asked stays over what was answered.
                         val asked = state.begins.question
@@ -188,7 +188,7 @@ internal fun Transcript(
                     }
                 }
             }
-            if (state.first != null && !state.loading) item(key = "first") { FirstStart(state, actions::openProfile, threadLine()) }
+            if (state.first != null && !state.loading) item(key = "first") { FirstStart(state, actions::openProfile, Modifier.threadLine(this)) }
             if (state.olderLoading) {
                 item(key = "older-loading") {
                     val t = AppTheme.template
@@ -219,8 +219,8 @@ private const val TOP_MARGIN = 4
 
 /** The lines glide to their new places when one is added or goes; nothing fades in ([comesIn] is the new line's own way). */
 @Composable
-private fun LazyItemScope.threadLine(): Modifier =
-    if (LocalReducedMotion.current) Modifier else Modifier.animateItem(fadeInSpec = null, placementSpec = GLIDE, fadeOutSpec = tween(Motion.SHORT_MS))
+private fun Modifier.threadLine(line: LazyItemScope): Modifier =
+    if (LocalReducedMotion.current) this else with(line) { animateItem(fadeInSpec = null, placementSpec = GLIDE, fadeOutSpec = tween(Motion.SHORT_MS)) }
 
 private val GLIDE = spring(dampingRatio = 0.86f, stiffness = 480f, visibilityThreshold = IntOffset(1, 1))
 
@@ -379,13 +379,12 @@ private class DayAtTop(private val list: LazyListState, val rest: () -> Int, pri
         return (room - next).coerceAtLeast(0)
     }
 
-    /** A day's own line: not drawn while the floating one stands for it. */
-    fun line(key: String): Modifier = Modifier.graphicsLayer {
+    /** How much of a day's own line is seen: nothing while the floating one stands for it. */
+    fun seen(key: String): Float {
         val floats = shown?.value ?: 0f
-        if (floats > 0f) {
-            val here = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
-            if (here != null && top(here.offset, here.size) + padTop <= rest()) alpha = 1f - floats
-        }
+        if (floats <= 0f) return 1f
+        val here = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return 1f
+        return if (top(here.offset, here.size) + padTop <= rest()) 1f - floats else 1f
     }
 
     companion object {

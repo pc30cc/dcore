@@ -296,11 +296,11 @@ internal fun ticksOf(conversation: Conversation, me: String?): RowTicks? {
 
 /** A row of the list finds its new place by a short spring when a message lifts it; with reduced motion it is simply there. */
 @Composable
-internal fun LazyItemScope.movingRow(): Modifier =
+internal fun Modifier.movingRow(row: LazyItemScope): Modifier =
     if (LocalReducedMotion.current) {
-        Modifier
+        this
     } else {
-        Modifier.animateItem(placementSpec = spring(dampingRatio = 0.8f, stiffness = 500f, visibilityThreshold = IntOffset(1, 1)))
+        with(row) { animateItem(placementSpec = spring(dampingRatio = 0.8f, stiffness = 500f, visibilityThreshold = IntOffset(1, 1))) }
     }
 
 /** The rows before they are read, in their own shape. */
