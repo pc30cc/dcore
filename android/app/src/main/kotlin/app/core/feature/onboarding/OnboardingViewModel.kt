@@ -702,7 +702,7 @@ class OnboardingViewModel(
     /**
      * From the done screen into the app: the account's own place (the deck,
      * or the review screen while the profile waits for one); [profile] opens
-     * the Profile tab there, where there is one.
+     * one's own profile there, where there is one.
      */
     fun leave(profile: Boolean = false, openProfile: () -> Unit = {}) {
         val user = _state.value.done ?: return

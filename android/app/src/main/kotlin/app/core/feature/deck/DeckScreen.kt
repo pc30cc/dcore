@@ -141,7 +141,7 @@ interface DeckActions {
     fun openChat(conversationId: Id?)
     fun openProfile()
 
-    /** The Explore tab, offered at the end of the deck; null-op where the screen has none. */
+    /** Explore, from the header and at the end of the deck; null-op where the screen has none. */
     fun openExplore() {}
 
     /** Write to [card] before matching (a message request); null-op where the screen offers none. */

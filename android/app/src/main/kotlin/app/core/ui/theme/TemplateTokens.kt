@@ -83,8 +83,6 @@ data class TemplateColors(
     val superFill: Color,
     /** `--super-line` */
     val superLine: Color,
-    /** `--boost-icon` */
-    val boostIcon: Color,
     /** `--like`: heart on a prompt, new-message dot on the tab */
     val like: Color,
     /** `--on-unread` */

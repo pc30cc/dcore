@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** The account as the Profile tab draws it: `GET /v1/me` (revalidated with its ETag, so a repeat read is cheap). */
+/** The account as one's own profile draws it: `GET /v1/me` (revalidated with its ETag, so a repeat read is cheap). */
 data class OwnProfileUi(
     val loading: Boolean = true,
     val me: Me? = null,

@@ -47,13 +47,11 @@ object Space {
     val conversationRow: Dp = 64.dp
 }
 
-/** The deck's action row (physical left to right, in every language). */
+/** The actions on a person (physical left to right, in every language). */
 object DeckActionTokens {
-    val rewind: Dp = 48.dp
     val pass: Dp = 68.dp
     val superLike: Dp = 56.dp
     val like: Dp = 68.dp
-    val boost: Dp = 48.dp
     val message: Dp = 74.dp
 }
 

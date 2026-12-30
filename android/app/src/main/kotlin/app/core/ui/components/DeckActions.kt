@@ -42,7 +42,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import app.core.ui.theme.LocalBlur
 
 /** What can be done with the person on the card; pass, message and like are the row under it. */
-enum class DeckAction { Rewind, Pass, SuperLike, Like, Boost, Message }
+enum class DeckAction { Pass, SuperLike, Like, Message }
 
 /**
  * The deck's action row: pass, writing to the person, like, from left to
@@ -88,9 +88,9 @@ private const val HIGHLIGHT_GROWTH = 0.12f
 /**
  * One deck action at its size: like is `--like-fill` with `--on-like` and
  * `--glow-like` (the only glow); super like `--super-fill` with a 1.5 dp
- * `--super-line` and `--super-icon`; rewind, pass and boost `--act-fill`
- * (blurred over [backdrop] where glass is on) with a 1 dp `--act-line`,
- * `--act-icon` (boost: `--boost-icon`, `--primary` while [active]). Neon
+ * `--super-line` and `--super-icon`; pass `--act-fill` (blurred over
+ * [backdrop] where glass is on) with a 1 dp `--act-line` and `--act-icon`;
+ * the message the same in `--primary`. Neon
  * puts them on the photo, white on the page with `--act-shadow`; the tokens
  * carry the difference. [highlight] (0 to 1) grows it a little.
  */
@@ -101,7 +101,6 @@ fun DeckActionButton(
     modifier: Modifier = Modifier,
     backdrop: GlassBackdrop? = null,
     enabled: Boolean = true,
-    active: Boolean = false,
     highlight: () -> Float = { 0f },
     description: String? = null,
     /** Another size than the action's own. */
@@ -115,11 +114,9 @@ fun DeckActionButton(
     val pressed by interaction.collectIsPressedAsState()
     val scale = pressScale(pressed && enabled, if (action == DeckAction.Like) 0.90f else 0.94f)
     val (own, icon, label) = when (action) {
-        DeckAction.Rewind -> Triple(DeckActionTokens.rewind, AppIcons.Rewind, R.string.ui_rewind)
         DeckAction.Pass -> Triple(DeckActionTokens.pass, AppIcons.Close, R.string.ui_pass)
         DeckAction.SuperLike -> Triple(DeckActionTokens.superLike, AppIcons.Star, R.string.ui_super_like)
         DeckAction.Like -> Triple(DeckActionTokens.like, AppIcons.Heart, R.string.ui_like)
-        DeckAction.Boost -> Triple(DeckActionTokens.boost, AppIcons.Bolt, R.string.ui_boost)
         DeckAction.Message -> Triple(DeckActionTokens.message, AppIcons.Message, R.string.request_write_to)
     }
     val spoken = description ?: brandString(label)
@@ -131,9 +128,8 @@ fun DeckActionButton(
     val painted: Color = when (action) {
         DeckAction.Like -> c.onLike
         DeckAction.SuperLike -> c.superIcon
-        DeckAction.Boost -> if (active) c.primary else c.boostIcon
         DeckAction.Message -> c.primary
-        DeckAction.Rewind, DeckAction.Pass -> c.actIcon
+        DeckAction.Pass -> c.actIcon
     }
     val tint = lerp(c.onPhoto, painted, solid)
     Box(

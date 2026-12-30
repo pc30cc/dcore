@@ -52,7 +52,7 @@ import kotlin.math.roundToInt
  * Sign-up done: the person's own card (the main photo, the story bars, name
  * and age, the city, on a bottom scrim; `--raised-shadow`), «آماده‌ای،
  * آرش!» (the name in `--accent-text`), «بریم» into the app and «پروفایلم رو
- * ببینم» (the Profile tab; not while the profile waits for a review).
+ * ببینم» (one's own profile; not while the profile waits for a review).
  * `--hero-bg-strong` and grain behind it where the template has a glow;
  * paper falls once over it all.
  */
