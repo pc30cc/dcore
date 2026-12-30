@@ -1,8 +1,6 @@
 package app.core.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.annotation.StyleRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,18 +31,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
@@ -54,11 +50,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import app.core.R
 import app.core.i18n.brandString
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
-import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
 import app.core.ui.theme.insetShadow
 import app.core.ui.theme.outerShadow
@@ -281,8 +277,8 @@ fun DialogCard(
 /**
  * [DialogCard] in a window of its own, 32 dp from the sides of a phone and
  * at most 360 dp wide (the platform's own dialog width would leave it
- * nearly touching the edges). It grows into place, and a choice takes it
- * away before it acts.
+ * nearly touching the edges). It grows into place; a choice acts at once,
+ * while the dialog's last picture shrinks away ([DialogMotion]).
  */
 @Composable
 fun AppDialog(
@@ -294,44 +290,29 @@ fun AppDialog(
     onDismiss: () -> Unit,
     destructive: Boolean = true,
 ) {
-    val reduced = LocalReducedMotion.current
-    val shown = remember { Animatable(0f) }
-    var leaving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { shown.animateTo(1f, if (reduced) tween(Motion.REDUCED_MS) else spring(dampingRatio = 0.82f, stiffness = 520f)) }
-    // One choice: a second tap while it goes does nothing.
-    fun leave(after: () -> Unit) {
-        if (leaving) return
-        leaving = true
-        scope.launch {
-            shown.animateTo(0f, tween(DIALOG_OUT_MS, easing = Motion.Standard))
-            after()
-            // A caller that keeps the dialog up (an action that failed) shows it again.
-            leaving = false
-            shown.snapTo(1f)
-        }
-    }
-    Dialog(onDismissRequest = { leave(onDismiss) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = DIALOG_MARGIN)
-                .graphicsLayer {
-                    alpha = shown.value.coerceIn(0f, 1f)
-                    if (!reduced) {
-                        val s = 0.92f + 0.08f * shown.value
-                        scaleX = s
-                        scaleY = s
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            DialogCard(title, body, confirm, { leave(onConfirm) }, dismiss, { leave(onDismiss) }, destructive = destructive)
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        DialogMotion()
+        Box(Modifier.fillMaxWidth().padding(horizontal = DIALOG_MARGIN), contentAlignment = Alignment.Center) {
+            DialogCard(title, body, confirm, onConfirm, dismiss, onDismiss, destructive = destructive)
         }
     }
 }
 
-private const val DIALOG_OUT_MS = 110
+/**
+ * The window of the [Dialog] this is called in comes and goes with the app's
+ * own motion ([style]; a plain fade with reduced motion). The system moves
+ * the window's picture, so nothing has to wait for it.
+ */
+@Composable
+fun DialogMotion(@StyleRes style: Int = R.style.Motion_Dialog) {
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
+    val motion = if (LocalReducedMotion.current) R.style.Motion_Dialog_Calm else style
+    // Before the window's first frame, or it would come with the platform's own.
+    DisposableEffect(window, motion) {
+        window.setWindowAnimations(motion)
+        onDispose { }
+    }
+}
 
 private val DIALOG_MAX_WIDTH = 360.dp
 private val DIALOG_MARGIN = 32.dp

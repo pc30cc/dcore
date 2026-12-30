@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A dialog grows into its place while it appears. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:shareInterpolator="false">
+    <alpha android:duration="120" android:fromAlpha="0" android:interpolator="@android:interpolator/linear" android:toAlpha="1" />
+    <scale
+        android:duration="260"
+        android:fromXScale="0.9"
+        android:fromYScale="0.9"
+        android:interpolator="@anim/dialog_settle"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:toXScale="1"
+        android:toYScale="1" />
+</set>
