@@ -22,8 +22,8 @@
     <string name="verify_unseen_line">Kusura bakma, videona zamanında bakamadık ve silindi. Bu sayılmaz.</string>
     <string name="verify_lapsed_title">Ana fotoğrafın değişti</string>
     <string name="verify_lapsed_line">Rozetin geri gelsin diye bir kez daha sen olduğunu göster.</string>
-    <string name="verify_many_title">Bugünlük yeter</string>
-    <string name="verify_many_line">Bugün üç kez denedin. Biraz ara ver, müsait olunca yine gel.</string>
+    <string name="verify_many_title">Şimdilik yeter</string>
+    <string name="verify_many_line">Üç kez denedin. Biraz ara ver, müsait olunca yine gel.</string>
     <string name="verify_opens">%1$s tekrar deneyebilirsin</string>
     <string name="verify_opens_today">Bugün saat %1$s</string>
     <string name="verify_opens_tomorrow">Yarın saat %1$s</string>
@@ -51,7 +51,7 @@
     <string name="verify_turn_right">Başını yavaşça sağa çevir</string>
     <string name="verify_turn_left">Başını yavaşça sola çevir</string>
     <string name="verify_smile">Gülümse</string>
-    <string name="verify_blink">Birkaç kez göz kırp</string>
+    <string name="verify_blink">Birkaç kez gözlerini kırp</string>
     <string name="verify_done">Bitti, harikaydın!</string>
     <string name="verify_rolling">Sessiz kaydediliyor</string>
     <!-- The film, and sending it -->
