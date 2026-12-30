@@ -352,7 +352,14 @@ fun DeckScreen(
         }
         DetailsNotice(message.id, text)
     }
-    if (notice != null && !overDetails) {
+    // Written from the card: over the deck as it is, so the photo stays where it was. Whom it is for is kept even
+    // if the deck is read again under the text. Written from the open profile, it is that one's to draw.
+    val overProfile = remember(writingTo) { state.details != null }
+    val written = remember(writingTo) { arrayOfNulls<ProfileCard>(1) }
+    cards.firstOrNull { it.id == writingTo }?.let { written[0] = it }
+    val letterTo = written[0].takeIf { writingTo != null && !overProfile && state.details == null }
+    // A notice waits for the message sheet to go: it would come under it.
+    if (notice != null && !overDetails && letterTo == null) {
         LaunchedEffect(notice.id) {
             snackbar.showSnackbar(notice.text)
             actions.messageShown(notice.id)
@@ -387,7 +394,7 @@ fun DeckScreen(
                             onSwiped = actions::swiped,
                             onOpenDetails = actions::openDetails,
                             onReturnShown = actions::returnShown,
-                            covered = state.details != null || writingTo != null,
+                            covered = state.details != null || letterTo != null,
                             modifier = Modifier.fillMaxSize(),
                             infoBottom = actionsBottom + DeckLayout.actionRow + DeckLayout.infoAboveActions,
                             storyTop = statusTop + DeckLayout.storyBelowStatus,
@@ -439,7 +446,7 @@ fun DeckScreen(
                                 onSwiped = actions::swiped,
                                 onOpenDetails = actions::openDetails,
                                 onReturnShown = actions::returnShown,
-                                covered = state.details != null || writingTo != null,
+                                covered = state.details != null || letterTo != null,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -481,18 +488,19 @@ fun DeckScreen(
     var reportingPhoto by rememberSaveable { mutableStateOf<String?>(null) }
     var blockingId by rememberSaveable { mutableStateOf<String?>(null) }
     fun known(id: String?): ProfileCard? = id?.let { wanted -> state.details?.takeIf { it.id == wanted } ?: cards.firstOrNull { it.id == wanted } }
-    // Written from the card: over the deck as it is, so the photo stays where it was. Whom it is for is kept even
-    // if the deck is read again under the text.
-    val written = remember(writingTo) { arrayOfNulls<ProfileCard>(1) }
-    known(writingTo)?.let { written[0] = it }
-    val letterTo = written[0].takeIf { writingTo != null && state.details == null }
     val overTabs = LocalOverTabs.current
     val writeEnd by rememberUpdatedState(onWriteEnd)
     val letter: (@Composable () -> Unit)? = remember(letterTo?.id, glass, actions, bleed) {
         letterTo?.let { card ->
             {
-                SystemBarsOverride(BarIcons(lightStatus = bleed || AppTheme.template.dark, lightNavigation = AppTheme.template.dark, ownNavigationGround = true))
-                MessageLetter(card, if (bleed) glass else null, onClosed = { writeEnd() }, onOpenChat = actions::openChat)
+                val dark = AppTheme.template.dark
+                MessageLetter(
+                    card,
+                    if (bleed) glass else null,
+                    onClosed = { writeEnd() },
+                    onOpenChat = actions::openChat,
+                    bars = BarIcons(lightStatus = bleed || dark, lightNavigation = dark, ownNavigationGround = true),
+                )
             }
         }
     }
@@ -502,6 +510,9 @@ fun DeckScreen(
     } else {
         letter?.invoke()
     }
+    // The profile it was written from closed under it, or the deck came back without them: nobody left to write to.
+    val stray = writingTo != null && letterTo == null && state.details == null && (overProfile || cards.isNotEmpty())
+    if (stray) LaunchedEffect(writingTo) { writeEnd() }
     val reporting = known(reportingId)
     val blocking = known(blockingId)
     state.details?.let { card ->

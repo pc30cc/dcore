@@ -164,7 +164,7 @@ fun DeckActionButton(
     ) {
         when {
             lit != null -> Box(Modifier.size(side).jewel(lit))
-            solid < 1f -> GlassBox(CircleShape, GlassStyle.photoAction(solid), Modifier.size(side).polish { 1f - solid }, backdrop, allowed = LocalBlur.current) {}
+            solid < 1f -> GlassBox(CircleShape, GlassStyle.photoAction(solid, edge = 0.25f), Modifier.size(side).polish { 1f - solid }, backdrop, allowed = LocalBlur.current) {}
             action == DeckAction.Like -> Box(
                 Modifier
                     .size(side)

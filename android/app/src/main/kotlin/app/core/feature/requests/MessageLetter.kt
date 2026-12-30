@@ -96,9 +96,11 @@ import app.core.ui.components.PrimaryButton
 import app.core.ui.components.SheetGrabber
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.BarIcons
 import app.core.ui.theme.LocalBlur
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Space
+import app.core.ui.theme.SystemBarsOverride
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
@@ -125,6 +127,8 @@ fun MessageLetter(
     onSent: () -> Unit = {},
     onOpenChat: ((Id) -> Unit)? = null,
     maxLength: Int? = null,
+    /** The system bars' icons while the sheet is up, where it lies in the main window. */
+    bars: BarIcons? = null,
     send: suspend (text: String, clientId: String) -> RequestSendResult = requestSender(card),
 ) {
     val t = AppTheme.template
@@ -197,6 +201,7 @@ fun MessageLetter(
         )
         val sheetGone = sent && flight.value >= SHEET_GONE
         if (!sheetGone) {
+            bars?.let { SystemBarsOverride(it) }
             GlassBox(
                 corners,
                 glass,
@@ -332,7 +337,8 @@ private fun LetterForm(
                 singleLine = false,
                 clear = true,
                 helper = if (text.length > max - COUNTER_FROM) brandString(R.string.chat_counter, number(text.length), number(max)) else null,
-                modifier = Modifier.fillMaxWidth(),
+                // A long text scrolls in the room the keyboard leaves; the button keeps its own.
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             )
             val words = when (result) {
                 null, is RequestSendResult.Sent -> null
