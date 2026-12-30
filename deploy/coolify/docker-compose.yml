@@ -187,6 +187,8 @@ services:
       - KV_ROLE=cache
       - KV_PASSWORD=${SERVICE_PASSWORD_KVCACHE}
       - KV_MAXMEMORY=${KV_CACHE_MAXMEMORY:-1gb}
+    volumes:
+      - kv-cache-data:/data
     healthcheck:
       test: ["CMD", "/usr/local/bin/env-scrub", "sh", "-c", "REDISCLI_AUTH=\"$$KV_PASSWORD\" valkey-cli -p 6379 ping | grep -q PONG"]
       interval: 10s
@@ -643,4 +645,5 @@ volumes:
   pg-data:
   pg-backups:
   kv-core-data:
+  kv-cache-data:
   minio-data:
