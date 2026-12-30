@@ -53,6 +53,7 @@ export const en = {
   'search.page.growth.announcements': 'banner, message inside the app, discount, occasion, nowruz',
   'search.page.growth.flags': 'test, experiment, percent of people',
   'search.page.moderation.photos': 'new photos, approve, reject, hijab',
+  'search.page.moderation.people': 'new people, new photos, video, selfie, texts, all at once, approve',
   'search.page.moderation.videos': 'new videos, approve, film',
   'search.page.moderation.faces': 'selfie, verified badge, real person, fake',
   'search.page.moderation.texts': 'bio, about me, approve',

@@ -18,6 +18,8 @@ export interface RequestOptions {
   signal?: AbortSignal | undefined;
   /** The panel's language, for an answer that names things in it. */
   language?: string | undefined;
+  /** Goes on when the page it was sent from is closed. */
+  keepalive?: boolean;
   /** Tests pass their own. */
   fetchFn?: typeof fetch;
   /** {@link apiFile} only: the type asked for (an export's CSV unless said). */
@@ -58,6 +60,7 @@ function sendOptions(token: string, options: RequestOptions) {
     ...(options.body === undefined ? {} : { body: options.body }),
     ...(options.signal ? { signal: options.signal } : {}),
     ...(options.language ? { language: options.language } : {}),
+    ...(options.keepalive ? { keepalive: true } : {}),
     ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
   };
 }

@@ -421,6 +421,9 @@ export const tr = {
   // New-profile review
   'profiles.title': 'Yeni profiller',
   'profiles.view': 'Göster',
+  'profiles.sendBack.title': '{name} profili henüz girmesin',
+  'profiles.sendBack.how': 'Ne olsun',
+  'profiles.sendBack.ready': 'Hazır cümleler',
   'profiles.signedUp': 'Kayıt: {date}',
   'profiles.rounds': 'İnceleme: {count}',
   'profiles.noPhotos': 'Henüz fotoğraf yok',

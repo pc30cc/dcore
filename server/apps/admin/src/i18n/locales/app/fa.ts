@@ -421,6 +421,9 @@ export const fa = {
   // New-profile review
   'profiles.title': 'پروفایل‌های تازه',
   'profiles.view': 'نمایش',
+  'profiles.sendBack.title': 'پروفایل {name} هنوز وارد نشود',
+  'profiles.sendBack.how': 'چه شود',
+  'profiles.sendBack.ready': 'جمله‌های آماده',
   'profiles.signedUp': 'ثبت‌نام: {date}',
   'profiles.rounds': 'دفعات بررسی: {count}',
   'profiles.noPhotos': 'هنوز عکسی نیست',

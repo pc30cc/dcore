@@ -112,6 +112,8 @@ export interface SendOptions {
   signal?: AbortSignal | undefined;
   /** The panel's language, for an answer that names things in it (`accept-language`). */
   language?: string | undefined;
+  /** Goes on when the page it was sent from is closed (a decision pressed just before leaving). */
+  keepalive?: boolean;
   /** Tests pass their own. */
   fetchFn?: typeof fetch;
 }
@@ -141,6 +143,7 @@ async function request(path: string, options: SendOptions, accept: string): Prom
       credentials: options.withCookie ? 'include' : 'omit',
       cache: 'no-store',
       ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.keepalive ? { keepalive: true } : {}),
     });
   } catch (error) {
     if (isAbort(error)) throw error;

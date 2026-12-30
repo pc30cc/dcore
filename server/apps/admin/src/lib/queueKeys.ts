@@ -3,10 +3,10 @@ import { singleKeysOn } from '@/lib/singleKeys';
 
 /**
  * The review queues' keys: A approves the focused item, R rejects it (opens
- * the reason picker), J and K move to the next and the previous one. Read
- * by `event.code`, the key's place on the keyboard, so a Persian or Turkish
- * layout works the same; J and K keep their meaning in a right-to-left
- * page.
+ * the reasons), J and K move to the next and the previous one, Z takes the
+ * last decision back. Read by `event.code`, the key's place on the keyboard,
+ * so a Persian or Turkish layout works the same; J and K keep their meaning
+ * in a right-to-left page.
  *
  * A key does nothing while typing (a text field, a select, an editable
  * region), with Ctrl, Meta or Alt held, when something else handled it
@@ -21,6 +21,7 @@ export interface QueueKeyHandlers {
   onReject?: (() => void) | undefined;
   onNext?: (() => void) | undefined;
   onPrevious?: (() => void) | undefined;
+  onUndo?: (() => void) | undefined;
   /** False: the keys are off (no permission, nothing loaded). */
   enabled?: boolean;
 }
@@ -46,7 +47,7 @@ export function useQueueKeys(handlers: QueueKeyHandlers): void {
     function onKey(event: KeyboardEvent) {
       const current = latest.current;
       if (current.enabled === false || !singleKeysOn() || queueKeyIgnored(event)) return;
-      const action = { KeyA: current.onApprove, KeyR: current.onReject, KeyJ: current.onNext, KeyK: current.onPrevious }[event.code];
+      const action = { KeyA: current.onApprove, KeyR: current.onReject, KeyJ: current.onNext, KeyK: current.onPrevious, KeyZ: current.onUndo }[event.code];
       if (!action) return;
       event.preventDefault();
       action();

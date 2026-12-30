@@ -419,6 +419,9 @@ export const en = {
   // New-profile review
   'profiles.title': 'New profiles',
   'profiles.view': 'Show',
+  'profiles.sendBack.title': '{name}’s profile: not yet',
+  'profiles.sendBack.how': 'What happens',
+  'profiles.sendBack.ready': 'Ready sentences',
   'profiles.signedUp': 'Signed up {date}',
   'profiles.rounds': 'Reviews: {count}',
   'profiles.noPhotos': 'No photos yet',

@@ -74,6 +74,8 @@
   --ring: var(--brand-light, oklch(0.504 0.27 288.1));
   /* The gap between a focused control and its ring. */
   --focus-gap: var(--card);
+  /* What a photo under review stands on: a grey without a tint, so its own colours are what is judged. */
+  --stage: oklch(0.93 0 0);
   --sidebar: oklch(1 0 0);
   --sidebar-foreground: oklch(0.438 0.032 302);
   --sidebar-border: oklch(0.934 0.013 301);
@@ -149,6 +151,7 @@
   --border-strong: oklch(0.33 0.026 297);
   --input: oklch(0.545 0.03 298);
   --ring: var(--brand-dark, oklch(0.725 0.165 298.2));
+  --stage: oklch(0.13 0 0);
   --sidebar: oklch(0.165 0.012 292.5);
   --sidebar-foreground: oklch(0.77 0.032 300);
   --sidebar-border: oklch(0.265 0.022 296);
@@ -208,6 +211,7 @@
   --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-stage: var(--stage);
   --color-on-gradient: var(--on-gradient);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
@@ -315,6 +319,13 @@
   }
 }
 
+/* The ring round «Undo» empties. */
+@keyframes run-out {
+  to {
+    stroke-dashoffset: 1;
+  }
+}
+
 /* A place of the menu opens over its pages: the line grows, nothing under it jumps. */
 @keyframes unfold {
   from {
@@ -337,12 +348,33 @@
       --shell-head: 52px;
       --shell-foot: 76px;
     }
+    /* A review queue: its decision bar stands at the thumb in the place of the bar of places, with room over it for the way back. */
+    :root:has([data-slot='decision-bar']) {
+      --shell-bar: 73px;
+      --shell-foot: 129px;
+      & [data-slot='phone-bar'] {
+        visibility: hidden;
+      }
+    }
+    :root:has([data-slot='decision-bar'][data-noted]) {
+      --shell-bar: 105px;
+      --shell-foot: 161px;
+    }
     /* The keyboard is up: the bar of places steps aside, and what stands at the foot of the page comes down. */
     :root:has(:is(textarea, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'])):focus) {
       --shell-foot: 0px;
       & [data-slot='phone-bar'] {
-        display: none;
+        visibility: hidden;
       }
+    }
+  }
+  /* On a wide screen the way back stands over a decision that stays at the foot, and a notice over both. */
+  @media (width >= 64rem) {
+    :root:has([data-slot='decision-bar'][data-sticky]) {
+      --shell-bar: 76px;
+    }
+    :root:has([data-slot='undo-strip']) {
+      --shell-foot: calc(var(--shell-bar, 0px) + 68px);
     }
   }
   * {

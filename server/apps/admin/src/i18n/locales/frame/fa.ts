@@ -53,6 +53,7 @@ export const fa = {
   'search.page.growth.announcements': 'بنر، پیام داخل اپ، تخفیف، مناسبت، نوروز، یلدا، اطلاعیه',
   'search.page.growth.flags': 'آزمایش، تست، درصدی از آدم‌ها، فلگ',
   'search.page.moderation.photos': 'عکس تازه، تایید، رد کردن، حجاب',
+  'search.page.moderation.people': 'آدم‌های تازه، عکس تازه، ویدیو، سلفی، نوشته، همه با هم، تایید',
   'search.page.moderation.videos': 'ویدیو، فیلم، تایید',
   'search.page.moderation.faces': 'ویدیوی چهره، نشان تأیید، قلابی، سلفی، آدم واقعی',
   'search.page.moderation.texts': 'درباره‌ی من، بیو، متن‌ها، تایید',

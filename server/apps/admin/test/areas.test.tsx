@@ -147,8 +147,8 @@ describe('the shell', () => {
     const { routes } = await import('../src/routes');
     const listed = fresh.sections.map((section) => section.path);
     for (const area of AREAS) expect(listed, area).toContain(`probe/${area}`);
-    // The app area's new-profile queue is one of the review pages, after the photo, video, face check and text queues.
-    expect(fresh.moderationSections.slice(0, 5).map((section) => section.path)).toEqual(['moderation/photos', 'moderation/videos', 'moderation/faces', 'moderation/texts', 'probe/app-reviews']);
+    // The app area's new-profile queue is one of the review pages, after the person's card and the photo, video, face check and text queues.
+    expect(fresh.moderationSections.slice(0, 6).map((section) => section.path)).toEqual(['moderation/people', 'moderation/photos', 'moderation/videos', 'moderation/faces', 'moderation/texts', 'probe/app-reviews']);
 
     const children = routes.find((route) => route.path === '/')?.children ?? [];
     const fallback = children.findIndex((child) => child.path === '*');

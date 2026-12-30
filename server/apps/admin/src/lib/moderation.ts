@@ -104,6 +104,14 @@ export const approvedBeforeOf = (day: string) => new Date(`${day}T00:00:00`).toI
 /** The reasons an admin says no to a face check with (`unreadable` is the worker's own; the API refuses it). */
 export const faceReasons: readonly VerificationRejectReason[] = verificationRejectReason.names.filter((name) => name !== 'unreadable');
 
+/**
+ * Minutes after which what waits is late: a clip, a face check or words
+ * half a day, a new profile (somebody waits at the door) two hours. Photos
+ * have the minutes of the photo rules, a complaint `REPORT_ANSWER_HOURS`.
+ */
+export const LATE_MINUTES = 12 * 60;
+export const LATE_PROFILE_MINUTES = 2 * 60;
+
 export const filingAuthorities = filingAuthority.names;
 export const holdKinds = legalHoldKind.names;
 

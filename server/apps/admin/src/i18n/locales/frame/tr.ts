@@ -53,6 +53,7 @@ export const tr = {
   'search.page.growth.announcements': 'afiş, uygulama içi mesaj, indirim, özel gün, nevruz',
   'search.page.growth.flags': 'deney, test, yüzde',
   'search.page.moderation.photos': 'yeni fotoğraflar, onayla, reddet',
+  'search.page.moderation.people': 'yeni kişiler, yeni fotoğraflar, video, selfie, metin, hepsi birden, onayla',
   'search.page.moderation.videos': 'yeni videolar, onayla, film',
   'search.page.moderation.faces': 'selfie, onay rozeti, gerçek kişi, sahte',
   'search.page.moderation.texts': 'hakkımda, biyografi, onayla',
