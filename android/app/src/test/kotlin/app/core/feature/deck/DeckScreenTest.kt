@@ -797,13 +797,13 @@ class DeckScreenTest {
             val page = compose.onNode(hasScrollAction() and hasAnyAncestor(isDialog()))
             page.performScrollToNode(hasText("Mountains and bitter coffee."))
             page.performScrollToNode(hasText("Looking for"))
-            page.performScrollToNode(hasText("168 cm"))
+            page.performScrollToNode(hasContentDescription("Height: 168 cm"))
             page.performScrollToNode(hasText("A trip north with no plan"))
             compose.onNodeWithText("The best trip I took…").assertIsDisplayed()
             compose.onAllNodesWithContentDescription("Like this answer")[0].performClick()
-            // The second photo follows the first answer; tapping it likes it.
+            // The second photo follows the first answer; its own heart likes it.
             page.performScrollToNode(hasContentDescription("Photo 2 of 4"))
-            compose.onNodeWithContentDescription("Photo 2 of 4").performClick()
+            compose.onAllNodesWithContentDescription("Like this photo")[0].performClick()
             page.performScrollToNode(hasText("A long Friday breakfast"))
             assertEquals(listOf("itemLike:Photo:9001", "itemLike:Prompt:1", "itemLike:Photo:9002"), actions.calls)
         }
@@ -820,6 +820,8 @@ class DeckScreenTest {
         actions.calls.clear()
         show(ready(ScreenTestData.negar).copy(details = ScreenTestData.negar))
         compose.onNodeWithContentDescription("Close").performClick()
+        // The page goes back into the card first.
+        compose.waitForIdle()
         assertEquals(listOf("closeDetails"), actions.calls)
     }
 
@@ -961,7 +963,7 @@ class DeckScreenTest {
     @Test
     fun theOpenProfileSaysWhoItIsOnItsFirstScreen() {
         show(ready(ScreenTestData.negar).copy(details = ScreenTestData.negar))
-        compose.onNode(hasContentDescription("\u2068Negar\u2069, 27. Verified. Online. Likes you. \u2068Tehran\u2069, 4 km") and hasAnyAncestor(isDialog()) and isHeading())
+        compose.onNode(hasContentDescription("\u2068Negar\u2069, 27. Verified. Online. Likes you. \u2068Architect\u2069. \u2068Tehran\u2069, 4 km") and hasAnyAncestor(isDialog()) and isHeading())
             .assertExists()
         // The pager says what it is once, and where it stands once.
         compose.onNode(hasContentDescription("\u2068Negar\u2069’s photos") and hasStateDescription("Photo 1 of 4")).assertExists()

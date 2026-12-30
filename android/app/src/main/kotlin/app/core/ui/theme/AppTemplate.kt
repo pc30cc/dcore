@@ -31,18 +31,14 @@ import androidx.compose.ui.unit.sp
 /** The colour scheme a template is drawn in: system bars, keyboard, Material's light/dark defaults. */
 enum class Scheme { Dark, Light }
 
-/** The deck and the full profile: the photo edge to edge with the name on it, or an inset card with the name below. */
-enum class DeckStyle { Bleed, Card }
-
 /** Welcome, match, own profile and photos inside profile details: full-bleed photography, or framed photos on the page. */
 enum class HeroStyle { Bleed, Framed }
 
-/** The template's six switches (`--switch-*`): where screens differ in structure, not only in colour. */
+/** The template's switches (`--switch-*`): where screens differ in structure, not only in colour. */
 @Immutable
 data class TemplateSwitches(
     val template: String,
     val scheme: Scheme,
-    val deck: DeckStyle,
     val hero: HeroStyle,
     /** Off: every glass layer draws `--glass-solid` and nothing blurs. */
     val glass: Boolean,

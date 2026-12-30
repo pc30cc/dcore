@@ -98,7 +98,10 @@
     <string name="profile_view_photos">عکس‌های %1$s</string>
     <!-- Between the values of a field with several («فارسی، انگلیسی»); the trailing space is kept. -->
     <string name="profile_list_separator">"، "</string>
-    <string name="profile_fact_looking_for">دنبال</string>
+    <string name="profile_goal_label">دنبال چیه؟</string>
+    <string name="profile_goal_shared">تو هم دنبال همینی</string>
+    <string name="profile_fact_city">شهر</string>
+    <string name="profile_fact_labelled">%1$s: %2$s</string>
     <string name="profile_fact_cm">%1$s سانت</string>
     <string name="profile_fact_ft_in">%1$s فوت و %2$s اینچ</string>
     <string name="profile_view_intention_serious">رابطه‌ی جدی</string>
@@ -114,6 +117,9 @@
     <string name="profile_spotify_playlist">پلی‌لیست</string>
     <string name="profile_spotify_user">پروفایل</string>
     <string name="profile_block">مسدودش کن</string>
+    <!-- One’s own page, as others see it -->
+    <string name="profile_preview_title">این‌جوری دیده می‌شی</string>
+    <string name="profile_preview_note">این دکمه‌ها برای بقیه‌ست؛ تو داری صفحه‌ی خودت رو می‌بینی.</string>
 
     <!-- The match moment -->
     <string name="match_title">تو و %1$s مچ شدین!</string>
@@ -296,7 +302,7 @@
     <string name="card_video_sound_on">روشن کردن صدا</string>
     <string name="card_video_sound_off">خاموش کردن صدا</string>
     <string name="birthday_today">تولدشه</string>
-    <string name="birthday_today_long">امروز تولدشه! 🎂</string>
+    <string name="birthday_today_long">امروز تولدشه!</string>
     <string name="birthday_congratulate">تبریک بگو</string>
     <string name="birthday_wish">تولدت مبارک! 🎉</string>
     <string name="deck_fact_both">هر دو %1$s</string>

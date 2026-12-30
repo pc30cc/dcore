@@ -292,11 +292,12 @@ class VideoSectionTest {
     fun inPersianTheSectionReadsFromTheRight() {
         show()
         compose.onNodeWithText("ویدیو").assertExists()
-        compose.onNodeWithText("افزودن ویدیوی کوتاه").assertExists()
         compose.onNodeWithText("تا ۱۵ ثانیه", substring = true).assertExists()
         val tile = compose.onNodeWithContentDescription("ویدیوی تو").fetchSemanticsNode().boundsInRoot
+        val words = compose.onNodeWithText("یه ویدیوی کوتاه بذار").fetchSemanticsNode().boundsInRoot
+        assertTrue("the tile is at the right, the text beside it: $tile / $words", tile.left > words.right)
         val record = compose.onNodeWithText("ضبط").fetchSemanticsNode().boundsInRoot
-        assertTrue("the tile is at the right, the text beside it: $tile / $record", tile.left > record.right)
+        assertTrue("what to do about it is under both: $tile / $record", tile.bottom <= record.top)
         compose.onNodeWithText("انتخاب").assertExists()
     }
 

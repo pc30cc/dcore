@@ -147,9 +147,10 @@ class PhotoGuideTest {
         compose.waitUntil(5_000) { model.state.value.profile != null }
         compose.waitForIdle()
         // Under the grid, before the questions.
-        val guide = compose.onNodeWithTag(PhotoGuideTags.LINE).performScrollTo().fetchSemanticsNode().boundsInRoot
-        val questions = compose.onNodeWithText("Questions").fetchSemanticsNode().boundsInRoot
-        assertTrue("the guide is above the questions (${guide.bottom} vs ${questions.top})", guide.bottom <= questions.top)
+        val guide = compose.onNodeWithTag(PhotoGuideTags.LINE).performScrollTo().fetchSemanticsNode()
+        val questions = compose.onNodeWithText("Questions").fetchSemanticsNode()
+        val (end, start) = guide.positionInRoot.y + guide.size.height to questions.positionInRoot.y
+        assertTrue("the guide is above the questions ($end vs $start)", end <= start)
         guideOpensItsTips()
     }
 

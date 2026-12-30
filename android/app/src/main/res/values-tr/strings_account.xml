@@ -24,9 +24,18 @@
     <!-- %1$s: how many minutes the running boost has left. -->
     <string name="me_boost_minutes">%1$s dk</string>
 
+    <string name="edit_next_step">%1$s için bir adım</string>
+    <string name="edit_complete">Profilin tamam</string>
     <string name="edit_photos">Fotoğraflar</string>
+    <string name="edit_photos_hint">Yerini değiştirmek için basılı tutup sürükle</string>
     <string name="edit_prompts">Sorular</string>
     <string name="edit_about">Hakkımda</string>
+    <string name="edit_meets">Tanışmak istediğin</string>
+    <string name="edit_choose">Seç</string>
+    <string name="edit_add">Ekle</string>
+    <string name="edit_more_facts">Bunları da anlatabilirsin</string>
+    <string name="edit_answer_placeholder">Cevabını yaz…</string>
+    <string name="edit_country_search">Ülkenin adını yaz</string>
     <string name="edit_count">%1$s/%2$s</string>
     <string name="edit_work">İş</string>
     <string name="edit_job_incomplete">İş unvanını eksiksiz yaz</string>
@@ -96,7 +105,6 @@
     <string name="restricted_body_banned">Profilini kimse göremez.</string>
     <string name="restricted_until_value">%1$s, %2$s</string>
     <string name="restricted_billing">Aboneliğin bu sürede de yenilenir.</string>
-    <string name="edit_bio">Biyografi</string>
     <string name="edit_links">Bağlantılar</string>
     <string name="edit_links_note">Bunları yalnızca sohbet ettiğin kişiler görebilir.</string>
     <string name="edit_sensitive">Hassas bilgiler</string>
@@ -161,13 +169,15 @@
     <string name="edit_name_choose">Bir ad seç</string>
     <string name="edit_not_approved">Onaylanmadı: %1$s</string>
     <string name="edit_not_approved_plain">Onaylanmadı. Tekrar denemek için düzenle.</string>
-    <string name="edit_text_rejected">Biyografin ya da işin onaylanmadı: %1$s. Düzenlersen tekrar bakarız.</string>
-    <string name="edit_text_rejected_plain">Biyografin ya da işin onaylanmadı. Düzenlersen tekrar bakarız.</string>
+    <string name="edit_text_rejected">Metnin ya da işin onaylanmadı: %1$s. Düzenlersen tekrar bakarız.</string>
+    <string name="edit_text_rejected_plain">Metnin ya da işin onaylanmadı. Düzenlersen tekrar bakarız.</string>
     <string name="edit_voice_hint">Kendi sesinle yanıtla, en fazla 30 saniye. İncelendikten sonra profilinde görünür.</string>
+    <string name="edit_voice_ready">Hazır olduğunda başla</string>
+    <string name="edit_voice_recording">Kaydediliyor…</string>
+    <string name="edit_voice_heard">Böyle duyuluyor</string>
     <string name="edit_voice_record">Kaydı başlat</string>
     <string name="edit_voice_stop">Durdur</string>
     <string name="edit_voice_again">Yeniden kaydet</string>
-    <string name="edit_voice_listen">Dinle</string>
     <string name="edit_voice_elapsed">%1$s / %2$s</string>
     <string name="edit_voice_too_short">Çok kısa. En az bir saniye kaydet.</string>
     <string name="edit_voice_mic_refused">Kayıt için telefonunun ayarlarından mikrofona izin ver.</string>
@@ -209,6 +219,9 @@
     <string name="edit_video_rejected_plain">Onaylanmadı. Yeniden denemek için değiştir.</string>
     <string name="edit_video_preparing">Videon hazırlanıyor…</string>
     <string name="edit_video_uploading">Yükleniyor… %1$s</string>
+    <string name="edit_video_goes_on">Bu sayfadan çıkabilirsin, kendi kendine devam eder.</string>
+    <string name="edit_video_after_review">Onaylanınca herkes görür.</string>
+    <string name="edit_video_on_card">İlk fotoğrafından sonra sessizce oynar.</string>
     <string name="edit_video_retry">Tekrar dene</string>
     <string name="edit_video_discard">Vazgeç</string>
     <string name="edit_video_failed">Videon yüklenemedi.</string>
@@ -223,7 +236,7 @@
     <string name="edit_video_delete_title">Videon silinsin mi?</string>
     <string name="edit_video_delete_body">Profilinden kaldırılır.</string>
     <string name="edit_video_trim_title">%1$s saniye seç</string>
-    <string name="edit_video_trim_body">Videon %1$s saniyeden uzun. Tutmak istediğin kısmı seçmek için kaydır.</string>
+    <string name="edit_video_trim_body">Videon %1$s saniyeden uzun. Çerçeveyi kalmasını istediğin kısma getir.</string>
     <string name="edit_video_trim_start">Kısmın başlangıcı</string>
     <string name="edit_video_trim_range">%1$s - %2$s</string>
     <string name="edit_video_trim_use">Bu kısmı kullan</string>

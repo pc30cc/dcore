@@ -98,7 +98,10 @@
     <string name="profile_view_photos">%1$s adlı kişinin fotoğrafları</string>
     <!-- Between the values of a field with several («فارسی، انگلیسی»); the trailing space is kept. -->
     <string name="profile_list_separator">", "</string>
-    <string name="profile_fact_looking_for">Arıyor</string>
+    <string name="profile_goal_label">Aradığı</string>
+    <string name="profile_goal_shared">Sen de aynısını arıyorsun</string>
+    <string name="profile_fact_city">Şehir</string>
+    <string name="profile_fact_labelled">%1$s: %2$s</string>
     <string name="profile_fact_cm">%1$s cm</string>
     <string name="profile_fact_ft_in">%1$s′ %2$s″</string>
     <string name="profile_view_intention_serious">Ciddi ilişki</string>
@@ -114,6 +117,9 @@
     <string name="profile_spotify_playlist">Çalma listesi</string>
     <string name="profile_spotify_user">Profil</string>
     <string name="profile_block">Engelle</string>
+    <!-- One’s own page, as others see it -->
+    <string name="profile_preview_title">Böyle görünüyorsun</string>
+    <string name="profile_preview_note">Bu düğmeler başkaları için. Şu an kendi sayfana bakıyorsun.</string>
 
     <!-- The match moment -->
     <string name="match_title">Sen ve %1$s eşleştiniz!</string>
@@ -298,7 +304,7 @@
     <string name="card_video_sound_on">Sesi aç</string>
     <string name="card_video_sound_off">Sesi kapat</string>
     <string name="birthday_today">Doğum günü</string>
-    <string name="birthday_today_long">Bugün onun doğum günü! 🎂</string>
+    <string name="birthday_today_long">Bugün onun doğum günü!</string>
     <string name="birthday_congratulate">Kutla</string>
     <string name="birthday_wish">Doğum günün kutlu olsun! 🎉</string>
     <string name="deck_fact_both">İkiniz de: %1$s</string>

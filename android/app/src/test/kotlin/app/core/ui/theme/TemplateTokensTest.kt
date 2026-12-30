@@ -47,7 +47,7 @@ class TemplateTokensTest {
             File(outDir, "${template.id}.json").writeText(JsonObject(tokens).toString())
             File(outDir, "${template.id}-material3.json").writeText(JsonObject(scheme(templateColorScheme(template))).toString())
         }
-        // The contract's 227 tokens: the id, the six switches and every value.
+        // The contract's 226 tokens: the id, the five switches and every value.
         assertEquals(mapOf("neon" to CONTRACT_SIZE, "white" to CONTRACT_SIZE), counts)
     }
 
@@ -142,7 +142,6 @@ class TemplateTokensTest {
         out["themename"] = JsonPrimitive(t.id)
         out["switchtemplate"] = JsonPrimitive(t.switches.template)
         out["switchscheme"] = JsonPrimitive(t.switches.scheme.name.lowercase())
-        out["switchdeck"] = JsonPrimitive(t.switches.deck.name.lowercase())
         out["switchhero"] = JsonPrimitive(t.switches.hero.name.lowercase())
         out["switchglass"] = JsonPrimitive(if (t.switches.glass) "on" else "off")
         out["switchglow"] = JsonPrimitive(if (t.switches.glow) "on" else "off")
@@ -280,6 +279,6 @@ class TemplateTokensTest {
     }
 
     private companion object {
-        const val CONTRACT_SIZE = 227
+        const val CONTRACT_SIZE = 226
     }
 }

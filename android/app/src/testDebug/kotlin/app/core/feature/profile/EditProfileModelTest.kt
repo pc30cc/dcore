@@ -16,16 +16,24 @@ import app.core.media.ProfileVoiceUploads
 import app.core.media.VoiceCapture
 import app.core.media.VoicePromptUploads
 import app.core.media.VoiceTake
+import app.core.model.ConsentKind
+import app.core.model.ConsentRecord
+import app.core.model.DiscoveryPreferences
 import app.core.model.Id
+import app.core.model.Me
 import app.core.model.OwnProfile
+import app.core.model.PhotoStatus
+import app.core.model.PreferencesPatch
 import app.core.model.Problem
 import app.core.model.ProblemCodes
 import app.core.model.ProfilePatch
 import app.core.model.TextState
 import app.core.net.ApiError
+import app.core.net.Fetched
 import app.core.net.SampleApi
 import app.core.net.ServerApi
 import app.core.net.SampleData
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -90,6 +98,145 @@ class EditProfileModelTest {
         assertEquals(profile?.photos?.size, model.photos.state.value.uploaded.size)
         // Sensitive fields are not offered here (they need a consent this screen does not ask for).
         assertEquals(listOf(1, 5, 2, 3, 8), model.fields().map { it.id })
+        model.viewModelScope.cancel()
+    }
+
+    /** The sample server with what the two choices send, in the order it is sent. */
+    private inner class ChoicesApi(private val sample: SampleApi) : ServerApi by sample {
+        val sent = mutableListOf<String>()
+        var offline = false
+
+        /** Holds the next save until it is completed. */
+        var gate: CompletableDeferred<Unit>? = null
+
+        /** Holds what an account read has already read, as a slow answer does. */
+        var late: CompletableDeferred<Unit>? = null
+
+        /** Their first photo is still being made ready, for which the editor keeps asking. */
+        var photoOnItsWay = false
+
+        override suspend fun me(): Fetched<Me> {
+            val read = sample.me()
+            late?.await()
+            val own = read.value.profile?.takeIf { photoOnItsWay }?.let { it.copy(photos = it.photos.mapIndexed { i, photo -> if (i == 0) photo.copy(status = PhotoStatus.Processing) else photo }) }
+            return Fetched(if (own != null) read.value.copy(profile = own) else read.value, changed = true)
+        }
+
+        override suspend fun updateProfile(patch: ProfilePatch): OwnProfile {
+            sent += "goal ${patch.intention?.wire}"
+            return sample.updateProfile(patch)
+        }
+
+        override suspend fun setConsent(kind: ConsentKind, version: Int, accepted: Boolean): List<ConsentRecord> {
+            sent += "consent ${kind.wire} $accepted"
+            if (offline) throw ApiError.Network(IOException("no network"))
+            return sample.setConsent(kind, version, accepted)
+        }
+
+        override suspend fun updatePreferences(patch: PreferencesPatch): DiscoveryPreferences {
+            sent += "meets ${patch.interestedIn?.joinToString("+") { it.wire }}"
+            gate?.await()
+            return sample.updatePreferences(patch)
+        }
+    }
+
+    private fun TestScope.choosing(api: ChoicesApi, sample: SampleApi, onMeetsChanged: () -> Unit = {}): EditProfileModel {
+        val model = EditProfileModel(api, ownPhotos(sample), clock, onMeetsChanged = onMeetsChanged) { config }
+        runCurrent()
+        return model
+    }
+
+    @Test
+    fun whatTheyLookForIsReadAndSavedLikeTheOtherAnswers() = runTest(dispatcher) {
+        val sample = SampleApi(clock = clock)
+        val api = ChoicesApi(sample)
+        val model = choosing(api, sample)
+        val before = model.state.value.profile?.intention
+        val other = GOALS.map { it.first }.first { it != before }
+        assertEquals(SaveOutcome.Saved, model.saveIntention(other))
+        assertEquals(other, model.state.value.profile?.intention)
+        // The answer it already has is not sent again.
+        assertEquals(SaveOutcome.Saved, model.saveIntention(other))
+        assertEquals(listOf("goal ${other.wire}"), api.sent)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun whomTheyMeetIsReadFromTheAccountAndSavedWithItsConsentFirst() = runTest(dispatcher) {
+        val sample = SampleApi(clock = clock)
+        val api = ChoicesApi(sample)
+        var deckAgain = 0
+        val model = choosing(api, sample) { deckAgain++ }
+        val read = model.state.value.meets
+        assertEquals(sample.me().value.preferences?.interestedIn?.toSet(), read)
+        val other = Meets.entries.first { it.genders != read }.genders
+        assertEquals(SaveOutcome.Saved, model.saveMeets(other))
+        assertEquals(other, model.state.value.meets)
+        assertEquals(listOf("consent gender_matching true", "meets ${other.sortedBy { it.ordinal }.joinToString("+") { it.wire }}"), api.sent)
+        assertEquals("the deck starts again once", 1, deckAgain)
+        // The answer it already has is not sent again, and no answer is none.
+        assertEquals(SaveOutcome.Saved, model.saveMeets(other))
+        assertEquals(SaveOutcome.NotSent, model.saveMeets(emptySet()))
+        assertEquals(2, api.sent.size)
+        assertEquals(1, deckAgain)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun whomTheyMeetStaysAsItWasWhenItDidNotGetThere() = runTest(dispatcher) {
+        val sample = SampleApi(clock = clock)
+        val api = ChoicesApi(sample).apply { offline = true }
+        var deckAgain = 0
+        val model = choosing(api, sample) { deckAgain++ }
+        val read = model.state.value.meets
+        val other = Meets.entries.first { it.genders != read }.genders
+        assertTrue(model.saveMeets(other) is SaveOutcome.Failed)
+        assertEquals(read, model.state.value.meets)
+        assertEquals(0, deckAgain)
+        assertFalse(model.state.value.saving)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun aSecondChoiceWaitsForTheFirstAndAnOlderReadDoesNotUndoIt() = runTest(dispatcher) {
+        val sample = SampleApi(clock = clock)
+        val api = ChoicesApi(sample)
+        val model = choosing(api, sample)
+        val read = model.state.value.meets
+        val other = Meets.entries.first { it.genders != read }.genders
+        val gate = CompletableDeferred<Unit>()
+        api.gate = gate
+        val save = async { model.saveMeets(other) }
+        runCurrent()
+        assertTrue(model.state.value.saving)
+        assertEquals(SaveOutcome.NotSent, model.saveMeets(Meets.entries.last { it.genders != other }.genders))
+        // The account as it was before the save: read while the save is out, answered after it.
+        val late = CompletableDeferred<Unit>()
+        api.late = late
+        model.refresh()
+        runCurrent()
+        gate.complete(Unit)
+        assertEquals(SaveOutcome.Saved, save.await())
+        late.complete(Unit)
+        runCurrent()
+        assertEquals(other, model.state.value.meets)
+        api.late = null
+        model.refresh()
+        runCurrent()
+        assertEquals("a read that sets out after it is the account's own word", other, model.state.value.meets)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun whomTheyMeetIsReadTooWhileAPhotoIsWaitedFor() = runTest(dispatcher) {
+        val sample = SampleApi(clock = clock)
+        val model = choosing(ChoicesApi(sample).apply { photoOnItsWay = true }, sample)
+        val other = Meets.entries.first { it.genders != model.state.value.meets }.genders
+        // Chosen on another phone: the server says only once that the account is new.
+        sample.updatePreferences(PreferencesPatch(interestedIn = other.toList()))
+        advanceTimeBy(2_001)
+        runCurrent()
+        assertEquals(other, model.state.value.meets)
         model.viewModelScope.cancel()
     }
 

@@ -26,9 +26,18 @@
     <string name="me_boost_minutes">%1$s min</string>
 
     <!-- Edit profile -->
+    <string name="edit_next_step">One step to %1$s</string>
+    <string name="edit_complete">Your profile is complete</string>
     <string name="edit_photos">Photos</string>
+    <string name="edit_photos_hint">Hold one and drag it to another place</string>
     <string name="edit_prompts">Questions</string>
     <string name="edit_about">About me</string>
+    <string name="edit_meets">Open to meeting</string>
+    <string name="edit_choose">Choose</string>
+    <string name="edit_add">Add</string>
+    <string name="edit_more_facts">You could tell these too</string>
+    <string name="edit_answer_placeholder">Write your answer…</string>
+    <string name="edit_country_search">Type the country’s name</string>
     <!-- %1$s of %2$s: how many there are, and the most there may be. -->
     <string name="edit_count">%1$s of %2$s</string>
     <string name="edit_work">Work</string>
@@ -104,7 +113,6 @@
     <!-- %1$s: the date, %2$s: the time of day. -->
     <string name="restricted_until_value">%1$s, %2$s</string>
     <string name="restricted_billing">Your subscription still renews during this time.</string>
-    <string name="edit_bio">Bio</string>
     <string name="edit_links">Links</string>
     <string name="edit_links_note">Only people you\'re chatting with can see these.</string>
     <string name="edit_sensitive">Sensitive details</string>
@@ -175,13 +183,15 @@
     <string name="edit_name_choose">Choose a name</string>
     <string name="edit_not_approved">Not approved: %1$s</string>
     <string name="edit_not_approved_plain">Not approved. Edit it to try again.</string>
-    <string name="edit_text_rejected">Your bio or job wasn’t approved: %1$s. Edit it and we’ll check it again.</string>
-    <string name="edit_text_rejected_plain">Your bio or job wasn’t approved. Edit it and we’ll check it again.</string>
+    <string name="edit_text_rejected">Your text or job wasn’t approved: %1$s. Edit it and we’ll check it again.</string>
+    <string name="edit_text_rejected_plain">Your text or job wasn’t approved. Edit it and we’ll check it again.</string>
     <string name="edit_voice_hint">Answer in your own voice, up to 30 seconds. It shows on your profile once it’s checked.</string>
+    <string name="edit_voice_ready">Ready when you are</string>
+    <string name="edit_voice_recording">Recording…</string>
+    <string name="edit_voice_heard">This is how it sounds</string>
     <string name="edit_voice_record">Record</string>
     <string name="edit_voice_stop">Stop</string>
     <string name="edit_voice_again">Record again</string>
-    <string name="edit_voice_listen">Listen</string>
     <string name="edit_voice_elapsed">%1$s of %2$s</string>
     <string name="edit_voice_too_short">Too short. Record at least a second.</string>
     <string name="edit_voice_mic_refused">To record, allow the microphone in your phone’s settings.</string>
@@ -223,6 +233,9 @@
     <string name="edit_video_rejected_plain">Not approved. Replace it to try again.</string>
     <string name="edit_video_preparing">Preparing your video…</string>
     <string name="edit_video_uploading">Uploading… %1$s</string>
+    <string name="edit_video_goes_on">You can leave this page. It carries on by itself.</string>
+    <string name="edit_video_after_review">Everyone sees it once it’s approved.</string>
+    <string name="edit_video_on_card">It plays after your first photo, without sound.</string>
     <string name="edit_video_retry">Try again</string>
     <string name="edit_video_discard">Discard</string>
     <string name="edit_video_failed">Your video didn’t upload.</string>
@@ -237,7 +250,7 @@
     <string name="edit_video_delete_title">Delete your video?</string>
     <string name="edit_video_delete_body">It’s removed from your profile.</string>
     <string name="edit_video_trim_title">Choose %1$s seconds</string>
-    <string name="edit_video_trim_body">Your video is longer than %1$s seconds. Slide to choose the part to keep.</string>
+    <string name="edit_video_trim_body">Your video is longer than %1$s seconds. Move the frame to the part you want to keep.</string>
     <string name="edit_video_trim_start">Start of the part</string>
     <string name="edit_video_trim_range">%1$s to %2$s</string>
     <string name="edit_video_trim_use">Use this part</string>

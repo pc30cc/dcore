@@ -2,7 +2,9 @@ package app.core.feature.card
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -51,7 +53,7 @@ fun CongratulateButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabl
         Box(
             Modifier
                 .heightIn(min = 36.dp)
-                .background(t.colors.primary, CircleShape)
+                .background(t.paints.tagFill, CircleShape)
                 .padding(horizontal = 14.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -60,18 +62,24 @@ fun CongratulateButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabl
     }
 }
 
-/** On an open profile: «امروز تولدشه!» and the button, in one tinted row. */
+/** On an open profile: «امروز تولدشه!» on a card of its own, first of all, and the button under it. */
 @Composable
-internal fun BirthdayRow(onCongratulate: (() -> Unit)?, modifier: Modifier = Modifier) {
+internal fun BirthdayCard(onCongratulate: (() -> Unit)?, modifier: Modifier = Modifier) {
     val t = AppTheme.template
+    val tint = t.tints.violet
     Row(
         modifier
             .fillMaxWidth()
-            .background(t.colors.primaryTint, RoundedCornerShape(t.radii.card))
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .tinted(tint, RoundedCornerShape(t.radii.xl))
+            // The button's own target already keeps it off the card's foot.
+            .padding(start = CardLayout.pad, end = CardLayout.pad, top = CardLayout.pad, bottom = if (onCongratulate != null) CardLayout.gap else CardLayout.pad),
+        horizontalArrangement = Arrangement.spacedBy(CardLayout.goalGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(brandString(R.string.birthday_today_long), style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.weight(1f).padding(vertical = 10.dp))
-        if (onCongratulate != null) CongratulateButton(onCongratulate, Modifier.padding(start = 8.dp))
+        CardSign(ProfileIcons.Cake, tint)
+        Column(Modifier.weight(1f)) {
+            Text(brandString(R.string.birthday_today_long), style = t.type.h2, color = t.colors.text)
+            if (onCongratulate != null) CongratulateButton(onCongratulate)
+        }
     }
 }

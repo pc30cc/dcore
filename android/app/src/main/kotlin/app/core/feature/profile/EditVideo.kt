@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -18,10 +19,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -72,7 +73,9 @@ import app.core.ui.components.AppIconButton
 import app.core.ui.components.HelperLine
 import app.core.ui.components.IconButtonKind
 import app.core.ui.components.SecondaryButton
-import app.core.ui.components.SectionLabel
+import app.core.ui.components.TextAction
+import app.core.ui.components.TextActionKind
+import app.core.ui.components.templateCard
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import kotlinx.coroutines.Dispatchers
@@ -148,10 +151,10 @@ private val TrimSaver = Saver<TrimRequest?, List<Any>>(
 )
 
 /**
- * «ویدیو», under the photos: a tile one grid column wide (3:4) and, beside
- * it, what the video is doing and what can be done.
+ * «ویدیو»: a card with the video's own tile (3:4), beside it what the video
+ * is doing, and under both what can be done.
  *
- * - None: «افزودن ویدیوی کوتاه», its length limit, Record (the system camera,
+ * - None: «یه ویدیوی کوتاه بذار», its length limit, Record (the system camera,
  *   stopping at the limit, once the camera is allowed) and Choose (the
  *   photo picker, videos only). A clip longer than the limit opens the trim
  *   step ([VideoTrimSheet]) first.
@@ -183,7 +186,6 @@ internal fun VideoSection(
     val t = AppTheme.template
     val context = LocalContext.current
     val activity = LocalActivity.current
-    val language = screenLanguage()
     val scope = rememberCoroutineScope()
     val maxSeconds by rememberUpdatedState(config.maxSeconds)
     var notice by remember { mutableStateOf<Int?>(null) }
@@ -290,93 +292,41 @@ internal fun VideoSection(
         choosing = false
         pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
     }
-    val deleteButton: @Composable () -> Unit = {
-        SecondaryButton(
-            brandString(R.string.edit_video_delete),
-            { confirmDelete = true },
-            enabled = !deleting,
-            small = true,
-            fullWidth = true,
-            destructive = true,
-        )
+    val actions = videoActions(work.step, video, ui.canAdd, choosing, deleting = deleting) { action ->
+        when (action) {
+            VideoAction.Record -> onRecord()
+            VideoAction.Choose -> onChoose()
+            VideoAction.Replace -> choosing = !choosing
+            VideoAction.Delete -> confirmDelete = true
+            VideoAction.Retry -> onRetry()
+            VideoAction.Discard -> onDiscard()
+        }
     }
 
     Column(modifier.fillMaxWidth()) {
-        SectionLabel(brandString(R.string.edit_video), Modifier.padding(top = EditLayout.sectionTop, bottom = EditLayout.labelBottom))
-        Row(horizontalArrangement = Arrangement.spacedBy(EditLayout.tileGap)) {
-            VideoTile(
-                video,
-                work.step,
-                playInline = playInline && tileShown && trim == null && !confirmDelete,
-                modifier = Modifier
-                    .weight(1f)
-                    .onGloballyPositioned { tile ->
-                        // Plays only while at least half of it is on screen.
-                        val height = tile.size.height
-                        tileShown = height > 0 && tile.boundsInWindow().height >= height * VideoSectionLayout.SHOWN_SHARE
-                    },
-            )
-            Column(Modifier.weight(2f), verticalArrangement = Arrangement.spacedBy(VideoSectionLayout.gap)) {
-                val step = work.step
-                when {
-                    step == VideoStep.Preparing -> {
-                        Text(brandString(R.string.edit_video_preparing), style = t.type.bodyStrong, color = t.colors.text)
-                        if (video != null) deleteButton()
-                    }
-                    step is VideoStep.Uploading -> {
-                        Text(
-                            brandString(R.string.edit_video_uploading, Numerals.percent((step.progress * 100).toInt(), language)),
-                            style = t.type.bodyStrong,
-                            color = t.colors.text,
-                        )
-                        LinearProgressIndicator(
-                            progress = { step.progress },
-                            color = t.colors.primary,
-                            trackColor = t.colors.surface2,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (video != null) deleteButton()
-                    }
-                    step is VideoStep.Failed && step.canRetry -> {
-                        Text(videoProblemText(step.problem), style = t.type.bodyStrong, color = t.colors.error)
-                        SecondaryButton(brandString(R.string.edit_video_retry), onRetry, small = true, fullWidth = true)
-                        SecondaryButton(brandString(R.string.edit_video_discard), onDiscard, small = true, fullWidth = true)
-                        if (video != null) deleteButton()
-                    }
-                    video != null -> {
-                        ownVideoStatus(video)?.let { line ->
-                            Text(line, style = t.type.bodyStrong, color = if (video.status == PhotoStatus.Rejected) t.colors.error else t.colors.text)
-                        }
-                        ownVideoActions(ui.canAdd).forEach { action ->
-                            when (action) {
-                                OwnVideoAction.Replace -> SecondaryButton(
-                                    brandString(R.string.edit_video_replace),
-                                    { choosing = !choosing },
-                                    small = true,
-                                    fullWidth = true,
-                                )
-                                OwnVideoAction.Delete -> deleteButton()
-                            }
-                        }
-                        if (choosing && ui.canAdd) {
-                            SecondaryButton(brandString(R.string.edit_video_record), onRecord, small = true, fullWidth = true, icon = { ButtonIcon(AppIcons.Camera) })
-                            SecondaryButton(brandString(R.string.edit_video_choose), onChoose, small = true, fullWidth = true, icon = { ButtonIcon(AppIcons.Image) })
-                        }
-                    }
-                    else -> {
-                        Text(brandString(R.string.edit_video_add), style = t.type.bodyStrong, color = t.colors.text)
-                        if (ui.canAdd) {
-                            Text(
-                                brandString(R.string.edit_video_hint, Numerals.format(config.maxSeconds, language)),
-                                style = t.type.bodySm,
-                                color = t.colors.text2,
-                            )
-                            SecondaryButton(brandString(R.string.edit_video_record), onRecord, small = true, fullWidth = true, icon = { ButtonIcon(AppIcons.Camera) })
-                            SecondaryButton(brandString(R.string.edit_video_choose), onChoose, small = true, fullWidth = true, icon = { ButtonIcon(AppIcons.Image) })
-                        }
-                    }
+        EditorHeading(brandString(R.string.edit_video))
+        Column(
+            Modifier.fillMaxWidth().templateCard(RoundedCornerShape(t.radii.xl)).padding(EditorLayout.pad),
+            verticalArrangement = Arrangement.spacedBy(EditorLayout.pad),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(EditorLayout.pad), verticalAlignment = Alignment.CenterVertically) {
+                VideoTile(
+                    video,
+                    work.step,
+                    playInline = playInline && tileShown && trim == null && !confirmDelete,
+                    modifier = Modifier
+                        .width(VideoSectionLayout.tile)
+                        .onGloballyPositioned { tile ->
+                            // Plays only while at least half of it is on screen.
+                            val height = tile.size.height
+                            tileShown = height > 0 && tile.boundsInWindow().height >= height * VideoSectionLayout.SHOWN_SHARE
+                        },
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(VideoSectionLayout.gap)) {
+                    VideoWords(video, work.step, config.maxSeconds.takeIf { ui.canAdd })
                 }
             }
+            if (actions.isNotEmpty()) VideoButtons(actions)
         }
         val failed = (work.step as? VideoStep.Failed)?.takeIf { !it.canRetry }
         val line = when {
@@ -436,16 +386,115 @@ internal fun VideoSection(
     }
 }
 
+/** What the video is doing, beside its tile, and what comes of it: on its way, not there yet, or where it stands with the team. [upTo] seconds may be added. */
+@Composable
+private fun VideoWords(video: OwnVideo?, step: VideoStep, upTo: Int?) {
+    val language = screenLanguage()
+    when {
+        step == VideoStep.Preparing -> VideoState(brandString(R.string.edit_video_preparing), brandString(R.string.edit_video_goes_on))
+        step is VideoStep.Uploading ->
+            VideoState(brandString(R.string.edit_video_uploading, Numerals.percent((step.progress * 100).toInt(), language)), brandString(R.string.edit_video_goes_on))
+        step is VideoStep.Failed && step.canRetry -> VideoState(videoProblemText(step.problem), error = true)
+        video != null -> ownVideoStatus(video)?.let { VideoState(it, whatComesOf(video.status)?.let { next -> brandString(next) }, error = video.status == PhotoStatus.Rejected) }
+        else -> VideoState(brandString(R.string.edit_video_add), upTo?.let { brandString(R.string.edit_video_hint, Numerals.format(it, language)) })
+    }
+}
+
+/** What a video in [status] is going to do, or does; null where its state says it all. */
+private fun whatComesOf(status: PhotoStatus): Int? = when (status) {
+    PhotoStatus.Processing, PhotoStatus.Review -> R.string.edit_video_after_review
+    PhotoStatus.Approved -> R.string.edit_video_on_card
+    PhotoStatus.Rejected, PhotoStatus.Unknown -> null
+}
+
+@Composable
+private fun VideoState(text: String, note: String? = null, error: Boolean = false) {
+    val t = AppTheme.template
+    Text(text, style = if (error) t.type.bodyStrong else t.type.h3, color = if (error) t.colors.error else t.colors.text)
+    if (note != null) Text(note, style = t.type.bodySm, color = t.colors.text2)
+}
+
+/** Everything a button under the video can do. */
+internal enum class VideoAction { Record, Choose, Replace, Delete, Retry, Discard }
+
+/** One button under the video. */
+private class VideoButton(val action: VideoAction, val enabled: Boolean, val onClick: () -> Unit)
+
+/**
+ * The buttons for what the video is doing, two in a line: how to add one, or
+ * for one that is there Replace (which opens the two ways to add,
+ * [choosing]) and Delete, or for one that did not get there try again and
+ * discard. One already on the profile can be deleted at any time.
+ */
+private fun videoActions(step: VideoStep, video: OwnVideo?, canAdd: Boolean, choosing: Boolean, deleting: Boolean, onAction: (VideoAction) -> Unit): List<VideoButton> {
+    val add = listOf(VideoAction.Record, VideoAction.Choose)
+    val delete = listOfNotNull(VideoAction.Delete.takeIf { video != null })
+    val actions = when {
+        step == VideoStep.Preparing || step is VideoStep.Uploading -> delete
+        step is VideoStep.Failed && step.canRetry -> listOf(VideoAction.Retry, VideoAction.Discard) + delete
+        video != null -> ownVideoActions(canAdd).map { if (it == OwnVideoAction.Replace) VideoAction.Replace else VideoAction.Delete } + if (choosing && canAdd) add else emptyList()
+        canAdd -> add
+        else -> emptyList()
+    }
+    return actions.map { VideoButton(it, enabled = it != VideoAction.Delete || !deleting) { onAction(it) } }
+}
+
+@Composable
+private fun VideoButtons(buttons: List<VideoButton>) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val inLine = if (maxWidth.value / LocalDensity.current.fontScale >= VideoSectionLayout.TWO_BUTTONS) 2 else 1
+        Column(verticalArrangement = Arrangement.spacedBy(VideoSectionLayout.gap)) {
+            buttons.chunked(inLine).forEach { line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(VideoSectionLayout.gap)) {
+                    line.forEach { button ->
+                        val label = brandString(button.action.text)
+                        when (button.action) {
+                            // What takes something away is said in words beside the button.
+                            VideoAction.Delete -> TextAction(label, button.onClick, Modifier.weight(1f), kind = TextActionKind.Destructive, enabled = button.enabled)
+                            VideoAction.Discard -> TextAction(label, button.onClick, Modifier.weight(1f), kind = TextActionKind.Neutral)
+                            else -> SecondaryButton(
+                                label,
+                                button.onClick,
+                                Modifier.weight(1f),
+                                small = true,
+                                fullWidth = true,
+                                icon = button.action.icon?.let { { ButtonIcon(it) } },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val VideoAction.text: Int
+    get() = when (this) {
+        VideoAction.Record -> R.string.edit_video_record
+        VideoAction.Choose -> R.string.edit_video_choose
+        VideoAction.Replace -> R.string.edit_video_replace
+        VideoAction.Delete -> R.string.edit_video_delete
+        VideoAction.Retry -> R.string.edit_video_retry
+        VideoAction.Discard -> R.string.edit_video_discard
+    }
+
+private val VideoAction.icon: ImageVector?
+    get() = when (this) {
+        VideoAction.Record -> AppIcons.Camera
+        VideoAction.Choose -> AppIcons.Image
+        else -> null
+    }
+
 @Composable
 private fun ButtonIcon(icon: ImageVector) {
     Icon(icon, contentDescription = null, tint = AppTheme.template.colors.text, modifier = Modifier.size(VideoSectionLayout.buttonIcon))
 }
 
 /**
- * The tile: nothing yet (the video glyph), the poster with the server's
- * state, or the approved video playing muted ([playInline], by the cards'
- * autoplay rule; else the poster with a play button). TalkBack reads it as
- * the person's video and its state.
+ * The tile: no picture yet (the video glyph), the poster, or the approved
+ * video playing muted ([playInline], by the cards' autoplay rule; else the
+ * poster with a play button), with a ring while it is on its way. TalkBack
+ * reads it as the person's video and its state.
  */
 @Composable
 private fun VideoTile(video: OwnVideo?, step: VideoStep, playInline: Boolean, modifier: Modifier) {
@@ -458,15 +507,16 @@ private fun VideoTile(video: OwnVideo?, step: VideoStep, playInline: Boolean, mo
         video != null -> ownVideoStatus(video)
         else -> brandString(R.string.edit_video_add)
     }
+    val still = video?.takeIf { !it.posterUrl.isNullOrBlank() }
+    val violet = t.tints.violet
     Box(
         modifier
-            .aspectRatio(EditLayout.tileAspect)
+            .aspectRatio(VideoSectionLayout.TILE_SHAPE)
             .clip(shape)
-            .background(t.colors.photoPlaceholder, shape),
+            .background(if (still == null) violet.fill else t.colors.photoPlaceholder, shape),
         contentAlignment = Alignment.Center,
     ) {
         val playable = video?.takeIf { it.status == PhotoStatus.Approved }?.asSeenByOthers()
-        val still = video?.takeIf { !it.posterUrl.isNullOrBlank() }
         val semantics = Modifier.fillMaxSize().clearAndSetSemantics {
             contentDescription = label
             if (state != null) stateDescription = state
@@ -497,33 +547,32 @@ private fun VideoTile(video: OwnVideo?, step: VideoStep, playInline: Boolean, mo
                 )
             }
             else -> Box(semantics, contentAlignment = Alignment.Center) {
-                Icon(AppIcons.Video, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(VideoSectionLayout.glyph))
+                Icon(AppIcons.Video, contentDescription = null, tint = violet.ink, modifier = Modifier.size(VideoSectionLayout.glyph))
             }
         }
-        when {
-            step is VideoStep.Uploading -> CircularProgressIndicator(
-                progress = { step.progress },
-                color = t.colors.primary,
-                trackColor = t.colors.surface2,
-                modifier = Modifier.size(VideoSectionLayout.ring),
-            )
-            step == VideoStep.Preparing || (video?.status == PhotoStatus.Processing && step == VideoStep.Idle) -> CircularProgressIndicator(
-                color = t.colors.primary,
-                trackColor = t.colors.surface2,
-                modifier = Modifier.size(VideoSectionLayout.ring),
-            )
-            else -> Unit
+        val progress = when {
+            step is VideoStep.Uploading -> step.progress
+            step == VideoStep.Preparing || (video?.status == PhotoStatus.Processing && step == VideoStep.Idle) -> 0f
+            else -> null
         }
+        if (progress != null) if (still != null) UploadRing(progress) else WorkRing(progress, violet.ink, Modifier.size(VideoSectionLayout.ring))
     }
 }
 
 private const val OWN_VIDEO_KEY = "own-video"
 
 internal object VideoSectionLayout {
+    val tile = 104.dp
+    const val TILE_SHAPE = 3f / 4f
     val gap = 8.dp
+
+    /** The least width two buttons share at the usual size of type. */
+    const val TWO_BUTTONS = 220f
     val buttonIcon = 18.dp
     val glyph = 28.dp
-    val ring = 32.dp
+
+    /** Around the glyph while the video is on its way. */
+    val ring = 60.dp
     val tilePlay = 40.dp
     val tilePlayIcon = 20.dp
     const val REJECTED_ALPHA = 0.55f

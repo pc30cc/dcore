@@ -19,12 +19,17 @@ import app.core.media.VoiceTake
 import app.core.model.Config
 import app.core.model.ConsentKind
 import app.core.model.ConsentRecord
+import app.core.model.DiscoveryPreferences
 import app.core.model.EXPLICIT_CONSENT_VERSION
 import app.core.model.FieldDef
+import app.core.model.Gender
+import app.core.model.Intention
+import app.core.model.Me
 import app.core.model.OwnPrompt
 import app.core.model.OwnProfile
 import app.core.model.OwnVideo
 import app.core.model.PhotoStatus
+import app.core.model.PreferencesPatch
 import app.core.model.ProblemCodes
 import app.core.model.ProfileLinks
 import app.core.model.ProfileLinksConfig
@@ -46,7 +51,9 @@ data class EditProfileUi(
     val loading: Boolean = true,
     val profile: OwnProfile? = null,
     val loadError: StepError? = null,
-    /** A text, a field or a question on its way to the server. */
+    /** Whom they want to meet: the deck's own rule, no part of the page others see. Empty until read. */
+    val meets: Set<Gender> = emptySet(),
+    /** A text, a field, a choice or a question on its way to the server. */
     val saving: Boolean = false,
     /**
      * Whether the sensitive-fields consent is in effect (`GET /v1/me/consents`);
@@ -57,18 +64,22 @@ data class EditProfileUi(
 
 /**
  * A voice answer being made in its sheet: recording (its length so far and
- * the microphone's level), or a [take] to listen to and save. [tooShort]: the
- * last recording was too short and was thrown away.
+ * what the microphone [heard], a level for each time it was asked), or a
+ * [take] to listen to and save. [tooShort]: the last recording was too short
+ * and was thrown away.
  */
 data class VoiceDraft(
     val recording: Boolean = false,
     val elapsedMs: Long = 0,
-    val level: Float = 0f,
+    val heard: List<Float> = emptyList(),
     val take: VoiceTake? = null,
     val tooShort: Boolean = false,
     /** The microphone did not open (in use by a call). */
     val micBusy: Boolean = false,
-)
+) {
+    /** How loud it is now, 0 to 1. */
+    val level: Float get() = heard.lastOrNull() ?: 0f
+}
 
 /** The microphone and the way up for voice answers; null where the editor offers none. */
 class VoiceAnswers(val capture: VoiceCapture, val uploads: VoicePromptUploads)
@@ -87,14 +98,16 @@ sealed interface SaveOutcome {
  * The profile editor's work, through the account's own routes: the photos
  * ([photos]: add, remove, reorder, the server's states while it decides;
  * kept by the app in [ownPhotos], so what is on its way finishes after the
- * editor closes), the questions, the catalogue's fields, the job and the
- * about text (each `PATCH /v1/me/profile` with only what changed; the answer
- * is the profile as it now is). A save answers how it went ([SaveOutcome]:
- * the sheet closes only once saved, and says why and keeps the text
- * otherwise); the profile stays as the server has it. An answer older than
- * the profile already held is ignored. The short video goes up through
- * [video] (app-scoped like the photos); a completed one is drawn at once
- * and read again until the server has decided.
+ * editor closes), what they look for, the questions, the catalogue's fields,
+ * the job and the about text (each `PATCH /v1/me/profile` with only what
+ * changed; the answer is the profile as it now is), and whom they want to
+ * meet (`PATCH /v1/me/preferences`; [onMeetsChanged] once it is another
+ * answer than before: the deck starts again with it). A save answers how it
+ * went ([SaveOutcome]: the sheet closes only once saved, and says why and
+ * keeps the text otherwise); the profile stays as the server has it. An
+ * answer older than the profile already held is ignored. The short video
+ * goes up through [video] (app-scoped like the photos); a completed one is
+ * drawn at once and read again until the server has decided.
  */
 class EditProfileModel(
     private val api: ServerApi,
@@ -102,6 +115,7 @@ class EditProfileModel(
     private val clock: Clock,
     private val voice: VoiceAnswers? = null,
     val video: ProfileVideoWork? = null,
+    private val onMeetsChanged: () -> Unit = {},
     private val config: () -> Config?,
 ) : ViewModel() {
     private val _state = MutableStateFlow(EditProfileUi())
@@ -115,6 +129,9 @@ class EditProfileModel(
 
     val photos: PhotosController = ownPhotos.controller
     private var poll: Job? = null
+
+    /** How often whom they meet was saved here: an account read that set out before the last one is behind it. */
+    private var meetsSaves = 0
 
     init {
         config()?.limits?.let { photos.limits(it.photosMin, it.photosMax) }
@@ -185,8 +202,12 @@ class EditProfileModel(
     fun load() {
         _state.update { it.copy(loading = it.profile == null, loadError = null) }
         viewModelScope.launch {
+            val saves = meetsSaves
             runCatchingUnlessCancelled { api.me().value }
-                .onSuccess { me -> me.profile?.let(::adopt) ?: _state.update { it.copy(loading = false, loadError = StepError.Failed) } }
+                .onSuccess { me ->
+                    adoptMeets(me, saves)
+                    me.profile?.let(::adopt) ?: _state.update { it.copy(loading = false, loadError = StepError.Failed) }
+                }
                 .onFailure { e -> _state.update { it.copy(loading = false, loadError = if (e is ApiError.Network) StepError.Offline else StepError.Failed) } }
         }
         if (sensitiveFields().isNotEmpty()) readConsent()
@@ -200,12 +221,17 @@ class EditProfileModel(
 
     /** Reads the account again (a photo processed, a change on another phone), and the consent while it is unknown. */
     fun refresh() {
-        viewModelScope.launch {
-            runCatchingUnlessCancelled { api.me() }.onSuccess { fetched ->
-                if (fetched.changed || _state.value.profile == null) fetched.value.profile?.let(::adopt)
-            }
-        }
+        viewModelScope.launch { readAgain() }
         if (_state.value.sensitiveConsent == null && sensitiveFields().isNotEmpty()) readConsent()
+    }
+
+    /** The account as the server has it now, all of it: the server says only once that something is new. */
+    private suspend fun readAgain() {
+        val saves = meetsSaves
+        val fetched = runCatchingUnlessCancelled { api.me() }.getOrNull() ?: return
+        if (!fetched.changed && _state.value.profile != null) return
+        adoptMeets(fetched.value, saves)
+        fetched.value.profile?.let(::adopt)
     }
 
     /** The fields the editor offers in "About me": the catalogue's, as sign-up offers them, and a country. */
@@ -223,21 +249,36 @@ class EditProfileModel(
     /** Withdraws the consent: the server deletes the sensitive answers, and the profile is read again. */
     suspend fun withdrawSensitive(): SaveOutcome = consent(false)
 
-    private suspend fun consent(accepted: Boolean): SaveOutcome {
-        if (_state.value.saving) return SaveOutcome.NotSent
-        _state.update { it.copy(saving = true) }
-        return try {
-            runCatchingUnlessCancelled { api.setConsent(ConsentKind.SensitiveFields, EXPLICIT_CONSENT_VERSION, accepted) }.fold(
-                onSuccess = { records ->
-                    _state.update { it.copy(sensitiveConsent = records.sensitiveInEffect()) }
-                    if (!accepted) runCatchingUnlessCancelled { api.me().value }.getOrNull()?.profile?.let(::adopt)
-                    SaveOutcome.Saved
-                },
-                onFailure = { e -> SaveOutcome.Failed(failureText(e)) },
-            )
-        } finally {
-            _state.update { it.copy(saving = false) }
+    private suspend fun consent(accepted: Boolean): SaveOutcome = sendOnce({ api.setConsent(ConsentKind.SensitiveFields, EXPLICIT_CONSENT_VERSION, accepted) }) { records ->
+        _state.update { it.copy(sensitiveConsent = records.sensitiveInEffect()) }
+        if (!accepted) runCatchingUnlessCancelled { api.me().value }.getOrNull()?.profile?.let(::adopt)
+    }
+
+    /** What they look for: the first thing on their page. */
+    suspend fun saveIntention(intention: Intention): SaveOutcome =
+        if (intention == _state.value.profile?.intention) SaveOutcome.Saved else save(ProfilePatch(intention = intention))
+
+    /**
+     * Whom they want to meet, as sign-up saves it: matching on gender is a
+     * consent of its own, and the person gives it by choosing here.
+     */
+    suspend fun saveMeets(genders: Set<Gender>): SaveOutcome {
+        if (genders.isEmpty()) return SaveOutcome.NotSent
+        val before = _state.value.meets
+        if (genders == before) return SaveOutcome.Saved
+        return sendOnce({
+            api.setConsent(ConsentKind.GenderMatching, EXPLICIT_CONSENT_VERSION, accepted = true)
+            api.updatePreferences(PreferencesPatch(interestedIn = genders.sortedBy { it.ordinal }))
+        }) { saved ->
+            meetsSaves++
+            _state.update { it.copy(meets = saved.meets()) }
+            onMeetsChanged()
         }
+    }
+
+    private fun adoptMeets(me: Me, saves: Int) {
+        val read = me.preferences?.meets() ?: return
+        if (saves == meetsSaves) _state.update { it.copy(meets = read) }
     }
 
     /** The questions answered in writing, in their order (the ones the editor lists). */
@@ -284,7 +325,8 @@ class EditProfileModel(
         _draft.value = VoiceDraft(recording = true)
         draftTicker = viewModelScope.launch {
             while (true) {
-                _draft.update { if (it.recording) it.copy(elapsedMs = tools.capture.elapsedMs(), level = tools.capture.level()) else it }
+                val level = tools.capture.level()
+                _draft.update { if (it.recording) it.copy(elapsedMs = tools.capture.elapsedMs(), heard = it.heard + level) else it }
                 delay(RECORD_TICK_MS)
             }
         }
@@ -297,7 +339,7 @@ class EditProfileModel(
         if (!tools.capture.recording) return
         stopTicker()
         val take = tools.capture.stop()
-        _draft.value = if (take != null) VoiceDraft(take = take) else VoiceDraft(tooShort = true)
+        _draft.value = if (take != null) VoiceDraft(take = take, heard = _draft.value.heard) else VoiceDraft(tooShort = true)
     }
 
     /** Throws away what is being recorded or was recorded (the sheet closed, or recording again). */
@@ -401,13 +443,21 @@ class EditProfileModel(
      * [invalid]: what a refused value (`field_invalid`) reads as, when the sheet has its own words for it;
      * [reasons]: what a `field_invalid` with one of these `reason`s reads as, before [invalid].
      */
-    private suspend fun save(patch: ProfilePatch, @StringRes invalid: Int? = null, reasons: Map<String, Int> = emptyMap()): SaveOutcome {
+    private suspend fun save(patch: ProfilePatch, @StringRes invalid: Int? = null, reasons: Map<String, Int> = emptyMap()): SaveOutcome =
+        sendOnce({ api.updateProfile(patch) }, invalid, reasons) { adopt(it) }
+
+    private suspend fun <T> sendOnce(
+        send: suspend () -> T,
+        @StringRes invalid: Int? = null,
+        reasons: Map<String, Int> = emptyMap(),
+        onSaved: suspend (T) -> Unit,
+    ): SaveOutcome {
         if (_state.value.saving) return SaveOutcome.NotSent
         _state.update { it.copy(saving = true) }
         return try {
-            runCatchingUnlessCancelled { api.updateProfile(patch) }.fold(
-                onSuccess = { profile ->
-                    adopt(profile)
+            runCatchingUnlessCancelled { send() }.fold(
+                onSuccess = {
+                    onSaved(it)
                     SaveOutcome.Saved
                 },
                 onFailure = { e -> SaveOutcome.Failed(failureText(e, invalid, reasons)) },
@@ -443,7 +493,7 @@ class EditProfileModel(
             val until = clock.nowMillis() + POLL_FOR_MS
             while (processing() && clock.nowMillis() < until) {
                 delay(wait)
-                runCatchingUnlessCancelled { api.me() }.onSuccess { fetched -> if (fetched.changed) fetched.value.profile?.let(::adopt) }
+                readAgain()
                 wait = (wait * 3 / 2).coerceAtMost(POLL_MAX_MS)
             }
         }
@@ -482,5 +532,8 @@ internal fun FieldDef.offeredInEditor(): Boolean = offeredInOnboarding() || (kin
 
 /** A special category the editor can take an answer to, once the person allows it. */
 internal fun FieldDef.offeredAsSensitive(): Boolean = sensitive && (kind in FIELD_KINDS || kind == "country") && label.isNotBlank()
+
+/** Whom the deck looks for, of what this app offers. */
+private fun DiscoveryPreferences.meets(): Set<Gender> = interestedIn.filter { it == Gender.Woman || it == Gender.Man }.toSet()
 
 private fun List<ConsentRecord>.sensitiveInEffect(): Boolean = any { it.kind == ConsentKind.SensitiveFields && it.withdrawnAt == null }

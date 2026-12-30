@@ -57,7 +57,6 @@ object Templates {
         switches = TemplateSwitches(
             template = "neon",
             scheme = Scheme.Dark,
-            deck = DeckStyle.Bleed,
             hero = HeroStyle.Bleed,
             glass = true,
             glow = true,
@@ -307,7 +306,6 @@ object Templates {
         switches = TemplateSwitches(
             template = "white",
             scheme = Scheme.Light,
-            deck = DeckStyle.Bleed,
             hero = HeroStyle.Framed,
             glass = true,
             glow = false,
