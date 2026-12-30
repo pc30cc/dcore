@@ -11,22 +11,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -45,6 +50,9 @@ import app.core.feature.card.ProfileIcons
 import app.core.feature.card.fieldIcon
 import app.core.feature.card.of
 import app.core.feature.card.spotifyKindText
+import app.core.feature.hints.OwnQuestionModel
+import app.core.feature.hints.OwnQuestionPart
+import app.core.feature.hints.OwnQuestionSheet
 import app.core.feature.onboarding.PhotoGuide
 import app.core.feature.onboarding.PhotoPicking
 import app.core.feature.onboarding.PhotosState
@@ -65,6 +73,7 @@ import app.core.model.RealtimeEvent
 import app.core.model.TextState
 import app.core.ui.components.AppBarTitle
 import app.core.ui.components.AppIconButton
+import app.core.ui.components.AppSnackbar
 import app.core.ui.components.EmptyState
 import app.core.ui.components.HelperLine
 import app.core.ui.components.LocalPhotoOrigins
@@ -78,6 +87,7 @@ import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.launch
 
 /** The sheet open over the editor (by what it edits), kept across a configuration change. */
 internal sealed interface EditSheet : java.io.Serializable {
@@ -120,6 +130,9 @@ internal sealed interface EditSheet : java.io.Serializable {
     data object Spotify : EditSheet
 
     data object About : EditSheet
+
+    /** The question they put to whoever writes to them. */
+    data object Opening : EditSheet
 }
 
 /**
@@ -128,9 +141,10 @@ internal sealed interface EditSheet : java.io.Serializable {
  * Under it how complete it is with the next step, the photos as they lead
  * the page ([PhotoMosaic]), what they look for and whom they want to meet,
  * then everything the page says, on cards that look as they do there and
- * show the answer itself: about me, the questions, the short video, what is
- * only told with leave, and the links. Every card opens a sheet that saves
- * it on its own; the bottom of the page fades out under the edge.
+ * show the answer itself: about me, the questions, their own question to
+ * others, the short video, what is only told with leave, and the links.
+ * Every card opens a sheet that saves it on its own; the bottom of the page
+ * fades out under the edge.
  */
 @Composable
 fun EditProfileRoute(onBack: () -> Unit) {
@@ -149,8 +163,13 @@ fun EditProfileRoute(onBack: () -> Unit) {
             }
         },
     )
+    val opening: OwnQuestionModel = viewModel(factory = viewModelFactory { initializer { OwnQuestionModel(graph.api, graph.config.config) { graph.config.refresh() } } })
     val state by model.state.collectAsStateWithLifecycle()
+    val question by opening.state.collectAsStateWithLifecycle()
     val config by graph.config.config.collectAsStateWithLifecycle()
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    val said = remember { SnackbarHostState() }
     var sheet by rememberSaveable { mutableStateOf<EditSheet?>(null) }
     var preview by rememberSaveable { mutableStateOf(false) }
     val main = rememberPhotoOrigin()
@@ -158,10 +177,18 @@ fun EditProfileRoute(onBack: () -> Unit) {
     val t = AppTheme.template
     val profile = state.profile
     val catalog = config?.catalog ?: Catalog()
-    // A moderation result for the account (a photo, the video): read the profile again.
-    LaunchedEffect(model) { graph.realtime.events.filterIsInstance<RealtimeEvent.ProfileModerated>().collect { model.refresh() } }
+    // A moderation result for the account (a photo, the video, the question): read it again.
+    LaunchedEffect(model, opening) {
+        graph.realtime.events.filterIsInstance<RealtimeEvent.ProfileModerated>().collect {
+            model.refresh()
+            if (it.profile.opener != null) opening.read()
+        }
+    }
     // Back in front (from another app, or the screen turned on): what is still being made ready is read again.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.resumed() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        model.resumed()
+        opening.resumed()
+    }
     // A refusal that cannot be retried was said once; leaving the editor clears it.
     DisposableEffect(model) {
         onDispose {
@@ -187,6 +214,7 @@ fun EditProfileRoute(onBack: () -> Unit) {
                     clips = graph.videoClips,
                     playVideo = !preview && sheet == null,
                     main = main,
+                    opening = { OwnQuestionPart(question, profile.name, onOpen = { sheet = EditSheet.Opening }, onRetry = opening::read) },
                     onOpen = { sheet = it },
                 )
                 state.loading -> EditorSkeleton()
@@ -199,10 +227,24 @@ fun EditProfileRoute(onBack: () -> Unit) {
                 }
             }
         }
+        SnackbarHost(said, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = Space.gutter, vertical = Space.lg)) { data -> AppSnackbar(data.visuals.message) }
     }
 
     if (profile != null) {
-        EditSheets(sheet, model, profile, catalog, saving = state.saving, onSheet = { sheet = it })
+        EditSheets(
+            sheet,
+            model,
+            profile,
+            catalog,
+            saving = state.saving,
+            opening = { close ->
+                OwnQuestionSheet(opening, onDismiss = close) { done ->
+                    opening.heard()
+                    done.words?.let { scope.launch { said.showSnackbar(resources.brandString(it)) } }
+                }
+            },
+            onSheet = { sheet = it },
+        )
         if (preview) {
             val card = remember(profile, catalog) { profile.asSeenByOthers(catalog, graph.photoCache::link) }
             ProfileDetailsDialog(
@@ -255,6 +297,8 @@ internal fun EditorBody(
     playVideo: Boolean = true,
     /** The main photo's place, for the page that opens out of it. */
     main: PhotoOrigin? = null,
+    /** Their own question to others, after the questions they answer. */
+    opening: @Composable () -> Unit = {},
     onOpen: (EditSheet) -> Unit,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -281,6 +325,7 @@ internal fun EditorBody(
                 ChoiceCards(profile.intention, state.meets, catalog, onGoal = { onOpen(EditSheet.Goal) }, onMeets = { onOpen(EditSheet.Meets) })
                 AboutPart(profile, model.fields(), onOpen)
                 QuestionsPart(profile, questions, catalog, onOpen)
+                opening()
                 model.video?.let { work ->
                     val sending by work.state.collectAsStateWithLifecycle()
                     VideoSection(

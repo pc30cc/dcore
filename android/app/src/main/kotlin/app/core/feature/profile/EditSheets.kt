@@ -105,10 +105,18 @@ internal fun fieldValueText(field: FieldDef, value: ProfileFieldValue?, language
  * The sheet [sheet] names, over the editor; [onSheet] opens another or
  * closes (null). A sheet that saves waits for the server with its button at
  * work, closes once saved, and otherwise says why under what was written,
- * which stays.
+ * which stays. [opening] is the sheet of their question to others.
  */
 @Composable
-internal fun EditSheets(sheet: EditSheet?, model: EditProfileModel, profile: OwnProfile, catalog: Catalog, saving: Boolean, onSheet: (EditSheet?) -> Unit) {
+internal fun EditSheets(
+    sheet: EditSheet?,
+    model: EditProfileModel,
+    profile: OwnProfile,
+    catalog: Catalog,
+    saving: Boolean,
+    opening: @Composable (close: () -> Unit) -> Unit = {},
+    onSheet: (EditSheet?) -> Unit,
+) {
     val close = { onSheet(null) }
     // A sheet whose save is on its way stays until the server answers: closed then, what was written would be lost unsaid.
     val dismiss = { if (!saving) close() }
@@ -270,6 +278,7 @@ internal fun EditSheets(sheet: EditSheet?, model: EditProfileModel, profile: Own
                 suggest = { JobTitles.suggest(it, language) },
             ) { saveThen { model.saveJob(it) } }
         }
+        EditSheet.Opening -> opening(close)
         EditSheet.Goal -> GoalSheet(profile.intention, catalog, saving, error, dismiss) { goal -> saveThen { model.saveIntention(goal) } }
         EditSheet.Meets -> {
             val state by model.state.collectAsStateWithLifecycle()
