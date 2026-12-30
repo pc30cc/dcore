@@ -250,6 +250,17 @@ describe.skipIf(!hasInfrastructure)('invites (API)', () => {
     const verified = await as(marketing, 'PUT', '/v1/admin/referrals/settings', { ...body, baseVersion: fresh.version, qualify: 'verified' });
     expect(verified.statusCode).toBe(422);
     expect(verified.json()).toMatchObject({ errors: [{ pointer: '/qualify', code: 'verification_unavailable' }] });
+    // With the face check on, an invite may wait for the badge.
+    await setAppConfig(h, 'profile.face_check', { enabled: true, keep_days: 7, super_like: true });
+    try {
+      const open = adminReferralSettingsSchema.parse((await as(marketing, 'GET', '/v1/admin/referrals/settings')).json());
+      expect(open.verificationAvailable).toBe(true);
+      const taken = await as(marketing, 'PUT', '/v1/admin/referrals/settings', { ...body, baseVersion: open.version, qualify: 'verified' });
+      expect(taken.statusCode, taken.body).toBe(200);
+      expect(adminReferralSettingsSchema.parse(taken.json()).qualify).toBe('verified');
+    } finally {
+      await setAppConfig(h, 'profile.face_check', { enabled: false, keep_days: 7, super_like: true });
+    }
     await setAppConfig(h, 'referral.settings', SETTINGS);
   });
 

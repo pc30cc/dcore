@@ -1,10 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { adminBulkResultSchema, adminGrantResultSchema, adminPlanSchema, adminProductSchema, auditActions, STARTER_TERMS, type AuditAction } from '@app/shared';
-import { adminExportKeysOf, FakeObjectStorage, FakeRealtimePublisher, FakeStoreVerifier, generateOriginsKeyPair, homeCell, type Fetch, type MediaStore } from '@app/shared/server';
+import {
+  adminExportKeysOf,
+  faceCheckClipKey,
+  FakeObjectStorage,
+  FakeRealtimePublisher,
+  FakeStoreVerifier,
+  generateOriginsKeyPair,
+  homeCell,
+  type Fetch,
+  type MediaStore,
+} from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
-import { migratedDatabase, row, seedUser, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { migratedDatabase, row, seedUser, setAppConfig, type SeededUser, type TestDatabase } from './accountSupport.js';
 import {
   admin,
   adminAs,
@@ -19,7 +29,7 @@ import {
   type AdminSession,
   type SignedIn,
 } from './adminSupport.js';
-import { profileVersion, seedAction, seedAppeal, seedEvidenceReport, seedMatch, seedPhone, seedPhoto, seedTexts, seedVideo } from './moderationSupport.js';
+import { profileVersion, seedAction, seedAppeal, seedEvidenceReport, seedFaceCheck, seedMatch, seedPhone, seedPhoto, seedTexts, seedVideo } from './moderationSupport.js';
 import { SoftAuthenticator, seedPasskey } from './passkeySupport.js';
 import { seedPurchase, type SeededPurchase } from './revenueSupport.js';
 import { createStorage, recordTest, s3Member, setState, snapshotHas, storageMember } from './storageSupport.js';
@@ -80,7 +90,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   let reviewEditor: AdminSession;
   // The starter terms' own moderator, for the same reason.
   let termsEditor: AdminSession;
-  /** The profile video decisions' own session: the superadmin's requests per minute are spent by the rest. */
+  /** The profile video and face check decisions' own session: the superadmin's requests per minute are spent by the rest. */
   let videoEditor: AdminSession;
   let counter = 0;
   // The alert test messages the webhook took.
@@ -108,6 +118,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     reviewEditor = await adminAs(h, 'superadmin');
     termsEditor = await adminAs(h, 'moderator');
     videoEditor = await adminAs(h, 'moderator');
+    await setAppConfig(h, 'profile.face_check', { enabled: true, keep_days: 7, super_like: true });
     await installTableDigest(db);
   }, 120_000);
 
@@ -187,6 +198,15 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   }
 
   /** A chat report whose evidence kept a voice message's recording: [report, message]. */
+  /** A face check waiting for a human, its clip in storage. */
+  async function faceCheck(): Promise<string> {
+    const user = await person();
+    await seedPhoto(h, user.id, { status: 3 });
+    const checkId = await seedFaceCheck(h, user.id);
+    await media.storage.putObject(media.privateBucket, faceCheckClipKey(user.publicUid, checkId), new Uint8Array([1, 2, 3]), { contentType: 'video/mp4' });
+    return checkId;
+  }
+
   async function photoReport(): Promise<[string, string]> {
     const reported = await person();
     const reporter = await person();
@@ -566,6 +586,18 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     'POST /v1/admin/moderation/videos/{id}/reject': {
       actions: ['video.reject'],
       prepare: async () => as(videoEditor, 'POST', `/v1/admin/moderation/videos/${await seedVideo(h, (await person()).id)}/reject`, { reason: 'nudity' }),
+    },
+    'POST /v1/admin/moderation/faces/{id}/clip': {
+      actions: ['verification.view_clip'],
+      prepare: async () => as(videoEditor, 'POST', `/v1/admin/moderation/faces/${await faceCheck()}/clip`),
+    },
+    'POST /v1/admin/moderation/faces/{id}/approve': {
+      actions: ['verification.approve'],
+      prepare: async () => as(videoEditor, 'POST', `/v1/admin/moderation/faces/${await faceCheck()}/approve`),
+    },
+    'POST /v1/admin/moderation/faces/{id}/reject': {
+      actions: ['verification.reject'],
+      prepare: async () => as(videoEditor, 'POST', `/v1/admin/moderation/faces/${await faceCheck()}/reject`, { reason: 'unclear' }),
     },
     'POST /v1/admin/reports/{id}/evidence': { actions: ['report.view_chat'], prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/evidence`) },
     'POST /v1/admin/reports/{id}/evidence/{messageId}/recording': {

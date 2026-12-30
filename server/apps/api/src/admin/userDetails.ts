@@ -115,7 +115,7 @@ function fieldsOf(rows: AdminUserDetailsRow['fields'], ctx: UserDetailsContext):
 }
 
 export function userDetailsOf(row: AdminUserDetailsRow, ctx: UserDetailsContext): AdminUserDetails {
-  const prefs = preferencesOf(row);
+  const prefs = preferencesOf(row, ctx.cfg);
   const loc = row.location;
   const travel = loc?.travel && loc.travel.untilMs > ctx.now ? loc.travel : undefined;
   return {
