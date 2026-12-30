@@ -110,7 +110,7 @@ export function Danger({ report }: { report: AdminReportDetail }) {
               <Lock aria-hidden="true" />
               {t('report.keep')}
             </Button>
-            <span className="text-[0.8125rem] leading-6 text-secondary-foreground">{t('report.keep.hint')}</span>
+            <span className="text-[0.8125rem] leading-6 text-pretty text-secondary-foreground">{t('report.keep.hint')}</span>
           </div>
         )
       )}

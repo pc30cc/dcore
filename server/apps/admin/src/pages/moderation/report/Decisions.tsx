@@ -189,7 +189,7 @@ function Choice({ icon: Icon, tone, title, line, opens = false, onPress, foot }:
         </span>
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="text-[0.9375rem] leading-6 font-semibold">{title}</span>
-          <span className="text-[0.8125rem] leading-[1.7] text-muted-foreground">
+          <span className="text-[0.8125rem] leading-[1.7] text-pretty text-muted-foreground">
             <Worded text={line} />
           </span>
         </span>
@@ -251,7 +251,7 @@ function More({ report, mayClose, mayHide, onSheet }: { report: AdminReportDetai
               <Icon className="mt-0.5 size-[18px] shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
               <span className="grid min-w-0 flex-1">
                 <span className="text-sm leading-6 font-medium">{title}</span>
-                <span className="text-[0.8125rem] leading-[1.6] text-muted-foreground">{line}</span>
+                <span className="text-[0.8125rem] leading-[1.6] text-pretty text-muted-foreground">{line}</span>
               </span>
             </button>
           </li>

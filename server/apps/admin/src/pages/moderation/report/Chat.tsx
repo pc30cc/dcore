@@ -118,7 +118,7 @@ function Kept({ report, kept }: { report: AdminReportDetail; kept: AdminEvidence
           {t('report.chat.earlier', { n: hidden })}
         </Button>
       )}
-      <ol className="grid gap-2.5">
+      <ol className="grid gap-3">
         {messages.slice(hidden).map((message) => (
           <Bubble key={message.id} report={report} from={message.from} at={message.at} kind={message.kind} flags={flagsOf(message)} late={message.late} named={message.named}>
             <Body reportId={report.id} message={message} />
