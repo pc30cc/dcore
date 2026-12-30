@@ -9,12 +9,12 @@ import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
 import { Worded } from '@/i18n/Worded';
 import { useReturnFocus } from '@/lib/dialogFocus';
-import { formatNumber } from '@/lib/format';
+import { formatNumber, listOf } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { formatPrice, tomanOf } from '@/lib/money';
 import { planName, waitsFor } from '@/lib/plans';
 import { problemText } from '@/lib/problemText';
-import { PRICE_MAX_TOMAN, productName, productNameInNotice, refreshShop, shopOf, switchProduct } from '@/lib/products';
+import { PRICE_MAX_TOMAN, periodName, productName, productNameInNotice, productsOfPlan, refreshShop, shopOf, switchProduct } from '@/lib/products';
 import { showToast } from '@/lib/toast';
 import { CopyLine } from '../revenue/parts';
 import { TomanField } from './TomanField';
@@ -51,6 +51,8 @@ function SwitchOn({ product, list, plans, made = false, onClose }: Props) {
   const shop = shopOf(list, product.store);
   const plan = plans.find((item) => item.key === product.plan);
   const old = plan ? waitsFor(plan, plans) : null;
+  /** The periods the plan before is sold for that nothing is sold for after the switch: all of it leaves the shop at once. */
+  const gone = old === null ? [] : productsOfPlan(old, list.items).filter((item) => item.active && item.period !== product.period);
   const first = shop?.connected === true && !list.items.some((item) => item.store === product.store && item.active);
   const priced = product.listPrice !== null;
 
@@ -88,7 +90,8 @@ function SwitchOn({ product, list, plans, made = false, onClose }: Props) {
           <ul className="grid gap-2.5 text-[0.8125rem] leading-[1.8] text-secondary-foreground">
             {shop?.connected === false && <Note>{t('product.on.notConnected', { store })}</Note>}
             {first && <Note>{t('product.on.first')}</Note>}
-            {old !== null && <Note>{t(old.holders.people === 0 ? 'product.on.takesOver.nobody' : 'product.on.takesOver', { name: planName(old, locale), count: formatNumber(old.holders.people, locale) })}</Note>}
+            {old !== null && <Note>{t(old.holders.people === 0 ? 'product.on.takesOver.nobody' : 'product.on.takesOver', { name: planName(old, locale), count: formatNumber(old.holders.people, locale), store })}</Note>}
+            {plan && gone.length > 0 && <Note>{t('product.on.onlyThis', { name: planName(plan, locale), period: periodName(t, product.period), others: listOf(gone.map((item) => periodName(t, item.period)), locale) })}</Note>}
           </ul>
         )}
         {notice && (

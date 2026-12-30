@@ -498,7 +498,28 @@ describe('a plan that waits to be sold in the place of another', () => {
     expect(screen.queryByRole('switch', { name: 'Sold' })).toBeNull();
     await user.click(left.getAllByRole('button', { name: 'Turn on' })[0]!);
     const dialog = within(await screen.findByRole('dialog', { name: 'Turn New Plus, 1 month on?' }));
-    expect(dialog.getByText('With it on, the Plus of before is not sold any more; the 412 people who have that keep it.')).toBeTruthy();
+    // The one before leaves the shop with every price of its own: what has no price in its place yet is said, and what the store still needs.
+    expect(dialog.getAllByRole('listitem').map((note) => note.textContent)).toEqual([
+      'With it on, the Plus of before is not sold any more; the 412 people who have that keep it. Do not remove its products in the console of Cafe Bazaar: they renew through them.',
+      'Until you turn on 3 months too, Plus is sold for 1 month only.',
+    ]);
+  });
+
+  it('says which prices the one before leaves without another, in one natural sentence, and only those', async () => {
+    const before = [...prices.items, productOf({ id: '61', productId: 'sub.plus.6m', period: 'P6M', listPrice: toman(399_000) }), productOf({ id: '62', productId: 'sub.plus.12m', period: 'P12M', listPrice: toman(699_000), active: false, inApp: 'hidden' })];
+    const next = ['P1M', 'P3M', 'P6M'].map((period, at) => productOf({ id: String(71 + at), productId: `sub.plus2.${at}`, plan: 'plus_2', period, active: false, inApp: 'hidden' }));
+    const user = userEvent.setup();
+    const notes = async (items: ReturnType<typeof productOf>[]) => {
+      resetPanel();
+      signInAs(owner);
+      const { unmount } = renderPanel('/revenue/plans/plus_2', catalogue([free, { ...plusOfNow, holders: { people: 0, paid: 0, lastEndsAt: null } }, plusToCome, premium], { 'GET /v1/admin/store-products': () => shopWith(items) }), { locale: 'fa' });
+      await user.click((await screen.findAllByRole('button', { name: 'روشن کردن' }))[0]!);
+      const said = within(await screen.findByRole('dialog')).getAllByRole('listitem').map((note) => note.textContent.replace(/[\u2066-\u2069]/g, ''));
+      unmount();
+      return said;
+    };
+    expect(await notes([...before, ...next])).toEqual(['با روشن شدنش، پلاس قبلی دیگر فروخته نمی‌شود؛ کسی هم آن را ندارد.', 'تا ۳ ماهه و ۶ ماهه را هم روشن نکنید، پلاس فقط ۱ ماهه فروخته می‌شود.']);
+    expect(await notes([before[0]!, ...next])).toHaveLength(1);
   });
 
   it('can be given up: the one before goes on as it was', async () => {
