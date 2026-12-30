@@ -166,6 +166,19 @@ describe('the brakes', () => {
     expect(api.asked()).toHaveLength(length);
   });
 
+  it('that wait for a hand can be given an end, which is not called longer', async () => {
+    const api = brakesApi({ 'calls.video': shut(null) });
+    renderPanel('/control/brakes', api);
+    await there();
+    expect(inRow('calls.video').queryByRole('button', { name: /^Keep closed longer/ })).toBeNull();
+    fireEvent.click(inRow('calls.video').getByRole('button', { name: 'Let it open by itself: Video calls' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'How long does “Video calls” stay closed?' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Keep it closed' }));
+    await waitFor(() => expect(row('calls.video').textContent).toContain('3:00:00until it opens'));
+    expect(api.of('POST /v1/admin/brakes/close').map((call) => call.body)).toEqual([{ ids: ['calls.video'], for: 'three_hours' }]);
+    expect(await inRow('calls.video').findByRole('button', { name: 'Keep closed longer: Video calls' })).toBeTruthy();
+  });
+
   it('open at once with one press, and the notice takes that back', async () => {
     const closing = changeOf('901', [partOf('open.sales')], { undoes: MADE });
     const api = brakesApi({ 'open.sales': shut(HOUR) }, { [`POST /v1/admin/changes/${MADE}/undo`]: () => ({ change: closing }) });

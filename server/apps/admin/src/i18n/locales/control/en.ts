@@ -151,6 +151,8 @@ export const en = {
   'brakes.open.for': 'Open: {name}',
   'brakes.longer': 'Keep it closed longer',
   'brakes.longer.for': 'Keep closed longer: {name}',
+  'brakes.ends': 'Let it open by itself',
+  'brakes.ends.for': 'Let it open by itself: {name}',
   'brakes.closed': 'Closed',
   'brakes.since': 'Since {time}',
   'brakes.since.by': 'Since {time}, by {name}',

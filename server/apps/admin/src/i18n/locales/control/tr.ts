@@ -153,6 +153,8 @@ export const tr = {
   'brakes.open.for': 'Aç: {name}',
   'brakes.longer': 'Daha uzun kapalı kalsın',
   'brakes.longer.for': 'Daha uzun kapalı kalsın: {name}',
+  'brakes.ends': 'Kendiliğinden açılsın',
+  'brakes.ends.for': 'Kendiliğinden açılsın: {name}',
   'brakes.closed': 'Kapalı',
   'brakes.since': 'Kapanış: {time}',
   'brakes.since.by': 'Kapanış: {time}, kapatan: {name}',

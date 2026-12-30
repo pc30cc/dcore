@@ -153,6 +153,8 @@ export const fa = {
   'brakes.open.for': 'باز کن: {name}',
   'brakes.longer': 'بیشتر بسته بماند',
   'brakes.longer.for': 'بیشتر بسته بماند: {name}',
+  'brakes.ends': 'خودش باز شود',
+  'brakes.ends.for': 'خودش باز شود: {name}',
   'brakes.closed': 'بسته',
   'brakes.since': 'از {time} بسته است.',
   'brakes.since.by': '{name} {time} آن را بست.',

@@ -40,7 +40,7 @@ export function BrakeRow({
   found: boolean;
   /** One more line under what it does. */
   note?: string | undefined;
-  /** Close it, or keep it closed for longer: how long is asked first. */
+  /** Close it, keep it closed for longer, or give it an end: how long is asked first. */
   onClose: () => void;
   onOpen: () => void;
 }) {
@@ -108,8 +108,9 @@ export function BrakeRow({
           )}
           {may && (
             <div className="flex gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
-              <Button type="button" variant="outline" disabled={busy} onClick={onClose} aria-label={t('brakes.longer.for', { name })}>
-                {t('brakes.longer')}
+              {/* One without an end cannot stay closed for longer: it can be given one. */}
+              <Button type="button" variant="outline" disabled={busy} onClick={onClose} aria-label={t(shut.untilMs === null ? 'brakes.ends.for' : 'brakes.longer.for', { name })}>
+                {t(shut.untilMs === null ? 'brakes.ends' : 'brakes.longer')}
               </Button>
               <Button type="button" disabled={busy} onClick={onOpen} aria-label={t('brakes.open.for', { name })} className="min-w-20">
                 {t('brakes.open')}
