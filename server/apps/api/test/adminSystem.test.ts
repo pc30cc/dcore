@@ -788,18 +788,18 @@ describe.skipIf(!hasInfrastructure)('admin: alerts', () => {
       'jobs_failed',
       'kv_down',
       'reports_overdue',
+      'photos_waiting',
       'restore_drill',
       'db_down',
       'write_behind_stuck',
       'store_ack',
       'partition_xid_age',
-      'photos_waiting',
     ]);
     expect(body.kinds.every((k) => k.state === 'fine' && k.since === null && k.mutedUntil === null && k.lastSentAt === null)).toBe(true);
     // partition_xid_age's line comes from the server's setting: none before the first read; the photos' is the panel's setting.
     expect(body.kinds.find((k) => k.kind === 'partition_xid_age')!.line).toBeNull();
     expect(body.kinds.find((k) => k.kind === 'photos_waiting')!.line).toBe(120);
-    expect(body.kinds.filter((k) => k.line !== undefined).map((k) => k.kind)).toEqual(['partition_xid_age', 'photos_waiting']);
+    expect(body.kinds.filter((k) => k.line !== undefined).map((k) => k.kind)).toEqual(['photos_waiting', 'partition_xid_age']);
   });
 
   it('checks under the lease from an API process, reads the backups and partitions out of any request, and posts the start', async () => {

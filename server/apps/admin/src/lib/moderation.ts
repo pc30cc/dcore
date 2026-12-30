@@ -17,11 +17,12 @@ import {
 } from '@app/shared';
 
 /**
- * The moderation pages' rules, apart from the components: the reports
+ * The moderation pages' rules, apart from the components: the day whose
+ * earlier photos are looked at again in the photo queue, the reports
  * views, a priority's tone, the resolutions of each way to close, what a
  * penalty taken from a report closes it with, the photo and video reasons
- * an admin gives, the day whose earlier photos are looked at again, a hold
- * kind's tone and the labels that veil a photo or a video.
+ * an admin gives, a hold kind's tone and the labels that veil a photo or a
+ * video.
  */
 
 export const reportViews: readonly AdminReportView[] = adminReportViews;

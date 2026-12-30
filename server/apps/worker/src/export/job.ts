@@ -66,9 +66,9 @@ import { buildZip, type ZipEntry } from './zip.js';
  * delayed) the archive removed once the link ran out.
  *
  * The archive: `account.json` (account, preferences, consents),
- * `profile.json` (profile, fields, prompts, the opening question, and the
- * names of the home city and of a stay not ended yet, as the API named them when the export was
- * asked for; never a cell or coordinates), `social.json` (purposes, line,
+ * `profile.json` (profile, fields, prompts, and the names of the home city
+ * and of a stay not ended yet, as the API named them when the export was
+ * asked for, never a cell or coordinates; the opening question), `social.json` (purposes, line,
  * map switch; never a location), `moderation.json` (warnings, suspensions
  * and bans with the reason shown and their times, and each appeal with its
  * text and outcome; never a shadowban), `blocks.json` (whom the person

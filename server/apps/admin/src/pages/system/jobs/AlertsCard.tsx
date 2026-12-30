@@ -66,12 +66,12 @@ const KIND_NAME: Readonly<Record<AlertKind, MessageKey>> = {
   jobs_failed: 'jobs.alerts.kind.jobs_failed',
   kv_down: 'jobs.alerts.kind.kv_down',
   reports_overdue: 'jobs.alerts.kind.reports_overdue',
+  photos_waiting: 'jobs.alerts.kind.photos_waiting',
   restore_drill: 'jobs.alerts.kind.restore_drill',
   db_down: 'jobs.alerts.kind.db_down',
   write_behind_stuck: 'jobs.alerts.kind.write_behind_stuck',
   store_ack: 'jobs.alerts.kind.store_ack',
   partition_xid_age: 'jobs.alerts.kind.partition_xid_age',
-  photos_waiting: 'jobs.alerts.kind.photos_waiting',
 };
 
 const MINUTE_MS = 60_000;
@@ -113,6 +113,11 @@ function kindLine(entry: KindEntry, t: Translate, locale: Locale): string {
       return t('jobs.alerts.line.kv_down');
     case 'reports_overdue':
       return t('jobs.alerts.line.reports_overdue', { hours: REPORT_ANSWER_HOURS });
+    case 'photos_waiting': {
+      const line = entry.line ?? null;
+      if (line === null) return t('jobs.alerts.line.photos_waiting_unread');
+      return line === 0 ? t('jobs.alerts.line.photos_waiting_off') : t('jobs.alerts.line.photos_waiting', { minutes: line });
+    }
     case 'restore_drill':
       return t('jobs.alerts.line.restore_drill', { days: Math.round(RESTORE_DRILL_LATE_MS / DAY_MS) });
     case 'db_down':
@@ -131,11 +136,6 @@ function kindLine(entry: KindEntry, t: Translate, locale: Locale): string {
       return line === null
         ? t('jobs.alerts.line.partition_xid_age_unread', { margin })
         : t('jobs.alerts.line.partition_xid_age', { count: formatNumber(line, locale), margin });
-    }
-    case 'photos_waiting': {
-      const line = entry.line ?? null;
-      if (line === null) return t('jobs.alerts.line.photos_waiting_unread');
-      return line === 0 ? t('jobs.alerts.line.photos_waiting_off') : t('jobs.alerts.line.photos_waiting', { minutes: line });
     }
     default:
       return '';

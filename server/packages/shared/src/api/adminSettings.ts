@@ -72,12 +72,12 @@ export const adminConfigKeys = {
   /** The automatic detectors' thresholds and the like burst's shadowban switch. */
   spam: { write: 'config.write' },
   'auth.sms_routing': { write: 'config.providers' },
+  /** What a photo may be refused for and when the waiting ones raise an alert: content, on the photo queue. */
+  'photos.rules': { write: 'content.write' },
   /** The Explore tabs: content, edited on their own page of the content area. */
   'explore.tabs': { write: 'content.write' },
   /** Explore's weekly collections: content, on their own page (the field rules are checked against the catalogue). */
   'explore.collections': { write: 'content.write' },
-  /** What a photo may be refused for and when the waiting ones raise an alert: content, on the photo queue. */
-  'photos.rules': { write: 'content.write' },
 } as const satisfies Partial<Record<AppConfigKey, { write: Permission | null }>>;
 
 export type AdminConfigKey = keyof typeof adminConfigKeys;
@@ -126,10 +126,10 @@ export const ADMIN_CONFIG_BOUNDS = {
   viewOnceDays: { min: 1, max: 30 },
   /** `chat.nudge` `afterHours` (the schema's NUDGE_AFTER_HOURS; a value import here would be a cycle). */
   nudgeAfterHours: { min: 6, max: 72 },
-  /** `profile.video` `maxSeconds`. */
-  profileVideoMaxSeconds: PROFILE_VIDEO_MAX_SECONDS,
   /** `photos.rules` `alert_minutes`. */
   photoAlertMinutes: PHOTO_ALERT_MINUTES,
+  /** `profile.video` `maxSeconds`. */
+  profileVideoMaxSeconds: PROFILE_VIDEO_MAX_SECONDS,
   /** `deck.quick_pass_ms` (the schema's QUICK_PASS_MS, for the same reason). */
   quickPassMs: { min: 0, max: 5_000 },
   /** `spam` (the schema's SPAM_BOUNDS, for the same reason). */

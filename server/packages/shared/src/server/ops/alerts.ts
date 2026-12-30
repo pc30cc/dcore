@@ -396,11 +396,6 @@ export function jobsFailedVerdict(groups: readonly { queue: string; name: string
   return many.length > 0 ? { firing: true, figure: { kind: 'jobs_failed', jobs: many } } : fine;
 }
 
-/** reports_overdue: open reports past their answer time (the live snapshot's `reportsOverdue`) above 0. */
-export function reportsOverdueVerdict(count: number): AlertVerdict {
-  return count > ALERT_REPORTS_OVERDUE_LINE ? { firing: true, figure: { kind: 'reports_overdue', count } } : fine;
-}
-
 /**
  * photos_waiting: the oldest photo of the queue has waited longer than the
  * minutes set with it (app_config `photos.rules` `alert_minutes`, which the
@@ -410,6 +405,11 @@ export function photosWaitingVerdict(wait: { sinceMs: number | null; alertMinute
   if (wait.sinceMs === null || wait.alertMinutes === 0) return fine;
   const waitedMs = now - wait.sinceMs;
   return waitedMs > wait.alertMinutes * 60_000 ? { firing: true, figure: { kind: 'photos_waiting', waitedMs, lineMinutes: wait.alertMinutes } } : fine;
+}
+
+/** reports_overdue: open reports past their answer time (the live snapshot's `reportsOverdue`) above 0. */
+export function reportsOverdueVerdict(count: number): AlertVerdict {
+  return count > ALERT_REPORTS_OVERDUE_LINE ? { firing: true, figure: { kind: 'reports_overdue', count } } : fine;
 }
 
 /** db_down: the checker's database read failed on 3 checks in a row (`checks`: the run so far, this one included). */

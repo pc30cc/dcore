@@ -1039,12 +1039,12 @@ describe('the alerts card', () => {
       'jobs_failed',
       'kv_down',
       'reports_overdue',
+      'photos_waiting',
       'restore_drill',
       'db_down',
       'write_behind_stuck',
       'store_ack',
       'partition_xid_age',
-      'photos_waiting',
     ]);
     expect(lines['worker_down']).toContain('Job runner stoppedNo beat for over 3 minutes');
     expect(lines['kv_memory']).toContain('80% of its memory limit or more');
@@ -1055,6 +1055,8 @@ describe('the alerts card', () => {
     expect(lines['jobs_failed']).toContain('Over 20 failed jobs of one name in 10 minutes');
     expect(lines['kv_down']).toContain('Valkey (core) unreachable or refusing writesEach server or worker that cannot reach it, or whose writes it refuses, says so itself');
     expect(lines['reports_overdue']).toContain('Reports past their answer timeAn open report filed over 24 hours ago');
+    // photos_waiting's is the photo rules' own.
+    expect(lines['photos_waiting']).toContain('Photos waiting too longThe oldest photo in the queue has waited over 90 minutes (set under Photos)');
     expect(lines['restore_drill']).toContain('Restore drillThe last drill did not end done, or none ran in 35 days');
     expect(lines['db_down']).toContain('Database unreachableThe database read failed on 3 checks in a row');
     expect(lines['write_behind_stuck']).toContain(
@@ -1063,8 +1065,6 @@ describe('the alerts card', () => {
     expect(lines['store_ack']).toContain('Play purchase acknowledgementsAn acknowledgement or consume given up or refused today, or a purchase not acknowledged after 48 hours');
     // partition_xid_age's line is the one the checker read (the server's setting plus 50 million).
     expect(lines['partition_xid_age']).toContain('Partition transaction ageDatabase auto-cleanup (autovacuum) is not keeping up: a partition\u2019s transaction age over 250,000,000 (the server\u2019s freeze age plus 50,000,000)');
-    // photos_waiting's is the photo rules' own.
-    expect(lines['photos_waiting']).toContain('Photos waiting too longThe oldest photo in the queue has waited over 90 minutes (set under Photos)');
     const backup = rowOf(a, 'backup');
     expect(backup.getAttribute('data-state')).toBe('firing');
     const state = cellOf(backup, 'State');

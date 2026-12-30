@@ -39,9 +39,9 @@ export interface ExportAccountRow {
   status: number;
   /**
    * The document of the person's own data: account, profile, fields, prompts,
+   * `opener` (the opening question, its status and when it was last changed; null without one),
    * preferences, consents, conversations, purchases, `video` (its status,
-   * length and upload time; null without one), `opener` (the opening question,
-   * its status and when it was last changed; null without one), `social` (purposes as
+   * length and upload time; null without one), `social` (purposes as
    * bits, line, map switch), `socialPurposes` (the catalogue's purposes, for
    * their labels), `viewOnceDays` (`chat.view_once_days`, for which view-once
    * photos are still kept), `moderation` (kinds 1-3 with the reason shown and each
@@ -105,12 +105,12 @@ export const exportAccount = defineQuery({ name: 'dataExport.account', statement
                                ORDER BY w.id), '[]'::jsonb)
                               FROM wallet_ledger w WHERE w.user_id = u.id)
                ) || jsonb_build_object(
-                 'video', (SELECT jsonb_strip_nulls(jsonb_build_object(
-                              'status', pv.status, 'rejectReason', pv.reject_reason, 'durationMs', pv.duration_ms, 'uploadedAt', pv.created_at))
-                             FROM profile_videos pv WHERE pv.user_id = u.id),
                  'opener', (SELECT jsonb_strip_nulls(jsonb_build_object(
                                'text', po.text, 'status', po.status, 'rejectReason', po.reject_reason, 'updatedAt', po.updated_at))
                               FROM profile_openers po WHERE po.user_id = u.id),
+                 'video', (SELECT jsonb_strip_nulls(jsonb_build_object(
+                              'status', pv.status, 'rejectReason', pv.reject_reason, 'durationMs', pv.duration_ms, 'uploadedAt', pv.created_at))
+                             FROM profile_videos pv WHERE pv.user_id = u.id),
                  'social', (SELECT jsonb_strip_nulls(jsonb_build_object(
                                'purposes', sp.purposes, 'line', sp.line, 'onMap', sp.on_map, 'updatedAt', sp.updated_at))
                               FROM social_profiles sp WHERE sp.user_id = u.id),

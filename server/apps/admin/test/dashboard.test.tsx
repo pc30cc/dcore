@@ -157,15 +157,6 @@ describe('the dashboard', () => {
     for (const row of rows) expect(row.querySelectorAll('[data-chevron][aria-hidden="true"]')).toHaveLength(1);
   });
 
-  it('leaves the video row out while the snapshot has no video count (an older worker wrote it)', async () => {
-    signInAs(adminWith(['dashboard.read', 'moderation.read']));
-    const answer = live();
-    renderPanel('/', liveApi(() => ({ ...answer, queues: { ...answer.queues, videos: null } })));
-    const card = await cardOf('Waiting for review');
-    expect(within(card).getByRole('link', { name: /Photos/ })).toBeTruthy();
-    expect(within(card).queryByText('Videos')).toBeNull();
-  });
-
   it('says how long the oldest photo has waited, in red once past the minutes set, and nothing when none waits or it is unknown', async () => {
     signInAs(adminWith(['dashboard.read', 'moderation.read']));
     const answer = live();
@@ -186,6 +177,15 @@ describe('the dashboard', () => {
       resetPanel();
       signInAs(adminWith(['dashboard.read', 'moderation.read']));
     }
+  });
+
+  it('leaves the video row out while the snapshot has no video count (an older worker wrote it)', async () => {
+    signInAs(adminWith(['dashboard.read', 'moderation.read']));
+    const answer = live();
+    renderPanel('/', liveApi(() => ({ ...answer, queues: { ...answer.queues, videos: null } })));
+    const card = await cardOf('Waiting for review');
+    expect(within(card).getByRole('link', { name: /Photos/ })).toBeTruthy();
+    expect(within(card).queryByText('Videos')).toBeNull();
   });
 
   /** The live answer with these urgent and overdue report counts (null: a snapshot an older worker wrote). */

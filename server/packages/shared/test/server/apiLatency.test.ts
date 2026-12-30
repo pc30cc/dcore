@@ -171,9 +171,14 @@ describe('the live snapshot’s API figures', () => {
 
   it('reads null from a snapshot written before they were recorded', () => {
     expect(statsLiveSnapshotSchema.parse(older).api).toBeNull();
-    // As the waiting profile videos and the oldest photo's wait.
+    // As the waiting profile videos.
     expect(statsLiveSnapshotSchema.parse(older).db.videos).toBeNull();
+  });
+
+  it('does not know how long the oldest photo waited from a snapshot written before that was recorded, and passes it on once it is', () => {
     expect(statsLiveSnapshotSchema.parse(older).db.photoWait).toBeNull();
+    const photoWait = { sinceMs: 1_700_000_000_000, alertMinutes: 120 };
+    expect(statsLiveSnapshotSchema.parse({ ...older, db: { ...older.db, photoWait } }).db.photoWait).toEqual(photoWait);
   });
 
   it('carries them as written, a capped minute marked, in the shape the live answer passes on', () => {
@@ -189,13 +194,14 @@ describe('the live snapshot’s API figures', () => {
   it('reads null from figures it refuses (an unknown surface, a minute without capped), and keeps the rest of the snapshot', () => {
     const streams = [{ name: 'msg', length: 10, waiting: 2, pending: 0, dead: 0, lagMs: 120 }];
     const jobs = [{ queue: 'push', waiting: 4, active: 1, delayed: 0, failed: 0 }];
-    const base = { ...older, db: { ...older.db, photos: 3, videos: 1, reportsOpen: 1, reportsOverdue: 0, photoWait: { sinceMs: 1_700_000_000_000, alertMinutes: 120 }, tickets: 2 }, streams, jobs };
+    const base = { ...older, db: { ...older.db, photos: 3, videos: 1, reportsOpen: 1, reportsOverdue: 0, tickets: 2 }, streams, jobs };
     const unknownSurface = statsLiveSnapshotSchema.safeParse({ ...base, api: { surfaces: [{ ...api.surfaces[0], surface: 'web' }, api.surfaces[1]] } });
     expect(unknownSurface.success).toBe(true);
-    expect(unknownSurface.data).toEqual({ ...base, api: null });
+    const kept = { ...base, db: { ...base.db, photoWait: null }, api: null };
+    expect(unknownSurface.data).toEqual(kept);
     const { capped: _capped, ...withoutCapped } = api.surfaces[0]!.minutes[0]!;
     const olderShape = statsLiveSnapshotSchema.parse({ ...base, api: { surfaces: [{ ...api.surfaces[0], minutes: [withoutCapped] }] } });
-    expect(olderShape).toEqual({ ...base, api: null });
+    expect(olderShape).toEqual(kept);
     expect(statsLiveSnapshotSchema.parse({ ...base, api: 'figures' }).api).toBeNull();
     // Only the API figures are forgiven: a broken snapshot still fails.
     expect(statsLiveSnapshotSchema.safeParse({ ...base, jobs: 'none', api }).success).toBe(false);
