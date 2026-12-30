@@ -447,7 +447,10 @@ describe.skipIf(!hasInfrastructure || !binary)('revocation end to end on Centrif
     const connectionToken = await mint(user.token);
     const client = await live(user, connectionToken);
     const refreshToken = await refreshTokenFor(h, user);
-    expect((await call(h, '/v1/auth/refresh', { method: 'POST', body: { refreshToken } })).statusCode).toBe(200);
+    const first = await call(h, '/v1/auth/refresh', { method: 'POST', body: { refreshToken } });
+    expect(first.statusCode, first.body).toBe(200);
+    // The new pair is used once: until then a lost answer is given again, and no token counts as reused.
+    await mint(first.json<{ accessToken: string }>().accessToken);
     await sleep(1_200);
     expect((await call(h, '/v1/auth/refresh', { method: 'POST', body: { refreshToken } })).json()).toMatchObject({ code: 'refresh_reused' });
     expect(await client.closedWith()).toMatchObject({ code: 3005 });
