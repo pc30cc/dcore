@@ -150,7 +150,8 @@ describe('the private chats: who may come here', () => {
 describe('the private chats: the door', () => {
   const HOUR = 3_600_000;
   const report = { id: '801', reason: 'harassment' as const, at: new Date(Date.now() - 5 * HOUR).toISOString(), open: true };
-  const ticket = { id: '55', category: 'safety' as const, at: new Date(Date.now() - 50 * HOUR).toISOString(), open: false };
+  // Both lie so near that they are told in hours at any time of the day: «two days ago» would hang on when Tehran's midnight was.
+  const ticket = { id: '55', category: 'safety' as const, at: new Date(Date.now() - 7 * HOUR).toISOString(), open: false };
 
   /** Closed until the pass is given; then every read is answered as long as it lasts. */
   function shut(why: Partial<AdminChatPass>, extra: Record<string, Handler> = {}) {
@@ -185,7 +186,7 @@ describe('the private chats: the door', () => {
     expect(screen.getByText('Your name, the time and the reason stay in the audit log. They are open to you alone, for 30 minutes.')).toBeTruthy();
     // Only this person's own complaints and requests, each with when and whether it is still open.
     const reasons = within(screen.getByRole('group', { name: 'Why do you open them?' }));
-    expect(reasons.getAllByRole('radio').map((radio) => radio.closest('label')!.textContent)).toEqual(['Complaint: Harassment5 hours ago · still open', 'Support request: Safety2 days ago · closed']);
+    expect(reasons.getAllByRole('radio').map((radio) => radio.closest('label')!.textContent)).toEqual(['Complaint: Harassment5 hours ago · still open', 'Support request: Safety7 hours ago · closed']);
     const go = screen.getByRole<HTMLButtonElement>('button', { name: 'Open the chats' });
     expect(go.disabled).toBe(true);
     expect(readsOf(api)).toHaveLength(0);
