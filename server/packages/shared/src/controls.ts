@@ -41,6 +41,8 @@ interface ControlBase {
   readonly content?: true;
   /** Asks once more before it is published: it changes the app for everybody at once. */
   readonly ask?: true;
+  /** The switch it lies under: while that one is off, this one changes nothing. */
+  readonly under?: string;
 }
 
 export interface SwitchControl extends ControlBase {
@@ -76,6 +78,8 @@ export interface OrderControl extends ControlBase {
   readonly keep?: readonly string[];
   /** At least `least` of these stay, so that the place is never empty. */
   readonly enough?: { readonly of: readonly string[]; readonly least: number };
+  /** Parts that a switch of their own turns off for the whole app. */
+  readonly partsUnder?: Readonly<Record<string, string>>;
 }
 
 /** A picture of the library in a place of the app; none: the app's own. */
@@ -118,7 +122,7 @@ export const controls = {
   'chat.gif': { kind: 'switch', screen: 'chats', takes: 'now', own: false, setting: { key: 'chat.gif', at: 'enabled' } },
   'chat.view_once_days': { kind: 'number', screen: 'chats', takes: 'now', own: 14, min: 1, max: 30, setting: { key: 'chat.view_once_days' } },
   'chat.nudge': { kind: 'switch', screen: 'chats', takes: 'now', own: true, setting: { key: 'chat.nudge', at: 'enabled' } },
-  'chat.nudge_hours': { kind: 'number', screen: 'chats', takes: 'now', own: 24, min: 6, max: 72, setting: { key: 'chat.nudge', at: 'afterHours' } },
+  'chat.nudge_hours': { kind: 'number', screen: 'chats', takes: 'now', own: 24, min: 6, max: 72, under: 'chat.nudge', setting: { key: 'chat.nudge', at: 'afterHours' } },
   /** The couplet the two of a match share. */
   'poem.couplet': { kind: 'switch', screen: 'chats', takes: 'now', own: true, setting: { key: 'app.poems', at: 'couplet' } },
 
@@ -126,7 +130,7 @@ export const controls = {
   'profile.instagram': { kind: 'switch', screen: 'profile', takes: 'now', own: true, setting: { key: 'profile.links', at: 'instagram' } },
   'profile.spotify': { kind: 'switch', screen: 'profile', takes: 'now', own: true, setting: { key: 'profile.links', at: 'spotify' } },
   'profile.video': { kind: 'switch', screen: 'profile', takes: 'now', own: false, setting: { key: 'profile.video', at: 'enabled' } },
-  'profile.video_seconds': { kind: 'number', screen: 'profile', takes: 'now', own: 15, min: 5, max: 30, setting: { key: 'profile.video', at: 'maxSeconds' } },
+  'profile.video_seconds': { kind: 'number', screen: 'profile', takes: 'now', own: 15, min: 5, max: 30, under: 'profile.video', setting: { key: 'profile.video', at: 'maxSeconds' } },
 
   // ─── Signing up ──────────────────────────────────────────────────────────
   /** New people wait in a line instead of coming in at once. */
@@ -145,6 +149,7 @@ export const controls = {
     parts: ['season', 'poster', 'next_step', 'interests', 'poem', 'shelf', 'store', 'invite'],
     min: 2,
     enough: { of: ['poster', 'interests', 'shelf', 'store'], least: 2 },
+    partsUnder: { season: 'seasons', poem: 'poem.daily' },
   },
 } as const satisfies Readonly<Record<string, ControlDefinition>>;
 

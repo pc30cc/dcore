@@ -27,6 +27,7 @@ import {
 } from '@/pages/lazy';
 import * as app from '@/pages/app/area';
 import * as content from '@/pages/content/area';
+import * as control from '@/pages/control/area';
 import * as dashboard from '@/pages/dashboard/area';
 import * as growth from '@/pages/growth/area';
 import { CredentialsPage } from '@/pages/login/CredentialsPage';
@@ -187,6 +188,7 @@ export const routes: RouteObject[] = withErrorElement([
         ),
       },
       ...dashboard.routes,
+      ...control.routes,
       ...content.routes,
       ...revenue.routes,
       ...growth.routes,

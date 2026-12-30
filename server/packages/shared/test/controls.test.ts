@@ -12,6 +12,7 @@ import {
   controls,
   controlsForApp,
   isAdminConfigKey,
+  isControlId,
   ownValue,
   readControls,
   shownParts,
@@ -33,7 +34,11 @@ describe('the registry of controls', () => {
       const control = controlOf(id);
       if (control.kind === 'order') {
         expect(new Set(control.parts).size, id).toBe(control.parts.length);
-        for (const part of [...(control.off ?? []), ...(control.keep ?? []), ...(control.enough?.of ?? [])]) expect(control.parts, id).toContain(part);
+        for (const part of [...(control.off ?? []), ...(control.keep ?? []), ...(control.enough?.of ?? []), ...Object.keys(control.partsUnder ?? {})]) expect(control.parts, id).toContain(part);
+      }
+      // What lies under a switch names one that is there.
+      for (const above of [control.under, ...(control.kind === 'order' ? Object.values(control.partsUnder ?? {}) : [])]) {
+        if (above !== undefined) expect(isControlId(above) && controlOf(above).kind, `${id} under ${above}`).toBe('switch');
       }
       if (control.kind === 'choice') expect(control.options, id).toContain(control.own);
     }

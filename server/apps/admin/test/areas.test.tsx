@@ -10,13 +10,13 @@ import { messageModules, messages } from '../src/i18n/messages';
 import type { Section } from '../src/lib/sections';
 
 /**
- * The panel's areas (dashboard, content, revenue, growth, app, support,
- * system): each has its own locale module, composed into the panel's
+ * The panel's areas (dashboard, content, revenue, growth, app, control,
+ * support, system): each has its own locale module, composed into the panel's
  * strings with every key defined once, and its own `pages/<area>/area.tsx`,
  * whose navigation items and routes the shell spreads where they belong.
  */
 
-const AREAS = ['dashboard', 'content', 'revenue', 'growth', 'app', 'support', 'system'] as const;
+const AREAS = ['dashboard', 'content', 'revenue', 'growth', 'app', 'control', 'support', 'system'] as const;
 const SRC = fileURLToPath(new URL('../src', import.meta.url));
 
 /** Every key defined in more than one module, with the modules that define it. */
@@ -106,7 +106,7 @@ describe('the shell', () => {
     const { routes } = await import('../src/routes');
     const paths = (label: string) => sectionGroups.find((group) => group.label === label)?.items.map((item) => item.path);
 
-    expect(paths('nav.group.overview')).toEqual(['probe/dashboard']);
+    expect(paths('nav.group.overview')).toEqual(['probe/dashboard', 'probe/control']);
     expect(paths('nav.group.operations')).toEqual(['users', 'probe/support']);
     expect(paths('nav.group.revenue')).toEqual(['revenue/plans', 'revenue/products', 'probe/revenue']);
     expect(paths('nav.group.product')).toEqual(['app/appearance', 'probe/content', 'probe/growth', 'probe/app']);

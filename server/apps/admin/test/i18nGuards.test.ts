@@ -525,8 +525,10 @@ function sourceFiles(dir: string): string[] {
 
 /**
  * Attributes that never hold words a person reads or hears: names, codes,
- * styles, references and switches. Every other attribute with a string is
- * read (a new prop of a component included).
+ * styles, references and switches (the last lines: how a line of an SVG
+ * ends, and the names the preview's phone gives the app's colours, glyphs
+ * and places). Every other attribute with a string is read (a new prop of
+ * a component included).
  */
 const CODE_ATTRIBUTES = new Set([
   'className', 'id', 'key', 'type', 'variant', 'size', 'dir', 'lang', 'href', 'to', 'role', 'htmlFor', 'name', 'value', 'defaultValue',
@@ -535,11 +537,13 @@ const CODE_ATTRIBUTES = new Set([
   'd', 'xmlns', 'width', 'height', 'step', 'min', 'max', 'minLength', 'maxLength', 'spellCheck', 'tabIndex', 'download', 'crossOrigin', 'referrerPolicy',
   'aria-hidden', 'aria-live', 'aria-describedby', 'aria-labelledby', 'aria-controls', 'aria-current', 'aria-expanded', 'aria-haspopup', 'aria-invalid',
   'aria-pressed', 'aria-selected', 'aria-sort', 'aria-busy', 'aria-atomic', 'aria-relevant', 'aria-orientation', 'aria-modal', 'aria-owns', 'aria-activedescendant',
+  'strokeLinecap', 'strokeLinejoin', 'fillRule', 'clipRule', 'stopColor', 'transform',
+  'ink', 'tint', 'glyph', 'at', 'flow',
 ]);
 const readAttribute = (name: string) => !CODE_ATTRIBUTES.has(name) && !name.startsWith('data-');
 
-/** Calls whose string arguments are keys, field names or ISO times, never shown as they are (t('users.title'), err('key')). */
-const KEY_CALLS = new Set(['t', 'translate', 'say', 'cn', 'err', 'formatDate', 'formatDateTime']);
+/** Calls whose string arguments are keys, field names, a control's name or ISO times, never shown as they are (t('users.title'), err('key')). */
+const KEY_CALLS = new Set(['t', 'translate', 'say', 'cn', 'err', 'amount', 'formatDate', 'formatDateTime']);
 
 /**
  * Literals that are not words of a language: codes typed as they are (a
@@ -644,7 +648,7 @@ describe('the pages', () => {
 const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'action.preset.', 'appConfig.calls.confirm.title.', 'appConfig.calls.kind.', 'appealStatus.', 'auditAction.', 'auditTarget.', 'authority.',
   'banKind.', 'campaign.hold.', 'campaignLink.', 'campaignStatus.', 'campaigns.filter.', 'chats.call.', 'chats.endedBy.', 'chats.state.',
-  'consentKind.', 'dashboard.queue.', 'dashboard.stream.', 'deck.part.', 'deck.weight.', 'deckReason.', 'deviceBans.reason.', 'devices.',
+  'consentKind.', 'control.', 'controls.filter.', 'dashboard.queue.', 'dashboard.stream.', 'deck.part.', 'deck.weight.', 'deckReason.', 'deviceBans.reason.', 'devices.',
   'evidence.from.', 'explore.kind.', 'fieldKind.', 'gender.', 'grantDialog.start.', 'grants.filter.', 'grants.state.', 'holdKind.', 'integrity.', 'intention.',
   'jobs.backups.drill.outcome.', 'jobs.backups.kvCopy.outcome.', 'jobs.backups.offsite.', 'jobs.backups.outcome.', 'jobs.backups.why.', 'jobs.dead.kind.', 'jobs.dead.reason.', 'jobs.parent.', 'jobs.partitions.period.', 'jobs.summary.', 'jobs.task.', 'kind.action.', 'ledgerReason.',
   'messageFlag.', 'messageKind.', 'modFlag.', 'permission.', 'permissionArea.', 'photoStatus.', 'productKind.', 'promptKind.', 'providers.source.',
