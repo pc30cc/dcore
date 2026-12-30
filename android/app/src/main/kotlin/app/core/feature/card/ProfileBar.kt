@@ -1,7 +1,6 @@
 package app.core.feature.card
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -36,7 +35,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -117,7 +115,7 @@ internal fun ProfileWords(
     val type = AppTheme.template.type
     val inBar by remember(way) { derivedStateOf { way.atBar(scrolled()) } }
     val whole = nameAndAge(card, number)
-    val spoken = cardDescription(card, number, job = true)
+    val spoken = cardDescription(card, number)
     // On the photo the name says the whole first screen; in the bar only whose page this is.
     val said = if (inBar) {
         Modifier.clearAndSetSemantics {
@@ -145,7 +143,7 @@ internal fun ProfileWords(
                 )
                 if (card.verified) VerifiedBadge(BarLayout.badge, Modifier.padding(start = BarLayout.badgeGap))
             }
-            QuietLine(card, number, Modifier.clearAndSetSemantics { })
+            Box(Modifier.clearAndSetSemantics { }) { QuietLine(card, number) }
             Box { aside?.invoke() }
         },
         modifier = modifier.fillMaxSize(),
@@ -183,28 +181,6 @@ internal fun ProfileWords(
         }
     }
 }
-
-/** «● آنلاین · معمار · تهران، ۹ کیلومتر», whatever of it is known. */
-@Composable
-private fun QuietLine(card: ProfileCard, number: (Int) -> String, modifier: Modifier) {
-    val t = AppTheme.template
-    val online = if (card.activeRecently) brandString(R.string.ui_online) else null
-    val words = listOfNotNull(online, jobLine(card), locationLine(card, number)).joinToString(MIDDOT)
-    Row(modifier) {
-        if (words.isEmpty()) return@Row
-        if (online != null) {
-            // On the first line's middle, also when a long place needs a second one.
-            val line = with(LocalDensity.current) { t.type.bodyStrong.lineHeight.toDp() }
-            Box(Modifier.padding(top = (line - BarLayout.dot) / 2, end = BarLayout.dotGap).size(BarLayout.dot).background(ONLINE_ON_PHOTO, CircleShape))
-        }
-        Text(words, style = t.type.bodyStrong, color = t.colors.onPhoto2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-private const val MIDDOT = " · "
-
-/** The green that reads on any photo, whatever the template. */
-private val ONLINE_ON_PHOTO = Color(0xFF2FD07A)
 
 /**
  * The close and «بیشتر», which never leave the top of the page: each on its
@@ -316,7 +292,5 @@ internal object BarLayout {
     val badge = 28.dp
     val badgeGap = 10.dp
     val lineGap = 2.dp
-    val dot = 10.dp
-    val dotGap = 6.dp
     val asideGap = 12.dp
 }

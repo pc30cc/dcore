@@ -76,6 +76,7 @@ import app.core.feature.boost.BoostHost
 import app.core.feature.card.DetailsSource
 import app.core.feature.card.ProfileDetailsDialog
 import app.core.feature.card.isolate
+import app.core.feature.card.rememberMiddle
 import app.core.feature.explore.ExploreStatus
 import app.core.feature.explore.exploreTabs
 import app.core.feature.likes.HeartRefreshBox
@@ -287,6 +288,7 @@ fun HomeRoute(
             onLike = {},
             onSuperlike = null,
             onLikeItem = {},
+            middle = rememberMiddle(ownsMessages = false),
         )
     }
 }

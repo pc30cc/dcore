@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.core.common.Clock
 import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.card.LikeTarget
+import app.core.feature.card.ownsMessages
 import app.core.feature.deck.ItemLikeError
 import app.core.feature.deck.ItemLikeState
 import app.core.feature.deck.MatchUi
@@ -141,6 +142,8 @@ data class LikesUiState(
     val fresh: Set<Id> = emptySet(),
     /** How many of the hidden ones came since the list was last looked at ([LikesSeen]). */
     val freshHidden: Int = 0,
+    /** The account has first messages of its own: their button stays on a profile whatever the panel says. */
+    val ownsMessages: Boolean = false,
 ) {
     /** Not read yet, not even once. */
     val coming: Boolean get() = status == LikesStatus.Loading && items.isEmpty()
@@ -232,7 +235,7 @@ class LikesViewModel(
             LikesSource.Explore -> true
         }
         val opened = open && _state.value.seeLikes == false
-        _state.update { it.copy(seeLikes = open) }
+        _state.update { it.copy(seeLikes = open, ownsMessages = e.ownsMessages()) }
         if (opened && _state.value.status == LikesStatus.Ready) refresh(pull = false)
     }
 

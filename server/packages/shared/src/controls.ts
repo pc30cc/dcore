@@ -116,6 +116,28 @@ export const controls = {
   /** The tab the app opens with; one that is not in the bar gives way to the bar's first. */
   'tabs.first': { kind: 'choice', screen: 'everywhere', takes: 'later', own: 'home', options: ['home', 'discover', 'likes', 'chats'] },
 
+  // ─── Discover ────────────────────────────────────────────────────────────
+  /**
+   * What stands between the pass and the like, on the card and on the opened
+   * profile; those two never move, they follow the directions of the drag.
+   * Whoever has first messages of their own (bought, or with their plan)
+   * keeps the message in every choice, and while it is hidden from the rest
+   * the app sells them none.
+   */
+  'discover.buttons': { kind: 'choice', screen: 'discover', takes: 'later', own: 'pass_message_like', options: ['pass_message_like', 'pass_super_like', 'pass_message_super_like', 'pass_like'] },
+  /** What stands in the middle is a little larger than the pass and the like. */
+  'discover.big_middle': { kind: 'switch', screen: 'discover', takes: 'later', own: true },
+  /** The way back to the one just passed, in the header. Whose plan has it keeps it. */
+  'discover.rewind': { kind: 'switch', screen: 'discover', takes: 'now', own: true },
+  /** The boost in the header. Who has one keeps it. */
+  'discover.boost': { kind: 'switch', screen: 'discover', takes: 'now', own: true },
+  /** The line under a name. What a person hides is never on it. */
+  'discover.card_line': { kind: 'order', screen: 'discover', takes: 'later', parts: ['online', 'job', 'place'], min: 1 },
+  /** What the photos tell about the person, one thing on each. The gold mark of a super like is on the first one whatever is said here: somebody paid for it. */
+  'discover.card_facts': { kind: 'order', screen: 'discover', takes: 'later', parts: ['facts', 'about', 'answers', 'interests'], min: 1 },
+  /** The most short facts on a photo. */
+  'discover.card_chips': { kind: 'number', screen: 'discover', takes: 'later', own: 3, min: 1, max: 3 },
+
   // ─── Calls and chats ─────────────────────────────────────────────────────
   'calls.voice': { kind: 'switch', screen: 'chats', takes: 'now', own: true, setting: { key: 'calls.enabled', at: 'audio' } },
   'calls.video': { kind: 'switch', screen: 'chats', takes: 'now', own: true, setting: { key: 'calls.enabled', at: 'video' } },

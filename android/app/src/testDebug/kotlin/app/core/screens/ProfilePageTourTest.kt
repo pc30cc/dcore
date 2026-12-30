@@ -243,7 +243,7 @@ class ProfilePageTourTest : PictureTour() {
         if (compose.mainClock.autoAdvance) compose.waitForIdle() else compose.mainClock.advanceTimeByFrame()
     }
 
-    private fun start() = show((1..6).associate { "910$it" to "people/page-$it.jpg" }) {
+    private fun start() = show(faces) {
         CompositionLocalProvider(LocalOwnProfile provides { reader }) { Host() }
     }
 
@@ -288,12 +288,15 @@ class ProfilePageTourTest : PictureTour() {
         }
     }
 
-    private companion object {
-        const val TILE = "tile"
-        const val FRAMES = 14
-        const val PROBES = 100
-        const val MOST_STOPS = 14
-        val FULL = 411.dp
+    internal companion object {
+        private const val TILE = "tile"
+        private const val FRAMES = 14
+        private const val PROBES = 100
+        private const val MOST_STOPS = 14
+        private val FULL = 411.dp
+
+        /** The six photos of [someone], for [show]. */
+        val faces = (1..6).associate { "910$it" to "people/page-$it.jpg" }
 
         val catalog = Catalog(
             fields = listOf(

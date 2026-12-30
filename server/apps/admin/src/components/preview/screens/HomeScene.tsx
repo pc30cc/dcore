@@ -7,6 +7,7 @@ import faceC from '@/assets/preview/small-c.webp';
 import faceD from '@/assets/preview/small-d.webp';
 import faceE from '@/assets/preview/small-e.webp';
 import faceF from '@/assets/preview/small-f.webp';
+import { middleOf, type Middle } from '../buttons';
 import { auroraStyle, type LookName } from '../look';
 import { Disc, Flow, Glyph, Shot, Spot, Words } from '../pieces';
 import { TabBar, type Tab } from '../TabBar';
@@ -27,7 +28,7 @@ export function HomeScene({ values, look, tab = 'home' }: { values: ControlValue
         <Flow className="relative grid gap-3.5 pt-1">
           {order.map((part) => (
             <div key={part} data-flow={part} className={part === 'shelf' ? undefined : 'px-5'}>
-              <PartSpot part={part}>{drawn[part](look)}</PartSpot>
+              <PartSpot part={part}>{drawn[part](look, values)}</PartSpot>
             </div>
           ))}
         </Flow>
@@ -55,14 +56,15 @@ function PartSpot({ part, children }: { part: HomePart; children: ReactNode }) {
   );
 }
 
-const drawn: Readonly<Record<HomePart, (look: LookName) => ReactNode>> = {
+const drawn: Readonly<Record<HomePart, (look: LookName, values: ControlValues) => ReactNode>> = {
   season: () => <SeasonHead />,
   poster: () => <Poster />,
   next_step: () => <NextStep />,
   interests: () => <Interests />,
   poem: (look) => <Poem look={look} />,
   shelf: () => <Shelf />,
-  store: (look) => <Store look={look} />,
+  // Messages are not sold while the button that writes them is hidden.
+  store: (look, values) => <Store look={look} middle={middleOf(values)} />,
   invite: () => <Invite />,
 };
 
@@ -243,9 +245,9 @@ function Shelf() {
   );
 }
 
-function Store({ look }: { look: LookName }) {
+function Store({ look, middle }: { look: LookName; middle: readonly Middle[] }) {
   const counters = [
-    { tint: 'tintsky', glyph: 'message', n: digits(1), name: app.me_store_messages },
+    ...(middle.includes('message') ? [{ tint: 'tintsky', glyph: 'message', n: digits(1), name: app.me_store_messages } as const] : []),
     { tint: 'tintmint', glyph: 'bolt', n: '+', name: app.ui_boost },
     { tint: 'tintsand', glyph: 'star', n: digits(2), name: app.deck_action_superlike },
   ] as const;
@@ -263,7 +265,7 @@ function Store({ look }: { look: LookName }) {
           </Words>
         </span>
       </div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid auto-cols-fr grid-flow-col gap-3">
         {counters.map(({ tint, glyph, n, name }) => (
           <div key={tint} className="grid h-27.5 content-center justify-items-center gap-1" style={{ borderRadius: 'var(--l-rcard)', background: `var(--l-${tint})`, color: `var(--l-${tint}-ink)` }}>
             <Glyph name={glyph} size={20} />

@@ -111,10 +111,12 @@ class HomeScreenTest {
         /** What the panel says of Home's parts: their order, and those left out. */
         parts: Pair<List<HomePart>, List<HomePart>>? = null,
         invites: Boolean = false,
+        /** What the panel puts between the pass and the like. */
+        buttons: String? = null,
     ) {
         compose.setContent {
             AppTheme(template = template) {
-              CompositionLocalProvider(LocalControls provides ControlsHere(controls(parts)), LocalSeason provides season) {
+              CompositionLocalProvider(LocalControls provides ControlsHere(controls(parts, buttons)), LocalSeason provides season) {
                 HomeScreen(
                     own = own,
                     entitlements = entitlements,
@@ -148,10 +150,16 @@ class HomeScreenTest {
         compose.waitForIdle()
     }
 
-    private fun controls(parts: Pair<List<HomePart>, List<HomePart>>?): Controls {
-        val (order, off) = parts ?: return Controls.Own
+    private fun controls(parts: Pair<List<HomePart>, List<HomePart>>?, buttons: String?): Controls {
         fun names(list: List<HomePart>) = JsonArray(list.map { JsonPrimitive(it.wire) })
-        return Controls(JsonObject(mapOf(AppControls.HomeParts.id to JsonObject(mapOf("order" to names(order), "off" to names(off))))))
+        return Controls(
+            JsonObject(
+                buildMap {
+                    parts?.let { (order, off) -> put(AppControls.HomeParts.id, JsonObject(mapOf("order" to names(order), "off" to names(off)))) }
+                    buttons?.let { put(AppControls.DiscoverButtons.id, JsonPrimitive(it)) }
+                },
+            ),
+        )
     }
 
     private fun count(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size
@@ -277,6 +285,20 @@ class HomeScreenTest {
         compose.onNode(hasText("Boost") and hasText("2")).performScrollTo().assertIsDisplayed()
         // The endless sign is drawn, and said in words.
         compose.onNode(hasText("Super like") and hasContentDescription("Unlimited")).performScrollTo().assertIsDisplayed()
+    }
+
+    /** Messages are sold only to someone who has the button to write them with; whoever bought some still sees how many. */
+    @Test
+    fun messagesAreNotSoldWhileTheirButtonIsHidden() {
+        show(me(), Entitlements(quotas = Quotas(dm = Quota(limit = 3, used = 1))), buttons = "pass_super_like")
+        compose.onNode(hasText("Super like")).performScrollTo().assertIsDisplayed()
+        assertEquals(0, count("Messages"))
+    }
+
+    @Test
+    fun boughtMessagesAreCountedWhileTheirButtonIsHiddenFromTheRest() {
+        show(me(), Entitlements(wallet = Wallet(dm = 30)), buttons = "pass_like")
+        compose.onNode(hasText("Messages") and hasText("30")).performScrollTo().assertIsDisplayed()
     }
 
     @Test

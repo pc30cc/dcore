@@ -9,8 +9,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.core.R
+import app.core.controls.AppControls
+import app.core.controls.rememberControl
 import app.core.feature.card.LocalDistanceUnit
 import app.core.feature.card.LocalOwnProfile
+import app.core.feature.card.PhotoWords
 import app.core.feature.card.ProfileSection
 import app.core.feature.card.chipSections
 import app.core.feature.card.heightFact
@@ -80,23 +83,40 @@ internal fun rememberCardFacts(card: ProfileCard, source: FactSource, number: (I
         if (height != null) add(FactChip(AppIcons.Height, heightFact(height, LocalDistanceUnit.current, number), rank = 3))
         if (shared != null) add(FactChip(DeckIcons.Common, brandString(R.string.deck_fact_both, shared), rank = 2, tone = FactTone.Shared))
     }
-    return remember(card, source, chips) { cardFacts(card, source, chips) }
+    val order = rememberControl(AppControls.CardFacts)
+    val most = rememberControl(AppControls.CardChips)
+    return remember(card, source, chips, order, most) { cardFacts(card, source, chips, order, most) }
 }
 
 /**
- * The order the facts are told in: the short ones ([chips], at most
- * [MAX_CHIPS]) on the first photo, then «درباره‌ی من», an answer, what they are
- * into, and the rest of the answers. A card without one of them goes on to
- * the next, so no photo before the last fact is left without a word.
+ * The facts in the panel's [order] ([AppControls.CardFacts]): the short ones
+ * ([chips], at most [most] of them), «درباره‌ی من», an answer, what they are
+ * into; the rest of the answers come last. A card without one of them goes
+ * on to the next, so no photo before the last fact is left without a word.
+ *
+ * A super like is said on the first photo whatever the order: the one who
+ * sent it paid for being seen.
  */
-internal fun cardFacts(card: ProfileCard, source: FactSource, chips: List<FactChip>): List<CardFact> = buildList {
-    if (chips.isNotEmpty()) add(CardFact.Short(chips.sortedBy { it.rank }.take(MAX_CHIPS).toSet().let { kept -> chips.filter { it in kept } }))
-    oneLine(card.about)?.let { add(CardFact.About(it)) }
+internal fun cardFacts(card: ProfileCard, source: FactSource, chips: List<FactChip>, order: List<PhotoWords> = AppControls.CardFacts.own, most: Int = AppControls.CardChips.own): List<CardFact> = buildList {
+    val gold = if (order.firstOrNull() == PhotoWords.Facts) emptyList() else chips.filter { it.tone == FactTone.Gold }
+    if (gold.isNotEmpty()) add(CardFact.Short(gold))
     val questions = source.catalog.prompts.associate { it.id to it.text }
     val answers = card.prompts.mapNotNull { prompt -> oneLine(prompt.answer)?.let { CardFact.Answer(questions[prompt.promptId], it) } }
-    answers.firstOrNull()?.let(::add)
-    interests(card, source)?.let(::add)
-    addAll(answers.drop(1))
+    for (words in order) {
+        when (words) {
+            PhotoWords.Facts -> (chips - gold.toSet()).best(most).takeIf { it.isNotEmpty() }?.let { add(CardFact.Short(it)) }
+            PhotoWords.About -> oneLine(card.about)?.let { add(CardFact.About(it)) }
+            PhotoWords.Answers -> answers.firstOrNull()?.let(::add)
+            PhotoWords.Interests -> interests(card, source)?.let(::add)
+        }
+    }
+    if (PhotoWords.Answers in order) addAll(answers.drop(1))
+}
+
+/** The [most] of these that say most, in the order they stand. */
+private fun List<FactChip>.best(most: Int): List<FactChip> {
+    val kept = sortedBy { it.rank }.take(most).toSet()
+    return filter { it in kept }
 }
 
 /** The fact in words, for TalkBack. */
@@ -159,7 +179,6 @@ private fun intentionIcon(intention: Intention?): ImageVector = when (intention)
 private fun oneLine(text: String?): String? = text?.replace(BREAKS, " ")?.trim()?.takeIf { it.isNotEmpty() }
 
 private val BREAKS = Regex("\\s*(?:\\R\\s*)+")
-private const val MAX_CHIPS = 3
 private const val HEIGHT = "height"
 private const val LANGUAGES = "languages"
 private val TALKED_ABOUT = listOf("interests", "sports", "food", "pets")

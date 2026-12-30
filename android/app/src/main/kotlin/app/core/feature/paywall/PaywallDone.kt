@@ -71,6 +71,7 @@ import app.core.billing.PurchaseStep
 import app.core.feature.auth.AuthInsets
 import app.core.feature.auth.authSideInsets
 import app.core.feature.auth.screenLanguage
+import app.core.feature.card.messagesOffered
 import app.core.i18n.brandString
 import app.core.model.PlanKey
 import app.core.ui.components.Celebration
@@ -172,7 +173,7 @@ internal fun PaywallDone(
     val use = doneUse(entry, group)
     val label = brandString(use.label)
     // What the button says is not ticked too.
-    val open = if (group == null) emptyList() else benefitLines(group, catalogue.plans, planNames, language, entry.need, MAX_BENEFITS).filterNot { it.text == label }.take(DONE_LINES)
+    val open = if (group == null) emptyList() else benefitLines(group, catalogue.plans, planNames, language, entry.need, MAX_BENEFITS, messagesOffered(state.entitlements)).filterNot { it.text == label }.take(DONE_LINES)
     BarIcons(statusOnDark = true, navigationOnDark = true)
     val haptics = rememberHaptics()
     var felt by rememberSaveable { mutableStateOf(false) }

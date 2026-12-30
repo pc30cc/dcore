@@ -89,7 +89,7 @@ export function OrderList({
             const kept = control.keep?.includes(part) === true;
             const stuck = on && !kept && controlProblem(id, { order: value.order, off: [...value.off, part] }) !== null;
             return (
-              <SortablePart key={part} part={part} name={name(part)} on={on} disabled={disabled}>
+              <SortablePart key={part} part={part} name={name(part)} on={on} disabled={disabled} onLook={() => onLook(part)}>
                 <span className="grid min-w-0 flex-1">
                   <span className={cn('truncate text-sm font-medium', !on && 'text-muted-foreground')}>{name(part)}</span>
                   {above !== undefined && <span className="truncate text-xs text-muted-foreground">{t('controls.offAbove', { name: controlTitle(t, above) })}</span>}
@@ -119,7 +119,7 @@ export function OrderList({
   );
 }
 
-function SortablePart({ part, name, on, disabled, children }: { part: string; name: string; on: boolean; disabled: boolean; children: ReactNode }) {
+function SortablePart({ part, name, on, disabled, onLook, children }: { part: string; name: string; on: boolean; disabled: boolean; onLook: () => void; children: ReactNode }) {
   const { t } = useI18n();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: part, disabled });
   return (
@@ -127,6 +127,8 @@ function SortablePart({ part, name, on, disabled, children }: { part: string; na
       ref={setNodeRef}
       data-part={part}
       data-off={on ? undefined : ''}
+      onFocus={onLook}
+      onPointerDown={onLook}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
         'flex h-12 items-center gap-1.5 rounded-lg bg-muted ps-1 pe-3 max-sm:h-14',

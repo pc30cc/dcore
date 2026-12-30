@@ -5,6 +5,8 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import app.core.R
+import app.core.controls.AppControls
+import app.core.controls.rememberControl
 import app.core.i18n.brandString
 import app.core.model.Catalog
 import app.core.model.City
@@ -118,15 +120,28 @@ fun intentionLabel(intention: Intention?, catalog: Catalog): String? {
 
 /**
  * The whole card in one sentence, for TalkBack: what the card shows (name,
- * age, badge, online, the job where [job] says the card shows it, city and
- * distance) and whether they already like you.
+ * age, badge and the line under them, in the order it stands there) and,
+ * right after whether they are online, whether they already like you.
  */
 @Composable
-fun cardDescription(card: ProfileCard, number: (Int) -> String, job: Boolean = false): String = buildList {
-    add(nameAndAge(card, number))
-    if (card.verified) add(brandString(R.string.deck_verified))
-    if (card.activeRecently) add(brandString(R.string.ui_online))
-    if (card.superliked) add(brandString(R.string.deck_superliked_you)) else if (card.likesYou) add(brandString(R.string.deck_likes_you))
-    if (job) jobLine(card)?.let(::add)
-    locationLine(card, number)?.let(::add)
-}.joinToString(". ")
+fun cardDescription(card: ProfileCard, number: (Int) -> String): String {
+    val job = jobLine(card)
+    val place = locationLine(card, number)
+    val online = brandString(R.string.ui_online)
+    val likes = when {
+        card.superliked -> brandString(R.string.deck_superliked_you)
+        card.likesYou -> brandString(R.string.deck_likes_you)
+        else -> null
+    }
+    val name = listOfNotNull(nameAndAge(card, number), brandString(R.string.deck_verified).takeIf { card.verified })
+    val line = rememberControl(AppControls.CardLine).filter { it.saidOf(card, job, place) }
+    val said = line.map { part ->
+        when (part) {
+            NamePart.Online -> online
+            NamePart.Job -> job.orEmpty()
+            NamePart.Place -> place.orEmpty()
+        }
+    }
+    val after = line.indexOf(NamePart.Online) + 1
+    return (name + said.take(after) + listOfNotNull(likes) + said.drop(after)).joinToString(". ")
+}

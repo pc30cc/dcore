@@ -28,6 +28,62 @@
       "chats"
     ]
   },
+  "discover.buttons": {
+    "kind": "choice",
+    "takes": "later",
+    "own": "pass_message_like",
+    "options": [
+      "pass_message_like",
+      "pass_super_like",
+      "pass_message_super_like",
+      "pass_like"
+    ]
+  },
+  "discover.big_middle": {
+    "kind": "switch",
+    "takes": "later",
+    "own": true
+  },
+  "discover.rewind": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  },
+  "discover.boost": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  },
+  "discover.card_line": {
+    "kind": "order",
+    "takes": "later",
+    "parts": [
+      "online",
+      "job",
+      "place"
+    ],
+    "off": [],
+    "keep": []
+  },
+  "discover.card_facts": {
+    "kind": "order",
+    "takes": "later",
+    "parts": [
+      "facts",
+      "about",
+      "answers",
+      "interests"
+    ],
+    "off": [],
+    "keep": []
+  },
+  "discover.card_chips": {
+    "kind": "number",
+    "takes": "later",
+    "own": 3,
+    "min": 1,
+    "max": 3
+  },
   "home.parts": {
     "kind": "order",
     "takes": "later",

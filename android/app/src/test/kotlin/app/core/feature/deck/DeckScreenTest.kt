@@ -46,6 +46,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.core.controls.ControlsHere
+import app.core.controls.LocalControls
 import app.core.feature.card.LikeTarget
 import app.core.feature.card.ScreenTestData
 import app.core.feature.match.LocalMatchMessages
@@ -53,6 +55,7 @@ import app.core.feature.match.MatchMessages
 import app.core.media.LocalRemoteImages
 import app.core.model.BoostKind
 import app.core.model.Catalog
+import app.core.model.Controls
 import app.core.model.DeckSuggestion
 import app.core.model.FieldDef
 import app.core.model.FieldOption
@@ -77,6 +80,10 @@ import app.core.ui.components.LocalPhotoOrigins
 import app.core.ui.components.PhotoOrigins
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -152,7 +159,13 @@ class DeckScreenTest {
     private var shownDark by mutableStateOf(false)
     private var shownCatalog by mutableStateOf(ScreenTestData.catalog)
     private var shownVerification by mutableStateOf(false)
+    private var shownControls by mutableStateOf(Controls.Own)
     private var composed = false
+
+    /** What the panel says from now on; [show] opens the deck with it. */
+    private fun panel(vararg says: Pair<String, JsonElement>) {
+        shownControls = Controls(JsonObject(mapOf(*says)))
+    }
 
     private fun show(state: DeckUiState, dark: Boolean = false) {
         // Off the screen first, so nothing (a typed message, a scroll) carries over from the last state.
@@ -180,6 +193,7 @@ class DeckScreenTest {
                 LocalRemoteImages provides false,
                 LocalMatchMessages provides MatchMessages { id, text -> sent += id to text },
                 LocalPhotoOrigins provides origins,
+                LocalControls provides ControlsHere(shownControls),
             ) {
                 DeckScreen(state, shownCatalog, 300, actions, onPhotoBehindBar = { behindBar += it }, verification = shownVerification)
             }
@@ -424,6 +438,64 @@ class DeckScreenTest {
         show(passed(ScreenTestData.negar))
         compose.onNodeWithContentDescription("Undo last pass").performClick()
         assertEquals(listOf("rewind"), actions.calls)
+    }
+
+    /** The panel takes the way back and the boost off the header; whoever has them keeps them. */
+    @Test
+    fun theHeadersButtonsAreThePanelsWordAndStayWithWhoeverHasThem() {
+        panel("discover.rewind" to JsonPrimitive(false), "discover.boost" to JsonPrimitive(false))
+        val her = passed(ScreenTestData.negar)
+        for (who in listOf(null, Entitlements(), Entitlements(quotas = Quotas(boosts = Quota(limit = 1, used = 1))))) {
+            show(her.copy(entitlements = who))
+            compose.onNodeWithContentDescription("Undo last pass").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Boost").assertDoesNotExist()
+        }
+        show(her.copy(entitlements = Entitlements(plan = "plus", features = Features(rewind = true), wallet = Wallet(boost = 1))))
+        compose.onNodeWithContentDescription("Undo last pass").performClick()
+        assertEquals(listOf("rewind"), actions.calls)
+        compose.onNodeWithContentDescription("Boost").assertIsDisplayed()
+        show(her.copy(entitlements = Entitlements(wallet = Wallet(spotlight = 1))))
+        compose.onNodeWithContentDescription("Boost").assertIsDisplayed()
+        // One that runs says how long it still does, and is not taken from the screen under it.
+        show(her.copy(entitlements = Entitlements(boostEndsAt = Instant.now().plusSeconds(12 * 60 + 30))))
+        compose.onNodeWithContentDescription("Boosted for 13 more minutes").assertIsDisplayed()
+    }
+
+    /** What stands between the pass and the like is the panel's; a super like from there is the card's own. */
+    @Test
+    fun theMiddleOfTheRowIsWhatThePanelPutsThere() {
+        val her = ScreenTestData.negar
+        val some = Entitlements(quotas = Quotas(superlikes = Quota(limit = 1, used = 0)), wallet = Wallet(superlike = 2))
+        panel("discover.buttons" to JsonPrimitive("pass_super_like"))
+        show(ready(her).copy(entitlements = some))
+        compose.onNodeWithContentDescription("Message them").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Super like. 3 super likes left").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(her.id to SwipeAction.Superlike), actions.swipes)
+        // Whoever bought messages has their button beside it.
+        show(ready(her).copy(entitlements = some.copy(wallet = Wallet(superlike = 2, dm = 5))))
+        compose.onNodeWithContentDescription("Super like. 3 super likes left").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Message them").performClick()
+        assertEquals(listOf("write:${her.id}"), actions.calls)
+        panel("discover.buttons" to JsonPrimitive("pass_like"))
+        show(ready(her).copy(entitlements = some))
+        for (gone in listOf("Message them", "Super like. 3 super likes left")) compose.onNodeWithContentDescription(gone).assertDoesNotExist()
+        for (stays in listOf("Pass", "Like")) compose.onNodeWithContentDescription(stays).assertIsDisplayed()
+    }
+
+    @Test
+    fun theLineUnderTheNameAndTheWordsOnThePhotosFollowThePanel() {
+        fun order(shown: List<String>, off: List<String> = emptyList()) = JsonObject(mapOf("order" to JsonArray((shown + off).map(::JsonPrimitive)), "off" to JsonArray(off.map(::JsonPrimitive))))
+        panel("discover.card_line" to order(listOf("place", "job"), off = listOf("online")), "discover.card_facts" to order(listOf("about", "facts"), off = listOf("answers", "interests")), "discover.card_chips" to JsonPrimitive(1))
+        show(ready(ScreenTestData.negar))
+        compose.onNodeWithText("Online", useUnmergedTree = true).assertDoesNotExist()
+        val line = "\u2068Tehran\u2069, 4 km. \u2068Architect\u2069"
+        val card = compose.onNodeWithContentDescription("$line. Mountains and bitter coffee.", substring = true).assertExists()
+        card.performCustomAccessibilityActionWithLabel("Next photo")
+        compose.waitForIdle()
+        compose.onNodeWithText("Something serious", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("168 cm", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("$line. Something serious", substring = true).assertExists()
     }
 
     @Test

@@ -44,6 +44,7 @@ import app.core.feature.card.ProfileDetailsDialog
 import app.core.feature.card.ProfileIcons
 import app.core.feature.card.fieldIcon
 import app.core.feature.card.of
+import app.core.feature.card.rememberMiddle
 import app.core.feature.card.spotifyKindText
 import app.core.feature.onboarding.PhotoGuide
 import app.core.feature.onboarding.PhotoPicking
@@ -214,6 +215,7 @@ fun EditProfileRoute(onBack: () -> Unit) {
                 onLike = {},
                 onSuperlike = null,
                 onLikeItem = {},
+                middle = rememberMiddle(ownsMessages = false),
             )
         }
     }

@@ -291,6 +291,23 @@ describe('the phone beside the page', () => {
     expect(spot('poem.couplet')?.hasAttribute('data-looked')).toBe(true);
   });
 
+  it('marks the part of an order that is touched, on the photo that says it', async () => {
+    wide();
+    renderPanel('/control/discover', controlsApi());
+    const phone = await screen.findByRole('img', { name: 'The app’s “Discover” with the changes on this page' });
+    const marked = () => [...phone.querySelectorAll<HTMLElement>('[data-looked]')].map((it) => [it.dataset['control'], it.dataset['part']]);
+    fireEvent.pointerDown(row('discover.card_line').getByRole('heading'));
+    expect(marked()).toEqual([['discover.card_line', 'online']]);
+    const words = await row('discover.card_facts').findByRole('list');
+    fireEvent.pointerDown(within(words).getByText('About me'));
+    expect(marked()).toEqual([['discover.card_facts', 'about']]);
+    fireEvent.click(within(words).getByRole('button', { name: 'Move Answers to questions up' }));
+    expect(marked()).toEqual([['discover.card_facts', 'answers']]);
+    // How many short facts stand together is said by the photo that shows them.
+    fireEvent.pointerDown(row('discover.card_chips').getByRole('heading'));
+    expect(marked()).toEqual([['discover.card_facts', 'facts']]);
+  });
+
   /** What a control changes shows in the scene as a whole, or only while it is looked at. */
   const NO_SPOT: readonly ControlId[] = ['tabs.first'];
 

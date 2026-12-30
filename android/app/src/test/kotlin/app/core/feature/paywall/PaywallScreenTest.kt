@@ -1,6 +1,8 @@
 package app.core.feature.paywall
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
@@ -27,8 +29,12 @@ import app.core.billing.FakeStoreApi
 import app.core.billing.PurchaseFailure
 import app.core.billing.PurchaseStep
 import app.core.billing.wireName
+import app.core.controls.AppControls
+import app.core.controls.ControlsHere
+import app.core.controls.LocalControls
 import app.core.model.BillingPeriod
 import app.core.model.ConsumableProduct
+import app.core.model.Controls
 import app.core.model.EntitlementSource
 import app.core.model.Entitlements
 import app.core.model.PlanFlags
@@ -44,6 +50,8 @@ import app.core.store.Store
 import app.core.store.StoreProduct
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -141,6 +149,10 @@ class PaywallScreenTest {
     private var shown by mutableStateOf(StoreUiState())
     private var shownEntry by mutableStateOf(PaywallEntry.GENERAL)
     private var shownLikes by mutableStateOf<Int?>(null)
+    private var shownControls by mutableStateOf(Controls.Own)
+
+    /** Grows as the app is opened anew: what waits for that is taken over then. */
+    private var shownTurn by mutableIntStateOf(0)
     private var started = false
 
     /** Sets the content once; later calls only change the state it draws. */
@@ -150,7 +162,11 @@ class PaywallScreenTest {
         shownLikes = likes
         if (!started) {
             started = true
-            compose.setContent { AppTheme(template = Templates.of(if (dark) Templates.NEON else Templates.WHITE)) { PaywallScreen(shown, shownEntry, store, planNames, links, actions, likes = shownLikes, go = { actions.calls += "go:$it" }) } }
+            compose.setContent {
+                CompositionLocalProvider(LocalControls provides ControlsHere(shownControls, shownTurn)) {
+                    AppTheme(template = Templates.of(if (dark) Templates.NEON else Templates.WHITE)) { PaywallScreen(shown, shownEntry, store, planNames, links, actions, likes = shownLikes, go = { actions.calls += "go:$it" }) }
+                }
+            }
         }
         compose.waitForIdle()
     }
@@ -298,6 +314,25 @@ class PaywallScreenTest {
         show(ready(c = tomanCatalogue(apart, apart.associate { it.key to designPrices }), plan = "social"))
         listOf("See who likes you", "Send photos in chat").forEach { compose.onNodeWithText(it).assertExists() }
         assertTrue(!shown("Everything in Basic") && !shown("Send voice messages") && !shown("Send GIFs"))
+    }
+
+    /** A plan does not promise messages to someone the panel gives no button to write them with, unless they are what the page was opened for. */
+    @Test
+    fun messagesAreNoLineOfAPlanWhileTheirButtonIsHidden() {
+        val c = tomanCatalogue(listOf(plan("plus", 1, "Plus", PlanFlags(seeLikes = true), PlanQuotas(dailyLikes = -1, dailyDm = 10))), mapOf("plus" to listOf(BillingPeriod.Month to "۸۹٬۰۰۰ تومان")))
+        val line = "10 messages a day before you match"
+        show(ready(c = c))
+        compose.onNodeWithText(line).assertIsDisplayed()
+        shownControls = Controls(JsonObject(mapOf(AppControls.DiscoverButtons.id to JsonPrimitive("pass_super_like"))))
+        shownTurn++
+        show(ready(c = c))
+        compose.onNodeWithText(line).assertDoesNotExist()
+        compose.onNodeWithText("See who likes you").assertIsDisplayed()
+        // Whoever has them already is told what the plan brings.
+        show(ready(c = c, e = Entitlements(wallet = Wallet(dm = 2))))
+        compose.onNodeWithText(line).assertIsDisplayed()
+        show(ready(c = c), PaywallEntry.MESSAGES)
+        compose.onNodeWithText(line).assertIsDisplayed()
     }
 
     @Test

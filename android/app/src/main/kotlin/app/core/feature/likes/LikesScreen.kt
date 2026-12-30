@@ -76,6 +76,7 @@ import app.core.feature.card.DetailsSource
 import app.core.feature.card.LikeTarget
 import app.core.feature.card.ProfileDetailsDialog
 import app.core.feature.card.isolate
+import app.core.feature.card.rememberMiddle
 import app.core.feature.card.rememberNumbers
 import app.core.feature.chat.CautionCard
 import app.core.feature.chat.CautionKeys
@@ -188,7 +189,7 @@ internal fun likesList(source: LikesSource, exploreTab: String? = null): LikesVi
     }
     // A plan bought with the list already read opens it at once.
     val entitlements by graph.entitlements.entitlements.collectAsStateWithLifecycle()
-    LaunchedEffect(vm, entitlements?.features) { entitlements?.let(vm::planRead) }
+    LaunchedEffect(vm, entitlements) { entitlements?.let(vm::planRead) }
     return vm
 }
 
@@ -681,6 +682,7 @@ internal fun PeopleOverlays(state: LikesUiState, catalog: Catalog, commentMax: I
             onLikeItem = actions::openItemLike,
             // Someone who liked the account opens a chat by a like back: no first message is spent on them.
             onMessage = if (state.source == LikesSource.Likes) null else { { sheets.writing = card.id } },
+            middle = rememberMiddle(state.ownsMessages),
             onReport = {
                 sheets.report(card)
             },

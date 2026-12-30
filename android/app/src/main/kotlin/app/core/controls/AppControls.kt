@@ -1,10 +1,15 @@
 package app.core.controls
 
+import app.core.feature.card.MiddleChoice
+import app.core.feature.card.NamePart
+import app.core.feature.card.PhotoWords
 import app.core.feature.home.HomePart
 import app.core.feature.main.MainTab
 import app.core.model.ChoiceControl
 import app.core.model.Control
+import app.core.model.NumberControl
 import app.core.model.OrderControl
+import app.core.model.SwitchControl
 
 /**
  * Every control this build follows, each read where its place is drawn
@@ -21,8 +26,29 @@ object AppControls {
     /** The tab the app opens with; one that is not in the bar gives way to the bar's first. */
     val TabsFirst = ChoiceControl("tabs.first", MainTab.HOME, MainTab.entries - MainTab.SETTINGS, later = true)
 
+    /** What stands between the pass and the like; read through [app.core.feature.card.rememberMiddle], which leaves everyone what they paid for. */
+    val DiscoverButtons = ChoiceControl("discover.buttons", MiddleChoice.Message, MiddleChoice.entries, later = true)
+    val DiscoverBigMiddle = SwitchControl("discover.big_middle", own = true, later = true)
+
+    /** The way back to the one just passed, in the header. */
+    val DiscoverRewind = SwitchControl("discover.rewind", own = true)
+
+    /** The boost in the header. */
+    val DiscoverBoost = SwitchControl("discover.boost", own = true)
+
+    /** The line under a name. */
+    val CardLine = OrderControl("discover.card_line", NamePart.entries, later = true)
+
+    /** What a card's photos tell, and how many short facts stand on one. */
+    val CardFacts = OrderControl("discover.card_facts", PhotoWords.entries, later = true)
+    val CardChips = NumberControl("discover.card_chips", own = 3, range = 1..3, later = true)
+
     /** Home under its greeting. A part that is on and has nothing to show is not drawn. */
     val HomeParts = OrderControl("home.parts", HomePart.entries, later = true)
 
-    val all: List<Control<*>> = listOf(TabsOrder, TabsFirst, HomeParts)
+    val all: List<Control<*>> = listOf(
+        TabsOrder, TabsFirst,
+        DiscoverButtons, DiscoverBigMiddle, DiscoverRewind, DiscoverBoost, CardLine, CardFacts, CardChips,
+        HomeParts,
+    )
 }

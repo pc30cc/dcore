@@ -100,8 +100,9 @@ class DeckController {
     var starred: Int by mutableIntStateOf(0)
         internal set
 
-    /** -1 (pass) to 1 (like), for the buttons' highlight. */
+    /** -1 (pass) to 1 (like), and 0 to 1 towards a super like, for the buttons' highlight. */
     val progress: Float get() = top?.progress ?: 0f
+    val rising: Float get() = top?.upProgress ?: 0f
 
     /** Throws the top card for [action], as a finger would. False when there is no card. */
     fun swipe(action: SwipeAction): Boolean {
@@ -421,7 +422,7 @@ private fun Modifier.cardWords(
     val media = remember(card.photos, card.video) { card.media() }
     val shown = media.getOrNull(index.coerceIn(0, (media.size - 1).coerceAtLeast(0)))
     val fact = (shown as? CardMedia.Picture)?.let { told.getOrNull(it.index) }?.spoken(brandString(R.string.profile_list_separator))
-    val description = listOfNotNull(cardDescription(card, number, job = true), fact).joinToString(". ")
+    val description = listOfNotNull(cardDescription(card, number), fact).joinToString(". ")
     val photos = number(card.photos.size.coerceAtLeast(1))
     // The video's page says what it is and how long; a photo's, where it stands among the photos.
     val position = when (shown) {

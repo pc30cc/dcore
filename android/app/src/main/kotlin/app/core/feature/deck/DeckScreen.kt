@@ -36,6 +36,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.controls.AppControls
+import app.core.controls.rememberControl
 import app.core.feature.announce.AnnouncementBannerSlot
 import app.core.feature.boost.boostsLeft
 import app.core.feature.card.DetailsNotice
@@ -43,8 +45,10 @@ import app.core.feature.card.DetailsSource
 import app.core.feature.card.LikeTarget
 import app.core.feature.card.ProfileDetailsDialog
 import app.core.feature.card.isolate
+import app.core.feature.card.rememberMiddle
 import app.core.feature.card.rememberNumbers
 import app.core.feature.card.rememberTimeOfDay
+import app.core.feature.card.superlikeSpoken
 import app.core.feature.chat.ReportSheet
 import app.core.feature.match.MatchMomentDialog
 import app.core.feature.match.matchOpeners
@@ -57,6 +61,7 @@ import app.core.model.BoostKind
 import app.core.model.BoostStarted
 import app.core.model.Catalog
 import app.core.model.DiscoveryPreferences
+import app.core.model.Entitlements
 import app.core.model.FieldDef
 import app.core.model.Id
 import app.core.model.Me
@@ -74,6 +79,7 @@ import app.core.sync.DeckStatus
 import app.core.ui.components.AppDialog
 import app.core.ui.components.AppSnackbar
 import app.core.ui.components.DeckActions
+import app.core.ui.components.DeckMiddle
 import app.core.ui.components.GlassBackdrop
 import app.core.ui.components.LocalOverTabs
 import app.core.ui.components.LocalTabBarSpace
@@ -292,6 +298,8 @@ fun DeckScreen(
     val facts = rememberFactSource(catalog, cards.firstOrNull()?.id)
     val number = rememberNumbers()
     val time = rememberTimeOfDay()
+    val middle = rememberMiddle(state.entitlements)
+    val rewinds = rememberControl(AppControls.DiscoverRewind)
     val standing = rememberStanding(state)
     val deckUp = standing == null
     val glass = backdrop ?: rememberGlassBackdrop()
@@ -376,17 +384,17 @@ fun DeckScreen(
                 )
             }
         }
-        if (deckUp) ActionRow(state, controller, actions, glass, Modifier.align(Alignment.BottomCenter).padding(bottom = actionsBottom))
+        if (deckUp) ActionRow(state, controller, actions, glass, middle, number, Modifier.align(Alignment.BottomCenter).padding(bottom = actionsBottom))
         DiscoverHeader(
             exploring = false,
             onExploring = { if (it) actions.openExplore() },
             glass = deckUp,
             backdrop = glass,
-            // Small, and only once someone was passed.
-            onRewind = actions::rewind.takeIf { state.deck.rewindable != null },
+            // Small, and only once someone was passed; whose plan has the way back keeps it whatever the panel says.
+            onRewind = actions::rewind.takeIf { state.deck.rewindable != null && (rewinds || state.entitlements?.features?.rewind == true) },
             onFilters = actions::openFilters,
             onSocial = onSocial,
-            boost = rememberHeaderBoost(state, number, actions, snackbar),
+            boost = if (boostStands(state.entitlements)) rememberHeaderBoost(state, number, actions, snackbar) else null,
         )
         banner?.invoke(Modifier.padding(top = headerBottom + DeckLayout.bannerGap, start = Space.gutter, end = Space.gutter), deckUp)
         SnackbarHost(
@@ -439,6 +447,7 @@ fun DeckScreen(
             onPass = { controller.swipe(card, SwipeAction.Pass) { actions.fromDetails(SwipeAction.Pass) } },
             onLike = { controller.swipe(card, SwipeAction.Like) { actions.fromDetails(SwipeAction.Like) } },
             onSuperlike = { controller.swipe(card, SwipeAction.Superlike) { actions.fromDetails(SwipeAction.Superlike) } },
+            middle = middle,
             superlikesLeft = state.superlikesLeft,
             onLikeItem = actions::openItemLike,
             onMessage = { actions.writeTo(card) },
@@ -570,21 +579,34 @@ fun advancedFilterFields(catalog: Catalog): List<FieldDef> {
 
 private val CHOICE_KINDS = setOf("single", "multi")
 
-/** Pass, writing to the person and like under the card; the buttons sit under the gesture they repeat. */
+/** Pass, what the panel has in the [middle], and like under the card; the buttons sit under the gesture they repeat. */
 @Composable
-private fun ActionRow(state: DeckUiState, controller: DeckController, actions: DeckActions, backdrop: GlassBackdrop, modifier: Modifier) {
+private fun ActionRow(state: DeckUiState, controller: DeckController, actions: DeckActions, backdrop: GlassBackdrop, middle: DeckMiddle, number: (Int) -> String, modifier: Modifier) {
     val top = state.deck.cards.firstOrNull()
     DeckActions(
         onPass = { controller.swipe(SwipeAction.Pass) },
         onMessage = { top?.let(actions::writeTo) },
         onLike = { controller.swipe(SwipeAction.Like) },
         modifier = modifier,
+        onSuperlike = { controller.swipe(SwipeAction.Superlike) },
+        middle = middle,
         backdrop = backdrop,
         enabled = top != null,
         progress = { controller.progress },
+        rising = { controller.rising },
         clear = true,
         liked = controller.liked,
+        starred = controller.starred,
+        superlikeSpoken = superlikeSpoken(state.superlikesLeft, number),
     )
+}
+
+/** Whether the header has a boost: the panel's word, and whoever has one to start, or running, keeps it. */
+@Composable
+private fun boostStands(entitlements: Entitlements?): Boolean {
+    if (rememberControl(AppControls.DiscoverBoost)) return true
+    val running = boostMinutesLeft(entitlements?.boostEndsAt) != null
+    return running || entitlements?.let { it.boostsLeft() != 0 || it.wallet.spotlight > 0 } == true
 }
 
 /**

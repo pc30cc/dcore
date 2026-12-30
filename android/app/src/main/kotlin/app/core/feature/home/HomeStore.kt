@@ -52,6 +52,7 @@ import app.core.R
 import app.core.feature.boost.boostsLeft
 import app.core.feature.boost.messagesLeft
 import app.core.feature.boost.superlikesLeft
+import app.core.feature.card.messagesOffered
 import app.core.feature.chat.rememberChatClock
 import app.core.feature.chat.rememberMinuteNow
 import app.core.feature.chat.rememberToday
@@ -73,6 +74,8 @@ import app.core.ui.theme.Tint
 /**
  * What the account has: the plan on the festive ground, and under it what is
  * left of the messages, the boosts and the super likes, each a way to more.
+ * Messages are not offered while the panel hides their button from it
+ * ([messagesOffered]).
  * Nothing is said until the entitlements are read: a paying account is never
  * offered a plan on the way.
  */
@@ -83,7 +86,9 @@ internal fun Store(entitlements: Entitlements?, planNames: Map<String, String>, 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(StoreLayout.gap)) {
         PlanCard(entitlements, planNames, actions.onPlan)
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(StoreLayout.gap)) {
-            Counter(tints.sky, AppIcons.Message, brandString(R.string.me_store_messages), entitlements != null, entitlements?.messagesLeft(), actions.onMessages)
+            if (messagesOffered(entitlements)) {
+                Counter(tints.sky, AppIcons.Message, brandString(R.string.me_store_messages), entitlements != null, entitlements?.messagesLeft(), actions.onMessages)
+            }
             Counter(
                 tints.mint,
                 AppIcons.Bolt,

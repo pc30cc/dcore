@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,12 +43,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.core.R
@@ -65,48 +70,97 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** What can be done with the person on the card; pass, message and like are the row under it. */
+/** What can be done with the person on the card. */
 enum class DeckAction { Pass, SuperLike, Like, Message }
 
+/** What stands between the pass and the like, from left to right, and whether it is a little [larger] than those two. */
+@Immutable
+data class DeckMiddle(val actions: List<DeckAction> = listOf(DeckAction.Message), val larger: Boolean = true)
+
 /**
- * The deck's action row: pass, writing to the person, like, from left to
- * right in every language (pass on the left, like on the right), so only
- * this row is laid out left to right inside a Persian screen. The message
- * is the largest of the three and in the middle. A super like is a drag up
- * or on the open profile; the rewind sits in the screen's header.
+ * The deck's action row: pass, the [middle], like, from left to right in
+ * every language (pass on the left, like on the right, as the drags go), so
+ * only this row is laid out left to right inside a Persian screen. In the
+ * middle stands what the panel wants there: writing to the person, the super
+ * like, both or nothing; one without its callback ([onMessage],
+ * [onSuperlike]) is not offered here. The row keeps the height of its
+ * largest button, so nothing above it moves with the choice.
  *
  * [enabled] off (no card yet) dims the row. [progress] is the top card's
- * drag, -1 (pass) to 1 (like): the button on that side grows and fills with
- * its colour while the others step back. [liked] counts the likes made
- * with a drag, which the like button answers as if it had been pressed.
+ * drag, -1 (pass) to 1 (like), and [rising] the one towards a super like (0
+ * to 1): the button of that drag grows and fills with its colour while the
+ * others step back. [liked] and [starred] count what a drag did, which its
+ * button answers as if it had been pressed.
  */
 @Composable
 fun DeckActions(
     onPass: () -> Unit,
-    onMessage: () -> Unit,
+    onMessage: (() -> Unit)?,
     onLike: () -> Unit,
     modifier: Modifier = Modifier,
+    onSuperlike: (() -> Unit)? = null,
+    middle: DeckMiddle = DeckMiddle(),
     backdrop: GlassBackdrop? = null,
     enabled: Boolean = true,
     progress: () -> Float = { 0f },
+    rising: () -> Float = { 0f },
     /** The row rests on a photo ([DeckActionButton]'s `clear`). */
     clear: Boolean = false,
     liked: Int = 0,
+    starred: Int = 0,
+    /** What TalkBack says of the like and of the super like where their own names are not enough («لایکش کن», how many are left). */
+    likeSpoken: String? = null,
+    superlikeSpoken: String? = null,
 ) {
     val strength by animateFloatAsState(if (enabled) 1f else DISABLED_ALPHA, tween(Motion.MEDIUM_MS), label = "enabled")
+    val between = middle.actions.filter { if (it == DeckAction.Message) onMessage != null else onSuperlike != null }
+    val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val (outer, inner) = remember(between.size, middle.larger, window) { deckSides(between.size, middle.larger, window - Space.gutter * 2) }
+    // A drag up lights the star only where there is one.
+    val up = { if (DeckAction.SuperLike in between) rising() else 0f }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(
-            modifier = modifier.fillMaxWidth().padding(horizontal = Space.gutter).graphicsLayer { alpha = strength },
+            modifier = modifier.fillMaxWidth().heightIn(min = DeckActionTokens.message).padding(horizontal = Space.gutter).graphicsLayer { alpha = strength },
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DeckActionButton(DeckAction.Pass, onPass, backdrop = backdrop, clear = clear, enabled = enabled, highlight = { -progress() })
-            DeckActionButton(DeckAction.Message, onMessage, backdrop = backdrop, clear = clear, enabled = enabled, highlight = { -abs(progress()) })
-            DeckActionButton(DeckAction.Like, onLike, backdrop = backdrop, clear = clear, enabled = enabled, highlight = progress, times = liked)
+            DeckActionButton(DeckAction.Pass, onPass, side = outer, backdrop = backdrop, clear = clear, enabled = enabled, highlight = { if (up() > 0f) -up() else -progress() })
+            between.forEach { action ->
+                if (action == DeckAction.Message) {
+                    DeckActionButton(action, onMessage ?: {}, side = inner, backdrop = backdrop, clear = clear, enabled = enabled, highlight = { -maxOf(up(), abs(progress())) })
+                } else {
+                    DeckActionButton(
+                        action, onSuperlike ?: {}, side = inner, backdrop = backdrop, clear = clear, enabled = enabled,
+                        highlight = { if (up() > 0f) up() else -abs(progress()) }, times = starred, description = superlikeSpoken,
+                    )
+                }
+            }
+            DeckActionButton(
+                DeckAction.Like, onLike, side = outer, backdrop = backdrop, clear = clear, enabled = enabled,
+                highlight = { if (up() > 0f) -up() else progress() }, times = liked, description = likeSpoken,
+            )
         }
     }
 }
 
+/**
+ * How large the pass and the like are, and what stands between them ([middle]
+ * buttons, [larger] than those two or not), in a row [room] wide. Four of
+ * them are a little smaller each; on a narrow screen all give way together
+ * until they stand [LEAST_GAP] apart, never under a finger's size.
+ */
+internal fun deckSides(middle: Int, larger: Boolean, room: Dp): Pair<Dp, Dp> {
+    val outer = DeckActionTokens.like
+    val inner = if (larger) DeckActionTokens.message else outer
+    val whole = outer * 2 + inner * middle
+    val most = if (middle > 1) FOUR_BUTTONS else 1f
+    val fits = ((room - LEAST_GAP * (middle + 3)) / whole).coerceAtMost(most)
+    return (outer * fits).coerceAtLeast(Space.minTouch) to (inner * fits).coerceAtLeast(Space.minTouch)
+}
+
+/** Each of four buttons against its size in a row of three. */
+private const val FOUR_BUTTONS = 0.88f
+private val LEAST_GAP = 10.dp
 private const val DISABLED_ALPHA = 0.45f
 
 /**
@@ -136,6 +190,8 @@ fun DeckActionButton(
     /** It rests on a photo: clear glass with white icons, whatever the template. */
     clear: Boolean = false,
     times: Int = 0,
+    /** Its width and height, where the row it stands in says another than its own. */
+    side: Dp = action.side,
 ) {
     val t = AppTheme.template
     val c = t.colors
@@ -150,11 +206,11 @@ fun DeckActionButton(
     )
     var presses by remember { mutableIntStateOf(0) }
     val answer = rememberAnswer(presses + times)
-    val (side, label) = when (action) {
-        DeckAction.Pass -> DeckActionTokens.pass to R.string.ui_pass
-        DeckAction.SuperLike -> DeckActionTokens.superLike to R.string.ui_super_like
-        DeckAction.Like -> DeckActionTokens.like to R.string.ui_like
-        DeckAction.Message -> DeckActionTokens.message to R.string.request_write_to
+    val label = when (action) {
+        DeckAction.Pass -> R.string.ui_pass
+        DeckAction.SuperLike -> R.string.ui_super_like
+        DeckAction.Like -> R.string.ui_like
+        DeckAction.Message -> R.string.request_write_to
     }
     val spoken = description ?: brandString(label)
     val solid by animateFloatAsState(if (clear) 0f else 1f, label = "glass")
@@ -243,6 +299,15 @@ fun DeckActionButton(
         }
     }
 }
+
+/** An action's own size: in the middle of the row, or the super like alone on a photo. */
+private val DeckAction.side: Dp
+    get() = when (this) {
+        DeckAction.Pass -> DeckActionTokens.pass
+        DeckAction.SuperLike -> DeckActionTokens.superLike
+        DeckAction.Like -> DeckActionTokens.like
+        DeckAction.Message -> DeckActionTokens.message
+    }
 
 /** 0 at the touch, 1 once it was answered: it runs once each time [times] grows. */
 @Composable

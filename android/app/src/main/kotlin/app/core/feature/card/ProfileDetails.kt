@@ -7,13 +7,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,7 +28,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -58,13 +55,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -91,6 +86,7 @@ import app.core.ui.components.AppSnackbar
 import app.core.ui.components.DeckAction
 import app.core.ui.components.DeckActionButton
 import app.core.ui.components.DeckActions
+import app.core.ui.components.DeckMiddle
 import app.core.ui.components.GlassBackdrop
 import app.core.ui.components.LocalSheetClose
 import app.core.ui.components.LocalTabBarSpace
@@ -155,6 +151,8 @@ fun ProfileDetailsDialog(
     onPhoto: (Int) -> Unit = {},
     onOpenChat: ((Id) -> Unit)? = null,
     superlikesLeft: Int? = null,
+    /** What stands between the pass and the like, as on the card ([rememberMiddle]). */
+    middle: DeckMiddle = DeckMiddle(),
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -165,7 +163,7 @@ fun ProfileDetailsDialog(
             card, catalog, source, onDismiss, onPass, onLike, onSuperlike, onLikeItem,
             onMessage = onMessage, onReport = onReport, onBlock = onBlock, notice = notice, onNoticeShown = onNoticeShown,
             onReportPhoto = onReportPhoto, writing = writing, onWriteEnd = onWriteEnd, startPhoto = startPhoto, onPhoto = onPhoto, onOpenChat = onOpenChat,
-            superlikesLeft = superlikesLeft,
+            superlikesLeft = superlikesLeft, middle = middle,
         )
     }
 }
@@ -178,11 +176,11 @@ fun ProfileDetailsDialog(
  * its own heart, which likes exactly that. The name goes up with the photo
  * into a glass bar that keeps the close and «بیشتر» at the top all the way.
  *
- * [source] decides what can be done here: pass, write and like as on the
- * deck (with a super like on the photo, given [onSuperlike];
- * [superlikesLeft], when counted, is said with it), like back, or nothing
- * for a match. On the reader's own page everything looks as others see it,
- * and a touch says whom it is for. [onReportPhoto] adds «گزارش این عکس» to
+ * [source] decides what can be done here: pass, [middle] and like as on the
+ * deck (a super like that is not in the middle stands on the photo, given
+ * [onSuperlike]; [superlikesLeft], when counted, is said with it), like
+ * back, or nothing for a match. On the reader's own page everything looks as
+ * others see it, and a touch says whom it is for. [onReportPhoto] adds «گزارش این عکس» to
  * «بیشتر» while the photos are in view, for the one shown then.
  */
 @Composable
@@ -211,13 +209,14 @@ fun ProfileDetails(
     startPhoto: Int = 0,
     onPhoto: (Int) -> Unit = {},
     onOpenChat: ((Id) -> Unit)? = null,
+    middle: DeckMiddle = DeckMiddle(),
 ) {
     val number = rememberNumbers()
     val own by rememberOwnProfile(card)
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
     val snackbar = remember(card.id) { SnackbarHostState() }
-    val acts = rememberPageActs(card, if (own?.id == card.id) DetailsSource.Preview else source, onPass, onLike, onSuperlike, onMessage, onLikeItem, scope, snackbar)
+    val acts = rememberPageActs(card, if (own?.id == card.id) DetailsSource.Preview else source, onPass, onLike, onSuperlike, onMessage, onLikeItem, middle, scope, snackbar)
     // Only the deck offers a super like: its card is this page's first screen already.
     val fromDeck = source == DetailsSource.Deck && onSuperlike != null
     val door = rememberProfileDoor(fromCard = fromDeck, writing = writing, onGone = onDismiss)
@@ -248,6 +247,7 @@ fun ProfileDetails(
                 photos = photos,
                 snackbar = snackbar,
                 number = number,
+                middle = middle,
                 superlikesLeft = superlikesLeft,
                 onReport = onReport,
                 onBlock = onBlock,
@@ -296,6 +296,7 @@ private fun rememberPageActs(
     onSuperlike: (() -> Unit)?,
     onMessage: (() -> Unit)?,
     onLikeItem: (LikeTarget) -> Unit,
+    middle: DeckMiddle,
     scope: CoroutineScope,
     snackbar: SnackbarHostState,
 ): PageActs = when (source) {
@@ -304,7 +305,8 @@ private fun rememberPageActs(
         val forOthers = brandString(R.string.profile_preview_note)
         // One note at a time, however many buttons are tried.
         val say: () -> Unit = remember(snackbar, forOthers) { { if (snackbar.currentSnackbarData == null) scope.launch { snackbar.showSnackbar(forOthers) } } }
-        remember(say) { PageActs(say, say, say, null, { say() }, preview = true) }
+        // The super like shows here only where the row has it: alone on the photo it would hide their own face from them.
+        remember(say, middle) { PageActs(say, say, say, say.takeIf { DeckAction.SuperLike in middle.actions }, { say() }, preview = true) }
     }
     else -> PageActs(onPass, onLike, onMessage, onSuperlike, onLikeItem, likesBack = source == DetailsSource.Likes)
 }
@@ -371,6 +373,7 @@ private fun ProfilePage(
     photos: ProfilePhotos,
     snackbar: SnackbarHostState,
     number: (Int) -> String,
+    middle: DeckMiddle,
     superlikesLeft: Int?,
     onReport: (() -> Unit)?,
     onBlock: (() -> Unit)?,
@@ -408,7 +411,7 @@ private fun ProfilePage(
     ) {
         PageList(card, catalog, own, acts, door, place, list, photos, snackbar, number, photoGlass, wordsAway, onReport, onBlock, Modifier.fillMaxSize().glassSource(pageGlass))
         AnimatedVisibility(acts.onPass != null, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-            PageActions(acts, place, photoGlass, glide)
+            PageActions(acts, place, middle, superlikesLeft, number, photoGlass, glide)
         }
         ProfileBar(
             statusTop = place.statusTop,
@@ -434,7 +437,7 @@ private fun ProfilePage(
             scrolled = place::scrolled,
             bar = bar,
             shift = wordsAway,
-            aside = acts.onSuperlike?.let { superlike -> { Superlike(superlike, superlikesLeft, number, photoGlass) } },
+            aside = acts.onSuperlike?.takeIf { DeckAction.SuperLike !in middle.actions }?.let { superlike -> { Superlike(superlike, superlikesLeft, number, photoGlass) } },
         )
         SnackbarHost(
             snackbar,
@@ -597,17 +600,16 @@ private fun rememberPageVoice(card: ProfileCard, snackbar: SnackbarHostState): P
 /** The super like on the photo, at the end of the person's words. */
 @Composable
 private fun Superlike(onSuperlike: () -> Unit, left: Int?, number: (Int) -> String, backdrop: GlassBackdrop) {
-    val name = brandString(R.string.deck_action_superlike)
-    val said = left?.let { "$name. ${brandString(R.string.deck_superlikes_left, number(it))}" } ?: name
-    DeckActionButton(DeckAction.SuperLike, onSuperlike, description = said, clear = true, backdrop = backdrop)
+    DeckActionButton(DeckAction.SuperLike, onSuperlike, description = superlikeSpoken(left, number), clear = true, backdrop = backdrop)
 }
 
 /**
  * The deck's own row at the bottom of the page: clear glass while the photo
- * is behind it, solid over the cards, which fade away under it.
+ * is behind it, solid over the cards, which fade away under it. For someone
+ * who already liked the reader the like says it is one back.
  */
 @Composable
-private fun PageActions(acts: PageActs, place: PagePlace, photoGlass: GlassBackdrop, shift: () -> Float) {
+private fun PageActions(acts: PageActs, place: PagePlace, middle: DeckMiddle, superlikesLeft: Int?, number: (Int) -> String, photoGlass: GlassBackdrop, shift: () -> Float) {
     val bg = AppTheme.template.colors.bg
     val fade = remember(bg) { Brush.verticalGradient(0f to bg.copy(alpha = 0f), 0.42f to bg.copy(alpha = 0.86f), 0.7f to bg) }
     val half = with(LocalDensity.current) { (place.actionsBottom + DeckActionTokens.message / 2).toPx() }
@@ -623,24 +625,15 @@ private fun PageActions(acts: PageActs, place: PagePlace, photoGlass: GlassBackd
                 .drawBehind { drawRect(fade) },
         )
         val row = Modifier.padding(bottom = place.actionsBottom).graphicsLayer { translationY = shift() }
-        val onMessage = acts.onMessage
-        if (onMessage != null && !acts.likesBack) {
-            DeckActions(onPass, onMessage, onLike, row, backdrop = photoGlass, clear = overPhoto)
-        } else {
-            LikeBackActions(onPass, onMessage, onLike, acts.likesBack, overPhoto, photoGlass, row)
-        }
-    }
-}
-
-/** The same row for someone who already liked the reader: the like says it is one back, and there may be no message to write first. */
-@Composable
-private fun LikeBackActions(onPass: () -> Unit, onMessage: (() -> Unit)?, onLike: () -> Unit, back: Boolean, clear: Boolean, backdrop: GlassBackdrop, modifier: Modifier) {
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(modifier.fillMaxWidth().padding(horizontal = Space.gutter), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            DeckActionButton(DeckAction.Pass, onPass, clear = clear, backdrop = backdrop)
-            if (onMessage != null) DeckActionButton(DeckAction.Message, onMessage, clear = clear, backdrop = backdrop)
-            DeckActionButton(DeckAction.Like, onLike, description = brandString(if (back) R.string.profile_view_like_back else R.string.deck_action_like), clear = clear, backdrop = backdrop)
-        }
+        DeckActions(
+            onPass, acts.onMessage, onLike, row,
+            onSuperlike = acts.onSuperlike,
+            middle = middle,
+            backdrop = photoGlass,
+            clear = overPhoto,
+            likeSpoken = if (acts.likesBack) brandString(R.string.profile_view_like_back) else null,
+            superlikeSpoken = superlikeSpoken(superlikesLeft, number),
+        )
     }
 }
 

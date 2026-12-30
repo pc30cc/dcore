@@ -1,5 +1,6 @@
 package app.core.feature.deck
 
+import app.core.feature.card.PhotoWords
 import app.core.model.Catalog
 import app.core.model.FieldDef
 import app.core.model.FieldOption
@@ -67,6 +68,40 @@ class DeckFactsTest {
         val chips = listOf(chip("Super liked you", 0), chip("Something serious", 1), chip("168 cm", 3), chip("Coffee, you both", 2))
         val row = cardFacts(card.copy(about = null, prompts = emptyList(), fields = emptyList()), FactSource(catalog), chips).single() as CardFact.Short
         assertEquals(listOf("Super liked you", "Something serious", "Coffee, you both"), row.chips.map { it.text })
+    }
+
+    @Test
+    fun thePanelSaysWhichPhotoTellsWhatAndHowManyShortFactsStandTogether() {
+        val source = FactSource(catalog)
+        val chips = listOf(chip("Something serious", 1), chip("168 cm", 3), chip("Coffee, you both", 2))
+        fun told(vararg order: PhotoWords, most: Int = 3) = cardFacts(card, source, chips, order.toList(), most)
+        val facts = CardFact.Short(chips)
+        val about = CardFact.About("Mountains and bitter coffee.")
+        val north = CardFact.Answer("The best trip I took…", "North, with no plan")
+        val breakfast = CardFact.Answer("A perfect day is…", "A long breakfast")
+        assertEquals(listOf(about, facts), told(PhotoWords.About, PhotoWords.Facts))
+        // The first answer in its turn, the others after everything else; without a turn there is none.
+        assertEquals(listOf(north, facts, about, breakfast), told(PhotoWords.Answers, PhotoWords.Facts, PhotoWords.About))
+        assertEquals("Interests", (told(PhotoWords.Interests).single() as CardFact.Interests).label)
+        // Fewer together: those that say most, where they stood.
+        assertEquals(listOf("Something serious", "Coffee, you both"), (told(PhotoWords.Facts, most = 2).single() as CardFact.Short).chips.map { it.text })
+        assertEquals(listOf("Something serious"), (told(PhotoWords.Facts, most = 1).single() as CardFact.Short).chips.map { it.text })
+    }
+
+    /** Somebody spent a super like to be seen: no order and no number of the panel hides it. */
+    @Test
+    fun aSuperLikeIsOnTheFirstPhotoWhateverThePanelSays() {
+        val gold = FactChip(AppIcons.Star, "Super liked you", rank = 0, tone = FactTone.Gold)
+        val chips = listOf(gold, chip("Something serious", 1), chip("168 cm", 3))
+        fun told(vararg order: PhotoWords, most: Int = 3) = cardFacts(card, FactSource(catalog), chips, order.toList(), most)
+        // In the row of short facts where that comes first, and it counts there.
+        assertEquals(listOf(gold, chip("Something serious", 1)), (told(PhotoWords.Facts, PhotoWords.About, most = 2).first() as CardFact.Short).chips)
+        // Else on its own, and not a second time where they come later.
+        assertEquals(
+            listOf(CardFact.Short(listOf(gold)), CardFact.About("Mountains and bitter coffee."), CardFact.Short(chips - gold)),
+            told(PhotoWords.About, PhotoWords.Facts),
+        )
+        assertEquals(CardFact.Short(listOf(gold)), told(PhotoWords.Interests).first())
     }
 
     @Test

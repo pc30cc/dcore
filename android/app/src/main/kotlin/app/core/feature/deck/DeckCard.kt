@@ -9,14 +9,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -40,20 +37,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.Measurable
-import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -64,9 +52,8 @@ import app.core.feature.card.CardVideoPlayButton
 import app.core.feature.card.CardVideoPlayback
 import app.core.feature.card.CardVideoSoundButton
 import app.core.feature.card.CardVideoState
+import app.core.feature.card.QuietLine
 import app.core.feature.card.VideoLayout
-import app.core.feature.card.jobLine
-import app.core.feature.card.locationLine
 import app.core.feature.card.media
 import app.core.feature.card.rememberCardVideoState
 import app.core.feature.card.rememberVideoAutoplay
@@ -75,7 +62,6 @@ import app.core.media.PhotoImage
 import app.core.model.ProfileCard
 import app.core.ui.components.GlassBackdrop
 import app.core.ui.components.NameLine
-import app.core.ui.components.ONLINE_ON_PHOTO
 import app.core.ui.components.PhotoOrigin
 import app.core.ui.components.StoryProgress
 import app.core.ui.components.glassSource
@@ -255,8 +241,6 @@ fun DeckCardFace(
             CardInfo(
                 card,
                 number,
-                onPhoto = true,
-                job = true,
                 onOpen = onOpenInfo,
                 fact = (item as? CardMedia.Picture)?.let { facts.getOrNull(it.index) },
                 glass = glass,
@@ -267,136 +251,32 @@ fun DeckCardFace(
 }
 
 /**
- * The person in a few words: the name and age large ([NameLine]), then one
- * quiet line, «آنلاین» with its green dot, the job and «{city}، {n} کیلومتر»
- * ([QuietLine]), and under it one [fact]. On the photo in white
- * (`--type-name-photo`, the line in `--type-body-strong`), or on the page in
- * ink (`--type-h1`, `--type-body`). With [job] the card's job is on the
- * line, ellipsised first when there is no room.
+ * The person in a few words, in white on their photo: the name and age large
+ * ([NameLine]), the line under it ([QuietLine]), and one [fact].
  *
- * On the deck the card's own description speaks for it, so this says only
- * what a tap does: [onOpen] (a tap on the name block, no icon) opens the
- * full profile, «دیدن پروفایل» to TalkBack; on the photo it is part of the
- * card's own node, on the page its own button. Where nothing else speaks
- * for the person (the full profile), [description] is what TalkBack reads,
- * as a heading.
+ * The card's own description speaks for it, so this says only what a tap
+ * does: [onOpen] (a tap on the name block, no icon) opens the full profile,
+ * «دیدن پروفایل» to TalkBack, as part of the card's own node.
  */
 @Composable
-fun CardInfo(
-    card: ProfileCard,
-    number: (Int) -> String,
-    onPhoto: Boolean,
-    modifier: Modifier = Modifier,
-    description: String? = null,
-    job: Boolean = false,
-    onOpen: (() -> Unit)? = null,
-    fact: CardFact? = null,
-    glass: GlassBackdrop? = null,
-) {
+private fun CardInfo(card: ProfileCard, number: (Int) -> String, onOpen: (() -> Unit)?, fact: CardFact?, glass: GlassBackdrop?, modifier: Modifier = Modifier) {
     val openLabel = brandString(R.string.deck_action_details)
     val open by rememberUpdatedState(onOpen)
-    val semantics = when {
-        description != null -> Modifier.clearAndSetSemantics {
-            contentDescription = description
-            heading()
-        }
-        onOpen != null -> Modifier.clearAndSetSemantics {
-            if (!onPhoto) {
-                contentDescription = openLabel
-                role = Role.Button
-            }
-            onClick(openLabel) { open?.invoke(); open != null }
-        }
-        else -> Modifier.clearAndSetSemantics { }
-    }
     // A tap opens the profile; a drag that starts here still moves the card (the tap gives way once it is a drag).
     val tap = if (onOpen != null) {
         Modifier
             .heightIn(min = DeckLayout.infoTarget)
             .pointerInput(Unit) { detectTapGestures(onTap = { open?.invoke() }) }
+            .clearAndSetSemantics { onClick(openLabel) { open?.invoke(); open != null } }
     } else {
-        Modifier
+        Modifier.clearAndSetSemantics { }
     }
-    Column(modifier.fillMaxWidth().then(tap).then(semantics), verticalArrangement = Arrangement.Bottom) {
-        NameLine(name = card.name, age = card.age?.let(number), verified = card.verified, onPhoto = onPhoto)
-        QuietLine(
-            online = card.activeRecently,
-            job = if (job) jobLine(card) else null,
-            place = locationLine(card, number),
-            onPhoto = onPhoto,
-            modifier = Modifier.padding(top = if (onPhoto) CardLayout.metaGapOnPhoto else 0.dp),
-        )
-        if (onPhoto) FactOnPhoto(fact, glass)
+    Column(modifier.fillMaxWidth().then(tap), verticalArrangement = Arrangement.Bottom) {
+        NameLine(name = card.name, age = card.age?.let(number), verified = card.verified, onPhoto = true)
+        QuietLine(card, number, Modifier.padding(top = CardLayout.metaGap))
+        FactOnPhoto(fact, glass)
     }
 }
-
-/**
- * «● آنلاین · معمار · تهران، ۴ کیلومتر», whatever of it is known, on one
- * line: the job gives way first, ellipsised. Where even a short job has no
- * room (larger type, a long city) the place goes to a line of its own.
- */
-@Composable
-private fun QuietLine(online: Boolean, job: String?, place: String?, onPhoto: Boolean, modifier: Modifier = Modifier) {
-    if (!online && job == null && place == null) return
-    val t = AppTheme.template
-    val style = if (onPhoto) t.type.bodyStrong else t.type.body
-    val quiet = if (onPhoto) t.colors.onPhoto2 else t.colors.text2
-    val dot: @Composable (LinePart) -> Unit = { part ->
-        Box(Modifier.layoutId(part).size(CardLayout.lineDot).background(quiet.copy(alpha = quiet.alpha * 0.7f), CircleShape))
-    }
-    Layout(
-        {
-            if (online) {
-                Row(Modifier.layoutId(LinePart.Online), horizontalArrangement = Arrangement.spacedBy(CardLayout.onlineGap), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(CardLayout.onlineDot).background(if (onPhoto) ONLINE_ON_PHOTO else t.colors.online, CircleShape))
-                    Text(brandString(R.string.ui_online), style = style, color = if (onPhoto) t.colors.onPhoto else t.colors.onlineText, maxLines = 1)
-                }
-            }
-            if (job != null) Text(job, style = style, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.layoutId(LinePart.Job))
-            if (place != null) Text(place, style = style, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.layoutId(LinePart.Place))
-            if (online && (job != null || place != null)) dot(LinePart.AfterOnline)
-            if (job != null && place != null) dot(LinePart.AfterJob)
-        },
-        modifier,
-    ) { measurables, constraints ->
-        fun part(id: LinePart): Measurable? = measurables.firstOrNull { it.layoutId == id }
-        val room = constraints.maxWidth
-        val free = Constraints(maxWidth = room)
-        val gap = CardLayout.lineGap.roundToPx()
-        val dots = listOf(LinePart.AfterOnline, LinePart.AfterJob).associateWith { part(it)?.measure(Constraints()) }
-        fun after(id: LinePart) = dots[id]?.let { it.width + 2 * gap } ?: 0
-        val first = part(LinePart.Online)?.measure(free)
-        val last = part(LinePart.Place)?.measure(free)
-        val middle = part(LinePart.Job)
-        val beside = (first?.width ?: 0) + (last?.width ?: 0) + after(LinePart.AfterOnline) + after(LinePart.AfterJob)
-        val least = middle?.maxIntrinsicWidth(Constraints.Infinity)?.coerceAtMost(CardLayout.jobLeast.roundToPx()) ?: 0
-        val oneLine = beside + least <= room || (first == null && middle == null)
-        val jobRoom = if (oneLine) room - beside else room - (first?.width ?: 0) - after(LinePart.AfterOnline)
-        val job1 = middle?.measure(Constraints(maxWidth = jobRoom.coerceAtLeast(0)))
-        // What stands on the first line, each with the dot after it; the place may be on the second.
-        val line = buildList<Placeable> {
-            first?.let(::add)
-            if (first != null && (job1 != null || oneLine)) dots[LinePart.AfterOnline]?.let(::add)
-            job1?.let(::add)
-            if (oneLine && job1 != null) dots[LinePart.AfterJob]?.let(::add)
-            if (oneLine) last?.let(::add)
-        }
-        val height = line.maxOfOrNull { it.height } ?: 0
-        val second = last?.takeIf { !oneLine }
-        layout(room, height + (second?.height ?: 0)) {
-            var x = 0
-            line.forEach { piece ->
-                val isDot = piece in dots.values
-                if (isDot) x += gap
-                piece.placeRelative(x, (height - piece.height) / 2)
-                x += piece.width + if (isDot) gap else 0
-            }
-            second?.placeRelative(0, height)
-        }
-    }
-}
-
-private enum class LinePart { Online, AfterOnline, Job, AfterJob, Place }
 
 /**
  * The dark the bars and the words stand on, as light as white type allows
@@ -490,14 +370,7 @@ private object CardLayout {
     val photoSlide = 24.dp
 
     /** Between the name and the line under it. */
-    val metaGapOnPhoto = 2.dp
-    val onlineDot = 10.dp
-    val onlineGap = 6.dp
-    val lineDot = 3.dp
-    val lineGap = 7.dp
-
-    /** A job cut shorter than this says nothing: the place goes to the next line instead. */
-    val jobLeast = 72.dp
+    val metaGap = 2.dp
 
     val topShade = 168.dp
     const val TOP_SHADE = 0.5f

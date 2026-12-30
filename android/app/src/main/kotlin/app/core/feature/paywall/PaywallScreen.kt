@@ -98,6 +98,7 @@ import app.core.feature.auth.AuthInsets
 import app.core.feature.auth.authSideInsets
 import app.core.feature.auth.screenLanguage
 import app.core.feature.card.isolate
+import app.core.feature.card.messagesOffered
 import app.core.i18n.AppLanguage
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
@@ -543,7 +544,8 @@ private fun Plans(
         )
         Spacer(Modifier.height(fit.gap))
     }
-    val given = plans.associate { it.plan to benefitLines(it, plans, planNames, language, entry.need, fit.lines) }
+    val messages = messagesOffered(state.entitlements)
+    val given = plans.associate { it.plan to benefitLines(it, plans, planNames, language, entry.need, fit.lines, messages) }
     val most = given.values.maxOf { it.size }
     AnimatedContent(
         targetState = group.plan,

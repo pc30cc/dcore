@@ -61,6 +61,9 @@ export function ControlRow({
   const handId = `${baseId}-hand`;
   const title = controlTitle(t, id);
 
+  /** What the phone marks when the row is touched: an order is its parts, so the first of them that shows, until one is touched itself. */
+  const first = control.kind === 'order' ? shownParts(value as OrderValue)[0] : undefined;
+
   /** A few hands stand beside the words, the larger ones under them. */
   const beside = control.kind === 'switch' || control.kind === 'number' || control.kind === 'choice';
   const hand = () => {
@@ -99,8 +102,8 @@ export function ControlRow({
       id={rowId(id)}
       data-slot="control-row"
       data-changed={changed ? '' : undefined}
-      onFocusCapture={() => onLook?.()}
-      onPointerDownCapture={() => onLook?.()}
+      onFocusCapture={() => onLook?.(first)}
+      onPointerDownCapture={() => onLook?.(first)}
       className={cn('relative flex scroll-mt-32 flex-wrap items-center gap-x-3.5 gap-y-3 px-4 py-3.5 sm:min-h-17 sm:px-5', above !== null && 'opacity-60', found && 'animate-[row-found_1.6s_var(--ease-standard)]')}
     >
       {changed && <span aria-hidden="true" className="absolute inset-y-3.5 start-0 w-[3px] rounded-e-full bg-primary animate-in fade-in-0" />}

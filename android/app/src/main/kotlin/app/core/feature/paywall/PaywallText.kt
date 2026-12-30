@@ -245,7 +245,9 @@ private val PlanNeed.benefit: Benefit
  * look, and sending photos, voice messages and GIFs in chats. The last
  * three are open on every plan unless one turns them off, so each is listed
  * only on a plan whose plan right below ([plans], by the server's rank)
- * lacks it: never where every plan gives it.
+ * lacks it: never where every plan gives it. The messages are left out where
+ * the account has no button to write them with ([messages],
+ * [app.core.feature.card.messagesOffered]).
  *
  * A plan that gives everything the plan sold right below it ([plans], by
  * the server's rank) gives, and more, says so («همه‌ی امکانات پریمیوم»,
@@ -254,9 +256,9 @@ private val PlanNeed.benefit: Benefit
  * shows its own description from the server, if it has one.
  */
 @Composable
-internal fun benefitLines(plan: PlanGroup, plans: List<PlanGroup>, planNames: Map<String, String>, language: AppLanguage, need: PlanNeed? = null, most: Int = MAX_BENEFITS): List<PlanBenefit> {
+internal fun benefitLines(plan: PlanGroup, plans: List<PlanGroup>, planNames: Map<String, String>, language: AppLanguage, need: PlanNeed? = null, most: Int = MAX_BENEFITS, messages: Boolean = true): List<PlanBenefit> {
     val below = plans.below(plan)
-    val given = Benefit.entries.filter { it.givenBy(plan) && (!it.onlyAsDifference || (below != null && !it.givenBy(below))) }
+    val given = Benefit.entries.filter { it.givenBy(plan) && (messages || it != Benefit.MESSAGES) && (!it.onlyAsDifference || (below != null && !it.givenBy(below))) }
     val asked = need?.benefit?.takeIf { it.givenBy(plan) }
     val first = listOfNotNull(asked).map { PlanBenefit(line(it, plan, language), it.icon) }
     val lower = below?.takeIf { plan.covers(it) }
