@@ -46,7 +46,7 @@ export function UndoStrip() {
   if (!last) return null;
   const Icon = last.refusal ? CircleX : CircleCheck;
   return (
-    <div className="pointer-events-none fixed inset-x-3.5 bottom-[calc(var(--shell-bar,var(--shell-foot,0px))+0.5rem+env(safe-area-inset-bottom))] z-30 lg:inset-x-auto lg:start-[264px] lg:end-0 lg:bottom-[calc(var(--shell-bar,0px)+1.25rem)] lg:px-10">
+    <div className="pointer-events-none fixed inset-x-3.5 bottom-[calc(var(--decision-bar,var(--shell-foot,0px))+0.5rem+env(safe-area-inset-bottom))] z-30 lg:inset-x-auto lg:start-[264px] lg:end-0 lg:bottom-[calc(var(--decision-bar,0px)+1.25rem)] lg:px-10">
       <div className="mx-auto flex max-w-6xl justify-center lg:justify-start">
         <div
           role="group"
