@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -65,6 +66,7 @@ import app.core.feature.card.rememberTimeOfDay
 import app.core.feature.card.widenDistanceLabel
 import app.core.feature.chat.ReportSheet
 import app.core.feature.match.MatchMomentDialog
+import app.core.feature.requests.MessageLetter
 import app.core.feature.match.matchOpeners
 import app.core.i18n.brandString
 import app.core.media.CoilPhotoPreloader
@@ -95,6 +97,7 @@ import app.core.ui.components.DeckActions
 import app.core.ui.components.PagePhoto
 import app.core.ui.components.PagePhotoLead
 import app.core.ui.components.GlassBackdrop
+import app.core.ui.components.LocalOverTabs
 import app.core.ui.components.LocalTabBarSpace
 import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.SecondaryButton
@@ -225,8 +228,6 @@ fun DeckRoute(
     val explore by rememberUpdatedState(onOpenExplore)
     // Whom the request is for survives the activity being made again (the sheet keeps its own text); looked up by id.
     var writingToId by rememberSaveable { mutableStateOf<String?>(null) }
-    // Written from the card: the profile opened under the message, and closes with it.
-    var writingFromCard by rememberSaveable { mutableStateOf(false) }
     val actions = remember(vm) {
         object : DeckActions {
             override fun swiped(card: ProfileCard, action: SwipeAction) = vm.swiped(card, action)
@@ -254,8 +255,6 @@ fun DeckRoute(
             override fun openExplore() = explore()
             override fun widenActive() = vm.widenActive()
             override fun writeTo(card: ProfileCard) {
-                writingFromCard = vm.state.value.details == null
-                if (writingFromCard) vm.openDetails(card)
                 writingToId = card.id
             }
             override fun report(card: ProfileCard, reason: ReportReason, details: String?, block: Boolean) = vm.report(card, reason, details, block)
@@ -276,10 +275,7 @@ fun DeckRoute(
         onSocial = onOpenSocial.takeIf { config?.social?.enabled == true },
         verification = config?.verification?.enabled == true,
         writingTo = writingToId,
-        onWriteEnd = {
-            writingToId = null
-            if (writingFromCard) vm.closeDetails()
-        },
+        onWriteEnd = { writingToId = null },
     )
 }
 
@@ -311,7 +307,7 @@ fun DeckScreen(
     onSocial: (() -> Unit)? = null,
     /** Face verification is offered: the filters show the verified-only switch. */
     verification: Boolean = false,
-    /** Whose open profile has the message sheet over it; [onWriteEnd] once that is gone. */
+    /** Who is being written to, over their card or their open profile; [onWriteEnd] once the message sheet is gone. */
     writingTo: String? = null,
     onWriteEnd: () -> Unit = {},
 ) {
@@ -391,7 +387,7 @@ fun DeckScreen(
                             onSwiped = actions::swiped,
                             onOpenDetails = actions::openDetails,
                             onReturnShown = actions::returnShown,
-                            covered = state.details != null,
+                            covered = state.details != null || writingTo != null,
                             modifier = Modifier.fillMaxSize(),
                             infoBottom = actionsBottom + DeckLayout.actionRow + DeckLayout.infoAboveActions,
                             storyTop = statusTop + DeckLayout.storyBelowStatus,
@@ -443,7 +439,7 @@ fun DeckScreen(
                                 onSwiped = actions::swiped,
                                 onOpenDetails = actions::openDetails,
                                 onReturnShown = actions::returnShown,
-                                covered = state.details != null,
+                                covered = state.details != null || writingTo != null,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -485,6 +481,27 @@ fun DeckScreen(
     var reportingPhoto by rememberSaveable { mutableStateOf<String?>(null) }
     var blockingId by rememberSaveable { mutableStateOf<String?>(null) }
     fun known(id: String?): ProfileCard? = id?.let { wanted -> state.details?.takeIf { it.id == wanted } ?: cards.firstOrNull { it.id == wanted } }
+    // Written from the card: over the deck as it is, so the photo stays where it was. Whom it is for is kept even
+    // if the deck is read again under the text.
+    val written = remember(writingTo) { arrayOfNulls<ProfileCard>(1) }
+    known(writingTo)?.let { written[0] = it }
+    val letterTo = written[0].takeIf { writingTo != null && state.details == null }
+    val overTabs = LocalOverTabs.current
+    val writeEnd by rememberUpdatedState(onWriteEnd)
+    val letter: (@Composable () -> Unit)? = remember(letterTo?.id, glass, actions, bleed) {
+        letterTo?.let { card ->
+            {
+                SystemBarsOverride(BarIcons(lightStatus = bleed || AppTheme.template.dark, lightNavigation = AppTheme.template.dark, ownNavigationGround = true))
+                MessageLetter(card, if (bleed) glass else null, onClosed = { writeEnd() }, onOpenChat = actions::openChat)
+            }
+        }
+    }
+    if (overTabs != null) {
+        SideEffect { overTabs.content = letter }
+        DisposableEffect(overTabs) { onDispose { overTabs.content = null } }
+    } else {
+        letter?.invoke()
+    }
     val reporting = known(reportingId)
     val blocking = known(blockingId)
     state.details?.let { card ->

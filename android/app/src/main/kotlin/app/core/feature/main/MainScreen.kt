@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -46,7 +47,9 @@ import app.core.model.Id
 import app.core.sync.firstTalks
 import app.core.ui.components.AppTabBar
 import app.core.ui.components.AvatarFocus
+import app.core.ui.components.LocalOverTabs
 import app.core.ui.components.LocalProfileButton
+import app.core.ui.components.OverTabs
 import app.core.ui.components.ProfileButton
 import app.core.ui.components.closerFace
 import app.core.ui.components.LocalBottomBarRoom
@@ -180,13 +183,17 @@ fun MainRoute(
         ProfileButton(onOpenProfile, face?.let { { OwnPhotoImage(it, Modifier.fillMaxSize().closerFace(), alignment = AvatarFocus) } })
     }
 
+    val over = remember { OverTabs() }
+    // What lies under it is out of reach for a finger; for TalkBack too.
+    val covered = if (over.content != null) Modifier.clearAndSetSemantics {} else Modifier
     PagePhotoBox(Modifier.fillMaxSize()) {
         CompositionLocalProvider(
+            LocalOverTabs provides over,
             LocalTabBarSpace provides if (under) barHeight else 0.dp,
             LocalMatchMessages provides messages,
             LocalProfileButton provides profileButton,
         ) {
-            Box((if (under) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(bottom = barHeight)).then(if (page) Modifier.glassSource(pages) else Modifier)) {
+            Box(covered.then(if (under) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(bottom = barHeight)).then(if (page) Modifier.glassSource(pages) else Modifier)) {
                 // A start that lands on another tab (a notification's) counts as drawn there; the deck reports itself.
                 if (!deck) ReportDrawn()
                 when (tab) {
@@ -230,12 +237,13 @@ fun MainRoute(
                 if (next == tab && next == MainTab.DISCOVER) exploring = false
                 tab = next
             },
-            modifier = Modifier
+            modifier = covered
                 .align(Alignment.BottomCenter)
                 .onSizeChanged { barHeight = with(density) { it.height.toDp() } },
             overPhoto = deck && deckPhoto,
             backdrop = if (page) pages else backdrop,
         )
+        over.content?.invoke()
     }
 }
 

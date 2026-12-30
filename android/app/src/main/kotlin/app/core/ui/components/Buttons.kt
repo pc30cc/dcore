@@ -296,7 +296,7 @@ fun AppIconButton(
             IconButtonKind.Line -> Box(inner.border(1.5.dp, t.colors.lineStrong, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(iconSize))
             }
-            IconButtonKind.Glass, IconButtonKind.Photo -> GlassBox(CircleShape, if (kind == IconButtonKind.Photo) GlassStyle.photoAction(null, 0f) else GlassStyle.photoChrome(), inner, backdrop) {
+            IconButtonKind.Glass, IconButtonKind.Photo -> GlassBox(CircleShape, if (kind == IconButtonKind.Photo) GlassStyle.photoAction(0f) else GlassStyle.photoChrome(), inner, backdrop) {
                 Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(iconSize))
             }
         }

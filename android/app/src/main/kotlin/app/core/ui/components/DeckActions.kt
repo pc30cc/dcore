@@ -20,18 +20,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.center
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.DeckActionTokens
+import app.core.ui.theme.ShadowLayer
 import app.core.ui.theme.Space
 import app.core.ui.theme.insetShadow
 import app.core.ui.theme.outerShadow
@@ -85,8 +91,11 @@ private const val DISABLED_ALPHA = 0.45f
 private const val HIGHLIGHT_GROWTH = 0.12f
 
 /**
- * One deck action at its size: like is `--like-fill` with `--on-like` and
- * `--glow-like` (the only glow); super like `--super-fill` with a 1.5 dp
+ * One deck action at its size. On a light template the two that lead
+ * somewhere are lit and polished wherever they lie ([jewel]): like from rose
+ * into the brand's colour, the message in the brand's colour; pass and super
+ * like are clear glass on a photo. The dark template keeps its own: like is
+ * `--like-fill` with `--on-like` and `--glow-like`; super like `--super-fill` with a 1.5 dp
  * `--super-line` and `--super-icon`; pass `--act-fill` (blurred over
  * [backdrop] where glass is on) with a 1 dp `--act-line` and `--act-icon`;
  * the message the same in `--primary`. Neon
@@ -111,15 +120,21 @@ fun DeckActionButton(
     val pressed by interaction.collectIsPressedAsState()
     val scale = pressScale(pressed && enabled, if (action == DeckAction.Like) 0.90f else 0.94f)
     val (side, icon, label) = when (action) {
-        DeckAction.Pass -> Triple(DeckActionTokens.pass, AppIcons.Close, R.string.ui_pass)
+        DeckAction.Pass -> Triple(DeckActionTokens.pass, AppIcons.CloseBold, R.string.ui_pass)
         DeckAction.SuperLike -> Triple(DeckActionTokens.superLike, AppIcons.Star, R.string.ui_super_like)
         DeckAction.Like -> Triple(DeckActionTokens.like, AppIcons.Heart, R.string.ui_like)
-        DeckAction.Message -> Triple(DeckActionTokens.message, AppIcons.Message, R.string.request_write_to)
+        DeckAction.Message -> Triple(DeckActionTokens.message, AppIcons.MessageSolid, R.string.request_write_to)
     }
     val spoken = description ?: brandString(label)
-    val iconSize = if (side >= 80.dp) 36.dp else if (side >= 68.dp) 30.dp else 24.dp
+    val iconSize = if (side >= 72.dp) 34.dp else if (side >= 68.dp) 32.dp else 26.dp
     // Neon's own actions are glass already.
-    val glassy = clear && c.actFill.alpha == 1f
+    val own = c.actFill.alpha < 1f
+    val glassy = clear && !own
+    val lit = when (action) {
+        DeckAction.Like -> listOf(ROSE_LIGHT, ROSE, c.primary)
+        DeckAction.Message -> listOf(lerp(c.primary, Color.White, 0.36f), c.primary, lerp(c.primary, Color.Black, 0.22f))
+        else -> null
+    }.takeIf { !own }
     val solid by animateFloatAsState(if (glassy) 0f else 1f, label = "glass")
     val painted: Color = when (action) {
         DeckAction.Like -> c.onLike
@@ -127,7 +142,11 @@ fun DeckActionButton(
         DeckAction.Message -> c.primary
         DeckAction.Pass -> c.actIcon
     }
-    val tint = lerp(c.onPhoto, painted, solid)
+    val tint = when {
+        lit != null -> if (action == DeckAction.Message) c.onPrimary else c.onPhoto
+        action == DeckAction.SuperLike -> lerp(GOLD, painted, solid)
+        else -> lerp(c.onPhoto, painted, solid)
+    }
     Box(
         modifier = modifier
             .size(side)
@@ -144,7 +163,8 @@ fun DeckActionButton(
         contentAlignment = Alignment.Center,
     ) {
         when {
-            solid < 1f -> GlassBox(CircleShape, GlassStyle.photoAction(if (action == DeckAction.Like) c.primary else null, solid), Modifier.size(side), backdrop, allowed = LocalBlur.current) {}
+            lit != null -> Box(Modifier.size(side).jewel(lit))
+            solid < 1f -> GlassBox(CircleShape, GlassStyle.photoAction(solid), Modifier.size(side).polish { 1f - solid }, backdrop, allowed = LocalBlur.current) {}
             action == DeckAction.Like -> Box(
                 Modifier
                     .size(side)
@@ -162,5 +182,41 @@ fun DeckActionButton(
             else -> GlassBox(CircleShape, GlassStyle.deckAction(), Modifier.size(side), backdrop) {}
         }
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
+    }
+}
+
+/** The like's rose on a light template, before it runs into the brand's colour, and the super like's star on a photo. */
+private val ROSE_LIGHT = Color(0xFFFF6F9C)
+private val ROSE = Color(0xFFE0389A)
+private val GOLD = Color(0xFFFFD166)
+
+/** A lit disc: [colors] from its top left to its bottom right, its own glow under it, and the [polish]. */
+@Composable
+private fun Modifier.jewel(colors: List<Color>): Modifier =
+    outerShadow(CircleShape, listOf(ShadowLayer(0.dp, 8.dp, 20.dp, 0.dp, colors[1].copy(alpha = 0.45f))))
+        .background(Brush.linearGradient(0f to colors[0], 0.5f to colors[1], 1f to colors[2]), CircleShape)
+        .polish { 1f }
+
+/** Light from above on a round button: a sheen on its top and an edge that catches it, both by [strength]. */
+private fun Modifier.polish(strength: () -> Float): Modifier = drawWithCache {
+    val sheen = Brush.radialGradient(
+        listOf(Color.White.copy(alpha = 0.42f), Color.Transparent),
+        center = Offset(size.width * 0.32f, size.height * 0.02f),
+        radius = size.width * 0.62f,
+    )
+    val line = 1.4.dp.toPx()
+    val edge = Brush.linearGradient(
+        0f to Color.White.copy(alpha = 0.9f),
+        0.45f to Color.White.copy(alpha = 0.18f),
+        0.65f to Color.White.copy(alpha = 0.1f),
+        1f to Color.White.copy(alpha = 0.5f),
+    )
+    onDrawWithContent {
+        drawContent()
+        val by = strength()
+        if (by > 0f) {
+            drawCircle(sheen, alpha = by)
+            drawCircle(edge, radius = (size.minDimension - line) / 2f, center = size.center, alpha = by, style = Stroke(line))
+        }
     }
 }
