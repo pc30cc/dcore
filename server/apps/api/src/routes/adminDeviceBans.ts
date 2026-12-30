@@ -95,6 +95,11 @@ function banAudit(app: FastifyInstance, row: AdminDeviceBanRow, extra: Record<st
   };
 }
 
+/** The `device_ban.create` row of a ban, written with whatever made it. */
+export function createdBanAuditOf(app: FastifyInstance, { ban, renewed }: CreatedBan) {
+  return { action: 'device_ban.create' as const, target: 'device_ban' as const, targetId: ban.id, detail: banAudit(app, ban, { renewed }) };
+}
+
 /** A lookup by phone is never unmetered: one budget per admin and hour, shared with the user search by phone. */
 export const PHONE_LOOKUP_LIMIT = 'admin_ban_search';
 export const PHONE_LOOKUPS_PER_HOUR = ADMIN_PHONE_LOOKUPS_PER_HOUR;
@@ -172,9 +177,7 @@ export const adminDeviceBanRoutes: FastifyPluginAsyncZod = async (app) => {
           if (outcome.outcome === 'missing') throw new HttpProblem('not_found', { detail: 'No such user.' });
           if (outcome.outcome === 'unknown_action') throw fieldInvalid('/forAction', 'unknown_action', 'Not a standing suspension or ban of this person.');
           if (outcome.outcome === 'nothing') throw fieldInvalid('/kinds', 'nothing_to_ban', 'This person has no device key, phone or Google account of these kinds.');
-          for (const { ban, renewed } of outcome.bans) {
-            trail.record({ action: 'device_ban.create', target: 'device_ban', targetId: ban.id, detail: banAudit(app, ban, { renewed }) });
-          }
+          for (const created of outcome.bans) trail.record(createdBanAuditOf(app, created));
           return outcome.bans;
         });
       } else {
@@ -182,7 +185,7 @@ export const adminDeviceBanRoutes: FastifyPluginAsyncZod = async (app) => {
         const hash = app.secrets.hasher.hash(hashDomains.phone, e164).hash;
         bans = await adminWrite(app, request, async (tx, trail) => {
           const created = await adminBanPhone(tx, { hash, expiresAt, reason: body.reason, adminId });
-          trail.record({ action: 'device_ban.create', target: 'device_ban', targetId: created.ban.id, detail: banAudit(app, created.ban, { renewed: created.renewed }) });
+          trail.record(createdBanAuditOf(app, created));
           return [created];
         });
       }

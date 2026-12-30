@@ -1,5 +1,6 @@
 import {
   adminAssignReport,
+  adminBanFromUser,
   adminCloseReports,
   adminCreateHold,
   adminEvidencePhotos,
@@ -15,7 +16,9 @@ import {
   type AdminReportCursor,
   type ChatSnapshot,
   type EvidencePhotoRow,
+  type CloseReportsOutcome,
   type ModerationEffect,
+  type PoolClient,
   type ToldReporter,
 } from '@app/db';
 import {
@@ -35,10 +38,15 @@ import {
   adminReportDetailSchema,
   adminReportListQuerySchema,
   adminReportPageSchema,
+  adminReportPenaltyRequestSchema,
+  adminReportPenaltySchema,
   adminReportSummarySchema,
+  deviceBanKind,
   filingAuthority,
   idSchema,
+  isDangerReport,
   legalHoldKind,
+  moderationReason,
   messageKind,
   photoStatus,
   reportContext,
@@ -50,8 +58,10 @@ import {
   textState,
   wireTime,
   type AdminEvidence,
+  type AdminPenaltyKind,
   type AdminReportDetail,
   type AdminReportFiling,
+  type AdminReportPenalty,
   type EvidenceRole,
   type ReporterOutcome,
   type ReportResolution,
@@ -74,15 +84,18 @@ import {
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { adminWrite } from '../admin/audit.js';
+import { adminWrite, type AuditTrail } from '../admin/audit.js';
 import { exactTimeKeySchema, pageOf, readCursorKey } from '../admin/cursors.js';
 import { adminModeration, afterCommit, withIdLease } from '../admin/effects.js';
 import { takeAdminLimit } from '../admin/limits.js';
+import { PENALTY_PERMISSION, PENALTY_PG_BUDGET, checkPenaltyEnd, penaltyAfterCommit, recordPenalty } from '../admin/penalties.js';
+import { englishReason } from '../admin/reasons.js';
 import {
   accountStateOf,
   actionOf,
   actionVisible,
   adminRefOf,
+  callerMay,
   filingOf,
   holdOf,
   messageFlagNames,
@@ -99,6 +112,7 @@ import { HttpProblem } from '../lib/problem.js';
 import type { ConfigSnapshot } from '../services/cfg.js';
 import { gifOriginOf } from '../services/gif/index.js';
 import { adminIdOf } from './adminAuth.js';
+import { createdBanAuditOf } from './adminDeviceBans.js';
 
 /**
  * Reports, their evidence and legal holds in the admin panel:
@@ -111,6 +125,8 @@ import { adminIdOf } from './adminAuth.js';
  *   POST /v1/admin/reports/{id}/assign           { to, from }
  *   POST /v1/admin/reports/{id}/resolve          { resolution (with an action), note?, sameTarget? }
  *   POST /v1/admin/reports/{id}/dismiss          { resolution (without one), note?, sameTarget? }
+ *   POST /v1/admin/reports/{id}/penalty          { kind: warn|suspend|ban|shadowban, reason, reasonText?, endsAt?, note?, sameTarget?, signIn? }
+ *                                                the person it is about warned, suspended or banned, and the report closed with it
  *   POST /v1/admin/reports/{id}/hold-and-file    { authority, externalRef? }
  *   GET  /v1/admin/holds?state=active|released
  *   POST /v1/admin/holds                         { user?, conversationId?, reportId?, kind, authorityRef? }
@@ -123,8 +139,10 @@ import { adminIdOf } from './adminAuth.js';
  * push job (`send.report.<reportId>`) saying only whether something was
  * done: a failed enqueue is logged and the close stands. The reported
  * person hears only of an action an admin takes on them (the user routes,
- * with `reportId`). A hold changes nothing the person sees: every purge
- * path asks legal_hold_active() first.
+ * with `reportId`; or `penalty`, which closes the report and takes the
+ * action in one transaction: of two admins at once the second is told that
+ * it is closed, and nobody is punished twice for it). A hold changes nothing
+ * the person sees: every purge path asks legal_hold_active() first.
  */
 
 const reportParams = z.object({ id: idSchema });
@@ -255,6 +273,85 @@ function chatOf(snapshots: readonly ChatSnapshot[], reporterId: string | null, t
 
 /** The record kind (moderation_actions.kind) a penalty resolution stands for. */
 const PENALTY_OF_RESOLUTION: Partial<Record<ReportResolution, number>> = { warning: 1, suspension: 2, ban: 3, shadowban: 4 };
+/** How a report reads that was closed with each penalty. */
+const RESOLUTION_OF_PENALTY = { warn: 'warning', suspend: 'suspension', ban: 'ban', shadowban: 'shadowban' } as const satisfies Record<AdminPenaltyKind, ReportResolution>;
+
+type Closed = Extract<CloseReportsOutcome, { outcome: 'closed' }> & { lifted: ModerationEffect[] };
+
+/**
+ * Closes a report (with `sameTarget`, its like too) inside the caller's
+ * transaction, one audit row each, and lifts a detector's shadowban that
+ * held until it was decided. `penalty`: the record a resolution naming one
+ * must find (null: the caller writes it itself).
+ */
+async function closeIn(
+  app: FastifyInstance,
+  request: FastifyRequest,
+  tx: PoolClient,
+  trail: AuditTrail,
+  input: { reportId: string; status: 3 | 4 | 5; resolution: ReportResolution; note: string | null; sameTarget: boolean; penalty: number | null },
+): Promise<Closed> {
+  const { reportId, status, resolution, note, sameTarget } = input;
+  const adminId = adminIdOf(request);
+  const closed = await adminCloseReports(tx, {
+    reportId,
+    status,
+    resolution: reportResolution.code(resolution),
+    adminId,
+    sameTarget,
+    retentionDays: app.cfg.get().app['retention.report_evidence_days'],
+    penaltyKind: input.penalty,
+  });
+  if (closed.outcome === 'missing') throw noSuchReport();
+  if (closed.outcome === 'closed_already') throw adminConflict('already_closed', 'Already closed.');
+  // A report never reads "closed with a ban" (or a warning, a suspension, a shadowban) that was not taken.
+  if (closed.outcome === 'no_action') throw fieldInvalid('/resolution', 'action_not_taken', 'No such action was taken on this person since the report.');
+  for (const report of closed.reports) {
+    trail.record({
+      action: status === 3 ? 'report.resolve' : 'report.dismiss',
+      target: 'report',
+      targetId: report.id,
+      detail: { status: reportStatus.name(status), resolution, note, sameTarget },
+    });
+  }
+  // A detector's shadowban holds until its report is decided: any close but a shadowban lifts it, as the close.
+  const lifted: ModerationEffect[] = [];
+  if (resolution !== 'shadowban') {
+    for (const actionId of closed.automaticShadowbans) {
+      if (request.pgTally?.budget !== undefined) request.pgTally.budget += 1;
+      const written = await adminRevokeModeration(tx, actionId, nextId(app), { adminId });
+      const outcome = written.outcome;
+      if (outcome.outcome !== 'revoked' || outcome.already) continue;
+      for (const ban of outcome.deviceBans) trail.record(removedBanAuditOf(app, outcome.userId, actionId, ban, 'lift'));
+      trail.record({
+        action: 'user.lift',
+        target: 'user',
+        targetId: outcome.userId,
+        detail: {
+          actionId,
+          kind: 'shadowban',
+          liftId: null,
+          reasonText: null,
+          reportId,
+          automatic: true,
+          before: accountStateOf(outcome.before),
+          after: accountStateOf(outcome.after),
+          deviceBansRemoved: outcome.deviceBans.length,
+        },
+      });
+      lifted.push(outcome);
+    }
+  }
+  return { ...closed, lifted };
+}
+
+/** After the commit: whoever filed one hears what became of it, and the lifted shadowbans take effect. */
+async function afterClose(app: FastifyInstance, request: FastifyRequest, reportId: string, closed: Closed): Promise<void> {
+  await tellReporters(app, request, closed.told);
+  for (const effect of closed.lifted) {
+    await afterCommit(request, 'moderation effects', () => adminModeration(app).effects(effect), { reportId });
+  }
+}
 
 async function closeReport(app: FastifyInstance, request: FastifyRequest, reportId: string, kind: 'resolve' | 'dismiss', body: { resolution: ReportResolution; note?: string | undefined; sameTarget?: boolean | undefined }) {
   const group: readonly ReportResolution[] = kind === 'resolve' ? ACTION_RESOLUTIONS : CLOSE_RESOLUTIONS;
@@ -267,65 +364,17 @@ async function closeReport(app: FastifyInstance, request: FastifyRequest, report
   // Refused before any read: whether the person is shadowbanned decides nothing for a caller who may not know it.
   if (resolutionVisible(body.resolution, scope) !== body.resolution) throw fieldInvalid('/resolution', 'resolution_not_allowed', 'This resolution is not open to this role.');
   const status = kind === 'resolve' ? 3 : body.resolution === 'duplicate' ? 5 : 4;
-  const adminId = adminIdOf(request);
-  const note = body.note ? body.note : null;
-  const sameTarget = body.sameTarget ?? false;
-  const result = await adminWrite(app, request, async (tx, trail) => {
-    const closed = await adminCloseReports(tx, {
+  const result = await adminWrite(app, request, (tx, trail) =>
+    closeIn(app, request, tx, trail, {
       reportId,
       status,
-      resolution: reportResolution.code(body.resolution),
-      adminId,
-      sameTarget,
-      retentionDays: app.cfg.get().app['retention.report_evidence_days'],
-      penaltyKind: PENALTY_OF_RESOLUTION[body.resolution] ?? null,
-    });
-    if (closed.outcome === 'missing') throw noSuchReport();
-    if (closed.outcome === 'closed_already') throw adminConflict('already_closed', 'Already closed.');
-    // A report never reads "closed with a ban" (or a warning, a suspension, a shadowban) that was not taken.
-    if (closed.outcome === 'no_action') throw fieldInvalid('/resolution', 'action_not_taken', 'No such action was taken on this person since the report.');
-    for (const report of closed.reports) {
-      trail.record({
-        action: kind === 'resolve' ? 'report.resolve' : 'report.dismiss',
-        target: 'report',
-        targetId: report.id,
-        detail: { status: reportStatus.name(status), resolution: body.resolution, note, sameTarget },
-      });
-    }
-    // A detector's shadowban holds until its report is decided: any close but a shadowban lifts it, as the close.
-    const lifted: ModerationEffect[] = [];
-    if (body.resolution !== 'shadowban') {
-      for (const actionId of closed.automaticShadowbans) {
-        if (request.pgTally?.budget !== undefined) request.pgTally.budget += 1;
-        const written = await adminRevokeModeration(tx, actionId, nextId(app), { adminId });
-        const outcome = written.outcome;
-        if (outcome.outcome !== 'revoked' || outcome.already) continue;
-        for (const ban of outcome.deviceBans) trail.record(removedBanAuditOf(app, outcome.userId, actionId, ban, 'lift'));
-        trail.record({
-          action: 'user.lift',
-          target: 'user',
-          targetId: outcome.userId,
-          detail: {
-            actionId,
-            kind: 'shadowban',
-            liftId: null,
-            reasonText: null,
-            reportId,
-            automatic: true,
-            before: accountStateOf(outcome.before),
-            after: accountStateOf(outcome.after),
-            deviceBansRemoved: outcome.deviceBans.length,
-          },
-        });
-        lifted.push(outcome);
-      }
-    }
-    return { ...closed, lifted };
-  });
-  await tellReporters(app, request, result.told);
-  for (const effect of result.lifted) {
-    await afterCommit(request, 'moderation effects', () => adminModeration(app).effects(effect), { reportId });
-  }
+      resolution: body.resolution,
+      note: body.note ? body.note : null,
+      sameTarget: body.sameTarget ?? false,
+      penalty: PENALTY_OF_RESOLUTION[body.resolution] ?? null,
+    }),
+  );
+  await afterClose(app, request, reportId, result);
   // A detector's report closed with no violation: that detector stays quiet on the person for a while.
   if (body.resolution === 'no_violation') {
     for (const row of result.reports) {
@@ -392,6 +441,7 @@ export const adminReportRoutes: FastifyPluginAsyncZod = async (app) => {
       const photos = ids.length > 0 ? await adminEvidencePhotos(app.pg, ids) : [];
       const summary = reportSummaryOf(app, row.report, scope);
       const contact = cfg.app['safety.child_safety_contact'];
+      const emergency = cfg.app['safety.emergency'];
       return {
         ...summary,
         details: row.details,
@@ -404,6 +454,9 @@ export const adminReportRoutes: FastifyPluginAsyncZod = async (app) => {
         otherOpen: row.otherOpen.map((r) => reportSummaryOf(app, r, scope)),
         history: row.history.map((a) => ({ id: a.id, at: wireTime(a.atMs), admin: adminRefOf(a.admin), action: a.action })),
         ...(summary.reason === 'child_safety' && (contact.name || contact.email) ? { childSafetyContact: { name: contact.name, email: contact.email } } : {}),
+        locale: row.locale,
+        ...(callerMay(app, request, 'users.read') ? { record: row.record.filter((a) => actionVisible(a, scope)).map((a) => actionOf(a, scope)) } : {}),
+        ...(isDangerReport(summary.reason) ? { emergency: { country: row.country, numbers: (row.country && emergency.numbers[row.country]) || emergency.fallback } } : {}),
       };
     },
   );
@@ -593,6 +646,76 @@ export const adminReportRoutes: FastifyPluginAsyncZod = async (app) => {
       async (request) => closeReport(app, request, request.params.id, kind, request.body),
     );
   }
+
+  const penaltyGuards = {
+    warn: app.requirePermission(PENALTY_PERMISSION.warn),
+    suspend: app.requirePermission(PENALTY_PERMISSION.suspend),
+    ban: app.requirePermission(PENALTY_PERMISSION.ban),
+    shadowban: app.requirePermission(PENALTY_PERMISSION.shadowban),
+  } as const satisfies Record<AdminPenaltyKind, unknown>;
+  const signInGuard = app.requirePermission('moderation.device_bans');
+
+  app.post(
+    '/v1/admin/reports/:id/penalty',
+    {
+      preHandler: app.requirePermission('reports.resolve'),
+      // The close and the penalty with its audit rows; a ban of what the person signs in with adds one.
+      config: { pgBudget: PENALTY_PG_BUDGET },
+      schema: {
+        tags,
+        summary: 'Warn, suspend or ban the person a report is about, and close the report with it',
+        params: reportParams,
+        body: adminReportPenaltyRequestSchema,
+        response: { 200: adminReportPenaltySchema },
+      },
+    },
+    async (request, reply): Promise<AdminReportPenalty> => {
+      const reportId = request.params.id;
+      const body = request.body;
+      const { kind, reason } = body;
+      // What this admin may not do is refused before anything is read.
+      await penaltyGuards[kind].call(app, request, reply);
+      const signIn = body.kind === 'ban' && body.signIn === true;
+      if (signIn) {
+        await signInGuard.call(app, request, reply);
+        if (request.pgTally?.budget !== undefined) request.pgTally.budget += 1;
+      }
+      const endsAt = checkPenaltyEnd('endsAt' in body ? body.endsAt : undefined, Date.now());
+      const reasonText = body.kind === 'shadowban' ? englishReason(app.cfg.get(), 'moderation', moderationReason.code(reason)) : body.reasonText;
+      const note = body.note ? body.note : undefined;
+      const adminId = adminIdOf(request);
+      const [actionId, banRecordId] = await withIdLease(() => [app.ids.nextId(), app.ids.nextId()] as const);
+      const { closed, written } = await adminWrite(app, request, async (tx, trail) => {
+        // The report first: it is judged on its locked row, so the penalty is taken once however many press at once.
+        const closed = await closeIn(app, request, tx, trail, { reportId, status: 3, resolution: RESOLUTION_OF_PENALTY[kind], note: note ?? null, sameTarget: body.sameTarget ?? false, penalty: null });
+        const userId = closed.reports[0]!.reported.id;
+        const written = await recordPenalty(tx, trail, { actionId, userId, kind, reason, reasonText, note, endsAt, adminId, reportId }).catch((error: unknown) => {
+          // Erased for good since the report was read: there is nobody to punish, and the report stays open.
+          if (error instanceof HttpProblem && error.code === 'not_found') throw adminConflict('account_purged', 'The account of this person is erased.');
+          throw error;
+        });
+        if (signIn) {
+          const bans = await adminBanFromUser(tx, {
+            userId,
+            kinds: deviceBanKind.names.map((name) => deviceBanKind.code(name)),
+            expiresAt: endsAt ? endsAt.toISOString() : null,
+            // Without a note, the reason as a code (the panel's list of bans words it in its reader's language).
+            reason: note ? note.slice(0, 500) : `moderation:${reason}`,
+            adminId,
+            actionId: banRecordId,
+            forAction: actionId,
+          });
+          if (bans.outcome === 'banned') for (const created of bans.bans) trail.record(createdBanAuditOf(app, created));
+        }
+        return { closed, written };
+      });
+      await afterClose(app, request, reportId, closed);
+      const { reported } = closed.reports[0]!;
+      const sideEffects = await penaltyAfterCommit(app, request, written, { actionId, userId: reported.id, publicId: app.publicIds.user.encode(reported.id), endsAt });
+      const scope = userReadScope(app, request);
+      return { items: closed.reports.map((row) => reportSummaryOf(app, row, scope)), action: actionOf(written.action, scope), sideEffects };
+    },
+  );
 
   app.post(
     '/v1/admin/reports/:id/hold-and-file',

@@ -15,6 +15,7 @@ import {
   verificationPrompt,
   verificationRejectReason,
   verificationStatus,
+  type ReportReason,
 } from '../codes.js';
 import { FACE_CHECK_PROMPTS } from '../faceCheck.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
@@ -23,6 +24,7 @@ import { adminChatCallSchema } from './adminChats.js';
 import { gifIdSchema } from './gif.js';
 import {
   adminActionSchema,
+  adminPenaltySchemas,
   adminRefSchema,
   adminReportSummarySchema,
   adminTextItemSchema,
@@ -31,6 +33,7 @@ import {
   sideEffectsSchema,
 } from './adminUsers.js';
 import { dateSchema, httpUrl, idSchema, publicUidSchema, timeSchema } from './common.js';
+import { emergencyNumberSchema } from './config.js';
 
 /**
  * The admin panel's moderation routes: the photo and text queues, reports
@@ -244,6 +247,14 @@ export type AdminTextQueue = z.infer<typeof adminTextQueueSchema>;
 export const REPORT_ANSWER_HOURS = 24;
 export const REPORT_ANSWER_MS = REPORT_ANSWER_HOURS * 3_600_000;
 
+/**
+ * A report of these may mean that somebody is in danger now: the live
+ * snapshot counts them as urgent, the panel lists them first and shows whom
+ * to call, and none is ever closed along with another.
+ */
+export const REPORT_DANGER_REASONS = ['threat', 'child_safety'] as const satisfies readonly ReportReason[];
+export const isDangerReport = (reason: ReportReason): boolean => (REPORT_DANGER_REASONS as readonly ReportReason[]).includes(reason);
+
 export const adminReportViews = ['queue', 'mine', 'unassigned', 'resolved'] as const;
 export const adminReportViewSchema = z.enum(adminReportViews);
 export type AdminReportView = z.infer<typeof adminReportViewSchema>;
@@ -327,6 +338,21 @@ export const adminReportDetailSchema = adminReportSummarySchema.extend({
   history: z.array(adminReportHistoryEntrySchema),
   /** For a child-safety report, whom to contact (the app's settings), when set. */
   childSafetyContact: z.object({ name: z.string().nullable(), email: z.string().nullable() }).optional(),
+  /** users.locale of the reported person: a message to them is written in the language of its first two letters. */
+  locale: z.string().optional(),
+  /**
+   * What was decided about the reported person besides, newest first (up to
+   * 10): the warnings, suspensions, bans and shadowbans not taken on this
+   * report. Only for a caller who may read people (users.read).
+   */
+  record: z.array(adminActionSchema).optional(),
+  /**
+   * For a report of danger ({@link REPORT_DANGER_REASONS}): the numbers to
+   * call where whoever filed it lives (else the reported person; the app's
+   * settings, as its safety page shows them). `country` null: not known, the
+   * numbers of any other country.
+   */
+  emergency: z.object({ country: z.string().nullable(), numbers: z.array(emergencyNumberSchema) }).optional(),
 });
 export type AdminReportDetail = z.infer<typeof adminReportDetailSchema>;
 
@@ -409,6 +435,25 @@ export const adminReportCloseRequestSchema = z.strictObject({
   sameTarget: z.boolean().optional(),
 });
 export const adminReportCloseSchema = z.object({ items: z.array(adminReportSummarySchema) });
+
+const onReport = { sameTarget: adminReportCloseRequestSchema.shape.sameTarget };
+/**
+ * A penalty for the person a report is about, which closes the report with
+ * it: both are written, or neither, and of two admins one is told that it is
+ * closed already. Each `kind` takes what the penalty itself takes
+ * ({@link adminPenaltySchemas}); `signIn` (a ban) also refuses what the
+ * person signs in with (their devices, phone and Google account) for as long.
+ */
+export const adminReportPenaltyRequestSchema = z.discriminatedUnion('kind', [
+  adminPenaltySchemas.warn.omit({ reportId: true }).extend({ kind: z.literal('warn'), ...onReport }),
+  adminPenaltySchemas.suspend.omit({ reportId: true }).extend({ kind: z.literal('suspend'), ...onReport }),
+  adminPenaltySchemas.ban.omit({ reportId: true }).extend({ kind: z.literal('ban'), ...onReport, signIn: z.boolean().optional() }),
+  adminPenaltySchemas.shadowban.omit({ reportId: true }).extend({ kind: z.literal('shadowban'), ...onReport }),
+]);
+export type AdminReportPenaltyRequest = z.infer<typeof adminReportPenaltyRequestSchema>;
+/** The reports it closed (the one asked first), and the record. */
+export const adminReportPenaltySchema = adminReportCloseSchema.extend({ action: adminActionSchema, sideEffects: sideEffectsSchema });
+export type AdminReportPenalty = z.infer<typeof adminReportPenaltySchema>;
 
 export const adminHoldAndFileRequestSchema = z.strictObject({
   authority: filingAuthority.schema,

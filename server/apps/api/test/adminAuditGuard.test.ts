@@ -651,6 +651,10 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     'POST /v1/admin/reports/{id}/assign': { actions: ['report.assign'], prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/assign`, { to: String(superadmin.account.id), from: null }) },
     'POST /v1/admin/reports/{id}/resolve': { actions: ['report.resolve'], prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/resolve`, { resolution: 'content_removed' }) },
     'POST /v1/admin/reports/{id}/dismiss': { actions: ['report.dismiss'], prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/dismiss`, { resolution: 'no_violation' }) },
+    'POST /v1/admin/reports/{id}/penalty': {
+      actions: ['report.resolve', 'user.ban', 'device_ban.create'],
+      prepare: async () => as(videoEditor, 'POST', `/v1/admin/reports/${await chatReport()}/penalty`, { kind: 'ban', reason: 'harassment', reasonText: 'You broke the rules.', signIn: true }),
+    },
     'POST /v1/admin/reports/{id}/hold-and-file': {
       actions: ['report.file', 'hold.create'],
       prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/hold-and-file`, { authority: 'police', externalRef: unique('CASE-') }),

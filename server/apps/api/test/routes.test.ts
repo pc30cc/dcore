@@ -265,6 +265,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/reports/{id}/assign', '200', true],
   ['POST', '/v1/admin/reports/{id}/resolve', '200', true],
   ['POST', '/v1/admin/reports/{id}/dismiss', '200', true],
+  ['POST', '/v1/admin/reports/{id}/penalty', '200', true],
   ['POST', '/v1/admin/reports/{id}/hold-and-file', '200', true],
   ['GET', '/v1/admin/holds', '200', true],
   ['POST', '/v1/admin/holds', '201', true],

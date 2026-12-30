@@ -380,8 +380,14 @@ export interface AdminReportDetailRow {
   holds: AdminHoldRow[];
   filing: AdminFilingRow | null;
   actions: AdminActionRow[];
+  /** The reported person's penalties not taken on this report, newest first (up to 10). */
+  record: AdminActionRow[];
   otherOpen: AdminReportRow[];
   history: AdminReportHistoryRow[];
+  /** users.locale of the reported person. */
+  locale: string;
+  /** The country of whoever filed it, else of the reported person. */
+  country: string | null;
 }
 
 /** A row of a report's history: who did what when (never the address or the detail: those are the audit log's, audit.read). */
@@ -392,8 +398,9 @@ export type AdminReportHistoryRow = z.infer<typeof reportHistoryRow>;
  * A report's page in one statement: the report, its filings (the evidence
  * items, without the chat), the active holds naming it
  * (legal_holds_report_idx), its filing, the reported person's actions on it
- * (moderation_actions_user_idx; `withShadowbans` false: shadowbans are left
- * out inside the limit), their other open reports (up to 10,
+ * and their other penalties, up to 10 (moderation_actions_user_idx;
+ * `withShadowbans` false: shadowbans are left out inside the limit), their
+ * other open reports (up to 10,
  * reports_target_idx) and its audit rows (up to 20, audit_log_target_idx).
  */
 export const adminReportDetail = defineQuery({ name: 'adminModeration.report', statements: 1 }, async (db, reportId: string, options: { withShadowbans: boolean }): Promise<AdminReportDetailRow | null> => {
@@ -411,6 +418,13 @@ export const adminReportDetail = defineQuery({ name: 'adminModeration.report', s
                                   WHERE m.user_id = rep.target_id AND m.report_id = rep.id
                                     AND (${options.withShadowbans}::boolean OR m.kind <> 4)
                                   ORDER BY m.id DESC LIMIT 50) x), '[]'::jsonb) AS actions,
+               coalesce((SELECT jsonb_agg(x.item ORDER BY x.id DESC)
+                           FROM (SELECT m.id, admin_action_json(m) AS item FROM moderation_actions m
+                                  WHERE m.user_id = rep.target_id AND m.report_id IS DISTINCT FROM rep.id AND m.kind IN (1, 2, 3, 4)
+                                    AND (${options.withShadowbans}::boolean OR m.kind <> 4)
+                                  ORDER BY m.id DESC LIMIT 10) x), '[]'::jsonb) AS record,
+               (SELECT u.locale FROM users u WHERE u.id = rep.target_id) AS locale,
+               coalesce((SELECT u.country FROM users u WHERE u.id = rep.reporter_id), (SELECT u.country FROM users u WHERE u.id = rep.target_id)) AS country,
                coalesce((SELECT jsonb_agg(x.item ORDER BY x.id DESC)
                            FROM (SELECT r.id, ${adminReportRowSql} AS item
                                    FROM reports r JOIN users tu ON tu.id = r.target_id LEFT JOIN users ru ON ru.id = r.reporter_id
@@ -440,8 +454,11 @@ export const adminReportDetail = defineQuery({ name: 'adminModeration.report', s
     holds: z.array(holdRow).parse(row['holds']),
     filing: filingRow.nullable().parse(row['filing']),
     actions: z.array(adminActionRowSchema).parse(row['actions']),
+    record: z.array(adminActionRowSchema).parse(row['record']),
     otherOpen: z.array(z.unknown()).parse(row['other_open']).map(parseAdminReportRow),
     history: z.array(reportHistoryRow).parse(row['history']),
+    locale: z.string().parse(row['locale']),
+    country: z.string().nullable().parse(row['country']),
   };
 });
 
