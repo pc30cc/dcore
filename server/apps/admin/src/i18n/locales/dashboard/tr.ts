@@ -23,6 +23,8 @@ export const tr = {
   'today.waits.photos.hint': 'Henüz kimse bakmadı',
   'today.waits.videos': 'Yeni videolar',
   'today.waits.videos.hint': 'Henüz kimse bakmadı',
+  'today.waits.faces': 'Yüz doğrulamaları',
+  'today.waits.faces.hint': 'Biri bakana kadar rozet almazlar',
   'today.waits.texts': 'Yeni metinler',
   'today.waits.texts.hint': 'Metnine bakılacak profiller',
   'today.waits.appeals': 'İtirazlar',

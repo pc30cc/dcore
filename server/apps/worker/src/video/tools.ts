@@ -1,4 +1,7 @@
 import { spawn } from 'node:child_process';
+import { chmod, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /**
  * ffprobe and ffmpeg as child processes: started without a shell (the
@@ -39,6 +42,43 @@ export class ToolTimeoutError extends ToolFailedError {
   constructor(tool: string, timeoutMs: number, stderr: string) {
     super(tool, null, 'SIGKILL', stderr, `${tool} killed after ${timeoutMs} ms`);
     this.name = 'ToolTimeoutError';
+  }
+}
+
+/** Runs `fn` with a fresh private directory for the tools' files, removed afterwards whatever `fn` does. */
+export async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
+  // Named after the process, for the case that it is killed first: see removeLeftTempDirs().
+  const dir = await mkdtemp(join(tmpdir(), `pv-${process.pid}-`));
+  try {
+    await chmod(dir, 0o700);
+    return await fn(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+}
+
+/**
+ * Removes the directories of processes that were killed while they worked:
+ * what a person filmed does not stay on the worker's disk. Those of a process
+ * that still runs are left alone. Called before this process makes its first:
+ * one named after it is an earlier process's (a container starts again with
+ * the same numbers).
+ */
+export async function removeLeftTempDirs(): Promise<void> {
+  const root = tmpdir();
+  for (const name of await readdir(root)) {
+    const pid = Number(/^pv-(\d+)-/.exec(name)?.[1] ?? 0);
+    if (pid === 0 || (pid !== process.pid && isRunning(pid))) continue;
+    await rm(join(root, name), { recursive: true, force: true });
   }
 }
 

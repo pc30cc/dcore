@@ -54,6 +54,7 @@ export const en = {
   'search.page.growth.flags': 'test, experiment, percent of people',
   'search.page.moderation.photos': 'new photos, approve, reject, hijab',
   'search.page.moderation.videos': 'new videos, approve, film',
+  'search.page.moderation.faces': 'selfie, verified badge, real person, fake',
   'search.page.moderation.texts': 'bio, about me, approve',
   'search.page.moderation.profiles': 'new people, sign-up, approve',
   'search.page.moderation.reports': 'complaints, harassment, fake, violence',

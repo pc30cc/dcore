@@ -21,6 +21,7 @@ export const CONFIG_PAGE_KEYS = [
   'chat.view_once_days',
   'chat.nudge',
   'deck.quick_pass_ms',
+  'profile.face_check',
   'profile.links',
   'limits.rates',
   'legal.versions',

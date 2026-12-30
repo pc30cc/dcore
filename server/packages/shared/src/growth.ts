@@ -453,7 +453,7 @@ export function referralWordOf(item: WalletItem): ReferralItemWord {
 /**
  * When an invited account qualifies: `approved`, active with its first photo
  * approved; `verified`, face-verified as well (refused by the panel while
- * the server has no face verification).
+ * the face check is off).
  */
 export const referralQualifyModes = ['approved', 'verified'] as const;
 export type ReferralQualifyMode = (typeof referralQualifyModes)[number];

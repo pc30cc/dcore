@@ -9,7 +9,7 @@ import { detail, readOnlyAdmin, SARA } from './userFixtures';
 /**
  * `/growth/referrals`: the settings (a save sends every value with the
  * version read; a refusal lands at its field; a change meanwhile reloads;
- * face verification offered only once the server has it; read-only without
+ * face verification offered only while the face check is on; read-only without
  * `campaigns.write`), the counts of the last days with the top inviters
  * (linked to their pages for a reader of people only), the area's
  * navigation, and a person's invites on their page.
@@ -110,12 +110,12 @@ describe('the referral settings', () => {
     expect(field('Days a claim waits').getAttribute('aria-invalid')).toBe('true');
   });
 
-  it('offers face verification only once the server has it', async () => {
+  it('offers face verification only while the face check is on, and says where it is turned on', async () => {
     renderPanel('/growth/referrals', api());
     const qualify = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'An invited account qualifies when' });
     const verified = within(qualify).getByRole<HTMLOptionElement>('option', { name: 'Its face is verified' });
     expect(verified.disabled).toBe(true);
-    expect(screen.getByText('Face verification is not available on this server yet.')).toBeTruthy();
+    expect(screen.getByText('The face check is off. Turn it on in the app settings first.')).toBeTruthy();
   });
 
   it('reloads settings saved meanwhile', async () => {

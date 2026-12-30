@@ -14,6 +14,7 @@ import {
   CallsCard,
   CountriesCard,
   EmergencyCard,
+  FaceCheckCard,
   GifCard,
   LegalCard,
   LimitsCard,
@@ -38,6 +39,7 @@ type CardId =
   | 'viewOnce'
   | 'nudge'
   | 'quickPass'
+  | 'faceCheck'
   | 'profileLinks'
   | 'countries'
   | 'limits'
@@ -48,7 +50,7 @@ type CardId =
 
 /**
  * `/app/config`: the app's settings, one card each (versions, maintenance,
- * sign-up, the review numbers (their own permission), calls, GIFs, view-once photos, quiet-chat reminders, quick passes, profile links, countries, limits, legal, emergency numbers, automatic spam
+ * sign-up, the review numbers (their own permission), calls, GIFs, view-once photos, quiet-chat reminders, quick passes, the face check, profile links, countries, limits, legal, emergency numbers, automatic spam
  * reports, retention). A key the API does
  * not answer is not drawn. Each card is keyed by its settings' versions, so
  * it starts again from what is stored after a save or a newer read; its
@@ -90,6 +92,7 @@ export function AppConfigPage() {
         {items['chat.view_once_days'] && <ViewOnceCard key={versionOf('chat.view_once_days')} item={items['chat.view_once_days']} {...notice('viewOnce')} />}
         {items['chat.nudge'] && <NudgeCard key={versionOf('chat.nudge')} item={items['chat.nudge']} {...notice('nudge')} />}
         {items['deck.quick_pass_ms'] && <QuickPassCard key={versionOf('deck.quick_pass_ms')} item={items['deck.quick_pass_ms']} {...notice('quickPass')} />}
+        {items['profile.face_check'] && <FaceCheckCard key={versionOf('profile.face_check')} item={items['profile.face_check']} {...notice('faceCheck')} />}
         {items['profile.links'] && <ProfileLinksCard key={versionOf('profile.links')} item={items['profile.links']} {...notice('profileLinks')} />}
         {items['signup.countries'] && <CountriesCard key={versionOf('signup.countries')} item={items['signup.countries']} {...notice('countries')} />}
         {items['limits.rates'] && <LimitsCard key={versionOf('limits.rates')} item={items['limits.rates']} {...notice('limits')} />}

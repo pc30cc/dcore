@@ -1,7 +1,7 @@
 import { adminUserDetailsSchema, adminUserSearchResultSchema, problemSchemaFor, type AdminUserDetails } from '@app/shared';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { migratedDatabase, row, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { migratedDatabase, row, seedUser, setAppConfig, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, auditRows, startAdminHarness, type AdminHarness } from './adminSupport.js';
 import { reloadConfig } from './moderationSupport.js';
 import { hasInfrastructure } from './support.js';
@@ -16,6 +16,8 @@ const CELL = '608692970769612799';
 const POINT = 'ST_SetSRID(ST_MakePoint(-122.42, 37.77), 4326)::geography';
 const TEHRAN = 112931;
 const ISTANBUL = 745044;
+/** On: "verified only" means something. */
+const FACE_CHECK = { enabled: true, keep_days: 7, super_like: true };
 
 describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by device', () => {
   let db: TestDatabase;
@@ -32,6 +34,7 @@ describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by de
   beforeAll(async () => {
     db = await migratedDatabase();
     h = await startAdminHarness(db);
+    await setAppConfig(h, 'profile.face_check', FACE_CHECK);
     for (const role of ['superadmin', 'support', 'moderator', 'marketing']) tokens.set(role, (await adminAs(h, role)).accessToken);
 
     const define = async (key: string, columns: Record<string, unknown>) => {
@@ -110,6 +113,16 @@ describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by de
     expect(response.headers['cache-control']).toBe('no-store');
     return { value: adminUserDetailsSchema.parse(response.json()), body: response.body };
   }
+
+  it('shows "verified only" as the deck takes it: not while the face check is off', async () => {
+    expect((await details(nia)).value.preferences?.verifiedOnly).toBe(true);
+    await setAppConfig(h, 'profile.face_check', { ...FACE_CHECK, enabled: false });
+    try {
+      expect((await details(nia)).value.preferences?.verifiedOnly).toBe(false);
+    } finally {
+      await setAppConfig(h, 'profile.face_check', FACE_CHECK);
+    }
+  });
 
   describe('the details tab', () => {
     it('answers the preferences, the place, every answer and the settings in one statement, uncached and unaudited', async () => {

@@ -54,6 +54,7 @@ export const fa = {
   'search.page.growth.flags': 'آزمایش، تست، درصدی از آدم‌ها، فلگ',
   'search.page.moderation.photos': 'عکس تازه، تایید، رد کردن، حجاب',
   'search.page.moderation.videos': 'ویدیو، فیلم، تایید',
+  'search.page.moderation.faces': 'ویدیوی چهره، نشان تأیید، قلابی، سلفی، آدم واقعی',
   'search.page.moderation.texts': 'درباره‌ی من، بیو، متن‌ها، تایید',
   'search.page.moderation.profiles': 'آدم‌های تازه، ثبت‌نام، تایید',
   'search.page.moderation.reports': 'شکایت، گزارش، مزاحمت، قلابی، تخلف',

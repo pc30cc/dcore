@@ -15,6 +15,9 @@ import {
   supportCategory,
   supportTicketStatus,
   userChannel,
+  verificationPrompt,
+  verificationRejectReason,
+  verificationStatus,
   VIEW_ONCE_DAYS,
   wireTime,
 } from '@app/shared';
@@ -63,7 +66,9 @@ import { buildZip, type ZipEntry } from './zip.js';
  * bucket, then `account` with a presigned link to it, then (the same job,
  * delayed) the archive removed once the link ran out.
  *
- * The archive: `account.json` (account, preferences, consents),
+ * The archive: `account.json` (account, preferences, consents, and each face
+ * check with its times, the movements asked and how it ended; never its clip,
+ * which nobody but the team sees and which goes with the decision),
  * `profile.json` (profile, fields, prompts, and the names of the home city
  * and of a stay not ended yet, as the API named them when the export was
  * asked for; never a cell or coordinates), `social.json` (purposes, line,
@@ -384,6 +389,18 @@ function blocksOf(data: Record<string, unknown>, locale: string): { name: string
   return ((data['blocks'] as { name: string | null; at: string }[] | undefined) ?? []).map((b) => ({ name: b.name ?? deleted, at: b.at }));
 }
 
+type FaceCheckData = { startedAt?: string; sentAt?: string; decidedAt?: string; prompts?: number[]; durationMs?: number; status?: number; rejectReason?: number };
+
+/** `account.json`'s face checks, oldest first: the movements, where each ended and why, as words. */
+function faceChecksOf(data: Record<string, unknown>): Record<string, unknown>[] {
+  return ((data['faceChecks'] as FaceCheckData[] | undefined) ?? []).map(({ prompts, status, rejectReason, ...rest }) => ({
+    ...rest,
+    prompts: (prompts ?? []).map((code) => verificationPrompt.nameOrUndefined(code) ?? code),
+    status: status === undefined ? undefined : (verificationStatus.nameOrUndefined(status) ?? status),
+    ...(rejectReason === undefined ? {} : { rejectReason: verificationRejectReason.nameOrUndefined(rejectReason) ?? rejectReason }),
+  }));
+}
+
 /** `profile.json`'s video: its state by name, and the archive's file while it waits or is approved. */
 function videoOf(data: Record<string, unknown>, file: string | null): Record<string, unknown> | null {
   const video = data['video'] as { status?: number; rejectReason?: number; durationMs?: number; uploadedAt?: string } | null | undefined;
@@ -447,7 +464,7 @@ async function build(
   if (admin) archive.add({ name: 'about.json', data: json({ messages: admin.messages, support: admin.support, reports: withReports, createdAt: wireTime(madeAt.getTime()) }) });
   archive.add({
     name: 'account.json',
-    data: json({ account: { ...accountData, status }, preferences: data['preferences'] ?? null, consents: data['consents'] }),
+    data: json({ account: { ...accountData, status }, preferences: data['preferences'] ?? null, consents: data['consents'], faceChecks: faceChecksOf(data) }),
   });
   archive.add({ name: 'profile.json', data: json(profileOf(data, recordings, cities, videoFile)) });
   archive.add({ name: 'social.json', data: json(socialOf(data, locale)) });

@@ -56,6 +56,10 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/me/video', '201', true],
   ['POST', '/v1/me/video/{videoId}/complete', '202', true],
   ['DELETE', '/v1/me/video', '204', false],
+  ['GET', '/v1/me/verification', '200', true],
+  ['POST', '/v1/me/verification', '201', true],
+  ['POST', '/v1/me/verification/{checkId}/upload', '201', true],
+  ['POST', '/v1/me/verification/{checkId}/submit', '202', true],
   // §3.5
   ['PUT', '/v1/devices/current', '204', false],
   // §3.6
@@ -234,6 +238,10 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['GET', '/v1/admin/moderation/videos', '200', true],
   ['POST', '/v1/admin/moderation/videos/{id}/approve', '200', true],
   ['POST', '/v1/admin/moderation/videos/{id}/reject', '200', true],
+  ['GET', '/v1/admin/moderation/faces', '200', true],
+  ['POST', '/v1/admin/moderation/faces/{id}/clip', '200', false],
+  ['POST', '/v1/admin/moderation/faces/{id}/approve', '200', true],
+  ['POST', '/v1/admin/moderation/faces/{id}/reject', '200', true],
   ['GET', '/v1/admin/reports', '200', true],
   ['GET', '/v1/admin/reports/{id}', '200', true],
   ['POST', '/v1/admin/reports/{id}/evidence', '200', true],

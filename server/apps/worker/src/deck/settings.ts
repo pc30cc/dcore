@@ -102,6 +102,8 @@ export interface DeckSettings {
   viewOnceDays: number;
   /** Quiet-turn reminders (`chat.nudge`): the switch and the hours a turn waits. */
   nudge: AppConfig['chat.nudge'];
+  /** The face check (`profile.face_check`): while it is off no clip is prepared and the badge counts for nothing in the deck. */
+  faceCheck: AppConfig['profile.face_check'];
   /** The like rates' prior weight (`deck.quality_prior`): decisions that count as much as everyone's average. */
   qualityPrior: number;
 }
@@ -139,6 +141,7 @@ export function settingsFrom(rows: Awaited<ReturnType<typeof configSnapshot>>, v
     social: config['social.settings'],
     viewOnceDays: config['chat.view_once_days'],
     nudge: config['chat.nudge'],
+    faceCheck: config['profile.face_check'],
     qualityPrior: config['deck.quality_prior'],
   };
 }

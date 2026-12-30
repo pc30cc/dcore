@@ -19,6 +19,8 @@ import {
   parseAdminExportRecord,
   parseExportReady,
   chatMediaKey,
+  faceCheckClipKey,
+  faceCheckUploadKey,
   photoVariantKey,
   profileVideoKey,
   voicePromptKey,
@@ -43,7 +45,8 @@ import { TEST_REDIS_URL, baseEnv, connect, hasRedis } from './support.js';
  * the archive (the person's own data only: voice prompts, the files of their
  * own photo and voice messages still kept, the social profile, the city
  * names the API gave, warnings, suspensions and bans without a shadowban,
- * blocks, their own reports without the evidence; never a location; a file
+ * blocks, their own reports without the evidence, how each face check went
+ * without its clip; never a location; a file
  * over the per-file limit, or past the archive's budget, named in
  * README.txt; a message unsent before its clear without its body or file),
  * the link announced over realtime, a retry after the upload, the removal
@@ -453,6 +456,40 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
 
     const none = await archiveOf({ userId: await person('Nima'), exportId: ids.nextId() });
     expect((parsed(none, 'profile.json') as { video: unknown }).video).toBeNull();
+  });
+
+  it('says how each face check went, and holds no clip, no word on where one is and nobody of the team', async () => {
+    const me = await person('Mina');
+    const owner = publicIds.user.encode(me);
+    const reviewer = (
+      await db.admin.query<{ id: number }>(`INSERT INTO admin_users (email, display_name, password_hash) VALUES ('faces@example.org', 'Faces', '$argon2id$x') RETURNING id`)
+    ).rows[0]!.id;
+    const refused = ids.nextId();
+    const waiting = ids.nextId();
+    await db.admin.query(
+      `INSERT INTO verifications (id, user_id, method, status, prompts, submitted_at, duration_ms, decided_at, reject_reason, reviewed_by, media_purge_at) VALUES
+         ($1, $3, 2, 4, '{1,4}', now(), 9000, now(), 3, $4, now()),
+         ($2, $3, 2, 2, '{3,2}', now(), 8000, NULL, NULL, NULL, now() + interval '7 days')`,
+      [refused, waiting, me, reviewer],
+    );
+    for (const key of [faceCheckClipKey(owner, waiting), faceCheckUploadKey(owner, waiting)]) {
+      await storage.putObject('uploads', key, Buffer.from('a face'), { contentType: 'video/mp4' });
+    }
+
+    const entries = await archiveOf({ userId: me, exportId: ids.nextId() });
+    const time = expect.any(String) as unknown;
+    expect((parsed(entries, 'account.json') as { faceChecks: unknown }).faceChecks).toEqual([
+      { startedAt: time, sentAt: time, decidedAt: time, durationMs: 9000, prompts: ['turn_right', 'blink'], status: 'rejected', rejectReason: 'unclear' },
+      { startedAt: time, sentAt: time, durationMs: 8000, prompts: ['smile', 'turn_left'], status: 'review' },
+    ]);
+    // No file but the ones an account without a check has, and no byte of the clip or of its place in any of them.
+    const plain = await archiveOf({ userId: await person('Nava'), exportId: ids.nextId() });
+    expect([...entries.keys()].sort()).toEqual([...plain.keys()].sort());
+    expect((parsed(plain, 'account.json') as { faceChecks: unknown }).faceChecks).toEqual([]);
+    for (const [name, body] of entries) {
+      const text = body.toString('utf8');
+      for (const needle of ['a face', 'fc/', 'fcu/', '.mp4', refused, waiting, 'faces@example.org', 'reviewed']) expect(text.includes(needle), `${name}: ${needle}`).toBe(false);
+    }
   });
 
   it('lists a photo, a voice message and a text unsent before their clear as unsent, without their bodies or files', async () => {

@@ -31,6 +31,8 @@ const liveSchema = z.object({
   photos: z.number().int(),
   /** Profile videos waiting for a human (0075); null from a function before it. */
   videos: z.number().int().nullable().default(null),
+  /** Face checks waiting for a human (0082). */
+  faces: z.number().int(),
   texts: z.number().int(),
   reportsOpen: z.number().int(),
   reportsUrgent: z.number().int(),
@@ -42,9 +44,14 @@ const liveSchema = z.object({
 });
 export type StatsLiveCounts = z.infer<typeof liveSchema>;
 
-/** Today's counts and the review queues, each queue up to `cap + 1` (`stats_live`). */
+/** Today's counts and the review queues, each queue up to `cap + 1` (`stats_live`, and beside it the face checks, which leave deleted accounts out as well). */
 export const statsLive = defineQuery({ name: 'stats.live', statements: 1 }, async (db, cap: number) => {
-  const row = await one<{ v: unknown }>(db, sql`SELECT stats_live(${cap}::integer) AS v`);
+  const row = await one<{ v: unknown }>(
+    db,
+    sql`SELECT stats_live(${cap}::integer) || jsonb_build_object(
+                 'faces', (SELECT count(q.id) FROM (SELECT v.id FROM verifications v JOIN users u ON u.id = v.user_id
+                                                     WHERE v.status = 2 AND u.status NOT IN (7, 8) LIMIT ${cap + 1}::integer) q)) AS v`,
+  );
   return liveSchema.parse(row.v);
 });
 

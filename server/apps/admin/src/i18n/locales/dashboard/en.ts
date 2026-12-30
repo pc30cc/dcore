@@ -22,6 +22,8 @@ export const en = {
   'today.waits.photos.hint': 'Nobody has looked at them yet',
   'today.waits.videos': 'New videos',
   'today.waits.videos.hint': 'Nobody has looked at them yet',
+  'today.waits.faces': 'Face checks',
+  'today.waits.faces.hint': 'They get no badge until somebody looks',
   'today.waits.texts': 'New texts',
   'today.waits.texts.hint': 'Profiles with words to look at',
   'today.waits.appeals': 'Appeals',

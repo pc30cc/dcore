@@ -22,6 +22,7 @@ export const STORED: { spam: StoredSpam } & Pick<
   | 'deck.quick_pass_ms'
   | 'profile.links'
   | 'profile.video'
+  | 'profile.face_check'
   | 'limits.rates'
   | 'legal.versions'
   | 'safety.child_safety_contact'
@@ -50,6 +51,7 @@ export const STORED: { spam: StoredSpam } & Pick<
   'deck.quick_pass_ms': 1500,
   'profile.links': { instagram: true, spotify: true },
   'profile.video': { enabled: false, maxSeconds: 15 },
+  'profile.face_check': { enabled: false, keep_days: 7, super_like: true },
   'limits.rates': {
     swipes_per_hour: 600,
     messages_per_minute: 60,

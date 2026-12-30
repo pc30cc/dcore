@@ -12,6 +12,7 @@ import {
   Lock,
   Megaphone,
   Scale,
+  ScanFace,
   ScrollText,
   ServerCog,
   ShieldCheck,
@@ -67,6 +68,7 @@ export interface Place {
 export const moderationSections: readonly Section[] = [
   { path: 'moderation/photos', label: 'nav.photos', icon: ImageIcon, permission: 'moderation.read' },
   { path: 'moderation/videos', label: 'nav.videos', icon: Video, permission: 'moderation.read' },
+  { path: 'moderation/faces', label: 'nav.faces', icon: ScanFace, permission: 'moderation.read' },
   { path: 'moderation/texts', label: 'nav.texts', icon: Type, permission: 'moderation.read' },
   ...app.reviewSections,
   { path: 'moderation/reports', label: 'nav.reports', icon: Flag, permission: 'reports.read' },
@@ -134,6 +136,7 @@ export const places: readonly Place[] = [
   place('review', ShieldCheck, [
     'moderation/photos',
     'moderation/videos',
+    'moderation/faces',
     'moderation/texts',
     'moderation/profiles',
     'moderation/reports',

@@ -12,7 +12,7 @@ import {
   type EmergencyKind,
   type Locale,
 } from '@app/shared';
-import { Archive, ArrowLeft, ArrowRight, BellRing, Earth, Eye, Gauge, ImagePlay, Link2, Lock, Phone, Plus, Scale, ShieldAlert, Siren, Smartphone, Timer, Trash2, UserPlus, Video, Wrench } from 'lucide-react';
+import { Archive, ArrowLeft, ArrowRight, BellRing, Earth, Eye, Gauge, ImagePlay, Link2, Lock, Phone, Plus, Scale, ScanFace, ShieldAlert, Siren, Smartphone, Timer, Trash2, UserPlus, Video, Wrench } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Field } from '@/components/form/Field';
@@ -37,6 +37,9 @@ import {
   emergencyNumberRow,
   emergencyServerProblems,
   emergencyShape,
+  FACE_CHECK_DAYS_FIELD,
+  faceCheckCheck,
+  faceCheckFormOf,
   fieldsInDigitsOf,
   gifCheck,
   gifFormOf,
@@ -90,6 +93,7 @@ import {
   type CountriesForm,
   type EmergencyForm,
   type EmergencyNumberRow,
+  type FaceCheckForm,
   type GifForm,
   type LegalForm,
   type LegalText,
@@ -1485,6 +1489,81 @@ export function NudgeCard({ item, ...notice }: { item: AdminConfigItem } & CardN
       >
         {(control) => <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.afterHours} onChange={(event) => edit({ ...form, afterHours: event.target.value })} />}
       </Field>
+    </SettingsCard>
+  );
+}
+
+// ─── Face check ───────────────────────────────────────────────────────────
+
+const faceCheckInDigitsOf = (form: FaceCheckForm, locale: Locale): FaceCheckForm => ({ ...form, keepDays: inDigitsOf(form.keepDays, locale) });
+
+/**
+ * The face check: the switch, how long a clip nobody looked at stays, and
+ * whether a yes brings a super like. Off, the app shows neither the check,
+ * nor the badges, nor the filter "verified people only", and its queue is
+ * closed; badges already given are kept, and clips that wait are still
+ * deleted in time. Fewer days apply to the clips sent from then on.
+ */
+export function FaceCheckCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const stored = item.value as AppConfig['profile.face_check'];
+  const [initial, setInitial] = useState(() => faceCheckFormOf(stored, (n) => formatPlain(n, locale)));
+  const [form, setForm] = useState(initial);
+  useDigitsFollowLocale(locale, faceCheckInDigitsOf, setInitial, setForm);
+  const [problems, setProblems] = useState<Problems>({});
+  const [fieldErrors, setFieldErrors] = useState<Problems>({});
+  const writable = useWritable(item);
+  const dirty = form.enabled !== initial.enabled || form.superLike !== initial.superLike || asciiDigits(form.keepDays.trim()) !== asciiDigits(initial.keepDays);
+  const { saving, save } = useSaver(notice, setFieldErrors, (_, path) => (path === FACE_CHECK_DAYS_FIELD ? ADMIN_CONFIG_BOUNDS.faceCheckKeepDays : null));
+  const { min, max } = ADMIN_CONFIG_BOUNDS.faceCheckKeepDays;
+
+  function edit(next: FaceCheckForm) {
+    setForm(next);
+    setProblems({});
+    setFieldErrors({});
+    notice.setNotice(null);
+  }
+
+  function submit() {
+    const checked = faceCheckCheck(form);
+    setProblems(checked.problems);
+    if (!checked.value) {
+      notice.setNotice((t) => t('form.fixMarked'));
+      return;
+    }
+    void save([{ item, value: checked.value }]);
+  }
+
+  return (
+    <SettingsCard
+      icon={ScanFace}
+      title={t('appConfig.faceCheck.title')}
+      writable={writable}
+      dirty={dirty}
+      saving={saving}
+      notice={notice.notice}
+      changed={latestChange([item])}
+      onSubmit={submit}
+      onDiscard={() => {
+        setForm(initial);
+        setProblems({});
+        setFieldErrors({});
+        notice.setNotice(null);
+      }}
+    >
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.faceCheck.about')}</p>
+      <SwitchRow id={`${id}-enabled`} label={t('appConfig.faceCheck.switch')} checked={form.enabled} onChange={(enabled) => edit({ ...form, enabled })} />
+      <Field
+        id={`${id}-days`}
+        label={t('appConfig.faceCheck.keepDays')}
+        hint={`${t('appConfig.faceCheck.keepDaysHint')} ${t('appConfig.range', { min: formatPlain(min, locale), max: formatPlain(max, locale) })}`}
+        error={problemOf(problems, t, FACE_CHECK_DAYS_FIELD) ?? problemOf(fieldErrors, t, FACE_CHECK_DAYS_FIELD)}
+      >
+        {(control) => <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.keepDays} onChange={(event) => edit({ ...form, keepDays: event.target.value })} />}
+      </Field>
+      <SwitchRow id={`${id}-super-like`} label={t('appConfig.faceCheck.superLike')} checked={form.superLike} onChange={(superLike) => edit({ ...form, superLike })} />
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.faceCheck.superLikeHint')}</p>
     </SettingsCard>
   );
 }

@@ -23,6 +23,8 @@ export const fa = {
   'today.waits.photos.hint': 'هنوز کسی آن‌ها را ندیده',
   'today.waits.videos': 'ویدیوی تازه',
   'today.waits.videos.hint': 'هنوز کسی آن‌ها را ندیده',
+  'today.waits.faces': 'ویدیوی چهره',
+  'today.waits.faces.hint': 'تا دیده نشود نشان تأیید نمی‌گیرند',
   'today.waits.texts': 'نوشته‌ی تازه',
   'today.waits.texts.hint': 'پروفایل‌هایی که نوشته‌شان نگاه می‌خواهد',
   'today.waits.appeals': 'اعتراض',

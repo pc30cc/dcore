@@ -11,7 +11,7 @@ import { detail, SARA } from './userFixtures';
  * open, and the user page's tabs that depend on the role.
  */
 
-const REVIEW = ['moderation/photos', 'moderation/videos', 'moderation/texts', 'moderation/profiles', 'moderation/reports', 'moderation/appeals', 'moderation/terms', 'moderation/device-bans', 'moderation/holds'];
+const REVIEW = ['moderation/photos', 'moderation/videos', 'moderation/faces', 'moderation/texts', 'moderation/profiles', 'moderation/reports', 'moderation/appeals', 'moderation/terms', 'moderation/device-bans', 'moderation/holds'];
 const LOOK = ['content/pictures', 'content/i18n', 'app/appearance', 'app/brand'];
 const PROFILES = ['content/fields', 'content/prompts', 'content/explore', 'content/collections', 'growth/deck', 'growth/referrals', 'growth/social', 'app/config'];
 const SUPPORT = ['support', 'support/settings', 'content/help'];
@@ -66,7 +66,7 @@ const REVIEWERS: ReadonlySet<string> = new Set(['superadmin', 'admin', 'moderato
 const emptyApi = () =>
   fakeApi(
     Object.fromEntries(
-      ['/v1/admin/moderation/photos', '/v1/admin/moderation/videos', '/v1/admin/moderation/texts', '/v1/admin/reports', '/v1/admin/appeals', '/v1/admin/holds', '/v1/admin/banned-terms', '/v1/admin/device-bans', '/v1/admin/audit', '/v1/admin/users'].map(
+      ['/v1/admin/moderation/photos', '/v1/admin/moderation/videos', '/v1/admin/moderation/faces', '/v1/admin/moderation/texts', '/v1/admin/reports', '/v1/admin/appeals', '/v1/admin/holds', '/v1/admin/banned-terms', '/v1/admin/device-bans', '/v1/admin/audit', '/v1/admin/users'].map(
         (path) => [`GET ${path}`, () => ({ items: [], nextCursor: null })],
       ),
     ),

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { AppConfigKey } from '../appConfig.js';
 import { welcomeGradientSchema, welcomeTextSchemas } from '../brand.js';
 import { gender, photoStatus, profileReviewState } from '../codes.js';
+import { FACE_CHECK_KEEP_DAYS } from '../faceCheck.js';
 import { localeSchema } from '../locale.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { permissions, type Permission } from '../permissions.js';
@@ -53,6 +54,8 @@ export const adminConfigKeys = {
   'profile.links': { write: 'config.write' },
   /** The profile video's switch and longest length: content, on the profile fields page. */
   'profile.video': { write: 'content.write' },
+  /** The face check's switch, the days an unseen clip is kept and the first yes's super like. */
+  'profile.face_check': { write: 'config.write' },
   /** Read-only: the website states the length its build carries. */
   'retention.deleted_account_days': { write: null },
   'retention.message_requests_days': { write: 'config.legal' },
@@ -126,6 +129,8 @@ export const ADMIN_CONFIG_BOUNDS = {
   nudgeAfterHours: { min: 6, max: 72 },
   /** `profile.video` `maxSeconds`. */
   profileVideoMaxSeconds: PROFILE_VIDEO_MAX_SECONDS,
+  /** `profile.face_check` `keep_days`. */
+  faceCheckKeepDays: FACE_CHECK_KEEP_DAYS,
   /** `deck.quick_pass_ms` (the schema's QUICK_PASS_MS, for the same reason). */
   quickPassMs: { min: 0, max: 5_000 },
   /** `spam` (the schema's SPAM_BOUNDS, for the same reason). */

@@ -18,6 +18,7 @@ import {
 } from './api/common.js';
 import { accountStatusSchema } from './api/common.js';
 import { profileReviewSchema } from './api/me.js';
+import { faceCheckStateSchema } from './faceCheck.js';
 
 /**
  * Realtime events on a user's personal channel (`user:#<publicUid>`).
@@ -33,8 +34,6 @@ import { profileReviewSchema } from './api/me.js';
  */
 
 export const ENVELOPE_VERSION = 1;
-
-const verificationStateSchema = z.enum(['none', 'pending', 'approved', 'rejected']);
 
 /** The payload (`d`) of each event type. */
 export const realtimePayloads = {
@@ -82,7 +81,8 @@ export const realtimePayloads = {
     prompts: z
       .array(z.object({ position: z.number().int().min(0).max(2), status: textStateSchema, rejectReason: z.string().optional() }))
       .optional(),
-    verification: verificationStateSchema.optional(),
+    /** Where the face check stands now, in the words of `GET /v1/me/verification` (which holds the reason of a no). */
+    verification: faceCheckStateSchema.optional(),
     /** The team decided on a profile waiting for review: what to change, or why it was not accepted. */
     review: profileReviewSchema.optional(),
   }),

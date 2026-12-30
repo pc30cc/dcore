@@ -28,6 +28,7 @@ import { adminConflict, adminForbidden, fieldInvalid } from '../admin/problems.j
 import { callerMay, noSuchUser, readUserParam, userRefOf } from '../admin/refs.js';
 import { HttpProblem } from '../lib/problem.js';
 import { referralRewardOf } from '../services/referrals.js';
+import { faceCheckOn } from '../services/verification.js';
 
 /**
  * Invites in the panel (Growth → Referrals):
@@ -40,13 +41,12 @@ import { referralRewardOf } from '../services/referrals.js';
  *
  * A code is shown on the person's own page only, never in a list. The
  * reads are aggregates bounded on the claims' primary key (no audit row).
- * `qualify: verified` is refused while the server has no face verification.
+ * `qualify: verified` is refused while the face check is off: nobody could
+ * become verified, so no invite would ever be rewarded.
  */
 
 const SETTINGS_KEY = 'referral.settings';
 const DAY_MS = 86_400_000;
-/** The server has no face verification yet, so invites cannot wait for one. */
-const VERIFICATION_AVAILABLE = false;
 
 type Settings = AppConfig[typeof SETTINGS_KEY];
 
@@ -62,7 +62,7 @@ function settingsOf(app: FastifyInstance, row: ConfigValueRow | undefined): Admi
     capPer30Days: v.cap_per_30_days,
     claimDays: v.claim_days,
     pendingDays: v.pending_days,
-    verificationAvailable: VERIFICATION_AVAILABLE,
+    verificationAvailable: faceCheckOn(app.cfg.get()),
   };
 }
 
@@ -104,8 +104,8 @@ export const adminReferralRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (request) => {
       const body = request.body;
-      if (body.qualify === 'verified' && !VERIFICATION_AVAILABLE) {
-        throw fieldInvalid('/qualify', 'verification_unavailable', 'Invites cannot wait for face verification: the server has none.');
+      if (body.qualify === 'verified' && !faceCheckOn(app.cfg.get())) {
+        throw fieldInvalid('/qualify', 'verification_unavailable', 'Invites cannot wait for the face check while it is off.');
       }
       const value = appConfigSchemas[SETTINGS_KEY].parse({
         enabled: body.enabled,

@@ -115,6 +115,8 @@ export const adminStatsLiveSchema = z.object({
       photos: statsCappedSchema,
       /** Profile videos waiting for a human; null in a snapshot an older service wrote. */
       videos: statsCappedSchema.nullable(),
+      /** Face checks waiting for a human; absent while the face check is off, and in a snapshot an older service wrote. */
+      faces: statsCappedSchema.optional(),
       texts: statsCappedSchema,
       reports: statsCappedSchema,
       urgentReports: statsCappedSchema,

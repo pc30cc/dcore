@@ -81,6 +81,10 @@ const catalogue = {
   social_disabled: [409, 'Social mode not available'],
   /** A wave to this person is still waiting for theirs. */
   already_waved: [409, 'Already waved'],
+  /** The account has the badge: there is nothing to check. */
+  already_verified: [409, 'Already verified'],
+  /** A face check of this account was sent and waits for the team. */
+  face_check_open: [409, 'Face check waiting'],
   // 410
   otp_expired: [410, 'Code expired'],
   conversation_ended: [410, 'Conversation ended'],
@@ -105,6 +109,8 @@ const catalogue = {
   line_rejected: [422, 'Line refused'],
   /** A GIF id the server has not listed (or no longer remembers). */
   gif_unknown: [422, 'Unknown GIF'],
+  /** A face check is compared with an approved photo in the first place, and there is none. */
+  main_photo_required: [422, 'Main photo required'],
   // 426
   upgrade_required: [426, 'Update required'],
   // 429

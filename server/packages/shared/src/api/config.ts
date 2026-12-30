@@ -221,9 +221,11 @@ export const configSchema = z.object({
   /** GIF search (`GET /v1/gifs`, `kind: "gif"` messages); off when the document predates it. */
   gif: gifConfigSchema.default({ enabled: false }),
   /**
-   * Face verification. While it is off, the verified-profiles-only filter is
-   * not offered: `PATCH /v1/me/preferences` stores `verifiedOnly` false
-   * whatever it is sent. Off when the document predates it.
+   * The face check (app_config `profile.face_check`, `/v1/me/verification`).
+   * While it is off the app shows neither the check nor the badge, and the
+   * verified-profiles-only filter is not offered: `PATCH /v1/me/preferences`
+   * stores `verifiedOnly` false whatever it is sent, and a stored one narrows
+   * nothing. Off when the document predates it.
    */
   verification: z.object({ enabled: z.boolean() }).default({ enabled: false }),
   /** The safety page's emergency numbers (app_config `safety.emergency`), the same for everyone. */

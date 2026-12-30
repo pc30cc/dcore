@@ -73,6 +73,7 @@ export const auditActionGroups: readonly { area: string; label: MessageKey; acti
     user: 'audit.area.user',
     text: 'audit.area.text',
     photo: 'audit.area.photo',
+    verification: 'audit.area.verification',
     report: 'audit.area.report',
     hold: 'audit.area.hold',
     appeal: 'audit.area.appeal',

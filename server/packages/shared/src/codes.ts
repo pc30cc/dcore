@@ -321,6 +321,30 @@ export const verificationStatus = codes('verifications', 'status', {
 });
 
 /**
+ * Why a face check got a no. `unreadable` is the worker's own code (the file
+ * is not a clip it can prepare) and costs the person none of their starts;
+ * an admin decides with another.
+ */
+export const verificationRejectReason = codes('verifications', 'reject_reason', {
+  not_same_person: [1, 'not the same person'],
+  prompts_not_followed: [2, 'the movements were not made'],
+  unclear: [3, 'too dark or unclear'],
+  several_people: [4, 'more than one person'],
+  unreadable: [5, 'unreadable file'],
+  other: [6, 'other'],
+});
+export type VerificationRejectReason = (typeof verificationRejectReason.names)[number];
+
+/** The movements a face check may ask for (`verifications.prompts`, two of them in the order asked). */
+export const verificationPrompt = codes('verifications', 'prompts', {
+  turn_right: [1, 'turn right'],
+  turn_left: [2, 'turn left'],
+  smile: [3, 'smile'],
+  blink: [4, 'blink'],
+});
+export type VerificationPrompt = (typeof verificationPrompt.names)[number];
+
+/**
  * profiles.ui_template (0025, 3 since 0066): the visual template a person
  * chose. `default` follows the admin panel's default, `system` the device's
  * dark mode in the app; the other names are the ids of `uiTemplates`
@@ -769,6 +793,8 @@ export const ledgerReason = codes('wallet_ledger', 'reason', {
   expiry: [7, 'expiry'],
   correction: [8, 'admin correction'],
   restored: [9, 'restored'],
+  /** The super like of an account's first passed face check (once in its life). */
+  face_check: [10, 'face check'],
 });
 
 /**
@@ -1061,6 +1087,8 @@ export const codeTables: readonly CodeTable<string>[] = [
   locationSource,
   verificationMethod,
   verificationStatus,
+  verificationRejectReason,
+  verificationPrompt,
   uiTemplateChoice,
   matchState,
   matchSource,

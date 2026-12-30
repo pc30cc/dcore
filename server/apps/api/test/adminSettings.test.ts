@@ -353,6 +353,26 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
     await save('chat.nudge', stored.value);
   });
 
+  it("saves the face check's switch within its 1 to 30 days, audited, and the app config follows it", async () => {
+    const stored = await item('profile.face_check');
+    expect(stored.value).toEqual({ enabled: false, keep_days: 7, super_like: true });
+    expect(stored.write).toBe('config.write');
+    for (const days of [0, 31]) {
+      expect(fieldOf(await put(superadmin, 'profile.face_check', { enabled: true, keep_days: days, super_like: true }, stored.version)), String(days)).toMatchObject({ pointer: '/value/keep_days', code: 'out_of_range' });
+    }
+    expect((await put(support, 'profile.face_check', { enabled: true, keep_days: 7, super_like: true }, stored.version)).statusCode).toBe(403);
+    const told = async () => configSchema.parse((await call(h, '/v1/config?store=bazaar&locale=fa')).json()).verification;
+    expect(await told()).toEqual({ enabled: false });
+    const next = { enabled: true, keep_days: 14, super_like: false };
+    const res = await put(adminRole, 'profile.face_check', next, stored.version);
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await lastAudit(db, { action: 'config.update', targetType: 6 }))?.detail).toMatchObject({ key: 'profile.face_check', before: stored.value, after: next });
+    await save('profile.face_check', { ...next, keep_days: 30 });
+    expect(await told()).toEqual({ enabled: true });
+    await save('profile.face_check', stored.value);
+    expect(await told()).toEqual({ enabled: false });
+  });
+
   it('saves the quick-pass threshold from 0 (off) to 5000 ms, absent until then (1500 served), and the app config carries it', async () => {
     const stored = await item('deck.quick_pass_ms');
     expect(stored.value).toBeNull();
@@ -592,6 +612,10 @@ describe('admin: app setting bounds', () => {
     expect(issueOf('chat.nudge', { enabled: true, afterHours: 73 })).toMatchObject({ pointer: '/value/afterHours', code: 'out_of_range' });
     expect(issueOf('chat.nudge', { enabled: false, afterHours: 6 })).toBeNull();
     expect(issueOf('chat.nudge', { enabled: true, afterHours: 72 })).toBeNull();
+    // Stored schema 1..30 days, the panel's the same.
+    expect(issueOf('profile.face_check', { enabled: true, keep_days: 0, super_like: true })).toMatchObject({ pointer: '/value/keep_days', code: 'out_of_range' });
+    expect(issueOf('profile.face_check', { enabled: true, keep_days: 31, super_like: true })).toMatchObject({ pointer: '/value/keep_days', code: 'out_of_range' });
+    expect(issueOf('profile.face_check', { enabled: false, keep_days: 30, super_like: false })).toBeNull();
   });
 
   it('leaves what is not a number in range to the schema', () => {

@@ -15,6 +15,7 @@ import {
   socialText,
   socialWaveText,
   supportText,
+  verificationText,
   type PushLocale,
 } from '../src/push/texts.js';
 
@@ -40,6 +41,7 @@ function everyText(locale: PushLocale): string[] {
     referralRewardText(locale),
     reportOutcomeText(locale, 'actioned'),
     reportOutcomeText(locale, 'reviewed'),
+    verificationText(locale),
     socialWaveText(locale),
     socialText(locale, 'plan_request'),
     socialText(locale, 'plan_accepted'),
@@ -153,6 +155,17 @@ describe('push texts', () => {
     }
     // The panel's words of a language take their place.
     expect(reportOutcomeText('en', 'reviewed', { 'push.report.reviewed': 'Checked, nothing found.' }).body).toBe('Checked, nothing found.');
+  });
+
+  it('says that a review is ready, in each language, and nothing of what was reviewed or how it went', () => {
+    expect(verificationText('fa')).toEqual({ title: 'نتیجه‌ی بررسیت آماده‌ست', body: 'برای دیدنش بزن.' });
+    expect(verificationText('en')).toEqual({ title: 'Your review is ready', body: 'Open the app to see it.' });
+    expect(verificationText('tr')).toEqual({ title: 'İncelemenin sonucu hazır', body: 'Görmek için dokun.' });
+    for (const locale of LOCALES) {
+      const words = Object.values(verificationText(locale)).join(' ').toLowerCase();
+      for (const tell of ['face', 'verif', 'selfie', 'video', 'badge', 'چهره', 'ویدیو', 'تأیید', 'نشان', 'سلفی', 'yüz', 'doğrula', 'rozet']) expect(words, `${locale} ${tell}`).not.toContain(tell);
+    }
+    expect(verificationText('fa', { 'push.verification.title': 'جوابت اومد' }).title).toBe('جوابت اومد');
   });
 
   it('titles a missed call as the app’s call notification does', () => {

@@ -60,6 +60,7 @@ describe('S3 storage', () => {
     expect(() => storage.objectUrl('Bad_Bucket', 'u/1')).toThrow(TypeError);
     expect(() => storage.objectUrl('private-bucket', 'u//1')).toThrow(TypeError);
     await expect(storage.presignPut({ bucket: 'private-bucket', key: 'u/1', contentType: 'image/jpeg', contentLength: 1, expiresInSeconds: 8 * 86_400 })).rejects.toThrow(RangeError);
+    await expect(storage.presignPut({ bucket: 'private-bucket', key: 'u/1', contentType: 'image/jpeg', contentLength: 0, expiresInSeconds: 60 })).rejects.toThrow(RangeError);
   });
 
   it('signs its own requests and maps 404 to null', async () => {

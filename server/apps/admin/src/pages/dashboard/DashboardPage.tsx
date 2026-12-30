@@ -18,6 +18,7 @@ import {
   Phone,
   Receipt,
   Scale,
+  ScanFace,
   TriangleAlert,
   Type,
   UserPlus,
@@ -320,6 +321,10 @@ function ReviewCard({ data }: { data: AdminStatsLive }) {
           <Row icon={ImageIcon} label={t('nav.photos')} value={capped(q.photos)} zero={q.photos.count === 0} to={link('moderation/photos', 'moderation.read')} />
           {q.videos ? (
             <Row icon={Video} label={t('nav.videos')} value={capped(q.videos)} zero={q.videos.count === 0} to={link('moderation/videos', 'moderation.read')} />
+          ) : null}
+          {/* Counted while the face check is on. */}
+          {q.faces ? (
+            <Row icon={ScanFace} label={t('nav.faces')} value={capped(q.faces)} zero={q.faces.count === 0} to={link('moderation/faces', 'moderation.read')} />
           ) : null}
           <Row icon={Type} label={t('nav.texts')} value={capped(q.texts)} zero={q.texts.count === 0} to={link('moderation/texts', 'moderation.read')} />
           <Row

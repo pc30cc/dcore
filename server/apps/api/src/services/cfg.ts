@@ -55,7 +55,7 @@ import { deletionReasonLabels, intentionLabels, label, reportReasonLabels, suppo
 import { GIF_ATTRIBUTION } from './gif/index.js';
 import { socialConfigOf } from './socialMode.js';
 import { textCatalogue } from './textCatalogue.js';
-import { FACE_VERIFICATION_ENABLED } from './verification.js';
+import { faceCheckOn } from './verification.js';
 import { welcomeFor } from './welcome.js';
 
 /**
@@ -572,7 +572,7 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
         referral: { enabled: app['referral.settings'].enabled },
         social: socialConfigOf(app['social.settings'], locale),
         gif,
-        verification: { enabled: FACE_VERIFICATION_ENABLED },
+        verification: { enabled: faceCheckOn({ app }) },
         // The same numbers for everyone: the app picks the phone's country.
         safety: app['safety.emergency'],
         profileLinks: { instagram: app['profile.links'].instagram, spotify: app['profile.links'].spotify },

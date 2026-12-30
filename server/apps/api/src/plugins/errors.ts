@@ -69,6 +69,11 @@ function instanceOf(request: FastifyRequest): string {
   return request.url.split('?')[0] ?? request.url;
 }
 
+/** What a path without a route is told; a route that is switched off says the same (see `services/verification.ts`). */
+export function noRouteDetail(request: FastifyRequest): string {
+  return `No route for ${request.method} ${instanceOf(request)}`;
+}
+
 function sendProblem(reply: FastifyReply, body: Problem, headers?: Readonly<Record<string, string>>): FastifyReply {
   answeredCodes.set(reply, body.code);
   if (headers) reply.headers(headers);
@@ -134,7 +139,7 @@ export const errorsPlugin = fp(
       sendProblem(
         reply,
         problem('not_found', {
-          detail: `No route for ${request.method} ${instanceOf(request)}`,
+          detail: noRouteDetail(request),
           requestId: request.id,
           instance: instanceOf(request),
         }),

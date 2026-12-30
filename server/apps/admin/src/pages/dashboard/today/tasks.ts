@@ -1,5 +1,5 @@
 import { REPORT_ANSWER_HOURS, type AdminStatsLive, type Locale } from '@app/shared';
-import { Flag, Image as ImageIcon, LifeBuoy, Scale, Siren, Type, Video, type LucideIcon } from 'lucide-react';
+import { Flag, Image as ImageIcon, LifeBuoy, Scale, ScanFace, Siren, Type, Video, type LucideIcon } from 'lucide-react';
 import type { Translate } from '@/i18n/translate';
 import { formatNumber } from '@/lib/format';
 import type { Place } from '@/lib/sections';
@@ -17,7 +17,7 @@ export interface Task {
 }
 
 /** The pages where waiting work is done. */
-const WORK_PAGES: readonly string[] = ['moderation/reports', 'moderation/photos', 'moderation/videos', 'moderation/texts', 'moderation/appeals', 'support'];
+const WORK_PAGES: readonly string[] = ['moderation/reports', 'moderation/photos', 'moderation/videos', 'moderation/faces', 'moderation/texts', 'moderation/appeals', 'support'];
 
 /** The pages of that work that these places hold: what an admin cannot do anything about is not theirs to read on the first page. */
 export function workPagesOf(places: readonly Place[]): ReadonlySet<string> {
@@ -42,6 +42,7 @@ export function tasksOf(queues: AdminStatsLive['queues'], pages: ReadonlySet<str
     },
     { key: 'photos', icon: ImageIcon, path: 'moderation/photos', name: t('today.waits.photos'), hint: t('today.waits.photos.hint'), waits: queues.photos },
     { key: 'videos', icon: Video, path: 'moderation/videos', name: t('today.waits.videos'), hint: t('today.waits.videos.hint'), waits: queues.videos },
+    { key: 'faces', icon: ScanFace, path: 'moderation/faces', name: t('today.waits.faces'), hint: t('today.waits.faces.hint'), waits: queues.faces },
     { key: 'texts', icon: Type, path: 'moderation/texts', name: t('today.waits.texts'), hint: t('today.waits.texts.hint'), waits: queues.texts },
     { key: 'appeals', icon: Scale, path: 'moderation/appeals', name: t('today.waits.appeals'), hint: t('today.waits.appeals.hint'), waits: queues.appeals },
     { key: 'tickets', icon: LifeBuoy, path: 'support', name: t('today.waits.tickets'), hint: t('today.waits.tickets.hint'), waits: queues.tickets },

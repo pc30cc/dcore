@@ -22,7 +22,7 @@ import { DelayedError, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import pino from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { MESSAGE_PUSH_SETTLE_MS, PushRetryError, callsQueue, loadConfig, sendPushJob, type JobContext, type PushJobRun } from '../src/index.js';
+import { MESSAGE_PUSH_SETTLE_MS, PushRetryError, callsQueue, loadConfig, pushJobSchema, sendPushJob, type JobContext, type PushJobRun } from '../src/index.js';
 import { FakePhotoModerator } from '../src/photos/moderation.js';
 import { firstName, pushPreview } from '../src/push/texts.js';
 import type { WorkerServices } from '../src/services.js';
@@ -458,6 +458,33 @@ describe.skipIf(!hasDatabase || !hasRedis)('the push sender (PostgreSQL, Valkey,
     it('refuses an outcome the contract does not name', async () => {
       const ivo = await person('Ivo', { flags: 15 });
       await expect(sendPushJob(standIn({ type: 'report_outcome', userId: ivo, reportId: ids.nextId(), outcome: 'banned' }), context)).rejects.toThrow();
+    });
+  });
+
+  describe('a face check\'s answer', () => {
+    it('says that it is there and no more, the same for a yes and a no, in each device\'s language, whatever the push switches', async () => {
+      const mahi = await person('Mahi', { flags: 0, locale: 'fa' });
+      await device(mahi, 'tok-face-fa', 'fa');
+      await device(mahi, 'tok-face-en', 'en');
+      expect(await sendPushJob(standIn({ type: 'verification', userId: mahi }), context)).toMatchObject({ outcome: 'sent', devices: 2 });
+      for (const sent of fcm.requests.map((r) => r.body.message)) {
+        expect(sent.data).toEqual({ type: 'verification' });
+        expect(sent.android).toMatchObject({ priority: 'NORMAL', ttl: '259200s' });
+      }
+      const texts = fcm.requests.map((_, i) => {
+        const shown = notificationOf(i);
+        return { title: shown['title'], body: shown['body'], channel: shown['channel_id'], tag: shown['tag'], visibility: shown['visibility'] };
+      });
+      expect(texts).toEqual(
+        expect.arrayContaining([
+          { title: 'نتیجه‌ی بررسیت آماده‌ست', body: 'برای دیدنش بزن.', channel: 'account', tag: 'verification', visibility: 'PRIVATE' },
+          { title: 'Your review is ready', body: 'Open the app to see it.', channel: 'account', tag: 'verification', visibility: 'PRIVATE' },
+        ]),
+      );
+    });
+
+    it('carries nothing but whom it is for, even when a job is given more', async () => {
+      expect(pushJobSchema.parse({ type: 'verification', userId: '12', outcome: 'approved', reason: 'unclear', checkId: '3' })).toEqual({ type: 'verification', userId: '12' });
     });
   });
 

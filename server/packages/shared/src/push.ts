@@ -161,6 +161,16 @@ export const pushTypes = {
     tag: () => 'referral',
     visibility: 'private',
   },
+  verification: {
+    kind: 'notification',
+    priority: 'normal',
+    channel: 'account',
+    ttlSeconds: 3 * DAY,
+    // The team decided on this account's face check: the text says neither what was looked at nor how it went.
+    data: z.strictObject({}),
+    tag: () => 'verification',
+    visibility: 'private',
+  },
   social: {
     kind: 'notification',
     priority: 'normal',

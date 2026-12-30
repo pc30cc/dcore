@@ -1,0 +1,9 @@
+{
+  "state": "refused",
+  "sentAt": "2026-11-06T08:02:41.000Z",
+  "decidedAt": "2026-11-06T09:14:03.120Z",
+  "reason": "unclear",
+  "reasonText": "The clip was too dark or blurry. Try again in good light.",
+  "nextStartAt": "2026-11-07T07:58:10.412Z",
+  "superLike": true
+}
