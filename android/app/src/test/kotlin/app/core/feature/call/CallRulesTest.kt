@@ -5,6 +5,7 @@ import app.core.model.CallKind
 import app.core.model.CallOutcome
 import app.core.model.CallRole
 import app.core.model.CallState
+import app.core.model.CallSwitches
 import app.core.model.Photo
 import app.core.push.RingStopReason
 import app.core.ui.theme.Touch
@@ -134,6 +135,14 @@ class CallRulesTest {
         // Every title either names the kind or says what follows it.
         val namesKind = setOf(CallLineTitle.VOICE, CallLineTitle.VIDEO, CallLineTitle.MISSED_VOICE, CallLineTitle.MISSED_VIDEO)
         for (title in CallLineTitle.entries) assertEquals(title.name, title !in namesKind, title.afterKind != null)
+    }
+
+    @Test
+    fun callingBackFollowsWhatThePanelHasOn() {
+        assertEquals(CallKind.Video, CallSwitches(audio = true, video = true).callBack(CallKind.Video))
+        assertEquals("video was turned off since", CallKind.Audio, CallSwitches(audio = true, video = false).callBack(CallKind.Video))
+        assertEquals(CallKind.Audio, CallSwitches(audio = true, video = false).callBack(CallKind.Audio))
+        assertNull(CallSwitches(audio = false, video = false).callBack(CallKind.Audio))
     }
 
     @Test
