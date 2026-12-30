@@ -186,14 +186,16 @@ export const mutualLikeExists = defineQuery(
  * within the window, and whose pair has no match and no block. A like that
  * came after the given one, from somebody whose number the actor hides, is no
  * answer to it: such a pair matches by the actor's own later like only.
+ * `hidden`: the target hides the actor's number, so the given like makes no
+ * match (one of the target's that came after it makes it by itself).
  */
 export const mutualLikesAmong = defineQuery(
   { name: 'social.mutualLikesAmong', statements: 1 },
-  async (db, likes: readonly { id: string; actorId: string; targetId: string }[], windowDays: number): Promise<{ actorId: string; targetId: string }[]> => {
+  async (db, likes: readonly { id: string; actorId: string; targetId: string }[], windowDays: number): Promise<{ actorId: string; targetId: string; hidden: boolean }[]> => {
     if (likes.length === 0) return [];
-    const rows = await many<{ actor: string; target: string }>(
+    const rows = await many<{ actor: string; target: string; hidden: boolean }>(
       db,
-      sql`SELECT DISTINCT p.a::text AS actor, p.t::text AS target
+      sql`SELECT DISTINCT p.a::text AS actor, p.t::text AS target, NOT ${notHiddenFrom(sql`p.a`, sql`p.t`)} AS hidden
             FROM unnest(${likes.map((l) => l.actorId)}::bigint[], ${likes.map((l) => l.targetId)}::bigint[], ${likes.map((l) => l.id)}::bigint[]) AS p(a, t, id)
            WHERE EXISTS (SELECT 1 FROM likes l
                           WHERE l.target_id = p.a AND l.actor_id = p.t
@@ -202,7 +204,7 @@ export const mutualLikesAmong = defineQuery(
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.user_lo = least(p.a, p.t) AND b.user_hi = greatest(p.a, p.t))
              AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.user_lo = least(p.a, p.t) AND m.user_hi = greatest(p.a, p.t))`,
     );
-    return rows.map((r) => ({ actorId: r.actor, targetId: r.target }));
+    return rows.map((r) => ({ actorId: r.actor, targetId: r.target, hidden: r.hidden === true }));
   },
 );
 
