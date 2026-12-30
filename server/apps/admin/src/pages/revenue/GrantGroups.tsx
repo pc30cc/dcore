@@ -11,11 +11,12 @@ import { useI18n } from '@/i18n/useI18n';
 import { formatDate, formatNumber, joinFacts } from '@/lib/format';
 import { giftText, mayGiftGroup, stopGroupGift, useGroupGifts } from '@/lib/gifts';
 import { asApiError } from '@/lib/http';
-import { cityName, viewWords } from '@/lib/people';
+import { viewWords } from '@/lib/people';
 import { problemText } from '@/lib/problemText';
 import { usePlans } from '@/lib/queries';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
+import { cityName } from '@/lib/who';
 import { GrantsLoading, More } from './GrantsLoading';
 import { StatePill, type StateTone } from './parts';
 

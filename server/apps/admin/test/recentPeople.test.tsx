@@ -1,6 +1,8 @@
+import { PUBLIC_UID_PATTERN } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { PERSON_ID } from '../src/lib/recentPeople';
 import { signedOut } from '../src/lib/session';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Handler } from './panel';
 import { detail, details, READ } from './userFixtures';
@@ -67,7 +69,7 @@ describe('the people opened last', () => {
     expect(within(dialog).getByText('People you opened last')).toBeTruthy();
     // Under them every page, as before.
     expect(within(dialog).getByText('Pages')).toBeTruthy();
-    expect(options()[2]).toBe('UsersPeople');
+    expect(options()[2]).toBe('People');
     // A word typed asks for something else: they step aside.
     await userEvent.type(within(dialog).getByRole('combobox'), 'aud');
     expect(options().some((text) => text?.includes('Babak'))).toBe(false);
@@ -101,7 +103,7 @@ describe('the people opened last', () => {
     signInAs({ ...agent, id: '77', email: 'other@example.com' });
     const fake = api();
     const { options, unmount } = await openPalette(fake);
-    expect(options()[0]).toBe('UsersPeople');
+    expect(options()[0]).toBe('People');
     expect(fake.calls.some((call) => call.path.startsWith('/v1/admin/users/'))).toBe(false);
     unmount();
     // A session that ends by itself leaves them for the same admin's next one; a sign-out does not.
@@ -127,6 +129,8 @@ describe('the people opened last', () => {
     const { options } = await openPalette(fake);
     await waitFor(() => expect(options()[0]).toContain('Ava Rad'));
     expect([...new Set(fake.calls.filter((call) => call.path.startsWith('/v1/admin/users/')).map((call) => call.path))]).toEqual([`/v1/admin/users/${id('a')}`]);
+    // What counts as an id there is what counts as one everywhere.
+    expect(PERSON_ID).toEqual(PUBLIC_UID_PATTERN);
   });
 
   it('are offered by a gift that has nobody yet', async () => {

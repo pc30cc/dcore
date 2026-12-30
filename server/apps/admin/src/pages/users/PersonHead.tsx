@@ -9,10 +9,11 @@ import { Avatar } from '@/components/UserRef';
 import { useI18n } from '@/i18n/useI18n';
 import { formatDate, joinFacts } from '@/lib/format';
 import { useFromList } from '@/lib/listState';
-import { cityName, personFacts, planName } from '@/lib/people';
+import { planName } from '@/lib/people';
 import { useNow } from '@/lib/support';
 import { showToast } from '@/lib/toast';
 import { lastVisit } from '@/lib/when';
+import { cityName, personFacts } from '@/lib/who';
 import { PersonMarks, StandingWord } from './parts';
 
 const CARD = 'overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-card';

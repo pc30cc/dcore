@@ -11,8 +11,9 @@ import { useI18n } from '@/i18n/useI18n';
 import { focusContent } from '@/lib/dialogFocus';
 import { formatNumber } from '@/lib/format';
 import { foldText } from '@/lib/palette';
-import { cityName, genderPlural, isEverybody, partWord, usePeopleCities, type PeoplePart, type PeopleView } from '@/lib/people';
+import { genderPlural, isEverybody, partWord, usePeopleCities, type PeoplePart, type PeopleView } from '@/lib/people';
 import { cn } from '@/lib/utils';
+import { cityName } from '@/lib/who';
 import type { AdminUserFilter } from '@app/shared';
 import { Chip } from './Chip';
 

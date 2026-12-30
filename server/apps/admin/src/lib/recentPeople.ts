@@ -1,5 +1,4 @@
 import type { AdminUserDetail } from '@app/shared';
-import { PUBLIC_UID_PATTERN } from '@app/shared';
 import { useQueries } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { apiRequest } from './api';
@@ -17,6 +16,8 @@ import { useSession } from './useSession';
 
 const STORAGE_KEY = 'admin.recentPeople';
 const MOST = 5;
+/** What a public id looks like (`PUBLIC_UID_PATTERN`), written out: the search stands in the panel's first load, which leaves the wire's schemas to the pages. */
+export const PERSON_ID = /^[a-z2-7]{13}$/;
 
 interface Kept {
   admin: string;
@@ -27,7 +28,7 @@ function read(admin: string): string[] {
   try {
     const kept = JSON.parse(readPreference(STORAGE_KEY) ?? '') as Partial<Kept>;
     if (kept.admin !== admin || !Array.isArray(kept.people)) return [];
-    return kept.people.filter((id): id is string => typeof id === 'string' && PUBLIC_UID_PATTERN.test(id)).slice(0, MOST);
+    return kept.people.filter((id): id is string => typeof id === 'string' && PERSON_ID.test(id)).slice(0, MOST);
   } catch {
     return [];
   }
@@ -38,7 +39,7 @@ const write = (admin: string, people: readonly string[]) => writePreference(STOR
 /** Puts somebody first among them. */
 function remember(id: string): void {
   const admin = sessionState().me?.id;
-  if (admin === undefined || !PUBLIC_UID_PATTERN.test(id)) return;
+  if (admin === undefined || !PERSON_ID.test(id)) return;
   write(admin, [id, ...read(admin).filter((it) => it !== id)].slice(0, MOST));
 }
 

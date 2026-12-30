@@ -9,10 +9,11 @@ import { BULK_USERS_MAX, type Chosen } from '@/lib/bulk';
 import { factSeparator, joinFacts } from '@/lib/format';
 import { useListKeys } from '@/lib/listKeys';
 import { listState } from '@/lib/listState';
-import { cityName, personFacts, planName, type FoundPerson } from '@/lib/people';
+import { planName, type FoundPerson } from '@/lib/people';
 import { useNow } from '@/lib/support';
 import { cn } from '@/lib/utils';
 import { lastVisit, since } from '@/lib/when';
+import { cityName, personFacts } from '@/lib/who';
 import { StandingWord } from './parts';
 
 export type PeopleRow = AdminPerson & Partial<Pick<FoundPerson, 'matchedBy' | 'device'>>;

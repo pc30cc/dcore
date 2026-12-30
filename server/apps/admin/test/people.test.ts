@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { MessageKey } from '../src/i18n/messages';
 import { translate, type TranslateValues } from '../src/i18n/translate';
 import { setFetchForTests } from '../src/lib/http';
-import { cityName, isEverybody, paidText, peopleQuery, peopleViewOf, personFacts, planName, searchPeople, viewWords, type PeopleView } from '../src/lib/people';
+import { isEverybody, paidText, peopleQuery, peopleViewOf, planName, searchPeople, viewWords, type PeopleView } from '../src/lib/people';
+import { cityName, personFacts } from '../src/lib/who';
 import { adminWith, fakeApi, resetPanel, signInAs } from './panel';
 import { person } from './userFixtures';
 

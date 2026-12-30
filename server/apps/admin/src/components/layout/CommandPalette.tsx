@@ -10,13 +10,13 @@ import { Kbd } from '@/components/ui/kbd';
 import { useI18n } from '@/i18n/useI18n';
 import { useReturnFocus } from '@/lib/dialogFocus';
 import { joinFacts } from '@/lib/format';
-import { cityName, personFacts } from '@/lib/people';
 import { useRecentPeople } from '@/lib/recentPeople';
 import { entriesOf, find, usePeople, type Found } from '@/lib/search';
 import type { Place } from '@/lib/sections';
 import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
+import { cityName, personFacts } from '@/lib/who';
 
 /**
  * Ctrl+K (⌘K on a Mac) from anywhere, or the search in the top bar: one

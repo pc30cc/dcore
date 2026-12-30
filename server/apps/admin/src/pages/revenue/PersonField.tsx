@@ -8,12 +8,13 @@ import { Input } from '@/components/ui/input';
 import { useI18n } from '@/i18n/useI18n';
 import { joinFacts } from '@/lib/format';
 import { asApiError } from '@/lib/http';
-import { cityName, personFacts, searchPeople } from '@/lib/people';
+import { searchPeople } from '@/lib/people';
 import { problemText } from '@/lib/problemText';
 import { useRecentPeople } from '@/lib/recentPeople';
 import { usePeople } from '@/lib/search';
 import { useSearchHint } from '@/lib/searchHints';
 import { showToast } from '@/lib/toast';
+import { cityName, personFacts } from '@/lib/who';
 
 /**
  * Who something is for, found by a name or a number instead of an id. A

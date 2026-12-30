@@ -132,19 +132,9 @@ export function planName(plan: { key: string; names?: AdminLabels | undefined },
   return localized(plan.names, locale, plan.key);
 }
 
-/** A city by its name in the panel's language; null when none is known. */
-export function cityName(city: AdminLabels | null | undefined, locale: Locale): string | null {
-  return city ? localized(city, locale, '') || null : null;
-}
-
 /** The language of a person or of their phone by its name alone: a phone adds a country to it (`fa-IR`), which says nothing of them. */
 export function spokenLanguage(tag: string, locale: Locale): string {
   return languageName(tag.split('-')[0] ?? tag, locale);
-}
-
-/** What is said of a person under their name: how old, woman or man. */
-export function personFacts(person: Pick<AdminPerson, 'age' | 'gender'>, t: Translate): string[] {
-  return [...(person.age ? [t('user.age', { age: person.age })] : []), ...(person.gender ? [t(`gender.${person.gender}` as MessageKey)] : [])];
 }
 
 const MICROS = 1_000_000n;
