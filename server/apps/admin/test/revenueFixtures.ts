@@ -132,7 +132,7 @@ export function groupGiftOf(id: string, overrides: Partial<AdminGroupGift> = {})
     at: '2026-11-25T10:00:00.000Z',
     endedAt: '2026-11-25T10:01:00.000Z',
     state: 'done',
-    by: { id: '1', displayName: 'Leila Moradi' },
+    givenBy: { id: '1', displayName: 'Leila Moradi' },
     stoppedBy: null,
     filter: { city: 112931, gender: 'woman' },
     city: { en: 'Tehran', fa: 'تهران' },

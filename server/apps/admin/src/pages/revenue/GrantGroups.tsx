@@ -92,7 +92,7 @@ function GroupRow({ gift, onStop }: { gift: AdminGroupGift; onStop: (() => void)
             {gift.note}
           </span>
         )}
-        <span className="text-muted-foreground">{joinFacts([...(gift.by ? [gift.by.displayName] : []), formatDate(gift.at, locale)], locale)}</span>
+        <span className="text-muted-foreground">{joinFacts([...(gift.givenBy ? [gift.givenBy.displayName] : []), formatDate(gift.at, locale)], locale)}</span>
       </span>
       <span className="max-md:contents md:flex md:items-center md:justify-end md:gap-2.5">
         <StatePill tone={TONE[gift.state]} className="max-md:col-start-3 max-md:row-start-1">

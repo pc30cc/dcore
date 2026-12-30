@@ -230,7 +230,7 @@ describe.skipIf(!hasInfrastructure)('admin: gifts', () => {
       const res = await start(owner, 3, { note: 'A holiday' });
       expect(statements(res)).toBe(3);
       const begun = startedOf(res);
-      expect(begun).toMatchObject({ state: 'running', filter: { gender: 'woman' }, city: null, what: 'superlike', amount: 2, plan: null, people: 3, given: 0, leftOut: 0, note: 'A holiday', by: { id: String(owner.account.id) } });
+      expect(begun).toMatchObject({ state: 'running', filter: { gender: 'woman' }, city: null, what: 'superlike', amount: 2, plan: null, people: 3, given: 0, leftOut: 0, note: 'A holiday', givenBy: { id: String(owner.account.id) } });
       const waiting = await rows<{ user_id: string; state: number }>(db, `SELECT user_id::text, state FROM gift_group_people WHERE gift_id = $1 ORDER BY user_id`, [begun.id]);
       expect(waiting).toEqual(ids.map((id) => ({ user_id: id, state: 1 })));
       // Nobody has anything yet: the worker gives it.

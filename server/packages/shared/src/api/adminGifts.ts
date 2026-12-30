@@ -104,7 +104,7 @@ export const adminGroupGiftSchema = z.object({
   at: timeSchema,
   endedAt: timeSchema.nullable(),
   state: groupGiftState.schema,
-  by: adminRefSchema.nullable(),
+  givenBy: adminRefSchema.nullable(),
   stoppedBy: adminRefSchema.nullable(),
   filter: adminGiftFilterSchema,
   city: adminLabelsSchema.nullable(),

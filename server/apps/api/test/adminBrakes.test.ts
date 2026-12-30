@@ -363,7 +363,7 @@ describe.skipIf(!hasInfrastructure)('admin: the brakes', () => {
     expect(res.statusCode).toBe(200);
     const body = storeProductsSchema.parse(res.json());
     expect(body).toMatchObject({ paused: true, plans: [], subscriptions: [], consumables: [], until: (await brake('open.sales')).until });
-    expect(body.message).toMatch(/کمی بعد/);
+    expect(body.message).toMatch(/یه کم بعد/);
     expect(body.preview).toBeUndefined();
     expect(res.headers['etag']).toBeUndefined();
 

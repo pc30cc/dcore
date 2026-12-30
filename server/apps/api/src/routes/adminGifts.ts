@@ -104,7 +104,7 @@ function groupGiftOf(app: FastifyInstance, row: GroupGiftRow): AdminGroupGift {
     at: wireTime(row.atMs),
     endedAt: row.endedAtMs === null ? null : wireTime(row.endedAtMs),
     state: groupGiftState.name(row.state),
-    by: adminRefOf(row.admin),
+    givenBy: adminRefOf(row.admin),
     stoppedBy: adminRefOf(row.stoppedBy),
     filter,
     city: cityLabelsOf(app.cities, filter.city),
