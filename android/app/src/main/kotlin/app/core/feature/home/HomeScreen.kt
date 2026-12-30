@@ -13,7 +13,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,7 +32,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -51,7 +49,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,7 +56,6 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -106,6 +102,7 @@ import app.core.feature.profile.OwnProfileModel
 import app.core.feature.profile.OwnProfileUi
 import app.core.feature.profile.asSeenByOthers
 import app.core.feature.profile.nextStep
+import app.core.feature.referral.InviteCard
 import app.core.feature.season.SeasonHead
 import app.core.feature.verify.FaceOffer
 import app.core.feature.verify.FaceStrip
@@ -124,7 +121,6 @@ import app.core.model.WalletItem
 import app.core.net.internetAvailability
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppSnackbar
-import app.core.ui.components.IconTile
 import app.core.ui.components.LocalPhotoOrigins
 import app.core.ui.components.LocalVerifiedBadges
 import app.core.ui.components.SecondaryButton
@@ -430,7 +426,7 @@ fun HomeScreen(
                                 HomePart.Poem -> poem?.let { PoemCard(it, actions.onPoem, place) }
                                 HomePart.Shelf -> people?.let { Shelf(peopleTitle, it, actions, place) }
                                 HomePart.Store -> Store(entitlements, planNames, boostMinutes, actions, place)
-                                HomePart.Invite -> actions.onInvite?.let { InviteRow(it, place) }
+                                HomePart.Invite -> actions.onInvite?.let { InviteCard(it, place) }
                             }
                         }
                     }
@@ -533,26 +529,6 @@ private fun Unread(text: String, onRetry: () -> Unit) {
     ) {
         Text(text, style = t.type.body, color = t.colors.text, textAlign = TextAlign.Center)
         SecondaryButton(brandString(R.string.action_try_again), onRetry, medium = true)
-    }
-}
-
-@Composable
-private fun InviteRow(onClick: () -> Unit, modifier: Modifier) {
-    val t = AppTheme.template
-    Row(
-        modifier
-            .fillMaxWidth()
-            .templateCard(RoundedCornerShape(t.radii.card))
-            .clip(RoundedCornerShape(t.radii.card))
-            .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 68.dp)
-            .padding(horizontal = Space.md, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.md),
-    ) {
-        IconTile(AppIcons.People, t.tints.violet, size = 44.dp)
-        Text(brandString(R.string.invite_row), style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.weight(1f))
-        Icon(AppIcons.ChevronEnd, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(20.dp))
     }
 }
 
