@@ -34,6 +34,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -54,6 +55,7 @@ import app.core.feature.card.LikeTarget
 import app.core.feature.card.ScreenTestData
 import app.core.feature.match.LocalMatchMessages
 import app.core.feature.match.MatchMessages
+import app.core.feature.referral.LINE_TAG
 import app.core.media.LocalRemoteImages
 import app.core.model.BoostKind
 import app.core.model.Catalog
@@ -161,6 +163,7 @@ class DeckScreenTest {
     private var shownDark by mutableStateOf(false)
     private var shownCatalog by mutableStateOf(ScreenTestData.catalog)
     private var shownVerification by mutableStateOf(false)
+    private var shownInvite by mutableStateOf<(() -> Unit)?>(null)
     private var shownControls by mutableStateOf(Controls.Own)
     private var composed = false
 
@@ -197,7 +200,7 @@ class DeckScreenTest {
                 LocalPhotoOrigins provides origins,
                 LocalControls provides ControlsHere(shownControls),
             ) {
-                DeckScreen(state, shownCatalog, 300, actions, onPhotoBehindBar = { behindBar += it }, verification = shownVerification)
+                DeckScreen(state, shownCatalog, 300, actions, onPhotoBehindBar = { behindBar += it }, onInvite = shownInvite, verification = shownVerification)
             }
         }
     }
@@ -724,6 +727,32 @@ class DeckScreenTest {
         compose.onNodeWithText("Check again").assertIsDisplayed()
         compose.onNodeWithText("Look around in Explore").performClick()
         assertEquals(listOf("explore"), actions.calls)
+    }
+
+    /** Under everything else, while invites are on and the panel wants it: one line, which goes the moment they are closed. */
+    @Test
+    fun theLastLineAtTheEndOfTheDeckLeadsToTheInvitation() {
+        val end = DeckUiState(deck = DeckState(status = DeckStatus.Exhausted), preferences = DiscoveryPreferences(maxDistanceKm = 50))
+        val line = compose.onNodeWithTag(LINE_TAG)
+        var asked = 0
+        shownInvite = { asked++ }
+        for (dark in listOf(false, true)) {
+            show(end, dark)
+            line.assertIsDisplayed().performClick()
+        }
+        assertEquals(2, asked)
+        show(ready(ScreenTestData.negar))
+        line.assertDoesNotExist()
+
+        panel("invite.deck_line" to JsonPrimitive(false))
+        show(end)
+        line.assertDoesNotExist()
+        panel()
+        compose.waitForIdle()
+        line.assertIsDisplayed()
+        shownInvite = null
+        compose.waitForIdle()
+        line.assertDoesNotExist()
     }
 
     @Test

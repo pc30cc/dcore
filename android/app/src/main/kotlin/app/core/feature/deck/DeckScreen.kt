@@ -176,6 +176,7 @@ fun DeckRoute(
     onPhotoBehindBar: (Boolean) -> Unit = {},
     onOpenSocial: () -> Unit = {},
     onOpenExplore: () -> Unit = {},
+    onOpenInvite: () -> Unit = {},
 ) {
     val graph = LocalAppGraph.current
     val context = LocalContext.current
@@ -267,6 +268,7 @@ fun DeckRoute(
         onPhotoBehindBar = onPhotoBehindBar,
         banner = { m, overPhoto -> UnfoldingBanner(announcement, m, overPhoto) },
         onSocial = onOpenSocial.takeIf { config?.social?.enabled == true },
+        onInvite = onOpenInvite.takeIf { config?.referral?.enabled == true },
         verification = config?.verification?.enabled == true,
         writingTo = writingToId,
         onWriteEnd = { writingToId = null },
@@ -295,6 +297,8 @@ fun DeckScreen(
     onPhotoBehindBar: (Boolean) -> Unit = {},
     banner: (@Composable (modifier: Modifier, overPhoto: Boolean) -> Unit)? = null,
     onSocial: (() -> Unit)? = null,
+    /** To the invitation, from the page after the last card; null while invites are off. */
+    onInvite: (() -> Unit)? = null,
     /** Face verification is offered: the filters show the verified-only switch. */
     verification: Boolean = false,
     /** Who is being written to, over their card or their open profile; [onWriteEnd] once the message sheet is gone. */
@@ -371,7 +375,7 @@ fun DeckScreen(
                 CardWaiting(infoBottom, storyTop, Modifier.fillMaxSize())
             } else {
                 Box(Modifier.fillMaxSize().outOfTheDark(from = wasDark[0])) {
-                    DeckPane(under.page, under.asking, number, actions, Modifier.fillMaxSize().padding(top = headerBottom, bottom = barTop))
+                    DeckPane(under.page, under.asking, number, actions, Modifier.fillMaxSize().padding(top = headerBottom, bottom = barTop), onInvite)
                 }
             }
         }

@@ -101,6 +101,7 @@ object AppControls {
 
     /** The quiet line that leads to the invitation where Discover has nobody left; never while invites are off. */
     val InviteDeckLine = SwitchControl("invite.deck_line", own = true)
+
     /** Whether sign-up offers to hide from people one knows, before the first photo. */
     val HideSignUp = SwitchControl("hide.signup", own = true)
 

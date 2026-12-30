@@ -63,6 +63,7 @@ import app.core.feature.card.LocalDistanceUnit
 import app.core.feature.card.widenDistanceLabel
 import app.core.feature.match.MatchPhoto
 import app.core.feature.onboarding.LocalPreview
+import app.core.feature.referral.InviteLine
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
 import app.core.media.PhotoUse
@@ -71,6 +72,7 @@ import app.core.sync.DeckBlock
 import app.core.sync.DeckStatus
 import app.core.ui.components.PagePhoto
 import app.core.ui.components.PagePhotoLead
+import app.core.ui.components.PagePhotoWords
 import app.core.ui.components.PersonSilhouette
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.pressScale
@@ -90,10 +92,10 @@ import java.time.Instant
  * which is busy while the page waits for what was asked for ([asking]).
  */
 @Composable
-internal fun DeckPane(state: DeckUiState, asking: Boolean, number: (Int) -> String, actions: DeckActions, modifier: Modifier) {
+internal fun DeckPane(state: DeckUiState, asking: Boolean, number: (Int) -> String, actions: DeckActions, modifier: Modifier, onInvite: (() -> Unit)? = null) {
     val again = brandString(R.string.action_try_again)
     when (val status = state.deck.status) {
-        DeckStatus.Exhausted -> OutOfCards(state, asking, number, actions, modifier)
+        DeckStatus.Exhausted -> OutOfCards(state, asking, number, actions, modifier, onInvite)
         DeckStatus.Offline -> Pane(brandString(R.string.error_offline), null, again, actions::retry, R.drawable.empty_calm, modifier, asking)
         is DeckStatus.Blocked -> when (status.reason) {
             DeckBlock.OnboardingIncomplete ->
@@ -115,12 +117,13 @@ internal fun DeckPane(state: DeckUiState, asking: Boolean, number: (Int) -> Stri
  * checking again. Under it in one row of quiet buttons, the other ways:
  * checking again and the boost the server suggests (its minutes left while
  * one runs) when the fix is something else, then Explore, whose lists do
- * not end with the deck. The filters themselves are the button in the
- * corner. While the page waits for what was asked for ([asking]) it shows on
- * the button that asked.
+ * not end with the deck; last, while invites are on ([onInvite]), one line
+ * that leads to them. The filters themselves are the button in the corner.
+ * While the page waits for what was asked for ([asking]) it shows on the
+ * button that asked.
  */
 @Composable
-private fun OutOfCards(state: DeckUiState, asking: Boolean, number: (Int) -> String, actions: DeckActions, modifier: Modifier) {
+private fun OutOfCards(state: DeckUiState, asking: Boolean, number: (Int) -> String, actions: DeckActions, modifier: Modifier, onInvite: (() -> Unit)?) {
     val fix = outOfCardsFix(state)
     val prefs = state.preferences
     val running = boostMinutesLeft(state.entitlements?.boostEndsAt)?.let { boostRunning(state.entitlements?.boostKind, number(it)) }
@@ -163,6 +166,7 @@ private fun OutOfCards(state: DeckUiState, asking: Boolean, number: (Int) -> Str
             if (DeckSuggestion.Boost in state.deck.suggestions && fix != OutOfCardsFix.Boost) Way(AppIcons.Bolt, running ?: brandString(R.string.deck_boost_choice_boost), actions::boost)
             Way(AppIcons.Compass, brandString(R.string.deck_explore), actions::openExplore)
         }
+        InviteLine(onInvite)
     }
 }
 
@@ -191,7 +195,12 @@ private fun Pane(
             verticalArrangement = Arrangement.Bottom,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (lead == null) PagePhotoLead() else lead()
+            if (lead == null) {
+                PagePhotoLead()
+            } else {
+                lead()
+                PagePhotoWords()
+            }
             Text(title, style = t.type.h2, color = t.colors.text, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = PaneLayout.widest).semantics { heading() })
             if (body != null) {
                 Text(body, style = t.type.bodySm, color = t.colors.text2, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = PaneLayout.widest).padding(top = PaneLayout.bodyAbove))

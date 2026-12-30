@@ -983,6 +983,9 @@ class SampleApi(
     /** The panel opens invites or closes them: while they are closed every code is unknown, and none can be given. */
     suspend fun setInvites(open: Boolean) = route("sample.invites") {
         invitesOpen = open
+        configVersion++
+    }
+
     /** The panel's switch of the list of numbers somebody is hidden from. */
     private var hidingOn = true
 

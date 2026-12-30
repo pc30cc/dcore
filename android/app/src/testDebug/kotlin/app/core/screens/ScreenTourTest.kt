@@ -462,14 +462,21 @@ class ScreenTourTest {
 
         // Notifications (Android 13+ asks): two switches, then the system's question, answered yes.
         val notifications = hasText(str(R.string.onboarding_notifications_title))
+        val invited = hasText(str(R.string.invite_code_label))
         val guidelines = hasText(str(R.string.onboarding_rules_title))
-        waitFor(notifications or guidelines, timeoutMs = 20_000)
+        waitFor(notifications or invited, timeoutMs = 20_000)
         if (compose.onAllNodes(notifications, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
             compose.waitForIdle()
             capture("o12-notifications")
             shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
             compose.onNodeWithText(str(R.string.onboarding_notifications_allow)).performClick()
         }
+
+        // Nobody sent this person here.
+        waitFor(invited, timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("o12b-invite")
+        compose.onNodeWithText(str(R.string.invite_code_skip)).performClick()
 
         waitFor(guidelines, timeoutMs = 20_000)
         compose.waitForIdle()

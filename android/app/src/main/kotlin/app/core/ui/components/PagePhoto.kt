@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
@@ -216,6 +217,24 @@ fun PagePhotoLead() {
     val state = LocalPagePhoto.current ?: return
     val under = (LocalTabBarSpace.current ?: WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()) + Space.lg
     Spacer(Modifier.then(WordsUnderPhoto(state, with(LocalDensity.current) { under.roundToPx() })))
+}
+
+/**
+ * Where a page's words begin that keep no room for the photograph
+ * ([PagePhotoLead]), because something else of the page leads them. The
+ * photograph ends where it always does, and higher where they come to lie
+ * higher (a short phone, large text, a scrolled page): nobody reads them on it.
+ */
+@Composable
+fun PagePhotoWords() {
+    val state = LocalPagePhoto.current ?: return
+    DisposableEffect(state) { onDispose { state.words = Float.NaN } }
+    Spacer(
+        Modifier.onGloballyPositioned { here ->
+            val page = state.page?.takeIf { it.isAttached } ?: return@onGloballyPositioned
+            state.words = minOf(page.localPositionOf(here, Offset.Zero).y, page.size.height * WORDS_AT)
+        },
+    )
 }
 
 private data class WordsUnderPhoto(val state: PagePhotoState, val under: Int) : ModifierNodeElement<WordsUnderPhotoNode>() {

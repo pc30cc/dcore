@@ -286,6 +286,7 @@ fun MainRoute(
                             onPhotoBehindBar = { deckPhoto = it },
                             onOpenSocial = onOpenSocial,
                             onOpenExplore = { exploring = true },
+                            onOpenInvite = onOpenInvite,
                         )
                     }
                     MainTab.LIKES -> key(likesAsked) {

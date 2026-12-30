@@ -234,6 +234,10 @@
     "takes": "now"
   },
   "invite.deck_line": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  },
   "hide.signup": {
     "kind": "switch",
     "takes": "now",

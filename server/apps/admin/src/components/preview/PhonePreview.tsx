@@ -90,8 +90,7 @@ export function PhonePreview({ screen, values, looked, look, onLook, onPick, cla
                   {invite && <InviteScene values={values} look={look} />}
                 </BadgesContext>
               </LookedContext>
-              <StatusBar light={call !== null || invite || (screen === 'discover' && !deckOver(looked)) || screen === 'profile' || screen === 'money' || (screen === 'signup' && signupPage(values, looked) === 'ready') || (screen === 'everywhere' && looked?.id !== 'brand.links' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
-              <StatusBar light={call !== null || screen === 'discover' || screen === 'profile' || screen === 'money' || (screen === 'signup' && signupPage(values, looked) === 'ready') || (screen === 'everywhere' && looked?.id !== 'brand.links' && looked?.id !== 'safety.hide' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
+              <StatusBar light={call !== null || invite || (screen === 'discover' && !deckOver(looked)) || screen === 'profile' || screen === 'money' || (screen === 'signup' && signupPage(values, looked) === 'ready') || (screen === 'everywhere' && looked?.id !== 'brand.links' && looked?.id !== 'safety.hide' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
             </div>
           </div>
         </div>

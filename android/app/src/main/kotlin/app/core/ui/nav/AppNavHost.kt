@@ -44,15 +44,19 @@ import app.core.feature.auth.deletionUrl
 import app.core.feature.chat.ChatRoute
 import app.core.feature.chat.FirstChatRoute
 import app.core.feature.hide.HiddenRoute
+import app.core.feature.hide.rememberHideOffer
 import app.core.feature.main.MainRoute
 import app.core.feature.main.MainTab
 import app.core.feature.onboarding.OnboardingRoute
+import app.core.feature.onboarding.OnboardingStep
+import app.core.feature.onboarding.SignUpGuest
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallHost
 import app.core.feature.paywall.PaywallRequest
 import app.core.feature.paywall.StorePrompts
 import app.core.feature.poem.PoemRoute
 import app.core.feature.profile.EditProfileRoute
+import app.core.feature.referral.InviteCodeStep
 import app.core.feature.referral.InviteRoute
 import app.core.feature.safety.BlockedRoute
 import app.core.feature.safety.MyReportsRoute
@@ -308,7 +312,15 @@ fun AppNavHost(config: Config?) {
                     entryProvider = entryProvider {
                         entry<SplashKey>(metadata = mapOf(DOOR to true)) { SplashRoute() }
                         entry<AuthKey>(metadata = mapOf(DOOR to true)) { AuthRoute() }
-                        entry<OnboardingKey>(metadata = mapOf(DOOR to true)) { OnboardingRoute() }
+                        entry<OnboardingKey>(metadata = mapOf(DOOR to true)) {
+                            val hide = rememberHideOffer()
+                            OnboardingRoute(
+                                guests = buildList {
+                                    hide?.let(::add)
+                                    if (invitesOpen) add(SignUpGuest("invite", before = OnboardingStep.Guidelines) { done -> InviteCodeStep(done) })
+                                },
+                            )
+                        }
                         entry<ReviewKey> {
                             ReviewRoute(
                                 onEdit = { backStack.push(EditProfileKey) },

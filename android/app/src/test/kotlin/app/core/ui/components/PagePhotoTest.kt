@@ -1,6 +1,7 @@
 package app.core.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -149,6 +151,36 @@ class PagePhotoTest {
         over = 0.dp
         compose.waitForIdle()
         assertEquals(before, top("Nobody here"), 1f)
+    }
+
+    /** On a short page the words under what leads them begin high; the photograph has ended there, and where they begin low it ends where it always does. */
+    @Test
+    @Config(qualifiers = "fa-w320dp-h640dp-xhdpi")
+    fun itEndsOverWordsThatBeginHigh() {
+        var rest by mutableStateOf(360.dp)
+        compose.setContent {
+            AppTheme(template = Templates.Neon) {
+                PagePhotoBox(Modifier.fillMaxSize().testTag("page")) {
+                    PagePhoto(R.drawable.empty_calm)
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
+                        PagePhotoWords()
+                        Text("Nobody here", modifier = Modifier.height(rest))
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val high = top("Nobody here")
+        assertTrue("the words begin in the upper half", high < height() / 2f)
+        // Beside the words, which stand in the middle.
+        var last = picture().rows(x = 0.06f).indexOfLast { it > 0f }
+        assertTrue("the photograph ends over the words", last < high)
+        assertTrue("and not long before them", last > high * 0.7f)
+
+        rest = 120.dp
+        compose.waitForIdle()
+        last = picture().rows(x = 0.06f).indexOfLast { it > 0f }
+        assertTrue("no further down than on any page", last / height() in 0.5f..0.58f)
     }
 
     @Test
