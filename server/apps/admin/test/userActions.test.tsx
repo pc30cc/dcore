@@ -315,6 +315,31 @@ describe('text decisions', () => {
     expect(document.activeElement).toBe(chosen);
   });
 
+  it('offers a decision on a profile whose only text is its opening question', async () => {
+    const held = detail();
+    const asked = { ...held, profile: { ...held.profile!, about: null, job: null, textState: 'approved', prompts: [], opener: { text: 'Best tea of your life?', status: 'checking' } } };
+    const fake = api({ [`GET /v1/admin/users/${SARA}`]: () => asked, [`POST /v1/admin/moderation/texts/${SARA}/reject`]: () => ({ texts: {}, sideEffects: 'done' }) });
+    const user = userEvent.setup();
+    renderPanel(`/users/${SARA}`, fake);
+    expect(await screen.findByText('Best tea of your life?')).toBeTruthy();
+    expect(screen.queryByText('No texts.')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Reject texts' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(1);
+    await user.keyboard('2');
+    await user.click(within(dialog).getByRole('button', { name: 'Reject' }));
+    await waitFor(() => expect(fake.of(`POST /v1/admin/moderation/texts/${SARA}/reject`)[0]?.body).toEqual({ version: 12, reason: 'offensive', profile: false, prompts: [], opener: true }));
+  });
+
+  it('says why an opening question was taken off', async () => {
+    const held = detail();
+    const taken = { ...held, profile: { ...held.profile!, opener: { text: 'Buy my course?', status: 'rejected', rejectReason: 'commercial' } } };
+    renderPanel(`/users/${SARA}`, api({ [`GET /v1/admin/users/${SARA}`]: () => taken }));
+    const label = (await screen.findByText('Opening question')).closest('dt')!;
+    expect(label.textContent).toContain('Advertising');
+    expect(screen.getByText('Buy my course?')).toBeTruthy();
+  });
+
   it('says there are no texts, and offers no decision, when the profile has none', async () => {
     signInAs(fullAdmin);
     const empty = detail();

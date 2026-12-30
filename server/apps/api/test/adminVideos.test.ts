@@ -3,7 +3,7 @@ import { CdnUrlSigner, FakeObjectStorage, FakeRealtimePublisher, profileVideoJob
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
-import { json, migratedDatabase, row, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { json, migratedDatabase, row, seedUser, setAppConfig, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, auditRows, installAuditFailure, refuseAudit, startAdminHarness, type AdminHarness } from './adminSupport.js';
 import { seedVideo as seedOne } from './moderationSupport.js';
 import { hasInfrastructure } from './support.js';
@@ -189,6 +189,25 @@ describe.skipIf(!hasInfrastructure)('admin: profile videos', () => {
     expect((await post(`/v1/admin/moderation/videos/${video}/approve`, { from: 'sideways' })).statusCode).toBe(400);
     expect((await post(`/v1/admin/moderation/videos/${video}/approve`, {}, 'support')).statusCode).toBe(403);
     expect((await admin(h, `/v1/admin/moderation/videos/${video}/approve`, {}, { method: 'POST' })).statusCode).toBe(401);
+  });
+
+  it('refuses a video for its dress only while the photo rules offer it', async () => {
+    const u = await person('Video Dress');
+    await db.sql.query(`UPDATE users SET locale = 'fa-IR' WHERE id = $1`, [u.id]);
+    const video = await seedVideo(u.id, 2);
+    const off = await post(`/v1/admin/moderation/videos/${video}/reject`, { reason: 'dress', from: 'review' });
+    expect(off.statusCode).toBe(422);
+    expect((json(off)['errors'] as unknown[])[0]).toMatchObject({ pointer: '/reason', code: 'wrong_reason' });
+    expect(await videoRow(video)).toMatchObject({ status: 2 });
+    await setAppConfig(h, 'photos.rules', { dress: true, alert_minutes: 120 });
+    try {
+      const res = await post(`/v1/admin/moderation/videos/${video}/reject`, { reason: 'dress', from: 'review' });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await videoRow(video)).toMatchObject({ status: 4, reject_reason: 10 });
+      expect(events(u).at(-1)?.d).toMatchObject({ video: { id: video, status: 'rejected', rejectReason: 'این ویدیو با قوانین اپ جور نیست؛ یه ویدیو با پوشش معمولی بذار.' } });
+    } finally {
+      await setAppConfig(h, 'photos.rules', { dress: false, alert_minutes: 120 });
+    }
   });
 
   it('rolls back with a refused audit row: the video as it was, nothing sent, nothing swept', async () => {

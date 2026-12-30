@@ -1,10 +1,10 @@
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { finishProfileVideo, profileVideoFileState, profileVideoToProcess, type ProfileVideoOutcome } from '@app/db';
 import { photoRejectReason, photoStatus, realtimeEnvelope, userChannel } from '@app/shared';
 import {
   bumpVersion,
+  FACE_SWEEP_EVERY_MS,
   IdGeneratorUnavailableError,
   markProfilesChanged,
   ProviderError,
@@ -22,6 +22,8 @@ import { DelayedError, type Job } from 'bullmq';
 import type { ModerationVerdict, PhotoModerator } from '../photos/moderation.js';
 import type { WorkerServices } from '../services.js';
 import { processVideo, UnreadableVideoError, type ProcessedVideo, type WebpFrame } from '../video/pipeline.js';
+import { withTempDir } from '../video/tools.js';
+import { faceProcessJob, faceSweepJob, type FaceProcessResult, type FaceSweepResult } from './faceChecks.js';
 import type { JobContext, QueueDefinition } from './types.js';
 
 /**
@@ -50,6 +52,9 @@ import type { JobContext, QueueDefinition } from './types.js';
  *
  * Both are idempotent: a re-run of `process` finds the row finished and only
  * tidies the upload; deleting objects that are gone succeeds.
+ *
+ * The face check's clips (`face-process`, `face-sweep`) are prepared and
+ * swept in this queue too: `faceChecks.ts`.
  */
 
 export const VIDEO_QUEUE = 'video';
@@ -147,17 +152,6 @@ async function readUpload(media: MediaStore, key: string, context: JobContext): 
     if (!(error instanceof ProviderError && error.code === 'too_large')) throw error;
     context.log.warn('video: upload larger than allowed; rejected as unreadable');
     return null;
-  }
-}
-
-/** Runs `fn` with a fresh private directory, removed afterwards whatever happens. */
-async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
-  const dir = await mkdtemp(join(tmpdir(), 'pv-'));
-  try {
-    await chmod(dir, 0o700);
-    return await fn(dir);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
   }
 }
 
@@ -288,14 +282,27 @@ export async function purgeProfileVideos(media: MediaStore, publicIds: WorkerSer
   return deleted;
 }
 
-export function videoQueue(): QueueDefinition<unknown, VideoJobResult> {
+export function videoQueue(): QueueDefinition<unknown, VideoJobResult | FaceProcessResult | FaceSweepResult> {
   return {
     name: VIDEO_QUEUE,
     concurrency: 1,
+    schedules: [
+      // Face check clips nobody needs any more, and checks that lost their job.
+      { id: 'face-sweep', name: 'face-sweep', repeat: { every: FACE_SWEEP_EVERY_MS }, opts: { attempts: 3, backoff: { type: 'exponential', delay: 60_000 } } },
+    ],
     async process(job, context) {
-      if (job.name === 'process') return processVideoJob(job, context);
-      if (job.name === 'video-sweep') return videoSweepJob(job, context);
-      throw new Error(`the video queue has no job named "${job.name}"`);
+      switch (job.name) {
+        case 'process':
+          return processVideoJob(job, context);
+        case 'video-sweep':
+          return videoSweepJob(job, context);
+        case 'face-process':
+          return faceProcessJob(job, context);
+        case 'face-sweep':
+          return faceSweepJob(context);
+        default:
+          throw new Error(`the video queue has no job named "${job.name}"`);
+      }
     },
   };
 }

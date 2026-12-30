@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { hasSqlState, isDatabaseError, SqlState } from '../errors.js';
 import { execute, identifier, many, one, sql, type SqlFragment } from '../query.js';
 import { defineQuery } from './define.js';
+import { notHiddenFrom } from './hiddenContacts.js';
 
 /**
  * Message requests: a first message to someone not matched yet. One
@@ -263,7 +264,9 @@ const pendingSuperLike = (target: SqlFragment, actor: SqlFragment, windowDays: n
  * other side's visibility (context 1: hidden, banned and blocked people
  * leave both boxes) and card, in one statement. Every row scanned comes
  * back (`limit + 1`, hidden ones flagged and without a card), so the caller
- * pages on what was scanned, not on what may be shown. The inbox holds the
+ * pages on what was scanned, not on what may be shown; a request to or from
+ * someone who has hidden the person's number is not even scanned, so no
+ * short page and no cursor speaks of it. The inbox holds the
  * pending requests to the person (its partial index), and for each sender
  * who may be shown the distance between the two effective cells and whether
  * they have a pending super like of the person inside `likesWindowDays`; the
@@ -282,6 +285,7 @@ export const requestBox = defineQuery(
                   SELECT r.id, r.from_id AS peer, r.body, r.flags, r.status
                     FROM message_requests r
                    WHERE r.to_id = ${userId}::bigint AND r.status = 1 AND (${before}::bigint IS NULL OR r.id < ${before}::bigint)
+                     AND ${notHiddenFrom(sql`${userId}::bigint`, sql`r.from_id`)}
                    ORDER BY r.id DESC
                    LIMIT ${limit + 1}::integer
                 ), seen AS (
@@ -309,6 +313,7 @@ export const requestBox = defineQuery(
                               ELSE r.status END AS status
                     FROM message_requests r
                    WHERE r.from_id = ${userId}::bigint AND (${before}::bigint IS NULL OR r.id < ${before}::bigint)
+                     AND ${notHiddenFrom(sql`${userId}::bigint`, sql`r.to_id`)}
                    ORDER BY r.id DESC
                    LIMIT ${limit + 1}::integer
                 ), seen AS (

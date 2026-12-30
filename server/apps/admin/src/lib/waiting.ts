@@ -27,6 +27,7 @@ export function waitingIn(live: AdminStatsLive | undefined): ReadonlyMap<string,
   };
   add('moderation/photos', queues.photos);
   add('moderation/videos', queues.videos);
+  add('moderation/faces', queues.faces);
   add('moderation/texts', queues.texts);
   add('moderation/reports', queues.reports, queues.urgentReports.count > 0 || (queues.overdueReports?.count ?? 0) > 0);
   add('moderation/appeals', queues.appeals);

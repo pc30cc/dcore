@@ -88,7 +88,7 @@ export const configValuesSave = defineQuery(
                i AS (INSERT INTO app_config (key, value, updated_at, updated_by)
                      SELECT v.key, v.value, now(), ${adminId}::integer FROM v WHERE NOT v.existed
                      ON CONFLICT (key) DO NOTHING RETURNING key)
-          SELECT ((SELECT count(*) FROM u) + (SELECT count(*) FROM i))::integer AS n`,
+          SELECT ((SELECT count(u.key) FROM u) + (SELECT count(i.key) FROM i))::integer AS n`,
     );
     return row.n;
   },

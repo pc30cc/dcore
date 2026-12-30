@@ -18,6 +18,7 @@ import {
 } from './api/common.js';
 import { accountStatusSchema } from './api/common.js';
 import { profileReviewSchema } from './api/me.js';
+import { faceCheckStateSchema } from './faceCheck.js';
 
 /**
  * Realtime events on a user's personal channel (`user:#<publicUid>`).
@@ -33,8 +34,6 @@ import { profileReviewSchema } from './api/me.js';
  */
 
 export const ENVELOPE_VERSION = 1;
-
-const verificationStateSchema = z.enum(['none', 'pending', 'approved', 'rejected']);
 
 /** The payload (`d`) of each event type. */
 export const realtimePayloads = {
@@ -79,10 +78,13 @@ export const realtimePayloads = {
     /** The team replaced the display name (`name`): why, in the person's language. */
     name: z.string().optional(),
     nameRejectReason: z.string().optional(),
+    /** The opening question's outcome (its text is in `GET /v1/me/opener`). */
+    opener: z.object({ status: textStateSchema, rejectReason: z.string().optional() }).optional(),
     prompts: z
       .array(z.object({ position: z.number().int().min(0).max(2), status: textStateSchema, rejectReason: z.string().optional() }))
       .optional(),
-    verification: verificationStateSchema.optional(),
+    /** Where the face check stands now, in the words of `GET /v1/me/verification` (which holds the reason of a no). */
+    verification: faceCheckStateSchema.optional(),
     /** The team decided on a profile waiting for review: what to change, or why it was not accepted. */
     review: profileReviewSchema.optional(),
   }),
@@ -99,6 +101,11 @@ export const realtimePayloads = {
   support: z.object({ ticketId: idSchema, at: timeSchema, reply: z.boolean() }),
   /** Broadcast by the worker after a config change. */
   config: z.object({ v: z.number().int().nonnegative() }),
+  /**
+   * On `news:#<publicUid>` alone, to a phone's quiet connection: a push waits
+   * for it (`id` is the push's own); it asks `GET /v1/devices/current/news`.
+   */
+  news: z.object({}),
 } as const;
 
 export type RealtimeEventType = keyof typeof realtimePayloads;
@@ -106,7 +113,7 @@ export const realtimeEventTypes = Object.keys(realtimePayloads) as RealtimeEvent
 export type RealtimePayload<T extends RealtimeEventType> = z.infer<(typeof realtimePayloads)[T]>;
 
 /** Events that are not kept in the channel history (Centrifugo `skip_history`). */
-export const ephemeralEventTypes: ReadonlySet<RealtimeEventType> = new Set(['typing']);
+export const ephemeralEventTypes: ReadonlySet<RealtimeEventType> = new Set(['typing', 'news']);
 
 export interface RealtimeEnvelope<T extends RealtimeEventType = RealtimeEventType> {
   t: T;

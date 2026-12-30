@@ -48,8 +48,9 @@ export const STATS_REVENUE_CACHE_SECONDS = 300;
  * Counters in Valkey (`ev:<name>:<yyyymmdd>`, 45 days), counted where the
  * event happens: swipes by the API, messages by the wb:msg writer, provider
  * calls by the API and the worker, the integrity tier of each sign-in code
- * request (`integrity_<tier>`, sessions.integrity's names) by the API. The
- * rollup copies them into stats_daily.
+ * request (`integrity_<tier>`, sessions.integrity's names) and the pushes
+ * phones came for themselves (`news_<way>`, by how the phone asks) by the
+ * API. The rollup copies them into stats_daily.
  */
 export const statsCounterNames = [
   'like',
@@ -66,6 +67,8 @@ export const statsCounterNames = [
   'integrity_failed',
   'integrity_basic',
   'integrity_strong',
+  'news_checks',
+  'news_live',
 ] as const;
 export type StatsCounterName = (typeof statsCounterNames)[number];
 
@@ -85,6 +88,8 @@ export const statsCounterMetrics = {
   integrity_failed: 'integrity_failed',
   integrity_basic: 'integrity_basic',
   integrity_strong: 'integrity_strong',
+  news_checks: 'news_checks',
+  news_live: 'news_live',
 } as const satisfies Record<StatsCounterName, string>;
 
 /** Providers whose calls are counted for the health card (SMS codes, FCM pushes, store APIs). */

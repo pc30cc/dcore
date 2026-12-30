@@ -17,7 +17,9 @@ export * from './deletion.js';
 export * from './devices.js';
 export * from './explore.js';
 export * from './gif.js';
+export * from './hiddenContacts.js';
 export * from './me.js';
+export * from './opener.js';
 export * from './origins.js';
 export * from './photos.js';
 export * from './realtime.js';
@@ -55,4 +57,7 @@ export * from './adminSupport.js';
 export * from './support.js';
 
 // system
+export * from './adminCrashes.js';
 export * from './adminSystem.js';
+export * from './crash.js';
+export * from './news.js';

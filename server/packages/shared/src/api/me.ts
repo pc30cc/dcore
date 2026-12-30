@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { distanceUnits } from '../appConfig.js';
-import { consentKind, legalConsentKinds, profileReviewState } from '../codes.js';
+import { consentKind, legalConsentKinds, profileReviewState, verificationPrompt, verificationRejectReason } from '../codes.js';
+import { FACE_CHECK_PROMPTS, faceCheckStateSchema } from '../faceCheck.js';
 import { PROFILE_VIDEO_MAX_BYTES, PROFILE_VIDEO_MAX_SECONDS, PROFILE_VIDEO_MIN_MS, profileVideoMaxMs } from '../profileVideo.js';
 import {
   accountStatusSchema,
@@ -178,6 +179,54 @@ export const profileVideoParamsSchema = z.object({ videoId: idSchema });
 
 export const profileVideoCompletedSchema = z.object({ video: ownVideoSchema });
 export type ProfileVideoCompleted = z.infer<typeof profileVideoCompletedSchema>;
+
+/**
+ * The face check: `POST /v1/me/verification` picks two movements; the app
+ * films the face making them in this order, asks
+ * `POST /v1/me/verification/:checkId/upload` for a presigned PUT of the clip
+ * (one MP4, its size announced and signed), uploads it, then
+ * `POST /v1/me/verification/:checkId/submit` sends it to the team. A new
+ * start takes the place of one not sent yet.
+ */
+export const verificationTicketSchema = z.object({
+  checkId: idSchema,
+  prompts: z.array(verificationPrompt.schema).length(FACE_CHECK_PROMPTS),
+  /** Until when the clip may be sent. */
+  expiresAt: timeSchema,
+});
+export type VerificationTicket = z.infer<typeof verificationTicketSchema>;
+
+export const verificationParamsSchema = z.object({ checkId: idSchema });
+
+/** The clip's exact size; more than `FACE_CHECK_MAX_BYTES` is answered 413. */
+export const verificationUploadSchema = z.object({ bytes: z.number().int().positive() });
+export type VerificationUpload = z.infer<typeof verificationUploadSchema>;
+
+export const verificationUploadTicketSchema = z.object({ upload: uploadTargetSchema });
+export type VerificationUploadTicket = z.infer<typeof verificationUploadTicketSchema>;
+
+/** `GET /v1/me/verification` and the answer of a submit: where the check stands. */
+export const verificationSchema = z.object({
+  state: faceCheckStateSchema,
+  /** The check of `started` and `pending`. */
+  checkId: idSchema.optional(),
+  /** `started`: until when its clip may be sent. */
+  expiresAt: timeSchema.optional(),
+  /** `pending` and `refused`: when the clip was sent. */
+  sentAt: timeSchema.optional(),
+  /** `verified`, `refused` and `lapsed`: since when. */
+  decidedAt: timeSchema.optional(),
+  /** `none` after a clip nobody looked at in time: when it was given up (and deleted). */
+  expiredAt: timeSchema.optional(),
+  /** `refused`: why, as a word and in the person's language. */
+  reason: verificationRejectReason.schema.optional(),
+  reasonText: z.string().min(1).optional(),
+  /** The starts of a day are used: when the next check may be started. Absent: now (`pending` and `verified` need none). */
+  nextStartAt: timeSchema.optional(),
+  /** Whether a yes would also bring a super like (once in the account's life). */
+  superLike: z.boolean(),
+});
+export type Verification = z.infer<typeof verificationSchema>;
 
 /**
  * A prompt in a position: a text prompt takes `answer`, a voice prompt

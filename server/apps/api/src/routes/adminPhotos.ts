@@ -1,4 +1,4 @@
-import { adminDecidePhoto, adminPhotoQueue, type AdminQueuePhotoRow, type PhotoDecisionOutcome } from '@app/db';
+import { adminApprovedPhotos, adminDecidePhoto, adminKeepPhoto, adminPhotoQueue, type AdminQueuePhotoRow, type PhotoDecisionOutcome } from '@app/db';
 import {
   adminPhotoApproveRequestSchema,
   adminPhotoDecisionSchema,
@@ -20,9 +20,9 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { adminWrite } from '../admin/audit.js';
-import { pageOf, readCursorKey } from '../admin/cursors.js';
+import { exactTimeKeySchema, pageOf, readCursorKey } from '../admin/cursors.js';
 import { afterCommit, publishToUser, withIdLease, worst } from '../admin/effects.js';
-import { englishReason } from '../admin/reasons.js';
+import { englishReason, pictureReasonOffered } from '../admin/reasons.js';
 import { personLocale, photoUrls, userRefOf } from '../admin/refs.js';
 import { adminConflict, fieldInvalid } from '../admin/problems.js';
 import { HttpProblem } from '../lib/problem.js';
@@ -33,9 +33,9 @@ import { adminIdOf } from './adminAuth.js';
 /**
  * The photo queue and the decisions on a photo:
  *
- *   GET  /v1/admin/moderation/photos                 waiting for a human, oldest first
- *   POST /v1/admin/moderation/photos/{id}/approve
- *   POST /v1/admin/moderation/photos/{id}/reject     { reason }
+ *   GET  /v1/admin/moderation/photos                 waiting for a human, oldest first; ?approvedBefore= photos to look at again
+ *   POST /v1/admin/moderation/photos/{id}/approve    { from }
+ *   POST /v1/admin/moderation/photos/{id}/reject     { from, reason }
  *
  * A decision is one statement (photo_decide, which also writes the storage
  * ledger's targets of a rejection) and its audit row, about the person
@@ -47,16 +47,24 @@ import { adminIdOf } from './adminAuth.js';
  * photo). `from` is the status the admin saw: a photo another admin decided
  * meanwhile answers 409 and keeps their decision. Repeating a decision
  * answers the photo as it is and runs the after-commit side again.
+ *
+ * `approvedBefore` lists the photos approved before a day (after a change of
+ * the rules, say) while they stay on their cards. Rejecting one there is a
+ * rejection like any; approving with `from: 'approved'` keeps it, which
+ * writes only when it was looked at and by whom, so it leaves that list, and
+ * tells the person nothing. Its audit row is `photo.keep`: the team's
+ * figures count it as a decision and never time it from the upload.
  */
 
 const photoParams = z.object({ id: idSchema });
 const photoCursor = z.object({ id: idSchema });
+const approvedCursor = z.object({ at: exactTimeKeySchema, id: idSchema });
 
 function modFlagNames(mask: number): string[] {
   return photoModFlags.names.filter((name) => (mask & photoModFlags.code(name)) !== 0);
 }
 
-function queuePhotoOf(app: FastifyInstance, row: AdminQueuePhotoRow): AdminQueuePhoto {
+function queuePhotoOf(app: FastifyInstance, row: AdminQueuePhotoRow & { approvedAtMs?: number }): AdminQueuePhoto {
   return {
     id: row.id,
     position: row.position,
@@ -65,6 +73,7 @@ function queuePhotoOf(app: FastifyInstance, row: AdminQueuePhotoRow): AdminQueue
     width: row.width,
     height: row.height,
     uploadedAt: wireTime(row.uploadedAtMs),
+    ...(row.approvedAtMs === undefined ? {} : { approvedAt: wireTime(row.approvedAtMs) }),
     ...photoUrls(app, row.id, row.blobVer),
     user: {
       ...userRefOf(app, row.user),
@@ -96,6 +105,7 @@ async function decide(
   const adminId = adminIdOf(request);
   const reasonCode = reason === null ? null : photoRejectReason.code(reason);
   if (reason === 'unreadable') throw fieldInvalid('/reason', 'wrong_reason', 'This reason is set by the automatic checks only.');
+  if (reason !== null && !pictureReasonOffered(cfg, reason)) throw fieldInvalid('/reason', 'wrong_reason', 'This reason is turned off in the photo rules.');
   const actionId = reason === null ? null : await withIdLease(() => app.ids.nextId());
   const outcome = await adminWrite(app, request, async (tx, trail) => {
     const decided = await adminDecidePhoto(tx, {
@@ -158,6 +168,29 @@ async function decide(
 }
 
 /**
+ * An approved photo looked at again and kept: when and by whom, and the
+ * audit row. Nothing anybody sees of it changed, so there is nothing to
+ * refresh or tell after the commit.
+ */
+async function keep(app: FastifyInstance, request: FastifyRequest, photoId: string): Promise<AdminPhotoDecision> {
+  await adminWrite(app, request, async (tx, trail) => {
+    const kept = await adminKeepPhoto(tx, photoId, adminIdOf(request));
+    switch (kept.outcome) {
+      case 'missing':
+        throw new HttpProblem('not_found', { detail: 'No such photo.' });
+      case 'processing':
+        throw adminConflict('processing', 'The photo is still being processed.');
+      case 'decided_elsewhere':
+        throw adminConflict('already_decided', 'Already decided.');
+      case 'kept':
+        trail.record({ action: 'photo.keep', target: 'user', targetId: kept.userId, detail: { photoId } });
+        break;
+    }
+  });
+  return { photo: { id: photoId, status: 'approved' }, sideEffects: 'done' };
+}
+
+/**
  * The mirrors' side of a decision (the ledger itself rides photo_decide):
  * an approval of a photo the mirrors may not hold yet (a review photo,
  * labelled or not, or a rejected one) queues its copies, delayed past any
@@ -182,10 +215,14 @@ export const adminPhotoRoutes: FastifyPluginAsyncZod = async (app) => {
     {
       preHandler: app.requirePermission('moderation.read'),
       config: { pgBudget: 1 },
-      schema: { tags, summary: 'Photos waiting for a human, oldest first', querystring: adminPhotoQueueQuerySchema, response: { 200: adminPhotoQueueSchema } },
+      schema: { tags, summary: 'Photos waiting for a human, oldest first, or the ones approved before a day', querystring: adminPhotoQueueQuerySchema, response: { 200: adminPhotoQueueSchema } },
     },
     async (request) => {
-      const { limit, cursor } = request.query;
+      const { limit, cursor, approvedBefore } = request.query;
+      if (approvedBefore !== undefined) {
+        const rows = await adminApprovedPhotos(app.pg, { beforeMs: Date.parse(approvedBefore), after: readCursorKey(approvedCursor, cursor), limit: limit + 1 });
+        return pageOf(rows, limit, (row) => queuePhotoOf(app, row), (row) => ({ at: row.approvedAt, id: row.id }));
+      }
       const key = readCursorKey(photoCursor, cursor);
       const rows = await adminPhotoQueue(app.pg, { afterId: key?.id ?? null, limit: limit + 1 });
       return pageOf(rows, limit, (row) => queuePhotoOf(app, row), (row) => ({ id: row.id }));
@@ -198,9 +235,10 @@ export const adminPhotoRoutes: FastifyPluginAsyncZod = async (app) => {
       preHandler: decideGuard,
       // photo_decide and the audit row; one more only when the mirrors' copies cannot be queued (a full sync walk is then owed).
       config: { pgBudget: 3 },
-      schema: { tags, summary: 'Approve a photo', params: photoParams, body: adminPhotoApproveRequestSchema, response: { 200: adminPhotoDecisionSchema } },
+      schema: { tags, summary: 'Approve a photo, or keep one that is approved', params: photoParams, body: adminPhotoApproveRequestSchema, response: { 200: adminPhotoDecisionSchema } },
     },
-    async (request) => decide(app, request, request.params.id, null, request.body.from),
+    async (request) =>
+      request.body.from === 'approved' ? keep(app, request, request.params.id) : decide(app, request, request.params.id, null, request.body.from),
   );
 
   app.post(

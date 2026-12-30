@@ -90,6 +90,7 @@ export const reasons: AdminReasons = {
   ],
   photo: [],
   text: [],
+  photoRules: { dress: false, alertMinutes: 120 },
 };
 
 /** The empty tabs a page reads when it opens on the profile. */

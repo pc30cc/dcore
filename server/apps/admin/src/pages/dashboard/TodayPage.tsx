@@ -50,7 +50,7 @@ export function TodayPage() {
   const draft = useControlDraft();
   const [reviewing, setReviewing] = useState(false);
   const work = useMemo(() => workPagesOf(placesOf(me)), [me]);
-  const tasks = tasksOf(data?.queues ?? null, work, t, locale);
+  const tasks = tasksOf(data, work, t, locale);
   const waiting = items.filter((item) => draft.has(item.id)).length;
 
   function putBack(item: AdminControl, value: ControlValue | null) {

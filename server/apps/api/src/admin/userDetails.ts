@@ -115,7 +115,7 @@ function fieldsOf(rows: AdminUserDetailsRow['fields'], ctx: UserDetailsContext):
 }
 
 export function userDetailsOf(row: AdminUserDetailsRow, ctx: UserDetailsContext): AdminUserDetails {
-  const prefs = preferencesOf(row);
+  const prefs = preferencesOf(row, ctx.cfg);
   const loc = row.location;
   const travel = loc?.travel && loc.travel.untilMs > ctx.now ? loc.travel : undefined;
   return {
@@ -130,6 +130,7 @@ export function userDetailsOf(row: AdminUserDetailsRow, ctx: UserDetailsContext)
       notifications: notificationsOf(row.notifyFlags),
       language: row.locale,
       distanceUnit: distanceUnitOf(ctx.cfg.app['signup.countries'], loc?.country ?? row.country),
+      hiddenContacts: row.hiddenContacts,
     },
   };
 }

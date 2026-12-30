@@ -21,8 +21,12 @@ export const STORED: { spam: StoredSpam } & Pick<
   | 'chat.nudge'
   | 'deck.quick_pass_ms'
   | 'profile.links'
+  | 'profile.opener'
+  | 'photos.rules'
   | 'profile.video'
+  | 'profile.face_check'
   | 'limits.rates'
+  | 'safety.hide'
   | 'legal.versions'
   | 'safety.child_safety_contact'
   | 'safety.emergency'
@@ -32,6 +36,8 @@ export const STORED: { spam: StoredSpam } & Pick<
   | 'retention.report_evidence_days'
   | 'retention.unmatched_messages_days'
   | 'auth.sms_routing'
+  | 'crash.reports'
+  | 'news.settings'
 > = {
   'app.min_version': {
     cafe_bazaar: { required: 41, recommended: 44 },
@@ -49,13 +55,17 @@ export const STORED: { spam: StoredSpam } & Pick<
   'chat.nudge': { enabled: true, afterHours: 24 },
   'deck.quick_pass_ms': 1500,
   'profile.links': { instagram: true, spotify: true },
+  'profile.opener': { enabled: true },
+  'photos.rules': { dress: false, alert_minutes: 120 },
   'profile.video': { enabled: false, maxSeconds: 15 },
+  'profile.face_check': { enabled: false, keep_days: 7, super_like: true },
   'limits.rates': {
     swipes_per_hour: 600,
     messages_per_minute: 60,
     messages_per_conversation: 20,
     reports_per_day: 10,
   },
+  'safety.hide': { enabled: true, per_day: 20, max: 300 },
   'legal.versions': { terms: 2, privacy: 3, guidelines: 1 },
   'safety.child_safety_contact': {
     name: 'Safety Team',
@@ -82,6 +92,8 @@ export const STORED: { spam: StoredSpam } & Pick<
     routes: [{ prefix: '+98', providers: ['kavenegar', 'smsir'] }],
     default: ['telnyx'],
   },
+  'crash.reports': { enabled: true, per_day: 5, keep_days: 90 },
+  'news.settings': { enabled: true, check_minutes: 15, live: true },
 };
 
 export function item<K extends keyof typeof STORED>(key: K, value: (typeof STORED)[K] = STORED[key], version = v(key)): AdminConfigItem {
@@ -349,6 +361,7 @@ export function review(id: string, overrides: Partial<AdminProfileReviewItem> = 
         status: 'approved',
       },
     ],
+    opener: { text: 'Mountain or sea?', status: 'checking' },
     photos: [
       {
         id: '9001',

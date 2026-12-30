@@ -10,11 +10,20 @@ export const FIXTURE_API_ORIGIN = 'https://api.deletion.test';
 export const FIXTURE_GOOGLE_CLIENT_ID = '123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com';
 export const FIXTURE_GRACE_DAYS = 14;
 export const FIXTURE_SUPPORT_CLOSED_DAYS = 400;
-/** Two storage processors for the privacy page: made-up names and countries in every locale. */
+/** The other periods a deployment changed, as the image passes them: the backups' age first. */
+export const FIXTURE_PERIODS = 'backupDays=21,unmatchedDays=9, clipDays=5';
+/** Two storage processors and the company of the text messages for the privacy page: made-up names and countries in every locale. */
 export const FIXTURE_PROCESSORS = [
   { name: 'Store North', country: { en: 'Country One', fa: 'کشور یک', tr: 'Birinci Ülke' }, encrypted: true, holds: 'photos' },
   { name: 'Store South', country: { en: 'Country Two', fa: 'کشور دو', tr: 'İkinci Ülke' }, encrypted: false, holds: ['photos', 'backups'] },
+  { name: 'Text West', country: { en: 'Country Three', fa: 'کشور سه', tr: 'Üçüncü Ülke' }, encrypted: false, holds: 'sms' },
 ] as const;
+/** Who runs the fixture brand, their address and the law of its terms, as the legal pages name them. */
+export const FIXTURE_OPERATOR = { en: 'Example Person', fa: 'شخص نمونه', tr: 'Örnek Kişi' } as const;
+export const FIXTURE_ADDRESS = { en: '1 Example Street', fa: 'خیابان نمونه، پلاک ۱', tr: 'Örnek Sokak 1' } as const;
+export const FIXTURE_LAW = { en: 'The law of Exampleland applies.', fa: 'قانون کشور نمونه حاکم است.', tr: 'Örnek Ülke hukuku geçerlidir.' } as const;
+/** The first day of a Persian year, so the page's own calendar shows. */
+export const FIXTURE_IN_FORCE_SINCE = '2027-03-21';
 export const FIXTURE_PLAY_PACKAGE = 'com.example.fixture';
 export const FIXTURE_BAZAAR_PACKAGE = 'com.example.fixture.bz';
 export const FIXTURE_PLAY_LISTING = 'https://play.google.com/store/apps/details?id=com.example.fixture';
@@ -64,6 +73,10 @@ export function fixtureBrand(template: Record<string, unknown>): Record<string, 
       supportEmail: 'help@fixture.example',
       securityEmail: 'security@fixture.example',
       processors: FIXTURE_PROCESSORS,
+      operator: FIXTURE_OPERATOR,
+      address: FIXTURE_ADDRESS,
+      law: FIXTURE_LAW,
+      inForceSince: FIXTURE_IN_FORCE_SINCE,
     },
     site: {
       highlights: [{ title: localized(FIXTURE_HIGHLIGHT, 'نکته‌ی یک', 'Birinci'), body: localized('Body one', 'متن یک', 'Metin bir') }],

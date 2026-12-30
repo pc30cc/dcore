@@ -113,8 +113,15 @@ export const adminStatsLiveSchema = z.object({
   queues: z
     .object({
       photos: statsCappedSchema,
+      /**
+       * The oldest photo waiting for a human: since when (null: none waits), and the minutes the alert waits for
+       * (app_config `photos.rules`; 0: no alert). Null in a snapshot an older service wrote.
+       */
+      photoWait: z.object({ since: timeSchema.nullable(), alertMinutes: int }).nullable(),
       /** Profile videos waiting for a human; null in a snapshot an older service wrote. */
       videos: statsCappedSchema.nullable(),
+      /** Face checks waiting for a human; absent while the face check is off, and in a snapshot an older service wrote. */
+      faces: statsCappedSchema.optional(),
       texts: statsCappedSchema,
       reports: statsCappedSchema,
       urgentReports: statsCappedSchema,

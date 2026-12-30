@@ -17,10 +17,13 @@ export * from './deck.js';
 export * from './define.js';
 export * from './deletion.js';
 export * from './devices.js';
+export * from './faceChecks.js';
+export * from './hiddenContacts.js';
 export * from './location.js';
 export * from './maint.js';
 export * from './me.js';
 export * from './moderation.js';
+export * from './openers.js';
 export * from './origins.js';
 export * from './photos.js';
 export * from './profileVideos.js';
@@ -59,4 +62,5 @@ export * from './support.js';
 export * from './adminSupport.js';
 
 // system
+export * from './crashes.js';
 export * from './system.js';

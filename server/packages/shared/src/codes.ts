@@ -261,7 +261,7 @@ export const intention = codes('profiles', 'intention', {
 });
 export type Intention = (typeof intention.names)[number];
 
-/** profiles.text_state; profile_prompts.status uses the same codes. */
+/** profiles.text_state; profile_prompts.status and profile_openers.status use the same codes. */
 export const textState = codes('profiles', 'text_state', {
   checking: [1, 'checking'],
   approved: [2, 'approved'],
@@ -270,6 +270,12 @@ export const textState = codes('profiles', 'text_state', {
 export type TextState = (typeof textState.names)[number];
 
 export const promptStatus = codes('profile_prompts', 'status', {
+  checking: [1, 'checking'],
+  approved: [2, 'approved'],
+  rejected: [3, 'rejected'],
+});
+
+export const openerStatus = codes('profile_openers', 'status', {
   checking: [1, 'checking'],
   approved: [2, 'approved'],
   rejected: [3, 'rejected'],
@@ -319,6 +325,30 @@ export const verificationStatus = codes('verifications', 'status', {
   expired: [5, 'expired'],
   lapsed: [6, 'lapsed'],
 });
+
+/**
+ * Why a face check got a no. `unreadable` is the worker's own code (the file
+ * is not a clip it can prepare) and costs the person none of their starts;
+ * an admin decides with another.
+ */
+export const verificationRejectReason = codes('verifications', 'reject_reason', {
+  not_same_person: [1, 'not the same person'],
+  prompts_not_followed: [2, 'the movements were not made'],
+  unclear: [3, 'too dark or unclear'],
+  several_people: [4, 'more than one person'],
+  unreadable: [5, 'unreadable file'],
+  other: [6, 'other'],
+});
+export type VerificationRejectReason = (typeof verificationRejectReason.names)[number];
+
+/** The movements a face check may ask for (`verifications.prompts`, two of them in the order asked). */
+export const verificationPrompt = codes('verifications', 'prompts', {
+  turn_right: [1, 'turn right'],
+  turn_left: [2, 'turn left'],
+  smile: [3, 'smile'],
+  blink: [4, 'blink'],
+});
+export type VerificationPrompt = (typeof verificationPrompt.names)[number];
 
 /**
  * profiles.ui_template (0025, 3 since 0066): the visual template a person
@@ -544,7 +574,7 @@ export const moderationReason = codes('moderation_actions', 'reason_code', {
 });
 export type ModerationReason = (typeof moderationReason.names)[number];
 
-/** profiles.text_reject_reason and profile_prompts.reject_reason (0026): why a text was rejected. */
+/** profiles.text_reject_reason, profile_prompts.reject_reason (0026) and profile_openers.reject_reason (0084): why a text was rejected. */
 export const textRejectReason = codes('profiles', 'text_reject_reason', {
   contact_details: [1, 'contact details or links'],
   offensive: [2, 'offensive or hateful language'],
@@ -555,7 +585,10 @@ export const textRejectReason = codes('profiles', 'text_reject_reason', {
 });
 export type TextRejectReason = (typeof textRejectReason.names)[number];
 
-/** photos.reject_reason (0026): why a photo was rejected; the worker sets `low_quality` and `unreadable`. */
+/**
+ * photos.reject_reason (0026, 0085): why a photo was rejected; the worker sets `low_quality` and `unreadable`, and
+ * `dress` is given only while app_config `photos.rules` offers it.
+ */
 export const photoRejectReason = codes('photos', 'reject_reason', {
   no_face: [1, 'no face visible'],
   nudity: [2, 'nudity or sexual content'],
@@ -566,6 +599,7 @@ export const photoRejectReason = codes('photos', 'reject_reason', {
   minor: [7, 'a minor in the photo'],
   unreadable: [8, 'unreadable file'],
   other: [9, 'other'],
+  dress: [10, 'dress against the rules'],
 });
 export type PhotoRejectReason = (typeof photoRejectReason.names)[number];
 
@@ -651,6 +685,7 @@ export const auditTarget = codes('audit_log', 'target_type', {
   storage: [23, 'storage'],
   announcement: [24, 'announcement'],
   help_article: [25, 'help article'],
+  app_fault: [26, 'app fault'],
   picture: [27, 'picture'],
 });
 export type AuditTarget = (typeof auditTarget.names)[number];
@@ -769,6 +804,8 @@ export const ledgerReason = codes('wallet_ledger', 'reason', {
   expiry: [7, 'expiry'],
   correction: [8, 'admin correction'],
   restored: [9, 'restored'],
+  /** The super like of an account's first passed face check (once in its life). */
+  face_check: [10, 'face check'],
 });
 
 /**
@@ -863,6 +900,8 @@ export const referralRefuseReason = codes('referrals', 'refuse_reason', {
   inviter_inactive: [3, 'inviter not active'],
   cap_reached: [4, 'cap reached'],
   invitee_left: [5, 'invitee left'],
+  /** The invitee has hidden the inviter's number: the invitee is rewarded, the inviter is told nothing. */
+  inviter_hidden: [6, 'inviter hidden'],
 });
 export type ReferralRefuseReason = (typeof referralRefuseReason.names)[number];
 
@@ -1036,6 +1075,38 @@ export const restoreDrillOutcome = codes('restore_drills', 'outcome', {
 });
 export type RestoreDrillOutcome = (typeof restoreDrillOutcome.names)[number];
 
+/**
+ * app_faults.kind: how the app ended (`crash`), stopped answering (`anr`), or was ended by its native code (`native`)
+ * or by the phone for want of memory (`memory`).
+ */
+export const crashKind = codes('app_faults', 'kind', {
+  crash: [1, 'crash'],
+  anr: [2, 'anr'],
+  native: [3, 'native'],
+  memory: [4, 'memory'],
+});
+export type CrashKind = (typeof crashKind.names)[number];
+
+/** app_fault_facets.facet: what a fault's reports are counted by. */
+export const crashFacet = codes('app_fault_facets', 'facet', {
+  phone: [1, 'phone'],
+  android: [2, 'android'],
+  screen: [3, 'screen'],
+  store: [4, 'store'],
+});
+export type CrashFacet = (typeof crashFacet.names)[number];
+
+/**
+ * devices.news: how a phone asks for its news besides FCM: not at all, now and then from a background job (`checks`),
+ * or over one quiet connection it keeps (`live`).
+ */
+export const deviceNews = codes('devices', 'news', {
+  none: [0, 'none'],
+  checks: [1, 'checks'],
+  live: [2, 'live'],
+});
+export type DeviceNews = (typeof deviceNews.names)[number];
+
 /** Every table, for the test that holds them against the SQL comments. */
 export const codeTables: readonly CodeTable<string>[] = [
   accountStatus,
@@ -1055,12 +1126,15 @@ export const codeTables: readonly CodeTable<string>[] = [
   intention,
   textState,
   promptStatus,
+  openerStatus,
   photoStatus,
   photoModFlags,
   preferenceFlags,
   locationSource,
   verificationMethod,
   verificationStatus,
+  verificationRejectReason,
+  verificationPrompt,
   uiTemplateChoice,
   matchState,
   matchSource,
@@ -1142,4 +1216,7 @@ export const codeTables: readonly CodeTable<string>[] = [
   backupOutcome,
   backupOffsite,
   restoreDrillOutcome,
+  crashKind,
+  crashFacet,
+  deviceNews,
 ];

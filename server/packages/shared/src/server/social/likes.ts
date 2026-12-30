@@ -318,14 +318,22 @@ export async function readPendingLikes(redis: Redis, keys: KeyBuilder, userId: s
  * the bucket's size plus the super likers kept apart from it. A liker found
  * in two weeks' buckets (a bucket rebuild after a loss can do that) counts
  * twice; the likes page ({@link readPendingLikes}) counts each person once.
+ * `without` are left out: the people who have hidden the person's number,
+ * whose likes wait unseen in the buckets.
  */
-export async function countPendingLikes(redis: Redis, keys: KeyBuilder, userId: string, now: number = Date.now()): Promise<{ total: number; capped: boolean }> {
+export async function countPendingLikes(
+  redis: Redis,
+  keys: KeyBuilder,
+  userId: string,
+  now: number = Date.now(),
+  without: readonly string[] = [],
+): Promise<{ total: number; capped: boolean }> {
   const weeks = likeWeeks(now);
   const reply = await runScript(redis, countScript, [
     ...weeks.map((w) => keys.likesIn(userId, w)),
     ...weeks.map((w) => keys.likesInSuper(userId, w)),
     ...weeks.map((w) => keys.likesInFull(userId, w)),
-  ], []);
+  ], [...without]);
   if (!Array.isArray(reply) || reply.length !== 2) throw new TypeError('like-count returned an unexpected reply');
   return { total: Number(reply[0]), capped: Number(reply[1]) === 1 };
 }

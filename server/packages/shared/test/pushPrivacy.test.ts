@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { pushDataSchema, pushPayload, pushTypes, type PushType } from '../src/index.js';
+import { appDrawnPush, pushDataSchema, pushDrawnKeys, pushPayload, pushTypes, type PushType } from '../src/index.js';
 
 /**
  * No push names a person (docs: push rules): the contract's data keys hold
@@ -50,6 +50,27 @@ describe('push payloads name nobody (fixture scan)', () => {
     expect(() => pushPayload('message', { conversationId: '12', messageId: '34', userId: '56' } as never, { text: { title: 'New message', body: '' } })).toThrow();
     expect(() => pushPayload('call_incoming', { callId: '1', conversationId: '2', kind: 'audio', peerName: 'Sam', expiresAt: '2026-11-06T09:15:45.000Z', callerId: '9' } as never)).toThrow();
     expect(() => pushPayload('like', { total: '1', from: 'abcdefghijklm' } as never, { text: { title: 'a', body: 'b' } })).toThrow();
+  });
+
+  it('gives a phone that asks for its news the same push whole, under one id, for the app to draw', () => {
+    const push = pushPayload('match', { conversationId: '12' }, { text: { title: 'You and Sam matched.', body: 'Say hello.' } });
+    const drawn = appDrawnPush(push, '77');
+    // Nothing is left for the system to draw: the app gets it all in `data`, the lock screen's rule with it.
+    expect(drawn).toEqual({
+      ...push,
+      kind: 'data',
+      title: undefined,
+      body: undefined,
+      data: { type: 'match', conversationId: '12', id: '77', title: 'You and Sam matched.', body: 'Say hello.', channel: 'matches', tag: 'm:12', visibility: 'private' },
+    });
+    expect(pushDataSchema.parse(drawn.data)).toEqual(drawn.data);
+    // A ring is drawn by the app anyway: it only gains its id.
+    const cancel = pushPayload('call_cancel', { callId: '9', reason: 'missed' });
+    expect(appDrawnPush(cancel, '78')).toEqual({ ...cancel, title: undefined, body: undefined, data: { type: 'call_cancel', callId: '9', reason: 'missed', id: '78' } });
+    // No type has a key of its own that these would write over.
+    for (const [type, spec] of Object.entries(pushTypes)) {
+      for (const key of Object.keys(pushDrawnKeys)) expect(Object.keys(spec.data.shape), type).not.toContain(key);
+    }
   });
 
   it('keeps the lock screen private for every push that can name someone or carry text', () => {

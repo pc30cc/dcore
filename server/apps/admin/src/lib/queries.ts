@@ -8,6 +8,7 @@ import type {
   AdminAuditAdmin,
   AdminBannedTerm,
   AdminDeviceBan,
+  AdminFaceQueue,
   AdminHold,
   AdminPasskeyList,
   AdminPlan,
@@ -73,7 +74,10 @@ export const queryKeys = {
   userChatRequests: (id: string) => ['user', id, 'chat-requests'] as const,
   reasons: ['reasons'] as const,
   photoQueue: ['photoQueue'] as const,
+  /** Under the queue's key: what a decision elsewhere makes stale is both lists. */
+  approvedPhotos: (before: string) => ['photoQueue', 'approved', before] as const,
   videoQueue: ['videoQueue'] as const,
+  faceQueue: ['faceQueue'] as const,
   textQueue: ['textQueue'] as const,
   reports: (view: AdminReportView) => ['reports', view] as const,
   report: (id: string) => ['report', id] as const,
@@ -198,14 +202,30 @@ function usePages<T>(queryKey: readonly unknown[], path: string, limit: number, 
   });
 }
 
-/** Photos waiting for a human, oldest first. */
-export function usePhotoQueue(enabled = true) {
-  return usePages<AdminQueuePhoto>(queryKeys.photoQueue, '/v1/admin/moderation/photos', 24, enabled);
+/** The photos on a person's cards or on their way there: those waiting for a human, oldest first; with `approvedBefore` (an instant), those approved before it, the longest approved first. */
+export function usePhotoQueue(approvedBefore: string | null = null, enabled = true) {
+  return usePages<AdminQueuePhoto>(
+    approvedBefore === null ? queryKeys.photoQueue : queryKeys.approvedPhotos(approvedBefore),
+    approvedBefore === null ? '/v1/admin/moderation/photos' : `/v1/admin/moderation/photos?approvedBefore=${encodeURIComponent(approvedBefore)}`,
+    24,
+    enabled,
+  );
 }
 
 /** Profile videos waiting for a human, oldest first. */
 export function useVideoQueue(enabled = true) {
   return usePages<AdminQueueVideo>(queryKeys.videoQueue, '/v1/admin/moderation/videos', 12, enabled);
+}
+
+/** Face checks waiting for a human, oldest first; each page counts everyone waiting. */
+export function useFaceQueue(enabled = true) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.faceQueue,
+    enabled,
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: AdminFaceQueue) => last.nextCursor,
+    queryFn: ({ pageParam, signal }) => apiRequest<AdminFaceQueue>(pagePath('/v1/admin/moderation/faces', pageParam, 12), { signal }),
+  });
 }
 
 /** People with a text waiting, by account. */
@@ -262,6 +282,13 @@ export function useAuditAdmins(enabled = true) {
 export function dropFromPages<T>(queryKey: readonly unknown[], keep: (item: T) => boolean): void {
   queryClient.setQueryData<{ pages: Page<T>[]; pageParams: unknown[] }>(queryKey, (data) =>
     data ? { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.filter(keep) })) } : data,
+  );
+}
+
+/** Takes a face check out of the queue, and one from the count of those waiting. */
+export function dropFaceCheck(id: string): void {
+  queryClient.setQueryData<{ pages: AdminFaceQueue[]; pageParams: unknown[] }>(queryKeys.faceQueue, (data) =>
+    data ? { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.filter((item) => item.id !== id), waiting: Math.max(0, page.waiting - 1) })) } : data,
   );
 }
 

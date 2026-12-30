@@ -59,6 +59,7 @@ export const auditTargetChoices: readonly AuditTarget[] = [
   'support_tag',
 
   // system
+  'app_fault',
 
   'none',
 ];
@@ -73,6 +74,7 @@ export const auditActionGroups: readonly { area: string; label: MessageKey; acti
     user: 'audit.area.user',
     text: 'audit.area.text',
     photo: 'audit.area.photo',
+    verification: 'audit.area.verification',
     report: 'audit.area.report',
     hold: 'audit.area.hold',
     appeal: 'audit.area.appeal',
@@ -116,6 +118,7 @@ export const auditActionGroups: readonly { area: string; label: MessageKey; acti
     // system
     role: 'audit.area.role',
     system: 'audit.area.system',
+    crash: 'audit.area.crash',
   };
   const groups: { area: string; label: MessageKey; actions: AuditAction[] }[] = [];
   for (const action of auditActions) {

@@ -18,6 +18,7 @@ import {
   Phone,
   Receipt,
   Scale,
+  ScanFace,
   TriangleAlert,
   Type,
   UserPlus,
@@ -310,6 +311,10 @@ function ReviewCard({ data }: { data: AdminStatsLive }) {
         locale,
       ) || undefined
     : undefined;
+  // How long the oldest photo has waited, and whether that is past the minutes of the photo rules (0: never).
+  const photoSince = q?.photoWait?.since ?? null;
+  const photoWaited = photoSince === null ? null : Math.max(0, Date.parse(data.at) - Date.parse(photoSince));
+  const photoLine = (q?.photoWait?.alertMinutes ?? 0) * 60_000;
   return (
     <Card className="gap-0 py-0">
       <CardHead icon={Inbox} title={t('dashboard.review.title')} />
@@ -317,9 +322,21 @@ function ReviewCard({ data }: { data: AdminStatsLive }) {
         <Waiting />
       ) : (
         <ul className="divide-y px-2 py-1.5 [&>li]:mx-1">
-          <Row icon={ImageIcon} label={t('nav.photos')} value={capped(q.photos)} zero={q.photos.count === 0} to={link('moderation/photos', 'moderation.read')} />
+          <Row
+            icon={ImageIcon}
+            label={t('nav.photos')}
+            value={capped(q.photos)}
+            zero={q.photos.count === 0}
+            sub={photoWaited === null ? undefined : t('dashboard.review.oldest', { time: formatSpan(photoWaited / 1_000, locale) })}
+            alert={photoWaited !== null && photoLine > 0 && photoWaited > photoLine}
+            to={link('moderation/photos', 'moderation.read')}
+          />
           {q.videos ? (
             <Row icon={Video} label={t('nav.videos')} value={capped(q.videos)} zero={q.videos.count === 0} to={link('moderation/videos', 'moderation.read')} />
+          ) : null}
+          {/* Counted while the face check is on. */}
+          {q.faces ? (
+            <Row icon={ScanFace} label={t('nav.faces')} value={capped(q.faces)} zero={q.faces.count === 0} to={link('moderation/faces', 'moderation.read')} />
           ) : null}
           <Row icon={Type} label={t('nav.texts')} value={capped(q.texts)} zero={q.texts.count === 0} to={link('moderation/texts', 'moderation.read')} />
           <Row

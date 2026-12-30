@@ -6,10 +6,11 @@ import { messages } from '../src/i18n/messages';
 import { formatDateTime, formatTime, unbreakable } from '../src/lib/format';
 import { formatBytes, formatPeriodLength, formatShortSpan, localMinuteOf } from '../src/lib/system';
 import { adminWith, fakeApi, isolatedIn, problem, renderPanel, resetPanel, signInAs, wholeText, type Call } from './panel';
-import { alerts, alertsNotSetUp, backups, deadLetter, health, partitions, queues, run, streams, task } from './systemFixtures';
+import { alerts, alertsNotSetUp, backups, deadLetter, health, news, partitions, queues, run, streams, task } from './systemFixtures';
 
 /**
- * `/system/jobs` (`system.read`): health, saving queues and their failed
+ * `/system/jobs` (`system.read`): health, how the phones get their pushes,
+ * saving queues and their failed
  * entries, job queues and their failed groups, scheduled tasks and Run now,
  * partitions, backups, alerts; each card read on its own; actions with
  * `system.write` only; nothing that names a person.
@@ -30,6 +31,7 @@ function api(handlers: Record<string, (call: Call) => unknown> = {}) {
     'GET /v1/admin/system/partitions': () => partitions(),
     'GET /v1/admin/system/backups': () => backups(),
     'GET /v1/admin/system/alerts': () => alerts(),
+    'GET /v1/admin/system/news': () => news(),
     'GET /v1/admin/system/streams/like/dead-letters': (call) =>
       call.query['cursor']
         ? { items: [deadLetter('1764320000000-0', { reason: 'malformed', kind: null })], nextCursor: null }
@@ -696,11 +698,69 @@ describe('the jobs page', () => {
     await card('Saving queues');
     await card('Backups');
     await card('Alerts');
-    const before = Object.fromEntries(['health', 'queues', 'streams', 'partitions', 'backups', 'alerts'].map((path) => [path, fake.of(`GET /v1/admin/system/${path}`).length]));
+    await card('How pushes reach the phones');
+    const before = Object.fromEntries(['health', 'queues', 'streams', 'partitions', 'backups', 'alerts', 'news'].map((path) => [path, fake.of(`GET /v1/admin/system/${path}`).length]));
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => {
       for (const [path, count] of Object.entries(before)) expect(fake.of(`GET /v1/admin/system/${path}`).length, path).toBeGreaterThan(count);
     });
+  });
+});
+
+describe('how pushes reach the phones', () => {
+  const TITLE = 'How pushes reach the phones';
+  type Scope = Awaited<ReturnType<typeof card>>;
+  /** One way's tile, by its name. */
+  const tile = (scope: Scope, name: string) => scope.getByText(name).closest('li')!.textContent;
+
+  it('counts the phones of each way and what went by it today, and says when they were counted', async () => {
+    renderPanel('/system/jobs', api());
+    const n = await card(TITLE);
+    expect(tile(n, 'Through Google')).toBe('Through Google12,400 phones48,200 pushes today');
+    expect(tile(n, 'Asks every 15 minutes')).toBe('Asks every 15 minutes3,100 phones9,300 pushes today');
+    expect(tile(n, 'Quiet connection')).toBe('Quiet connection240 phones1 push today');
+    // Nothing goes to these: no figure of today beside them.
+    expect(tile(n, 'Only while the app is open')).toBe('Only while the app is open860 phones');
+    expect(n.getByText('1 phone has both Google and a way of their own.')).toBeTruthy();
+    expect(n.getByText((_, element) => element?.textContent === `Counted at ${formatTime('2026-11-28T09:54:00.000Z', 'en')}` && element.children.length === 0)).toBeTruthy();
+  });
+
+  it('marks a way that is switched off, and says what that means for the phones Google does not reach', async () => {
+    const view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/news': () => news({ settings: { enabled: true, checkMinutes: 30, live: false } }) }));
+    let n = await card(TITLE);
+    expect(tile(n, 'Asks every 30 minutes')).not.toContain('Off');
+    expect(tile(n, 'Quiet connection')).toContain('Off');
+    expect(n.queryByText(/^News without Google is off/)).toBeNull();
+    view.unmount();
+    resetPanel();
+    signInAs(OWNER);
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/news': () => news({ settings: { enabled: false, checkMinutes: 15, live: true } }) }));
+    n = await card(TITLE);
+    expect(tile(n, 'Asks every 15 minutes')).toContain('Off');
+    expect(tile(n, 'Quiet connection')).toContain('Off');
+    expect(tile(n, 'Through Google')).not.toContain('Off');
+    expect(n.getByText(/^News without Google is off: a phone Google does not reach hears nothing until the app is opened/)).toBeTruthy();
+  });
+
+  it('says that a figure is not known, never 0 in its place', async () => {
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/news': () => news({ phones: null, pushes: null }) }));
+    const n = await card(TITLE);
+    expect(tile(n, 'Through Google')).toBe('Through GoogleThe count is not availableToday’s count is not available');
+    expect(n.queryByText(/\d phones?$/)).toBeNull();
+  });
+
+  it('reads in Persian, with its own digits and no Latin letter', async () => {
+    renderPanel('/system/jobs', api(), { locale: 'fa' });
+    const n = await card('رسیدن اعلان‌ها به گوشی‌ها');
+    expect(tile(n, 'پرسیدن هر ۱۵ دقیقه')).toBe('پرسیدن هر ۱۵ دقیقه۳٬۱۰۰ گوشیامروز ۹٬۳۰۰ اعلان');
+    expect(n.getByText('اعلان گوگل').closest('ul')!.textContent).not.toMatch(/[A-Za-z0-9]/);
+  });
+
+  it('is read on its own: its failure leaves the rest of the page, with a retry', async () => {
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/news': () => problem(503, 'service_unavailable') }));
+    const n = await card(TITLE);
+    expect(await n.findByText('It could not be loaded')).toBeTruthy();
+    expect(await (await card('Health')).findByText('Database')).toBeTruthy();
   });
 });
 
@@ -1039,11 +1099,13 @@ describe('the alerts card', () => {
       'jobs_failed',
       'kv_down',
       'reports_overdue',
+      'photos_waiting',
       'restore_drill',
       'db_down',
       'write_behind_stuck',
       'store_ack',
       'partition_xid_age',
+      'app_crash',
     ]);
     expect(lines['worker_down']).toContain('Job runner stoppedNo beat for over 3 minutes');
     expect(lines['kv_memory']).toContain('80% of its memory limit or more');
@@ -1054,6 +1116,8 @@ describe('the alerts card', () => {
     expect(lines['jobs_failed']).toContain('Over 20 failed jobs of one name in 10 minutes');
     expect(lines['kv_down']).toContain('Valkey (core) unreachable or refusing writesEach server or worker that cannot reach it, or whose writes it refuses, says so itself');
     expect(lines['reports_overdue']).toContain('Reports past their answer timeAn open report filed over 24 hours ago');
+    // photos_waiting's is the photo rules' own.
+    expect(lines['photos_waiting']).toContain('Photos waiting too longThe oldest photo in the queue has waited over 90 minutes (set under Photos)');
     expect(lines['restore_drill']).toContain('Restore drillThe last drill did not end done, or none ran in 35 days');
     expect(lines['db_down']).toContain('Database unreachableThe database read failed on 3 checks in a row');
     expect(lines['write_behind_stuck']).toContain(
@@ -1062,6 +1126,7 @@ describe('the alerts card', () => {
     expect(lines['store_ack']).toContain('Play purchase acknowledgementsAn acknowledgement or consume given up or refused today, or a purchase not acknowledged after 48 hours');
     // partition_xid_age's line is the one the checker read (the server's setting plus 50 million).
     expect(lines['partition_xid_age']).toContain('Partition transaction ageDatabase auto-cleanup (autovacuum) is not keeping up: a partition\u2019s transaction age over 250,000,000 (the server\u2019s freeze age plus 50,000,000)');
+    expect(lines['app_crash']).toContain('New app crashA crash not seen before (or one that came back) reported over 20 times in an hour');
     const backup = rowOf(a, 'backup');
     expect(backup.getAttribute('data-state')).toBe('firing');
     const state = cellOf(backup, 'State');
@@ -1069,6 +1134,10 @@ describe('the alerts card', () => {
     expect(state.querySelector('[data-slot="badge"]')!.className).toContain('bg-destructive-soft');
     expect(state.textContent).toContain(`Muted until ${unbreakable(formatDateTime('2026-11-28T15:40:00.000Z', 'en'))}`);
     expect(cellOf(backup, 'Last sent').textContent).toBe(unbreakable(formatDateTime('2026-11-28T09:40:00.000Z', 'en')));
+    // A phone has neither column: the same state stands under the line there, never beside the button.
+    const [head, narrow] = [within(a.getByRole('table')).getByRole('columnheader', { name: 'State' }), backup.querySelector('td')!.querySelector('.sm\\:hidden')!];
+    for (const cell of [head, state]) expect([...cell.classList]).toEqual(expect.arrayContaining(['hidden', 'sm:table-cell']));
+    expect(narrow.textContent).toBe(state.textContent);
     const fine = rowOf(a, 'partitions');
     expect(cellOf(fine, 'State').textContent).toBe('Fine');
     expect(cellOf(fine, 'Last sent').textContent).toBe('—');
@@ -1084,8 +1153,10 @@ describe('the alerts card', () => {
     const a = await card('Alerts');
     const unknown = rowOf(a, 'future_kind');
     expect(unknown.querySelector('td .font-semibold')!.textContent).toBe('future_kind');
-    expect(unknown.querySelector('td')!.textContent).toBe('future_kindLast sent —');
-    expect(cellOf(unknown, 'State').textContent).toContain('Firing since');
+    const since = `Firing since ${unbreakable(formatDateTime('2026-11-28T09:50:00.000Z', 'en'))}`;
+    expect(cellOf(unknown, 'State').textContent).toBe(since);
+    // Its name alone, no line; under it what a phone has no column for: the state and the last message.
+    expect(unknown.querySelector('td')!.textContent).toBe(`future_kind${since}Last sent —`);
     expect(a.getByRole('button', { name: 'Mute future_kind' })).toBeTruthy();
     // Every row names its condition.
     const rows = [...a.getByRole('table').querySelectorAll('tbody tr')];
@@ -1094,6 +1165,20 @@ describe('the alerts card', () => {
     expect(rowOf(a, 'partition_xid_age').querySelector('td')!.textContent).toContain(
       'Partition transaction ageDatabase auto-cleanup (autovacuum) is not keeping up: a partition\u2019s transaction age over the server\u2019s freeze age plus 50,000,000',
     );
+  });
+
+  it('says the photo alert is off at 0 minutes, and names no figure before the settings are read', async () => {
+    const base = alerts();
+    for (const [line, words] of [
+      [0, 'Turned off: no waiting time is set under Photos'],
+      [null, 'The oldest photo in the queue has waited longer than the time set under Photos'],
+    ] as const) {
+      const view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/alerts': () => ({ ...base, kinds: base.kinds.map((k) => (k.kind === 'photos_waiting' ? { ...k, line } : k)) }) }));
+      expect(rowOf(await card('Alerts'), 'photos_waiting').querySelector('td')!.textContent).toContain(`Photos waiting too long${words}`);
+      view.unmount();
+      resetPanel();
+      signInAs(OWNER);
+    }
   });
 
   it('says alerts are not set up, naming the variables, with no table and no action', async () => {

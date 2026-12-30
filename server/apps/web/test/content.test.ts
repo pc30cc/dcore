@@ -1,17 +1,24 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { locales, placeholders, type Locale, type StorageProcessor } from '@app/shared';
 import { describe, expect, it } from 'vitest';
 import { deletion } from '../src/content/deletion';
 import { home } from '../src/content/home';
+import { operatorTexts } from '../src/content/operator';
 import { sitePages } from '../src/content/pages';
 import type { ContentSection } from '../src/content/types';
 import { ui } from '../src/content/ui';
 import { processorTexts } from '../src/content/processors';
-import { brandValues, documentSlugs, listBlocks, listItems, processorItems } from '../src/lib/i18n';
+import { bodyBlocks, brandValues, documentSlugs, listBlocks, listItems, paragraphs, processorItems } from '../src/lib/i18n';
+import { periodNames } from '../src/lib/periods';
 import { segments } from '../src/lib/richText';
 import { allPaths, listedPaths, unlocalizedRedirects } from '../src/lib/routes';
 
-// Brand values, and the list items that stand for several (`{processors}`).
-const known = new Set([...Object.keys(brandValues('en')), ...listBlocks]);
+// Brand values, and the paragraphs and list items brand.json writes (`{operator}`, `{law}`, `{processors}`).
+const known = new Set([...Object.keys(brandValues('en')), ...bodyBlocks, ...listBlocks]);
+/** The privacy page's sections the tests speak of, by their place. */
+const PERMISSIONS = 3;
+const WHO_SEES = 5;
 
 function strings(value: unknown): string[] {
   if (typeof value === 'string') return [value];
@@ -55,14 +62,94 @@ describe('site content', () => {
   it('says on the privacy page, in every locale, that staff may view messages when needed', () => {
     for (const locale of locales) {
       const sections = sitePages.privacy.content[locale].sections;
-      // The fourth section, "Who sees it": who else sees data, the staff's view of messages, support, staff notes.
-      expect(sections[3]?.body, locale).toHaveLength(4);
+      // "Who sees what": members, the staff's view of messages, what a moderator sees, support, staff notes, the authorities.
+      expect(sections[WHO_SEES]?.body, locale).toHaveLength(6);
     }
-    expect(sitePages.privacy.content.en.sections[3]?.body[1]).toBe('Our staff may view messages when this is needed to keep the service safe or to comply with the law.');
+    expect(sitePages.privacy.content.en.sections[WHO_SEES]?.body[1]).toBe('Our staff may view messages when this is needed to keep the service safe or to comply with the law.');
+  });
+
+  it('names every period the server deletes by on the privacy page, the same ones in every locale', () => {
+    const named = (locale: Locale) => new Set(strings(sitePages.privacy.content[locale]).flatMap((text) => placeholders(text)));
+    for (const locale of locales) {
+      for (const period of [...periodNames, 'graceDays', 'supportClosedDays']) expect(named(locale).has(period), `${locale}: {${period}}`).toBe(true);
+      expect([...named(locale)].sort(), locale).toEqual([...named('en')].sort());
+    }
+  });
+
+  it('explains each thing the app asks the phone for, and the app asks for nothing the page denies', () => {
+    const manifest = readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', '..', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+    const asks = (permission: string) => new RegExp(`<uses-permission\\s[^>]*"android\\.permission\\.${permission}"`).test(manifest);
+    // Camera, microphone, photos, notifications, location, contacts: one sentence each.
+    for (const locale of locales) expect(sitePages.privacy.content[locale].sections[PERMISSIONS]?.list, locale).toHaveLength(6);
+    const words = sitePages.privacy.content.en.sections[PERMISSIONS]!.list!.map((item) => item.split(':')[0]);
+    expect(words).toEqual(['Camera', 'Microphone', 'Photos', 'Notifications', 'Location', 'Contacts']);
+    for (const permission of ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICATIONS', 'ACCESS_COARSE_LOCATION']) expect(asks(permission), permission).toBe(true);
+    // "Only the approximate one, and only while the app is open", "no access to your gallery", "never reads your phone book".
+    for (const permission of [
+      'ACCESS_FINE_LOCATION',
+      'ACCESS_BACKGROUND_LOCATION',
+      'READ_MEDIA_IMAGES',
+      'READ_MEDIA_VIDEO',
+      'READ_EXTERNAL_STORAGE',
+      'READ_CONTACTS',
+      'READ_PHONE_STATE',
+      'READ_SMS',
+      'RECEIVE_SMS',
+      'READ_CALL_LOG',
+    ]) {
+      expect(asks(permission), permission).toBe(false);
+    }
+  });
+
+  it('says 18 and over, and promises nobody a marriage', () => {
+    const adults: Record<Locale, string> = { en: '18 and over only', fa: 'فقط بالای ۱۸ سال', tr: 'Yalnızca 18 yaş ve üzeri' };
+    const marriage: Record<Locale, RegExp> = { en: /marri|wedding|spouse/i, fa: /ازدواج|همسر|عقد/, tr: /evlil|evlen|nikah/i };
+    const noPromise: Record<Locale, string> = { en: 'We make no promise', fa: 'هیچ قولی نمی‌دهیم', tr: 'söz vermeyiz' };
+    for (const locale of locales) {
+      for (const slug of ['privacy', 'terms'] as const) {
+        expect(sitePages[slug].content[locale].sections.map((section) => section.heading), `${slug}/${locale}`).toContain(adults[locale]);
+      }
+      // The only sentence that names it is the one that promises none.
+      const naming = strings([documentSlugs.map((slug) => sitePages[slug].content[locale]), ui[locale], deletion[locale], home]).filter((text) => marriage[locale].test(text));
+      expect(naming, locale).toHaveLength(1);
+      expect(naming[0], locale).toContain(noPromise[locale]);
+    }
+    const terms = strings(sitePages.terms.content.fa).join('\n');
+    expect(terms).toContain('آشنایی');
+    expect(terms).toContain('دوست‌یابی');
+  });
+
+  it('says who runs the app and by which law from brand.json, or that the name is still to come', () => {
+    const line = (en: string, fa: string, tr: string): Record<Locale, string> => ({ en, fa, tr });
+    const operator = line('Example Person', 'شخص نمونه', 'Örnek Kişi');
+    const address = line('1 Example Street', 'خیابان نمونه، پلاک ۱', 'Örnek Sokak 1');
+    const law = line('The law of Exampleland applies.', 'قانون کشور نمونه حاکم است.', 'Örnek Ülke hukuku geçerlidir.');
+    const body = ['Before.', '{operator}', '{law}', 'After.'];
+    for (const locale of locales) {
+      expect(shape(operatorTexts[locale]), locale).toEqual(shape(operatorTexts.en));
+      // Nothing written yet: one honest line for the name, and no word of a law.
+      expect(paragraphs(locale, body, {}), locale).toEqual(['Before.', operatorTexts[locale].none, 'After.']);
+      const full = paragraphs(locale, body, { operator, address, law });
+      expect(full, locale).toHaveLength(5);
+      expect(full[1], locale).toContain(operator[locale]);
+      expect(full[2], locale).toContain(address[locale]);
+      expect(full[3], locale).toBe(law[locale]);
+      // An address alone says nothing: nobody is named to live there.
+      expect(paragraphs(locale, ['{operator}'], { address }), locale).toEqual([operatorTexts[locale].none]);
+    }
+    // Both pages of the agreement say it.
+    for (const slug of ['privacy', 'terms'] as const) {
+      for (const locale of locales) {
+        const bodies = sitePages[slug].content[locale].sections.flatMap((section) => section.body);
+        expect(bodies.filter((text) => text === '{operator}'), `${slug}/${locale}`).toHaveLength(1);
+      }
+    }
+    for (const locale of locales) expect(sitePages.terms.content[locale].sections.flatMap((section) => section.body), locale).toContain('{law}');
   });
 
   it('uses only placeholders the build can fill', () => {
     for (const text of [...strings(sitePages), ...strings(ui), ...strings(deletion), ...strings(home)]) {
+      if (text === ui.en.inForce || text === ui.fa.inForce || text === ui.tr.inForce) continue; // `{date}`: lib/legal.ts
       for (const name of placeholders(text)) expect(known.has(name), `{${name}} in "${text}"`).toBe(true);
     }
   });
@@ -105,7 +192,7 @@ describe('site content', () => {
     expect(brandValues('tr')['supportClosedDays']).toBe('730');
   });
 
-  /** What the privacy page must say in every locale (draft text, for counsel). */
+  /** What the privacy page must say in every locale. */
   const privacySentences: Record<Locale, Record<string, string>> = {
     en: {
       support: 'Support requests you send in the app: the topic, your messages, the app version and language.',
@@ -140,7 +227,7 @@ describe('site content', () => {
   };
 
   it('tells on the privacy page, in every locale, about support, activity days, staff notes, review messages, photo deletion and rejected photos', () => {
-    expect(sitePages.privacy.draft).toBe(true);
+    expect(sitePages.privacy.legal).toBe(true);
     for (const locale of locales) {
       const text = strings(sitePages.privacy.content[locale]).join('\n');
       for (const [name, sentence] of Object.entries(privacySentences[locale])) expect(text, `${locale}: ${name}`).toContain(sentence);

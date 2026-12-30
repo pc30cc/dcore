@@ -45,6 +45,7 @@ export * from './kv/scripts.js';
 export * from './kv/swap.js';
 export * from './kv/versions.js';
 export * from './media/cdn.js';
+export * from './media/faceChecks.js';
 export * from './media/layout.js';
 export * from './media/placeholder.js';
 export * from './media/store.js';
@@ -58,6 +59,7 @@ export * from './safety/effects.js';
 export * from './safety/spam.js';
 export * from './safetyJobs.js';
 export * from './social/likes.js';
+export * from './social/lists.js';
 export * from './social/matches.js';
 export * from './social/plans.js';
 export * from './social/quota.js';
@@ -88,6 +90,8 @@ export * from './storage/index.js';
 // support
 
 // system
+export * from './news/news.js';
+export * from './ops/crash.js';
 export * from './ops/alerts.js';
 export * from './ops/alertTexts.js';
 export * from './ops/configBroadcast.js';

@@ -3,8 +3,12 @@ import {
   EMERGENCY_NUMBERS_MAX,
   emergencyKinds,
   DECK_QUICK_PASS_MS_DEFAULT,
+  HIDDEN_CONTACTS_DEFAULT,
   PROFILE_LINKS_DEFAULT,
   profileLinkKinds,
+  OPENER_DEFAULT,
+  OPENER_IDEAS_COUNT,
+  OPENER_MAX,
   SAFETY_COUNTRIES_MAX,
   type AdminConfigItem,
   type AdminConfigKey,
@@ -12,7 +16,7 @@ import {
   type EmergencyKind,
   type Locale,
 } from '@app/shared';
-import { Archive, ArrowLeft, ArrowRight, BellRing, Earth, Eye, Gauge, ImagePlay, Link2, Lock, Phone, Plus, Scale, ShieldAlert, Siren, Smartphone, Timer, Trash2, UserPlus, Video, Wrench } from 'lucide-react';
+import { Archive, ArrowLeft, ArrowRight, BellRing, Earth, Eye, EyeOff, Gauge, ImagePlay, Link2, Lock, MessageCircleQuestionMark, Phone, Plus, Scale, ScanFace, ShieldAlert, Siren, Smartphone, Timer, Trash2, UserPlus, Video, Wrench } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Field } from '@/components/form/Field';
@@ -37,9 +41,15 @@ import {
   emergencyNumberRow,
   emergencyServerProblems,
   emergencyShape,
+  FACE_CHECK_DAYS_FIELD,
+  faceCheckCheck,
+  faceCheckFormOf,
   fieldsInDigitsOf,
   gifCheck,
   gifFormOf,
+  hideCheck,
+  hideFormOf,
+  hideLimitNames,
   inDigitsOf,
   legalCheck,
   legalFormOf,
@@ -90,7 +100,10 @@ import {
   type CountriesForm,
   type EmergencyForm,
   type EmergencyNumberRow,
+  type FaceCheckForm,
   type GifForm,
+  type HideForm,
+  type HideLimitName,
   type LegalForm,
   type LegalText,
   type LimitName,
@@ -108,12 +121,14 @@ import {
 import { appKeys, latestChange, putConfig, storeConfigItem } from '@/lib/appSettings';
 import { asciiDigits, formatPlain, languageName, listOf, regionName } from '@/lib/format';
 import { asApiError } from '@/lib/http';
+import { openerFormOf, openerIdeaRow, openerIdeasCheck, sameIdeas, type OpenerForm, type OpenerIdeaRow } from '@/lib/openerForm';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
 import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
+import { LocalizedInputs } from '../content/CatalogParts';
 import { SettingsCard } from './SettingsCard';
 
 /**
@@ -141,7 +156,8 @@ interface Pending {
 }
 
 /** Whether the admin may write a setting (the API checks it again). */
-function useWritable(...items: AdminConfigItem[]): boolean {
+// eslint-disable-next-line react-refresh/only-export-components
+export function useWritable(...items: AdminConfigItem[]): boolean {
   const { me } = useSession();
   return items.length > 0 && items.every((item) => item.write !== null && can(me, item.write));
 }
@@ -150,7 +166,8 @@ function useWritable(...items: AdminConfigItem[]): boolean {
 const ignoreFields = (_fields: Problems): void => undefined;
 
 /** A field's problem worded in the panel's language of this render (problems are kept as data). */
-const problemOf = (problems: Problems, t: Translate, field: string): string | undefined => {
+// eslint-disable-next-line react-refresh/only-export-components
+export const problemOf = (problems: Problems, t: Translate, field: string): string | undefined => {
   const problem = problems[field];
   return problem ? t(problem.key, problem.values) : undefined;
 };
@@ -159,7 +176,8 @@ const problemOf = (problems: Problems, t: Translate, field: string): string | un
  * Saves settings one after another, stopping at the first refusal; what was
  * saved is stored at the end (the card then starts again from it).
  */
-function useSaver({ setNotice }: CardNotice, onFields: (fields: Problems) => void, bounds?: (key: AdminConfigKey, path: string) => { min: number; max: number } | null) {
+// eslint-disable-next-line react-refresh/only-export-components
+export function useSaver({ setNotice }: CardNotice, onFields: (fields: Problems) => void, bounds?: (key: AdminConfigKey, path: string) => { min: number; max: number } | null) {
   const [saving, setSaving] = useState(false);
   async function save(
     entries: readonly {
@@ -180,7 +198,7 @@ function useSaver({ setNotice }: CardNotice, onFields: (fields: Problems) => voi
       const entry = entries[saved.length];
       if (failure.code === 'conflict' && failure.reason === 'settings_changed') {
         showToast((t) => t('settings.conflict'), 'error', 6_000);
-        for (const key of [appKeys.config, appKeys.profileVideo]) void queryClient.invalidateQueries({ queryKey: key });
+        for (const key of [appKeys.config, appKeys.profileVideo, appKeys.opener]) void queryClient.invalidateQueries({ queryKey: key });
       } else if (failure.code === 'field_invalid' && entry) {
         onFields(serverProblems(failure.errors, entry.prefix ?? '', (path) => bounds?.(entry.item.key, path) ?? null));
         setNotice((t) => t('form.fixMarked'));
@@ -215,7 +233,7 @@ function ConfirmPending({ pending, saving, onClose, children, confirmDisabled }:
 }
 
 /** A switch with its label on the start side, as one bordered row that takes the brand's soft tint while on. */
-function SwitchRow({ id, label, checked, onChange, children }: { id: string; label: string; checked: boolean; onChange: (on: boolean) => void; children?: ReactNode }) {
+export function SwitchRow({ id, label, checked, onChange, children }: { id: string; label: string; checked: boolean; onChange: (on: boolean) => void; children?: ReactNode }) {
   return (
     <div className={cn('flex min-h-12 items-center gap-3 rounded-lg border px-4 py-2.5 transition-colors', checked ? 'border-primary-line bg-primary-soft' : 'bg-card')}>
       <label htmlFor={id} className="min-w-0 flex-1 text-sm font-medium">
@@ -1210,6 +1228,87 @@ export function LimitsCard({ item, ...notice }: { item: AdminConfigItem } & Card
   );
 }
 
+// ─── Hidden from people they know ─────────────────────────────────────────
+
+const hideLabel: Readonly<Record<HideLimitName, MessageKey>> = {
+  per_day: 'appConfig.hide.perDay',
+  max: 'appConfig.hide.max',
+};
+
+const hideInDigitsOf = (form: HideForm, locale: Locale): HideForm => ({ ...form, per_day: inDigitsOf(form.per_day, locale), max: inDigitsOf(form.max, locale) });
+
+/** Hiding from phone numbers: the switch, the new numbers a person may add in a day, and numbers in all. */
+export function HideCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const stored = (item.value as AppConfig['safety.hide'] | null) ?? HIDDEN_CONTACTS_DEFAULT;
+  const [initial, setInitial] = useState(() => hideFormOf(stored, (n) => formatPlain(n, locale)));
+  const [form, setForm] = useState(initial);
+  useDigitsFollowLocale(locale, hideInDigitsOf, setInitial, setForm);
+  const [problems, setProblems] = useState<Problems>({});
+  const [fieldErrors, setFieldErrors] = useState<Problems>({});
+  const writable = useWritable(item);
+  const dirty = form.enabled !== initial.enabled || hideLimitNames.some((name) => asciiDigits(form[name].trim()) !== asciiDigits(initial[name]));
+  const { saving, save } = useSaver(notice, setFieldErrors, (_, path) => ADMIN_CONFIG_BOUNDS.hiddenContacts[path as HideLimitName] ?? null);
+
+  function edit(next: HideForm) {
+    setForm(next);
+    setProblems({});
+    setFieldErrors({});
+    notice.setNotice(null);
+  }
+
+  function submit() {
+    const checked = hideCheck(form);
+    setProblems(checked.problems);
+    if (!checked.value) {
+      notice.setNotice((t) => t('form.fixMarked'));
+      return;
+    }
+    void save([{ item, value: checked.value }]);
+  }
+
+  return (
+    <SettingsCard
+      icon={EyeOff}
+      title={t('appConfig.hide.title')}
+      writable={writable}
+      dirty={dirty}
+      saving={saving}
+      notice={notice.notice}
+      changed={latestChange([item])}
+      onSubmit={submit}
+      onDiscard={() => {
+        setForm(initial);
+        setProblems({});
+        setFieldErrors({});
+        notice.setNotice(null);
+      }}
+    >
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.hide.about')}</p>
+      <SwitchRow id={`${id}-enabled`} label={t('appConfig.hide.switch')} checked={form.enabled} onChange={(enabled) => edit({ ...form, enabled })} />
+      <div className="grid gap-5 sm:grid-cols-2">
+        {hideLimitNames.map((name) => {
+          const { min, max } = ADMIN_CONFIG_BOUNDS.hiddenContacts[name];
+          return (
+            <Field
+              key={name}
+              // Side by side, a label that wraps keeps both inputs on one line.
+              className="sm:row-span-3 sm:grid-rows-subgrid sm:[&>label]:self-end"
+              id={`${id}-${name}`}
+              label={t(hideLabel[name])}
+              hint={t('appConfig.range', { min: formatPlain(min, locale), max: formatPlain(max, locale) })}
+              error={problemOf(problems, t, name) ?? problemOf(fieldErrors, t, name)}
+            >
+              {(control) => <Input {...control} {...numberInput} className="w-32 tabular-nums" value={form[name]} onChange={(event) => edit({ ...form, [name]: event.target.value })} />}
+            </Field>
+          );
+        })}
+      </div>
+    </SettingsCard>
+  );
+}
+
 // ─── GIFs ─────────────────────────────────────────────────────────────────
 
 const gifInDigitsOf = (form: GifForm, locale: Locale): GifForm => ({ ...form, dailySearchCap: inDigitsOf(form.dailySearchCap, locale) });
@@ -1489,6 +1588,81 @@ export function NudgeCard({ item, ...notice }: { item: AdminConfigItem } & CardN
   );
 }
 
+// ─── Face check ───────────────────────────────────────────────────────────
+
+const faceCheckInDigitsOf = (form: FaceCheckForm, locale: Locale): FaceCheckForm => ({ ...form, keepDays: inDigitsOf(form.keepDays, locale) });
+
+/**
+ * The face check: the switch, how long a clip nobody looked at stays, and
+ * whether a yes brings a super like. Off, the app shows neither the check,
+ * nor the badges, nor the filter "verified people only", and its queue is
+ * closed; badges already given are kept, and clips that wait are still
+ * deleted in time. Fewer days apply to the clips sent from then on.
+ */
+export function FaceCheckCard({ item, ...notice }: { item: AdminConfigItem } & CardNotice) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const stored = item.value as AppConfig['profile.face_check'];
+  const [initial, setInitial] = useState(() => faceCheckFormOf(stored, (n) => formatPlain(n, locale)));
+  const [form, setForm] = useState(initial);
+  useDigitsFollowLocale(locale, faceCheckInDigitsOf, setInitial, setForm);
+  const [problems, setProblems] = useState<Problems>({});
+  const [fieldErrors, setFieldErrors] = useState<Problems>({});
+  const writable = useWritable(item);
+  const dirty = form.enabled !== initial.enabled || form.superLike !== initial.superLike || asciiDigits(form.keepDays.trim()) !== asciiDigits(initial.keepDays);
+  const { saving, save } = useSaver(notice, setFieldErrors, (_, path) => (path === FACE_CHECK_DAYS_FIELD ? ADMIN_CONFIG_BOUNDS.faceCheckKeepDays : null));
+  const { min, max } = ADMIN_CONFIG_BOUNDS.faceCheckKeepDays;
+
+  function edit(next: FaceCheckForm) {
+    setForm(next);
+    setProblems({});
+    setFieldErrors({});
+    notice.setNotice(null);
+  }
+
+  function submit() {
+    const checked = faceCheckCheck(form);
+    setProblems(checked.problems);
+    if (!checked.value) {
+      notice.setNotice((t) => t('form.fixMarked'));
+      return;
+    }
+    void save([{ item, value: checked.value }]);
+  }
+
+  return (
+    <SettingsCard
+      icon={ScanFace}
+      title={t('appConfig.faceCheck.title')}
+      writable={writable}
+      dirty={dirty}
+      saving={saving}
+      notice={notice.notice}
+      changed={latestChange([item])}
+      onSubmit={submit}
+      onDiscard={() => {
+        setForm(initial);
+        setProblems({});
+        setFieldErrors({});
+        notice.setNotice(null);
+      }}
+    >
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.faceCheck.about')}</p>
+      <SwitchRow id={`${id}-enabled`} label={t('appConfig.faceCheck.switch')} checked={form.enabled} onChange={(enabled) => edit({ ...form, enabled })} />
+      <Field
+        id={`${id}-days`}
+        label={t('appConfig.faceCheck.keepDays')}
+        hint={`${t('appConfig.faceCheck.keepDaysHint')} ${t('appConfig.range', { min: formatPlain(min, locale), max: formatPlain(max, locale) })}`}
+        error={problemOf(problems, t, FACE_CHECK_DAYS_FIELD) ?? problemOf(fieldErrors, t, FACE_CHECK_DAYS_FIELD)}
+      >
+        {(control) => <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.keepDays} onChange={(event) => edit({ ...form, keepDays: event.target.value })} />}
+      </Field>
+      <SwitchRow id={`${id}-super-like`} label={t('appConfig.faceCheck.superLike')} checked={form.superLike} onChange={(superLike) => edit({ ...form, superLike })} />
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('appConfig.faceCheck.superLikeHint')}</p>
+    </SettingsCard>
+  );
+}
+
 // ─── Profile video ────────────────────────────────────────────────────────
 
 const profileVideoInDigitsOf = (form: ProfileVideoForm, locale: Locale): ProfileVideoForm => ({ ...form, maxSeconds: inDigitsOf(form.maxSeconds, locale) });
@@ -1557,6 +1731,125 @@ export function ProfileVideoCard({ item, ...notice }: { item: AdminConfigItem } 
       >
         {(control) => <Input {...control} {...numberInput} className="w-24 tabular-nums" value={form.maxSeconds} onChange={(event) => edit({ ...form, maxSeconds: event.target.value })} />}
       </Field>
+    </SettingsCard>
+  );
+}
+
+// ─── The opening question ─────────────────────────────────────────────────
+
+/**
+ * The opening question (on the prompts page): its switch, and the questions
+ * the app offers somebody who has none yet, each in three languages. Off,
+ * the app shows nobody's question and takes no new one; what people wrote
+ * stays, and shows again when it is turned back on.
+ */
+export function OpenerCard({ item, ideas, ...notice }: { item: AdminConfigItem; ideas: AdminConfigItem } & CardNotice) {
+  const { t, locale } = useI18n();
+  const id = useId();
+  const [initial] = useState(() =>
+    openerFormOf(((item.value as AppConfig['profile.opener'] | null) ?? OPENER_DEFAULT).enabled, ideas.value as AppConfig['profile.opener_ideas'] | null),
+  );
+  const [form, setForm] = useState<OpenerForm>(initial);
+  const [problems, setProblems] = useState<Problems>({});
+  const [fieldErrors, setFieldErrors] = useState<Problems>({});
+  const writable = useWritable(item, ideas);
+  const switched = form.enabled !== initial.enabled;
+  const rewritten = !sameIdeas(form.ideas, initial.ideas);
+  const { saving, save } = useSaver(notice, setFieldErrors);
+  const { min, max } = OPENER_IDEAS_COUNT;
+
+  function edit(next: OpenerForm) {
+    setForm(next);
+    setProblems({});
+    setFieldErrors({});
+    notice.setNotice(null);
+  }
+  const setIdeas = (rows: OpenerIdeaRow[]) => edit({ ...form, ideas: rows });
+  /** The refusal of one question: the panel's own check, or the API's at the question or one of its texts. */
+  const problemAt = (index: number) => {
+    const at = String(index);
+    const refused = Object.keys(fieldErrors).find((path) => path === at || path.startsWith(`${at}/`));
+    return problemOf(problems, t, at) ?? (refused === undefined ? undefined : problemOf(fieldErrors, t, refused));
+  };
+
+  function submit() {
+    const checked = rewritten ? openerIdeasCheck(form.ideas) : null;
+    if (checked && !checked.value) {
+      setProblems(checked.problems);
+      notice.setNotice((t) => t('form.fixMarked'));
+      return;
+    }
+    void save([...(switched ? [{ item, value: { enabled: form.enabled } }] : []), ...(checked ? [{ item: ideas, value: checked.value }] : [])]);
+  }
+
+  return (
+    <SettingsCard
+      icon={MessageCircleQuestionMark}
+      title={t('content.opener.title')}
+      writable={writable}
+      dirty={switched || rewritten}
+      saving={saving}
+      notice={notice.notice}
+      changed={latestChange([item, ideas])}
+      onSubmit={submit}
+      onDiscard={() => edit(initial)}
+    >
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('content.opener.about')}</p>
+      <SwitchRow id={`${id}-enabled`} label={t('content.opener.switch')} checked={form.enabled} onChange={(enabled) => edit({ ...form, enabled })} />
+      <fieldset className="grid min-w-0 gap-3">
+        <legend className={cn('float-start w-full', GROUP)}>{t('content.opener.ideas')}</legend>
+        <p className="text-xs leading-relaxed text-muted-foreground">{t('content.opener.ideasHint', { min: formatPlain(min, locale), max: formatPlain(max, locale) })}</p>
+        <ol className="grid gap-3">
+          {form.ideas.map((row, index) => {
+            const n = formatPlain(index + 1, locale);
+            const error = problemAt(index);
+            const errorId = `${id}-${String(row.rowId)}-error`;
+            return (
+              <li key={row.rowId} className="grid gap-2">
+                <div className="flex min-h-8 items-center justify-between gap-3">
+                  <span className="text-sm font-medium">{t('content.opener.idea.n', { n })}</span>
+                  {writable && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 text-muted-foreground hover:text-destructive"
+                      disabled={form.ideas.length <= min}
+                      aria-label={t('content.opener.idea.remove', { n })}
+                      onClick={() => setIdeas(form.ideas.filter((_, i) => i !== index))}
+                    >
+                      <Trash2 aria-hidden="true" />
+                    </Button>
+                  )}
+                </div>
+                <LocalizedInputs
+                  id={`${id}-${String(row.rowId)}`}
+                  value={row.texts}
+                  max={OPENER_MAX}
+                  readOnly={!writable}
+                  multiline
+                  compact
+                  invalid={error !== undefined}
+                  describedBy={error ? errorId : undefined}
+                  label={(language) => t('content.opener.idea.label', { n, language })}
+                  onChange={(texts) => setIdeas(form.ideas.map((held, i) => (i === index ? { ...held, texts } : held)))}
+                />
+                {error && (
+                  <p id={errorId} className="text-sm text-destructive">
+                    {error}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        {writable && form.ideas.length < max && (
+          <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => setIdeas([...form.ideas, openerIdeaRow()])}>
+            <Plus aria-hidden="true" />
+            {t('content.opener.idea.add')}
+          </Button>
+        )}
+      </fieldset>
     </SettingsCard>
   );
 }

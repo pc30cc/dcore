@@ -354,6 +354,7 @@ function ProfileText({ item }: { item: AdminProfileReviewItem }) {
       text: prompt.answer,
       voice: prompt.voice,
     })),
+    ...(item.opener ? [{ key: 'opener', label: t('texts.part.opener'), text: item.opener.text as string | null }] : []),
   ];
   if (parts.length === 0) return null;
   return (

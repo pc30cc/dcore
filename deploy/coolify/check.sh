@@ -94,10 +94,11 @@
 #          panel's provider credentials).
 #  12. BACKUP_KEEP_DAYS, as compose hands it to the postgres service
 #      (pg-backup removes the local and off-site copies older than that), to
-#      the api (the storage page names that age when a store is abandoned)
-#      and to the worker (the copies on the storage pool's stores go at that
-#      age), is one figure, a whole number of days from 1 to 3650 that all
-#      read the same way; the file's default and .env.example keep 14.
+#      the api (the storage page names that age when a store is abandoned),
+#      to the worker (the copies on the storage pool's stores go at that
+#      age) and to the website's build (the privacy page names it), is one
+#      figure, a whole number of days from 1 to 3650 that all read the same
+#      way; the file's default and .env.example keep 14.
 #  13. The worker mounts the volume postgres writes its backups to
 #      (pg-backups at /backups) at /backups, read only: it copies those files
 #      to the storage pool's marked stores and never writes there. No other
@@ -824,7 +825,7 @@ else
 fi
 [ "$scrub_failed" -eq 0 ] || status=1
 
-# The backups' keep days: one figure for pg-backup (postgres) and the storage page (api).
+# The backups' keep days: one figure for pg-backup (postgres), the storage page (api), the pool's copies (worker) and the privacy page (web).
 keep_failed=0
 owner_keep_days=14
 sed '/^[[:space:]]*BACKUP_KEEP_DAYS=/d' "$example" > "$work/keep-unset.env"
@@ -837,7 +838,8 @@ for env_file in "$work/keep-unset.env" "$example" "$@"; do
   [ -f "$env_file" ] || continue
   if ! pg_keep=$(service_value postgres environment BACKUP_KEEP_DAYS "$env_file") \
      || ! api_keep=$(service_value api environment BACKUP_KEEP_DAYS "$env_file") \
-     || ! worker_keep=$(service_value worker environment BACKUP_KEEP_DAYS "$env_file"); then
+     || ! worker_keep=$(service_value worker environment BACKUP_KEEP_DAYS "$env_file") \
+     || ! web_keep=$(service_value web args BACKUP_KEEP_DAYS "$env_file"); then
     echo "check: compose does not render with $name" >&2
     keep_failed=1
     continue
@@ -857,6 +859,11 @@ for env_file in "$work/keep-unset.env" "$example" "$@"; do
     keep_failed=1
     continue
   fi
+  if [ "$pg_keep" != "$web_keep" ]; then
+    echo "check: $name gives postgres BACKUP_KEEP_DAYS${pg_keep} but the website's build BACKUP_KEEP_DAYS${web_keep}: the privacy page must name the age at which the copies really go" >&2
+    keep_failed=1
+    continue
+  fi
   days=${pg_keep#=}
   case $days in
     '' | *[!0-9]* | ?????*) ok=0 ;;
@@ -873,7 +880,7 @@ done
 if [ "$keep_failed" -eq 1 ]; then
   status=1
 else
-  echo "check: BACKUP_KEEP_DAYS is one figure for postgres, the api and the worker ($owner_keep_days days unless a stack sets another)"
+  echo "check: BACKUP_KEEP_DAYS is one figure for postgres, the api, the worker and the website ($owner_keep_days days unless a stack sets another)"
 fi
 
 # The backups' volume: postgres writes it at /backups, the worker reads it there, read only; nobody else mounts it.

@@ -35,10 +35,12 @@ import {
   type SocialPlanRequests,
 } from '@app/shared';
 import {
+  NOBODY,
   SOCIAL_PLAN_END_MS,
   jobId,
   loadCards,
   readSocialPlansLive,
+  socialListServes,
   socialPlansListSchema,
   useCounter,
   utcDay,
@@ -221,12 +223,12 @@ export const socialPlansRoutes: FastifyPluginAsyncZod = async (app) => {
       const now = Date.now();
       reply.header('cache-control', 'private, no-store');
 
-      const stored = await app.cache.get(app.keys.socialList(userId, socialPlansListKey(purpose)));
+      const [stored, outdated] = await app.cache.mget(app.keys.socialList(userId, socialPlansListKey(purpose)), app.keys.socialOutdated(userId));
       let list: SocialPlansList | null = null;
-      if (stored !== null) {
+      if (stored) {
         try {
           const parsed = socialPlansListSchema.safeParse(JSON.parse(stored));
-          if (parsed.success) list = parsed.data;
+          if (parsed.success && socialListServes(parsed.data.b, outdated)) list = parsed.data;
         } catch {
           list = null;
         }
@@ -535,20 +537,27 @@ export const socialPlansRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       await countDay(request, 'plan_requests');
       await noteLive(request, planId, outcome.startsAtMs, { requests: { [userId]: socialPlanRequestStatus.code('pending') } });
-      if (outcome.notify) await notifyHost(request, planId, outcome.hostId);
+      await notifyHost(request, planId, outcome.hostId, outcome.notify);
       return { status: 'pending' as const };
     },
   );
 
-  /** One push an hour at most per plan to its host (`splanw:<id>`, kv-core), the plan's requests grouped under its tag. */
-  async function notifyHost(request: FastifyRequest, planId: string, hostId: string): Promise<void> {
+  /**
+   * One push an hour at most per plan to its host (`splanw:<id>`, kv-core), the plan's requests grouped under its tag. A
+   * host who may not see the asker is not told, which the asker's wait must not show: the gap is taken for nobody, and
+   * the push is not waited for.
+   */
+  async function notifyHost(request: FastifyRequest, planId: string, hostId: string, told: boolean): Promise<void> {
+    const failed = (error: unknown) => request.log.warn({ err: error }, 'social plans: request push not queued');
     try {
-      const first = await app.redis.set(app.keys.socialPlanPush(planId), '1', 'EX', PLAN_PUSH_GAP_SECONDS, 'NX');
-      if (first !== 'OK') return;
+      const first = await app.redis.set(app.keys.socialPlanPush(told ? planId : NOBODY), '1', 'EX', PLAN_PUSH_GAP_SECONDS, 'NX');
+      if (!told || first !== 'OK') return;
       const slot = Math.floor(Date.now() / (PLAN_PUSH_GAP_SECONDS * 1_000));
-      await app.jobs.add('push', 'send', jobId('send', 'social', 'plan', planId, slot), { type: 'social', userId: hostId, kind: 'plan_request', planId }, PUSH_OPTIONS);
+      void app.jobs
+        .add('push', 'send', jobId('send', 'social', 'plan', planId, slot), { type: 'social', userId: hostId, kind: 'plan_request', planId }, PUSH_OPTIONS)
+        .catch(failed);
     } catch (error) {
-      request.log.warn({ err: error }, 'social plans: request push not queued');
+      failed(error);
     }
   }
 

@@ -14,7 +14,7 @@ import { apiRequest } from '@/lib/api';
 import { asApiError } from '@/lib/http';
 import { photoReasons } from '@/lib/moderation';
 import { problemText } from '@/lib/problemText';
-import { queryClient, useUserTab } from '@/lib/queries';
+import { queryClient, queryKeys, useReasons, useUserTab } from '@/lib/queries';
 import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
@@ -42,7 +42,8 @@ export function PhotosTab({ user }: { user: AdminUserDetail }) {
   const [rejecting, setRejecting] = useState<AdminUserPhoto | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
-  const options = useMemo(() => photoReasons.map((name) => ({ value: name, label: t(`reason.photo.${name}` as MessageKey) })), [t]);
+  const rules = useReasons(canDecide).data?.photoRules;
+  const options = useMemo(() => photoReasons(rules).map((name) => ({ value: name, label: t(`reason.photo.${name}` as MessageKey) })), [t, rules]);
 
   async function decide(photo: AdminUserPhoto, rejectWith: PhotoRejectReason | null) {
     if (busy) return;
@@ -61,6 +62,11 @@ export function PhotosTab({ user }: { user: AdminUserDetail }) {
       showToast((t, lang) => problemText(failure, t, lang), 'error', 6_000);
       // Decided elsewhere: show the photo as it is now.
       if (failure.code === 'conflict') void queryClient.invalidateQueries({ queryKey: ['user', user.id, 'photos'] });
+      // A reason that is not offered any more: the picker shows the ones that are.
+      if (failure.code === 'field_invalid') {
+        setReason('');
+        void queryClient.invalidateQueries({ queryKey: queryKeys.reasons });
+      }
     } finally {
       setBusy(false);
     }

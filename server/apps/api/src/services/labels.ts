@@ -3,11 +3,11 @@ import type { Locale } from '@app/shared';
 /**
  * Default labels of the fixed catalogue lists `GET /v1/config` carries
  * (intentions, report reasons, deletion reasons, support categories) and of photo rejection
- * reasons, text rejection reasons and moderation reasons. The panel
+ * reasons, text rejection reasons, the face check's reasons and moderation reasons. The panel
  * overrides any of them per brand and locale with an i18n string
  * (`catalog.intention.<key>`, `catalog.report.<key>`,
- * `catalog.deletion.<key>`, `catalog.support.<key>`, `photo.reject.<code>`, `video.reject.<code>`, `text.reject.<code>`,
- * `moderation.reason.<code>`).
+ * `catalog.deletion.<key>`, `catalog.support.<key>`, `photo.reject.<code>`, `video.reject.<code>`, `face.reject.<code>`,
+ * `text.reject.<code>`, `moderation.reason.<code>`).
  */
 
 type Texts = Readonly<Record<Locale, string>>;
@@ -63,6 +63,11 @@ export const photoRejectLabels: Readonly<Record<number, Texts>> = {
   7: { en: 'Only adults may appear in photos.', fa: 'در عکس‌ها فقط بزرگسالان می‌توانند باشند.', tr: 'Fotoğraflarda yalnızca yetişkinler yer alabilir.' },
   8: { en: 'This file could not be read as a photo. Try another one.', fa: 'این فایل به‌عنوان عکس خوانده نشد. عکس دیگری را امتحان کنید.', tr: 'Bu dosya fotoğraf olarak okunamadı. Başka bir tane deneyin.' },
   9: { en: 'This photo was not approved.', fa: 'این عکس تأیید نشد.', tr: 'Bu fotoğraf onaylanmadı.' },
+  10: {
+    en: 'This photo does not fit the rules of the app. Please add one in everyday clothes.',
+    fa: 'این عکس با قوانین اپ جور نیست؛ یه عکس با پوشش معمولی بذار.',
+    tr: 'Bu fotoğraf uygulamanın kurallarına uymuyor. Günlük kıyafetle çekilmiş bir fotoğraf ekleyin.',
+  },
 };
 
 /**
@@ -83,6 +88,25 @@ export const videoRejectLabels: Readonly<Record<number, Texts>> = {
     tr: 'Bu dosya video olarak okunamadı veya çok uzun. Başka bir tane deneyin.',
   },
   9: { en: 'This video was not approved.', fa: 'این ویدیو تأیید نشد.', tr: 'Bu video onaylanmadı.' },
+  10: {
+    en: 'This video does not fit the rules of the app. Please add one in everyday clothes.',
+    fa: 'این ویدیو با قوانین اپ جور نیست؛ یه ویدیو با پوشش معمولی بذار.',
+    tr: 'Bu video uygulamanın kurallarına uymuyor. Günlük kıyafetle çekilmiş bir video ekleyin.',
+  },
+};
+
+/**
+ * Why a face check got a no (verifications.reject_reason): what was seen and,
+ * where it helps, what to do next time. Codes without their own text use 0.
+ */
+export const faceRejectLabels: Readonly<Record<number, Texts>> = {
+  0: { en: 'We could not confirm it this time.', fa: 'این بار نتونستیم تأییدش کنیم.', tr: 'Bu kez doğrulayamadık.' },
+  1: { en: 'The face in the clip did not look like the one in your profile photos.', fa: 'چهره‌ی ویدیو با عکس‌های پروفایلت یکی به نظر نرسید.', tr: 'Videodaki yüz, profil fotoğraflarındakiyle aynı görünmedi.' },
+  2: { en: 'The movements we asked for were not in the clip.', fa: 'حرکت‌هایی که خواسته بودیم توی ویدیو نبود.', tr: 'İstediğimiz hareketler videoda yoktu.' },
+  3: { en: 'The clip was too dark or blurry. Try again in good light.', fa: 'ویدیو تاریک یا ناواضح بود. یه جای پرنور دوباره بگیر.', tr: 'Video çok karanlık veya bulanıktı. Aydınlık bir yerde yeniden çek.' },
+  4: { en: 'More than one person was in the clip. Film yourself alone.', fa: 'بیشتر از یه نفر توی ویدیو بود. تنها جلوی دوربین باش.', tr: 'Videoda birden fazla kişi vardı. Kameranın önünde tek başına ol.' },
+  5: { en: 'The clip could not be opened. This one was not counted; film it again.', fa: 'ویدیو باز نشد. این بار رو حساب نکردیم؛ دوباره بگیر.', tr: 'Video açılamadı. Bu deneme sayılmadı; yeniden çek.' },
+  6: { en: 'We could not confirm it this time.', fa: 'این بار نتونستیم تأییدش کنیم.', tr: 'Bu kez doğrulayamadık.' },
 };
 
 /**

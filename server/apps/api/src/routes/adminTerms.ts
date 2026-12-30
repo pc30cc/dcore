@@ -8,6 +8,7 @@ import {
   SqlState,
   type AdminBannedTermRow,
   type BannedTermInput,
+  type BannedTermRule,
 } from '@app/db';
 import {
   adminBannedTermCreateSchema,
@@ -25,7 +26,7 @@ import {
   toBitmask,
   wireTime,
   type AdminBannedTerm,
-  type BannedTermScope,
+  type BannedTermPlaces,
   type SideEffects,
 } from '@app/shared';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -43,10 +44,14 @@ import { adminIdOf } from './adminAuth.js';
  * Banned terms in the admin panel:
  *
  *   GET    /v1/admin/banned-terms            newest first; ?q= a part of the term
- *   POST   /v1/admin/banned-terms            { term, match, severity, scope, locale?, active? } → 201
- *   PATCH  /v1/admin/banned-terms/{id}       any of those
- *   DELETE /v1/admin/banned-terms/{id}       → 204
+ *   POST   /v1/admin/banned-terms            { term, match, places, locale?, active? } → 201
+ *   PATCH  /v1/admin/banned-terms/{id}       any of those (`places` replaces them all)
+ *   DELETE /v1/admin/banned-terms/{id}       the term, everywhere → 204
  *   POST   /v1/admin/terms/starter           the starter terms that are missing (second factor)
+ *
+ * A term is one word (its text, match and language) with a severity for each
+ * place: refused in a profile, asked about in a message. It is stored as a
+ * row per severity (banned_terms, 0085); its id is its first row's.
  *
  * A pattern is RE2 syntax, run by a linear-time engine; it is checked
  * before it is stored ({@link checkTerm}: the supported subset, its size,
@@ -60,8 +65,22 @@ import { adminIdOf } from './adminAuth.js';
 const termParams = z.object({ id: idSchema });
 const termCursor = z.object({ id: idSchema });
 
-function scopeNames(mask: number): BannedTermScope[] {
-  return bannedTermScope.names.filter((name) => (mask & bannedTermScope.code(name)) !== 0);
+/** A term's rows as the severity of each place (in the places' order). */
+function placesOf(rules: readonly BannedTermRule[]): BannedTermPlaces {
+  const places: BannedTermPlaces = {};
+  for (const name of bannedTermScope.names) {
+    const severity = Math.max(0, ...rules.filter((rule) => (rule.scope & bannedTermScope.code(name)) !== 0).map((rule) => rule.severity));
+    if (severity > 0) places[name] = bannedTermSeverity.name(severity);
+  }
+  return places;
+}
+
+/** The rows of the severities of each place: one per severity, with its places. */
+function rulesOf(places: BannedTermPlaces): BannedTermRule[] {
+  return bannedTermSeverity.names.flatMap((name) => {
+    const scope = toBitmask(bannedTermScope.names.filter((place) => places[place] === name).map((place) => bannedTermScope.code(place)));
+    return scope === 0 ? [] : [{ severity: bannedTermSeverity.code(name), scope }];
+  });
 }
 
 function termOf(row: AdminBannedTermRow): AdminBannedTerm {
@@ -69,8 +88,7 @@ function termOf(row: AdminBannedTermRow): AdminBannedTerm {
     id: row.id,
     term: row.term,
     match: bannedTermMatch.name(row.matchKind),
-    severity: bannedTermSeverity.name(row.severity),
-    scope: scopeNames(row.scope),
+    places: placesOf(row.rules),
     locale: row.locale !== null && isLocale(row.locale) ? row.locale : null,
     active: row.active,
     createdAt: wireTime(row.createdAtMs),
@@ -80,8 +98,8 @@ function termOf(row: AdminBannedTermRow): AdminBannedTerm {
 
 /** What the audit row keeps of a term: the rule itself, without who made it. */
 function termAudit(row: AdminBannedTermRow) {
-  const { term, match, severity, scope, locale, active } = termOf(row);
-  return { term, match, severity, scope, locale, active };
+  const { term, match, places, locale, active } = termOf(row);
+  return { term, match, places, locale, active };
 }
 
 function checked(term: string, matchKind: number, pointer = '/term'): void {
@@ -100,13 +118,7 @@ function starterTermRows(): Omit<BannedTermInput, 'active'>[] {
   return STARTER_TERMS.map((entry, i) => {
     const matchKind = bannedTermMatch.code(entry.match);
     checked(entry.term, matchKind, `/${i}/term`);
-    return {
-      term: entry.term,
-      matchKind,
-      severity: bannedTermSeverity.code(entry.severity),
-      scope: toBitmask(entry.scope.map((name) => bannedTermScope.code(name))),
-      locale: entry.locale,
-    };
+    return { term: entry.term, matchKind, locale: entry.locale, rules: rulesOf(entry.places) };
   });
 }
 
@@ -117,7 +129,7 @@ async function announce(app: FastifyInstance, request: FastifyRequest): Promise<
   return 'failed';
 }
 
-/** A unique-key refusal (a race with another save of the same term) is the same 409. */
+/** A unique-key refusal (a save of the same term by an older API process at the same moment) is the same 409. */
 async function keyed<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
@@ -150,7 +162,7 @@ export const adminTermRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/banned-terms',
     {
       preHandler: write,
-      config: { pgBudget: 2 },
+      config: { pgBudget: 3 },
       schema: { tags, summary: 'Add a banned term', body: adminBannedTermCreateSchema, response: { 201: adminBannedTermResultSchema } },
     },
     async (request, reply) => {
@@ -158,10 +170,9 @@ export const adminTermRoutes: FastifyPluginAsyncZod = async (app) => {
       const input: BannedTermInput = {
         term: body.term,
         matchKind: bannedTermMatch.code(body.match),
-        severity: bannedTermSeverity.code(body.severity),
-        scope: toBitmask(body.scope.map((name) => bannedTermScope.code(name))),
         locale: body.locale ?? null,
         active: body.active ?? true,
+        rules: rulesOf(body.places),
       };
       checked(input.term, input.matchKind);
       const adminId = adminIdOf(request);
@@ -180,7 +191,7 @@ export const adminTermRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/terms/starter',
     {
       preHandler: [write, app.requireMfa],
-      config: { pgBudget: 2 },
+      config: { pgBudget: 3 },
       schema: { tags, summary: 'Add the starter terms that are missing', response: { 200: adminTermStarterResultSchema } },
     },
     async (request) => {
@@ -205,7 +216,7 @@ export const adminTermRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/banned-terms/:id',
     {
       preHandler: write,
-      config: { pgBudget: 2 },
+      config: { pgBudget: 4 },
       schema: { tags, summary: 'Change a banned term', params: termParams, body: adminBannedTermUpdateSchema, response: { 200: adminBannedTermResultSchema } },
     },
     async (request) => {
@@ -213,10 +224,9 @@ export const adminTermRoutes: FastifyPluginAsyncZod = async (app) => {
       const patch: Partial<BannedTermInput> = {
         ...(body.term !== undefined ? { term: body.term } : {}),
         ...(body.match !== undefined ? { matchKind: bannedTermMatch.code(body.match) } : {}),
-        ...(body.severity !== undefined ? { severity: bannedTermSeverity.code(body.severity) } : {}),
-        ...(body.scope !== undefined ? { scope: toBitmask(body.scope.map((name) => bannedTermScope.code(name))) } : {}),
         ...(body.locale !== undefined ? { locale: body.locale } : {}),
         ...(body.active !== undefined ? { active: body.active } : {}),
+        ...(body.places !== undefined ? { rules: rulesOf(body.places) } : {}),
       };
       const outcome = await adminWrite(app, request, async (tx, trail) => {
         const updated = await keyed(() => adminUpdateBannedTerm(tx, request.params.id, patch));
@@ -248,7 +258,7 @@ export const adminTermRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/banned-terms/:id',
     {
       preHandler: write,
-      config: { pgBudget: 2 },
+      config: { pgBudget: 3 },
       schema: { tags, summary: 'Remove a banned term', params: termParams },
     },
     async (request, reply) => {

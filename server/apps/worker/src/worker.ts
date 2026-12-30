@@ -15,6 +15,7 @@ import { closeStatsQueues } from './stats/queueCounts.js';
 import { startBatchConsumer, type BatchConsumerOptions, type BatchResult } from './streams/batch.js';
 import { startStreamConsumer, type StreamConsumerOptions, type StreamDelivery } from './streams/consumer.js';
 import { defaultConsumers } from './streams/index.js';
+import { removeLeftTempDirs } from './video/tools.js';
 
 /** A Redis Streams consumer this process runs, one entry at a time (new matches, chat fan-out). */
 export interface StreamConsumerDefinition
@@ -101,6 +102,8 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
         })
       : null;
   await providers?.start();
+  // app: a clip that a killed process was working on; its job runs again and reads the upload anew.
+  await removeLeftTempDirs().catch((error: unknown) => logger.warn({ err: error }, 'the temporary directories of a killed process were not removed'));
   // app: the storage pool before any queue worker takes a job: its view, the deployment store's mark, places and
   // verdicts (D5), the outbound guard's blocked set. Bounded; what does not finish is tried again by the tick.
   if (services.storage) {

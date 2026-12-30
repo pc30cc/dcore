@@ -1,4 +1,9 @@
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Redis } from 'ioredis';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -76,6 +81,59 @@ describe.skipIf(!hasRedis)('worker runtime (redis-server)', () => {
       expect(beat.workerId).toBe('test-worker');
     } finally {
       await runtime.stop();
+    }
+  });
+});
+
+describe.skipIf(!hasRedis)('a clip on the disk of a worker that was killed (redis-server)', () => {
+  /** Another process in the middle of a clip: it holds the file in its temporary directory until it is killed. */
+  async function working(): Promise<ReturnType<typeof spawn>> {
+    const tools = new URL('../src/video/tools.ts', import.meta.url).href;
+    const child = spawn(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { writeFile } from 'node:fs/promises';
+         const { withTempDir } = await import(${JSON.stringify(tools)});
+         setInterval(() => {}, 1_000);
+         await withTempDir(async (dir) => { await writeFile(dir + '/in', 'a face'); console.log('ready'); await new Promise(() => {}); });`,
+      ],
+      { stdio: ['ignore', 'pipe', 'inherit'] },
+    );
+    await once(child.stdout, 'data');
+    return child;
+  }
+
+  it('goes when a worker starts, and what another one works on stays', async () => {
+    const before = process.env['TMPDIR'];
+    const root = await mkdtemp(join(tmpdir(), 'left-test-'));
+    process.env['TMPDIR'] = root;
+    const prefix = `t${randomBytes(4).toString('hex')}:`;
+    const children: ReturnType<typeof spawn>[] = [];
+    try {
+      const killed = await working();
+      children.push(killed);
+      killed.kill('SIGKILL');
+      await once(killed, 'exit');
+      const [left] = await readdir(root);
+      expect(await readdir(join(root, left!))).toEqual(['in']);
+      children.push(await working());
+      const busy = (await readdir(root)).find((name) => name !== left);
+
+      const config = loadConfig({ ...baseEnv(), REDIS_URL: TEST_REDIS_URL ?? '', REDIS_KEY_PREFIX: prefix, WORKER_ID: 'left-test' });
+      const runtime = await startWorker(config, { logger: pino({ level: 'silent' }), queues: [], consumers: [] });
+      await runtime.stop();
+      expect(await readdir(root)).toEqual([busy]);
+    } finally {
+      for (const child of children) child.kill('SIGKILL');
+      if (before === undefined) delete process.env['TMPDIR'];
+      else process.env['TMPDIR'] = before;
+      await rm(root, { recursive: true, force: true });
+      const admin = connect();
+      const keys = await admin.keys(`${prefix}*`);
+      if (keys.length > 0) await admin.del(...keys);
+      await admin.quit();
     }
   });
 });

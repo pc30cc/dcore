@@ -44,6 +44,7 @@ import {
   type StorageType,
   type UiSettings,
   isServerFlag,
+  OPENER_MAX,
 } from '@app/shared';
 import { appTextDefault, appTexts, flagNeedsPlan, mergeStrings, type KeyBuilder } from '@app/shared/server';
 import type { Redis } from 'ioredis';
@@ -55,7 +56,7 @@ import { deletionReasonLabels, intentionLabels, label, reportReasonLabels, suppo
 import { GIF_ATTRIBUTION } from './gif/index.js';
 import { socialConfigOf } from './socialMode.js';
 import { textCatalogue } from './textCatalogue.js';
-import { FACE_VERIFICATION_ENABLED } from './verification.js';
+import { faceCheckOn } from './verification.js';
 import { welcomeFor } from './welcome.js';
 
 /**
@@ -572,11 +573,23 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
         referral: { enabled: app['referral.settings'].enabled },
         social: socialConfigOf(app['social.settings'], locale),
         gif,
-        verification: { enabled: FACE_VERIFICATION_ENABLED },
+        verification: { enabled: faceCheckOn({ app }) },
         // The same numbers for everyone: the app picks the phone's country.
         safety: app['safety.emergency'],
+        hiddenContacts: { enabled: app['safety.hide'].enabled, perDay: app['safety.hide'].per_day, max: app['safety.hide'].max },
         profileLinks: { instagram: app['profile.links'].instagram, spotify: app['profile.links'].spotify },
+        opener: {
+          enabled: app['profile.opener'].enabled,
+          maxLength: OPENER_MAX,
+          ideas: app['profile.opener'].enabled ? app['profile.opener_ideas'].map((idea) => text(idea, locale, '')) : [],
+        },
         profileVideo: { enabled: app['profile.video'].enabled, maxSeconds: app['profile.video'].maxSeconds },
+        crashReports: { enabled: app['crash.reports'].enabled, perDay: app['crash.reports'].per_day },
+        news: {
+          enabled: app['news.settings'].enabled,
+          checkMinutes: app['news.settings'].check_minutes,
+          live: app['news.settings'].enabled && app['news.settings'].live,
+        },
         seasons: configSeasons(app['app.seasons'], locale, zonedDate(Date.now())),
         poems: { daily: app['app.poems'].daily, couplet: app['app.poems'].couplet },
         controls: controlsForApp(controls),

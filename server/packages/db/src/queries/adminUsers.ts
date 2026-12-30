@@ -3,6 +3,7 @@ import { many, maybeOne, one, sql, type SqlFragment } from '../query.js';
 import { defineQuery } from './define.js';
 import { adminEpochMs, adminIdText, adminRefRow, adminRefSql, adminUserKept, msOf } from './adminShared.js';
 import { accountViewSchema } from './account.js';
+import { openerRowSchema } from './openers.js';
 import { reportAwaitsEvidence } from './retention.js';
 import { moderationEffectSchema, revokeOutcomeSchema, type ModerationInput } from './safety.js';
 
@@ -112,6 +113,8 @@ export const adminUserDetailRowSchema = adminUserSummaryRowSchema.extend({
       instagram: z.string().nullable().optional(),
       spotify: z.string().nullable().optional(),
       prompts: z.array(promptRow),
+      /** The opening question (0084; null: none); absent from a view that predates it. */
+      opener: openerRowSchema.nullable().optional(),
     })
     .nullable(),
   standing: z.array(adminActionRowSchema),
@@ -128,6 +131,8 @@ export const adminTextRowSchema = z.object({
   textState: z.number().int().min(1).max(3),
   textRejectReason: z.number().int().nullable(),
   prompts: z.array(promptRow),
+  /** The opening question (0084; null: none); absent from a view that predates it. */
+  opener: openerRowSchema.nullable().optional(),
 });
 export type AdminTextRow = z.infer<typeof adminTextRowSchema>;
 
@@ -632,6 +637,8 @@ const detailsRow = z.object({
   preferences: accountViewSchema.shape.preferences,
   location: accountViewSchema.shape.location,
   fields: accountViewSchema.shape.fields,
+  /** How many phone numbers the person hides from: the count alone (never whose, never who hides from them). */
+  hiddenContacts: z.number().int().nonnegative(),
 });
 export type AdminUserDetailsRow = z.infer<typeof detailsRow>;
 
@@ -673,7 +680,8 @@ export const adminUserDetails = defineQuery({ name: 'adminUsers.details', statem
                  SELECT jsonb_agg(jsonb_build_object(
                           'fieldId', v.field_id, 'option', v.opt, 'options', v.opts, 'number', v.num, 'text', v.txt)
                         ORDER BY v.field_id)
-                   FROM profile_field_values v WHERE v.user_id = u.id), '[]'::jsonb))) AS v
+                   FROM profile_field_values v WHERE v.user_id = u.id), '[]'::jsonb),
+               'hiddenContacts', cardinality(ARRAY(SELECT h.id FROM hidden_contacts h WHERE h.owner_id = u.id)))) AS v
           FROM users u
          WHERE u.id = ${userId}::bigint AND u.status <> 8`,
   );
@@ -1177,13 +1185,15 @@ const stateSnapshot = z.object({
   textState: z.number().int(),
   textRejectReason: z.number().int().optional(),
   prompts: z.array(z.object({ position: z.number().int(), status: z.number().int(), rejectReason: z.number().int().optional() })),
+  /** Absent: no opening question. */
+  opener: z.object({ status: z.number().int(), rejectReason: z.number().int().optional() }).optional(),
 });
 export type TextStateSnapshot = z.infer<typeof stateSnapshot>;
 
 const decideSchema = z.union([
   z.object({ outcome: z.literal('missing') }),
   z.object({ outcome: z.literal('stale'), version: z.number().int() }),
-  z.object({ outcome: z.literal('invalid_part'), part: z.enum(['profile', 'prompts']), positions: z.array(z.number().int()).optional() }),
+  z.object({ outcome: z.literal('invalid_part'), part: z.enum(['profile', 'prompts', 'opener']), positions: z.array(z.number().int()).optional() }),
   z.object({ outcome: z.literal('unchanged'), version: z.number().int(), locale: z.string() }),
   z.object({
     outcome: z.literal('decided'),
@@ -1193,7 +1203,7 @@ const decideSchema = z.union([
     after: stateSnapshot,
     version: z.number().int(),
     /** The parts rejected (what the caller named, or every part that waited). */
-    rejected: z.object({ profile: z.boolean(), prompts: z.array(z.number().int()) }),
+    rejected: z.object({ profile: z.boolean(), prompts: z.array(z.number().int()), opener: z.boolean() }),
     actionId: id.nullable(),
   }),
 ]);
@@ -1203,15 +1213,16 @@ export interface TextDecisionInput {
   userId: string;
   version: number;
   adminId: number | null;
-  /** Both null: every part that waits is rejected. */
+  /** All three null: every part that waits is rejected. */
   rejectProfile: boolean | null;
   rejectPrompts: readonly number[] | null;
+  rejectOpener: boolean | null;
   reasonCode: number | null;
   actionId: string;
   reasonText: string | null;
 }
 
-/** profile_text_decide (0026) and the texts after it, in one statement. */
+/** profile_text_decide (0084) and the texts after it, in one statement. */
 export const adminDecideTexts = defineQuery(
   { name: 'adminUsers.decideTexts', statements: 1 },
   async (db, input: TextDecisionInput): Promise<{ outcome: TextDecideOutcome; texts: AdminTextRow | null }> => {
@@ -1220,7 +1231,8 @@ export const adminDecideTexts = defineQuery(
       sql`WITH d AS MATERIALIZED (
             SELECT profile_text_decide(${input.userId}::bigint, ${input.version}::integer, ${input.adminId}::integer,
                                        ${input.rejectProfile}::boolean, ${input.rejectPrompts === null ? null : [...input.rejectPrompts]}::smallint[],
-                                       ${input.reasonCode}::smallint, ${input.actionId}::bigint, ${input.reasonText}::text) AS out)
+                                       ${input.reasonCode}::smallint, ${input.actionId}::bigint, ${input.reasonText}::text,
+                                       ${input.rejectOpener}::boolean) AS out)
           SELECT d.out, admin_text_view(${input.userId}::bigint) AS texts FROM d`,
     );
     return { outcome: decideSchema.parse(row.out), texts: adminTextRowSchema.nullable().parse(row.texts) };

@@ -1,0 +1,52 @@
+{
+  "now": "2026-11-06T09:15:03.480Z",
+  "nextCheckSeconds": 900,
+  "items": [
+    {
+      "id": "1290064226123804672",
+      "sentAt": "2026-11-06T09:02:41.007Z",
+      "expiresAt": "2026-11-07T09:02:41.007Z",
+      "data": {
+        "type": "match",
+        "conversationId": "1287390234923400001",
+        "id": "1290064226123804672",
+        "title": "مچ تازه دارید",
+        "body": "تا داغ است سلام کنید.",
+        "channel": "matches",
+        "tag": "m:1287390234923400001",
+        "visibility": "private"
+      }
+    },
+    {
+      "id": "1290066712003215360",
+      "sentAt": "2026-11-06T09:12:33.690Z",
+      "expiresAt": "2026-11-07T09:12:33.690Z",
+      "data": {
+        "type": "message",
+        "conversationId": "1287390234923400002",
+        "messageId": "1287390234923417600",
+        "id": "1290066712003215360",
+        "title": "پیام تازه",
+        "body": "یک پیام تازه دارید.",
+        "channel": "messages",
+        "tag": "c:1287390234923400002",
+        "visibility": "private"
+      }
+    },
+    {
+      "id": "1290067327571542016",
+      "sentAt": "2026-11-06T09:15:00.312Z",
+      "expiresAt": "2026-11-06T09:15:45.000Z",
+      "data": {
+        "type": "call_incoming",
+        "callId": "1287390234923430001",
+        "conversationId": "1287390234923400001",
+        "kind": "video",
+        "peerName": "Negar",
+        "peerPhotoUrl": "https://cdn.example.com/p/1287390234923420001/1/320.webp?exp=1794096000&sig=Zm9v",
+        "expiresAt": "2026-11-06T09:15:45.000Z",
+        "id": "1290067327571542016"
+      }
+    }
+  ]
+}

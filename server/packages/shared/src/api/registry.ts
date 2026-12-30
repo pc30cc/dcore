@@ -26,6 +26,8 @@ import {
   settingsSchema,
 } from './common.js';
 import { configSchema } from './config.js';
+import { crashReportBodySchema } from './crash.js';
+import { newsSchema, newsTokenSchema } from './news.js';
 import { exportStartedSchema, exportStatusSchema } from './dataExport.js';
 import { deckPageSchema } from './deck.js';
 import { deletionPreflightSchema, deletionScheduledSchema, publicDeletionChallengeSchema } from './deletion.js';
@@ -40,12 +42,17 @@ import {
   profileVideoTicketSchema,
   restoredAccountSchema,
   reviewResubmitSchema,
+  verificationSchema,
+  verificationTicketSchema,
+  verificationUploadTicketSchema,
 } from './me.js';
 import { explorePageSchema, exploreTabsSchema } from './explore.js';
+import { openerRequestSchema, ownOpenerSchema, profileOpenerSchema } from './opener.js';
 import { photoCompletedSchema, photoUploadTicketSchema } from './photos.js';
 import { realtimeTokenSchema } from './realtime.js';
 import { gifPageSchema } from './gif.js';
 import { helpDocumentSchema } from './help.js';
+import { hiddenContactSchema, hiddenContactsSchema, hideContactRequestSchema } from './hiddenContacts.js';
 import { referralClaimBodySchema, referralInfoSchema } from './referral.js';
 import {
   socialMapSchema,
@@ -105,6 +112,12 @@ export const responseSchemas = {
   'photo-complete': photoCompletedSchema,
   /** `POST /v1/me/video`: the upload ticket of a profile video. */
   'video-upload': profileVideoTicketSchema,
+  /** `POST /v1/me/verification`: the movements of a face check. */
+  'verification-start': verificationTicketSchema,
+  /** `POST /v1/me/verification/{checkId}/upload`: where its clip goes. */
+  'verification-upload': verificationUploadTicketSchema,
+  /** `GET /v1/me/verification` after a no, with the starts of the day used. */
+  verification: verificationSchema,
   deletion: deletionScheduledSchema,
   'deletion-preflight': deletionPreflightSchema,
   'public-deletion-start': publicDeletionChallengeSchema,
@@ -117,6 +130,10 @@ export const responseSchemas = {
   'profile-card-links': openedProfileCardSchema,
   /** A card with its approved short video. */
   'profile-card-video': profileCardSchema,
+  /** `GET` and `PUT /v1/me/opener`: the account's opening question, taken off by a moderator. */
+  'own-opener': ownOpenerSchema,
+  /** `GET /v1/profiles/:publicUid/opener`: somebody else's. */
+  'profile-opener': profileOpenerSchema,
   'deck-page': deckPageSchema,
   'swipes-result': swipesResponseSchema,
   'likes-page': likesPageSchema,
@@ -129,6 +146,10 @@ export const responseSchemas = {
   report: reportReceiptSchema,
   /** `GET /v1/me/reports`: one report in each state, the newest first. */
   'my-reports': myReportsSchema,
+  /** `POST /v1/me/hidden-contacts`: the row, whether or not the number belongs to a member. */
+  'hidden-contact': hiddenContactSchema,
+  /** `GET /v1/me/hidden-contacts`: ids and times, the newest first. */
+  'hidden-contacts': hiddenContactsSchema,
   'messages-page': messagesPageSchema,
   'sent-message': sentMessageSchema,
   'sent-view-once': sentMessageSchema,
@@ -170,6 +191,11 @@ export const responseSchemas = {
   'support-message-body': supportMessageBodySchema,
   /** `GET /v1/help?store=&locale=`: two topics, three articles. */
   help: helpDocumentSchema,
+
+  // system
+  /** `GET /v1/devices/current/news`: a match, a message and a call still ringing. */
+  news: newsSchema,
+  'news-token': newsTokenSchema,
 } as const satisfies Record<string, z.ZodType>;
 
 export type ResponseFixtureName = keyof typeof responseSchemas;
@@ -184,7 +210,10 @@ export const requestSchemas = {
   'google-link': googleLinkRequestSchema,
   'announcement-event': announcementEventBodySchema,
   'campaign-opened': campaignOpenedBodySchema,
+  'hide-contact': hideContactRequestSchema,
   'referral-claim': referralClaimBodySchema,
+  /** `PUT /v1/me/opener`. */
+  opener: openerRequestSchema,
   'social-profile': socialProfileBodySchema,
   'social-wave': socialWaveBodySchema,
   'social-plan': socialPlanBodySchema,
@@ -195,6 +224,8 @@ export const requestSchemas = {
   'send-voice': sendMessageSchema,
   'send-image': sendMessageSchema,
   'send-view-once': sendMessageSchema,
+  /** `POST /v1/events/crash`: a crash with a cause, in a build whose names are shrunk. */
+  'crash-report': crashReportBodySchema,
 } as const satisfies Record<string, z.ZodType>;
 
 export type RequestFixtureName = keyof typeof requestSchemas;

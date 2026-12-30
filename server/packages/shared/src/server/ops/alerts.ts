@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import {
+  ALERT_CRASH_LINE,
   ALERT_DB_DOWN_CHECKS,
   ALERT_DEAD_LETTER_WINDOW_MS,
   ALERT_JOBS_FAILED_LINE,
@@ -33,6 +34,8 @@ import { statsLiveSnapshotSchema } from '../stats/snapshot.js';
 
 /** The live snapshot's open reports past their answer time, read on their own. */
 const OVERDUE_FIGURE = z.object({ db: z.object({ reportsOverdue: statsLiveSnapshotSchema.shape.db.shape.reportsOverdue }) });
+/** The live snapshot's oldest photo waiting, read on its own too. */
+const PHOTO_WAIT_FIGURE = z.object({ db: z.object({ photoWait: statsLiveSnapshotSchema.shape.db.shape.photoWait }) });
 import {
   alertMessage,
   alertTestMessage,
@@ -44,6 +47,7 @@ import {
   type KvDownReason,
   type WriteBehindStuck,
 } from './alertTexts.js';
+import { newCrashesLastHour } from './crash.js';
 import { readKvCopy, type KvCopyRecord } from './kvCopy.js';
 import { activeQueueNames, jobNameOfId } from './policy.js';
 import { streamHealth, streamWaiting, writeBehindStreams, type StreamHealth } from './streams.js';
@@ -59,10 +63,12 @@ import { streamHealth, streamWaiting, writeBehindStreams, type StreamHealth } fr
  * is alive runs them. The checks read what the system page reads: the
  * worker's beat, `INFO memory`, the write-behind streams and their dead
  * letters, the queues' failed sets, the worker's live stats snapshot
- * (`stats:live`: the open reports past their answer time), the newest
+ * (`stats:live`: the open reports past their answer time, the oldest photo
+ * waiting for a human), the newest
  * kv-core copy run (`ops:kvbackup`), the write-behind consumers' records
- * (`ops:wb:<stream>`) with each stream's sampled memory and today's Play
- * acknowledgements that ended without one (`ops:iap:ack`) (Valkey), and one
+ * (`ops:wb:<stream>`) with each stream's sampled memory, today's Play
+ * acknowledgements that ended without one (`ops:iap:ack`) and the new crash
+ * faults' reports of the last hour (`crash:new:<slot>`) (Valkey), and one
  * statement a minute for the newest and oldest backup runs, the newest
  * restore drill, the partitions made ahead with their oldest transaction
  * age and how long they are past their drop time, the server's
@@ -393,9 +399,26 @@ export function jobsFailedVerdict(groups: readonly { queue: string; name: string
   return many.length > 0 ? { firing: true, figure: { kind: 'jobs_failed', jobs: many } } : fine;
 }
 
+/**
+ * photos_waiting: the oldest photo of the queue has waited longer than the
+ * minutes set with it (app_config `photos.rules` `alert_minutes`, which the
+ * live snapshot carries; 0: never).
+ */
+export function photosWaitingVerdict(wait: { sinceMs: number | null; alertMinutes: number }, now: number): AlertVerdict {
+  if (wait.sinceMs === null || wait.alertMinutes === 0) return fine;
+  const waitedMs = now - wait.sinceMs;
+  return waitedMs > wait.alertMinutes * 60_000 ? { firing: true, figure: { kind: 'photos_waiting', waitedMs, lineMinutes: wait.alertMinutes } } : fine;
+}
+
 /** reports_overdue: open reports past their answer time (the live snapshot's `reportsOverdue`) above 0. */
 export function reportsOverdueVerdict(count: number): AlertVerdict {
   return count > ALERT_REPORTS_OVERDUE_LINE ? { firing: true, figure: { kind: 'reports_overdue', count } } : fine;
+}
+
+/** app_crash: a new fault of the app with more than 20 reports in an hour. */
+export function appCrashVerdict(faults: readonly { faultId: string; reports: number }[]): AlertVerdict {
+  const many = faults.filter((f) => f.reports > ALERT_CRASH_LINE);
+  return many.length > 0 ? { firing: true, figure: { kind: 'app_crash', faults: many } } : fine;
 }
 
 /** db_down: the checker's database read failed on 3 checks in a row (`checks`: the run so far, this one included). */
@@ -902,7 +925,7 @@ export class AlertChecker {
       return [];
     }
 
-    const [beat, memory, streams, dead, failed, snapshot, kvCopy, ops, db] = await Promise.all([
+    const [beat, memory, streams, dead, failed, snapshot, kvCopy, ops, crashes, db] = await Promise.all([
       settle(this.kv(redis.get(keys.workerHeartbeat()))),
       settle(this.kv(redis.info('memory'))),
       settle(this.kv(streamHealth(redis, keys, now))),
@@ -911,6 +934,7 @@ export class AlertChecker {
       settle(this.kv(redis.get(keys.statsLive()))),
       settle(this.kv(readKvCopy(redis, keys))),
       settle(this.kv(this.opsRecords(now))),
+      settle(this.kv(newCrashesLastHour(redis, keys, now))),
       settle(within(this.options.readDb(now), DB_TIMEOUT_MS)),
     ]);
 
@@ -949,11 +973,14 @@ export class AlertChecker {
       }
     }
     if (failed.ok) verdicts.set('jobs_failed', jobsFailedVerdict(failed.value));
+    if (crashes.ok) verdicts.set('app_crash', appCrashVerdict(crashes.value));
     if (snapshot.ok) {
-      // Only the one figure is read, so a change elsewhere in the snapshot never silences it; no snapshot, or one
+      // Each figure is read on its own, so a change elsewhere in the snapshot never silences it; no snapshot, or one
       // written before the figure: no verdict.
       const overdue = parsed(OVERDUE_FIGURE, snapshot.value)?.db.reportsOverdue ?? null;
       if (overdue !== null) verdicts.set('reports_overdue', reportsOverdueVerdict(overdue));
+      const photoWait = parsed(PHOTO_WAIT_FIGURE, snapshot.value)?.db.photoWait ?? null;
+      if (photoWait !== null) verdicts.set('photos_waiting', photosWaitingVerdict(photoWait, now));
     }
     if (db.ok) {
       // With no run at all, the 26 h count from when this table was first seen empty.

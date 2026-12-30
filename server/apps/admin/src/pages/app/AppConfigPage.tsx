@@ -14,7 +14,9 @@ import {
   CallsCard,
   CountriesCard,
   EmergencyCard,
+  FaceCheckCard,
   GifCard,
+  HideCard,
   LegalCard,
   LimitsCard,
   MaintenanceCard,
@@ -28,6 +30,7 @@ import {
   ViewOnceCard,
   type CardNotice,
 } from './ConfigCards';
+import { CrashReportsCard, NewsSettingsCard } from './SystemCards';
 
 type CardId =
   | 'versions'
@@ -38,18 +41,23 @@ type CardId =
   | 'viewOnce'
   | 'nudge'
   | 'quickPass'
+  | 'faceCheck'
   | 'profileLinks'
   | 'countries'
   | 'limits'
+  | 'hide'
   | 'legal'
   | 'emergency'
   | 'spam'
-  | 'retention';
+  | 'retention'
+  // system
+  | 'news'
+  | 'crashReports';
 
 /**
  * `/app/config`: the app's settings, one card each (versions, maintenance,
- * sign-up, the review numbers (their own permission), calls, GIFs, view-once photos, quiet-chat reminders, quick passes, profile links, countries, limits, legal, emergency numbers, automatic spam
- * reports, retention). A key the API does
+ * sign-up, the review numbers (their own permission), calls, GIFs, view-once photos, quiet-chat reminders, quick passes, the face check, profile links, countries, limits, hiding from phone numbers, legal, emergency numbers, automatic spam
+ * reports, retention, news without Google, crash reports). A key the API does
  * not answer is not drawn. Each card is keyed by its settings' versions, so
  * it starts again from what is stored after a save or a newer read; its
  * last refusal lives here, so it outlives that.
@@ -90,15 +98,20 @@ export function AppConfigPage() {
         {items['chat.view_once_days'] && <ViewOnceCard key={versionOf('chat.view_once_days')} item={items['chat.view_once_days']} {...notice('viewOnce')} />}
         {items['chat.nudge'] && <NudgeCard key={versionOf('chat.nudge')} item={items['chat.nudge']} {...notice('nudge')} />}
         {items['deck.quick_pass_ms'] && <QuickPassCard key={versionOf('deck.quick_pass_ms')} item={items['deck.quick_pass_ms']} {...notice('quickPass')} />}
+        {items['profile.face_check'] && <FaceCheckCard key={versionOf('profile.face_check')} item={items['profile.face_check']} {...notice('faceCheck')} />}
         {items['profile.links'] && <ProfileLinksCard key={versionOf('profile.links')} item={items['profile.links']} {...notice('profileLinks')} />}
         {items['signup.countries'] && <CountriesCard key={versionOf('signup.countries')} item={items['signup.countries']} {...notice('countries')} />}
         {items['limits.rates'] && <LimitsCard key={versionOf('limits.rates')} item={items['limits.rates']} {...notice('limits')} />}
+        {items['safety.hide'] && <HideCard key={versionOf('safety.hide')} item={items['safety.hide']} {...notice('hide')} />}
         {items['legal.versions'] && items['safety.child_safety_contact'] && (
           <LegalCard key={versionOf('legal.versions', 'safety.child_safety_contact')} versions={items['legal.versions']} contact={items['safety.child_safety_contact']} {...notice('legal')} />
         )}
         {items['safety.emergency'] && <EmergencyCard key={versionOf('safety.emergency')} item={items['safety.emergency']} {...notice('emergency')} />}
         {items.spam && <SpamCard key={versionOf('spam')} item={items.spam} {...notice('spam')} />}
         {retention.length > 0 && <RetentionCard key={retention.map((item) => item.version).join(':')} items={items} {...notice('retention')} />}
+        {/* system */}
+        {items['news.settings'] && <NewsSettingsCard key={versionOf('news.settings')} item={items['news.settings']} {...notice('news')} />}
+        {items['crash.reports'] && <CrashReportsCard key={versionOf('crash.reports')} item={items['crash.reports']} {...notice('crashReports')} />}
       </div>
     </div>
   );

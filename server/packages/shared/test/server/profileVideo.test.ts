@@ -23,7 +23,7 @@ const OWNER = 'bq3vx7k2mze4a';
 describe('the video queue and its keys', () => {
   it('names the queue, its jobs (retried) and their ids', () => {
     expect(queueNames).toContain('video');
-    expect(queueJobs.video).toEqual(['process', 'video-sweep']);
+    expect(queueJobs.video).toEqual(['process', 'video-sweep', 'face-process', 'face-sweep']);
     expect(retryableJobs.video).toBe('*');
     expect(profileVideoJobIds.process(VIDEO)).toBe(`process.${VIDEO}`);
     expect(profileVideoJobIds.sweep(VIDEO, 'replaced')).toBe(`video-sweep.${VIDEO}.replaced`);

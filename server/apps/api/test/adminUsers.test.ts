@@ -524,6 +524,9 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
       });
       expect(body.photo.map((r) => r.reason)).toContain('unreadable');
       expect(body.text.find((r) => r.reason === 'other')?.texts.fa).toBe('این متن تأیید نشد.');
+      // Listed whatever the rules say (a photo refused before keeps its text); whether to offer it is `photoRules`.
+      expect(body.photo.find((r) => r.reason === 'dress')?.texts.fa).toBe('این عکس با قوانین اپ جور نیست؛ یه عکس با پوشش معمولی بذار.');
+      expect(body.photoRules).toEqual({ dress: false, alertMinutes: 120 });
     });
   });
 

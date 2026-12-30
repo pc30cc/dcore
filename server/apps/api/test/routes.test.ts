@@ -18,6 +18,7 @@ type OpenApi = { paths: Record<string, Record<string, Operation>> };
 const ROUTES: [method: string, path: string, success: string, body: boolean][] = [
   ['GET', '/healthz', '200', true],
   ['GET', '/readyz', '200', true],
+  ['POST', '/v1/events/crash', '204', false],
   // §3.2
   ['GET', '/v1/config', '200', true],
   // §3.3
@@ -56,8 +57,14 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/me/video', '201', true],
   ['POST', '/v1/me/video/{videoId}/complete', '202', true],
   ['DELETE', '/v1/me/video', '204', false],
+  ['GET', '/v1/me/verification', '200', true],
+  ['POST', '/v1/me/verification', '201', true],
+  ['POST', '/v1/me/verification/{checkId}/upload', '201', true],
+  ['POST', '/v1/me/verification/{checkId}/submit', '202', true],
   // §3.5
   ['PUT', '/v1/devices/current', '204', false],
+  ['GET', '/v1/devices/current/news', '200', true],
+  ['POST', '/v1/devices/current/news/token', '200', true],
   // §3.6
   ['GET', '/v1/deck', '200', true],
   ['GET', '/v1/explore', '200', true],
@@ -90,6 +97,11 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/message-requests/{id}/accept', '201', true],
   ['POST', '/v1/message-requests/{id}/decline', '204', false],
   ['DELETE', '/v1/message-requests/{id}', '204', false],
+  // The opening question: the account's own, and somebody else's.
+  ['GET', '/v1/me/opener', '200', true],
+  ['PUT', '/v1/me/opener', '200', true],
+  ['DELETE', '/v1/me/opener', '204', false],
+  ['GET', '/v1/profiles/{publicUid}/opener', '200', true],
   // §3.11 (reads and appeals; the API name of the actions is "moderation")
   ['GET', '/v1/me/moderation', '200', true],
   ['POST', '/v1/appeals', '201', true],
@@ -104,6 +116,11 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['DELETE', '/v1/blocks/{target}', '204', false],
   ['POST', '/v1/reports', '202', true],
   ['GET', '/v1/me/reports', '200', true],
+  // Hidden from people I know
+  ['GET', '/v1/me/hidden-contacts', '200', true],
+  ['POST', '/v1/me/hidden-contacts', '200', true],
+  ['DELETE', '/v1/me/hidden-contacts/{id}', '204', false],
+  ['DELETE', '/v1/me/hidden-contacts', '204', false],
   // §3.13
   ['POST', '/v1/realtime/token', '200', true],
   // §3.14
@@ -234,6 +251,10 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['GET', '/v1/admin/moderation/videos', '200', true],
   ['POST', '/v1/admin/moderation/videos/{id}/approve', '200', true],
   ['POST', '/v1/admin/moderation/videos/{id}/reject', '200', true],
+  ['GET', '/v1/admin/moderation/faces', '200', true],
+  ['POST', '/v1/admin/moderation/faces/{id}/clip', '200', false],
+  ['POST', '/v1/admin/moderation/faces/{id}/approve', '200', true],
+  ['POST', '/v1/admin/moderation/faces/{id}/reject', '200', true],
   ['GET', '/v1/admin/reports', '200', true],
   ['GET', '/v1/admin/reports/{id}', '200', true],
   ['POST', '/v1/admin/reports/{id}/evidence', '200', true],
@@ -431,6 +452,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
 
   // system
   ['GET', '/v1/admin/system/health', '200', true],
+  ['GET', '/v1/admin/system/news', '200', true],
   ['GET', '/v1/admin/system/queues', '200', true],
   ['GET', '/v1/admin/system/streams', '200', true],
   ['GET', '/v1/admin/system/streams/{stream}/dead-letters', '200', true],
@@ -445,6 +467,9 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/system/tasks/run', '200', true],
   ['GET', '/v1/admin/roles/holders', '200', true],
   ['PUT', '/v1/admin/roles/{key}/permissions', '200', true],
+  ['GET', '/v1/admin/system/crashes', '200', true],
+  ['GET', '/v1/admin/system/crashes/{id}', '200', true],
+  ['PUT', '/v1/admin/system/crashes/{id}/solved', '200', true],
 ];
 
 describe('the route registry', () => {

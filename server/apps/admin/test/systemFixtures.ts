@@ -1,4 +1,4 @@
-import { alertKinds, expandGrants, type AdminDeadLetter, type AdminQueue, type AdminSystemAlerts, type AdminSystemBackups, type AdminSystemHealth, type AdminSystemPartitions, type AdminSystemQueues, type AdminSystemStreams, type AdminTask } from '@app/shared';
+import { alertKinds, expandGrants, type AdminDeadLetter, type AdminQueue, type AdminSystemAlerts, type AdminSystemBackups, type AdminSystemHealth, type AdminSystemNews, type AdminSystemPartitions, type AdminSystemQueues, type AdminSystemStreams, type AdminTask } from '@app/shared';
 import type { AdminRole } from '../src/lib/queries';
 
 /** The jobs page's and the roles page's answers, as the API sends them (the time the tests read them: 2026-11-28 10:00 UTC). */
@@ -128,6 +128,17 @@ export function backups(overrides: Partial<AdminSystemBackups> = {}): AdminSyste
   };
 }
 
+/** How the phones get their pushes: most through FCM, some that ask, a few over a quiet connection, the rest by nothing but the open app. */
+export function news(overrides: Partial<AdminSystemNews> = {}): AdminSystemNews {
+  return {
+    at: NOW,
+    settings: { enabled: true, checkMinutes: 15, live: true },
+    phones: { at: '2026-11-28T09:54:00.000Z', token: 12_400, checks: 3_100, live: 240, both: 1, neither: 860 },
+    pushes: { day: '2026-11-28', fcm: 48_200, checks: 9_300, live: 1 },
+    ...overrides,
+  };
+}
+
 /** The alerts card: a webhook set up (its last failure a time-out), the backups firing and muted, the rest fine. */
 export function alerts(overrides: Partial<AdminSystemAlerts> = {}): AdminSystemAlerts {
   return {
@@ -142,7 +153,9 @@ export function alerts(overrides: Partial<AdminSystemAlerts> = {}): AdminSystemA
         ? { kind, state: 'firing' as const, since: '2026-11-28T09:40:00.000Z', mutedUntil: '2026-11-28T15:40:00.000Z', lastSentAt: '2026-11-28T09:40:00.000Z' }
         : kind === 'partition_xid_age'
           ? { kind, state: 'fine' as const, since: null, mutedUntil: null, lastSentAt: null, line: 250_000_000 }
-          : { kind, state: 'fine' as const, since: null, mutedUntil: null, lastSentAt: null },
+          : kind === 'photos_waiting'
+            ? { kind, state: 'fine' as const, since: null, mutedUntil: null, lastSentAt: null, line: 90 }
+            : { kind, state: 'fine' as const, since: null, mutedUntil: null, lastSentAt: null },
     ),
     ...overrides,
   };

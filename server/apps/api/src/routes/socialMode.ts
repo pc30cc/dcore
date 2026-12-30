@@ -1,4 +1,4 @@
-import { hideReceivedWave, profileCards, receivedWaves, saveSocialProfile, socialHomeCell, socialProfileOf, socialWave } from '@app/db';
+import { hideReceivedWave, profileCards, receivedWaves, saveSocialProfile, socialHomeOf, socialProfileOf, socialWave } from '@app/db';
 import {
   decodeCursor,
   encodeCursor,
@@ -21,7 +21,7 @@ import {
   type SocialCard,
   type SocialProfile,
 } from '@app/shared';
-import { cellCentre, cellResolution, hexToCellId, holdsContactDetails, jobId, loadCards, useCounter, utcDay, type CardSource } from '@app/shared/server';
+import { NOBODY, cellCentre, cellResolution, hexToCellId, holdsContactDetails, jobId, loadCards, socialListServes, useCounter, utcDay, type CardSource } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -32,7 +32,19 @@ import { activeAccount, type ActiveAccount } from '../services/active.js';
 import { textRejectText } from '../services/me.js';
 import { requireScope } from '../services/session.js';
 import { announceSocialMatch } from '../services/socialMatch.js';
-import { enabledPurposeIds, mapResolution, parseBbox, r5Hex, readSocialMap, renderSocialCard, socialContactProblem, type SocialSettings } from '../services/socialMode.js';
+import {
+  decodeOwnMap,
+  enabledPurposeIds,
+  encodeOwnMap,
+  mapResolution,
+  ownMapOf,
+  parseBbox,
+  readSocialMap,
+  renderSocialCard,
+  socialContactProblem,
+  type OwnMap,
+  type SocialSettings,
+} from '../services/socialMode.js';
 
 /**
  * Social mode, for an active account (`auth active`) while the panel's
@@ -45,7 +57,8 @@ import { enabledPurposeIds, mapResolution, parseBbox, r5Hex, readSocialMap, rend
  *                                    at /line, a link or a contact in a line changed, or in the line of a save
  *                                    that turns social mode on; never when it turns it off)
  *   GET    /v1/social/map?bbox=      counts per cell from the worker's snapshot (no statement; the viewer's own
- *                                    r5 cell is cached 10 minutes, one statement to read it again); 400 bbox_invalid
+ *                                    r5 cell, and the cells of who is not counted to them, are cached 10 minutes,
+ *                                    one statement to read them again); 400 bbox_invalid
  *   GET    /v1/social/people         a page of the list the worker builds (`soc:<uid>:<key>`, job `social`);
  *                                    `building: true` until it exists; the page's missing cards in one statement
  *   POST   /v1/social/waves {to}     a wave (1 statement); a wave back opens the conversation (source 5)
@@ -248,20 +261,22 @@ export const socialModeRoutes: FastifyPluginAsyncZod = async (app) => {
       const box = parseBbox(request.query.bbox);
       if (!box) throw new HttpProblem('bbox_invalid', { detail: 'The box is west,south,east,north in degrees, west below east and south below north.' });
       const res = mapResolution(box);
-      const cells = await readSocialMap(app.cache, app.keys, box, res);
 
       const homeKey = app.keys.socialHome(account.session.userId);
-      let home = await app.cache.get(homeKey);
-      if (home === null) {
+      const stored = await app.cache.get(homeKey);
+      let own: OwnMap;
+      if (stored === null) {
         budget(request, 1);
-        const cell = await scrubbed(() => socialHomeCell(app.pg, account.session.userId));
-        home = cell === null ? '-' : r5Hex(cell);
-        await app.cache.set(homeKey, home, 'EX', HOME_TTL_SECONDS).catch((error: unknown) => request.log.warn({ err: error }, 'social: home cell not cached'));
+        own = ownMapOf(await scrubbed(() => socialHomeOf(app.pg, account.session.userId)));
+        await app.cache.set(homeKey, encodeOwnMap(own), 'EX', HOME_TTL_SECONDS).catch((error: unknown) => request.log.warn({ err: error }, 'social: home cell not cached'));
+      } else {
+        own = decodeOwnMap(stored);
       }
+      const cells = await readSocialMap(app.cache, app.keys, box, res, own.without);
       let me: { lat: number; lng: number } | undefined;
-      if (home !== '-') {
+      if (own.home !== null) {
         try {
-          const centre = cellCentre(hexToCellId(home));
+          const centre = cellCentre(hexToCellId(own.home));
           me = { lat: Math.round(centre.lat * 1e5) / 1e5, lng: Math.round(centre.lng * 1e5) / 1e5 };
         } catch {
           me = undefined;
@@ -301,12 +316,12 @@ export const socialModeRoutes: FastifyPluginAsyncZod = async (app) => {
       const now = Date.now();
       reply.header('cache-control', 'private, no-store');
 
-      const stored = await app.cache.get(app.keys.socialList(userId, listKey));
+      const [stored, outdated] = await app.cache.mget(app.keys.socialList(userId, listKey), app.keys.socialOutdated(userId));
       let list: z.infer<typeof listSchema> | null = null;
-      if (stored !== null) {
+      if (stored) {
         try {
           const parsed = listSchema.safeParse(JSON.parse(stored));
-          if (parsed.success) list = parsed.data;
+          if (parsed.success && socialListServes(parsed.data.b, outdated)) list = parsed.data;
         } catch {
           list = null;
         }
@@ -421,7 +436,7 @@ export const socialModeRoutes: FastifyPluginAsyncZod = async (app) => {
           return { chat: { conversationId: outcome.matchId } };
         case 'waved': {
           await countDay(request, 'waves');
-          if (outcome.notify) await notifyWave(request, toId);
+          await notifyWave(request, toId, outcome.notify);
           return {};
         }
         case 'matched': {
@@ -434,17 +449,24 @@ export const socialModeRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
-  /** One push an hour at most per person waved at (`socw:<uid>`, kv-core), the waves grouped under one tag. */
-  async function notifyWave(request: FastifyRequest, toId: string): Promise<void> {
+  /**
+   * One push an hour at most per person waved at (`socw:<uid>`, kv-core), the waves grouped under one tag. Someone who
+   * may not see the sender is not told, which the sender's wait must not show: the gap is taken for nobody, and the
+   * push is not waited for.
+   */
+  async function notifyWave(request: FastifyRequest, toId: string, told: boolean): Promise<void> {
+    const failed = (error: unknown) => request.log.warn({ err: error }, 'social: wave push not queued');
     try {
-      const first = await app.redis.set(app.keys.socialWavePush(toId), '1', 'EX', WAVE_PUSH_GAP_SECONDS, 'NX');
-      if (first !== 'OK') return;
-      await app.jobs.add('push', 'send', jobId('send', 'social', toId, Math.floor(Date.now() / (WAVE_PUSH_GAP_SECONDS * 1_000))), { type: 'social', userId: toId, kind: 'wave' }, {
-        attempts: 3,
-        backoffMs: 5_000,
-      });
+      const first = await app.redis.set(app.keys.socialWavePush(told ? toId : NOBODY), '1', 'EX', WAVE_PUSH_GAP_SECONDS, 'NX');
+      if (!told || first !== 'OK') return;
+      void app.jobs
+        .add('push', 'send', jobId('send', 'social', toId, Math.floor(Date.now() / (WAVE_PUSH_GAP_SECONDS * 1_000))), { type: 'social', userId: toId, kind: 'wave' }, {
+          attempts: 3,
+          backoffMs: 5_000,
+        })
+        .catch(failed);
     } catch (error) {
-      request.log.warn({ err: error }, 'social: wave push not queued');
+      failed(error);
     }
   }
 

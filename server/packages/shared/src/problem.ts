@@ -51,10 +51,20 @@ const catalogue = {
   /** Sending a photo, a voice message or a GIF is off in the session's plan (receiving never is). */
   chat_media_not_allowed: [403, 'Not in your plan'],
   store_not_supported: [403, 'Not available in this store'],
+  /** Crash reports are switched off (app_config `crash.reports`): the app throws away what it kept. */
+  crash_reports_off: [403, 'Crash reports are off'],
+  /** News without Google is switched off (app_config `news.settings`): nothing is put by, and the app stops asking. */
+  news_off: [403, 'News checks are off'],
+  /** The quiet connection is switched off (`news.settings` `live`): the app asks now and then instead. */
+  news_live_off: [403, 'Live news is off'],
   /** Sign-up is not open in the account's country (app_config `signup.countries`). */
   country_not_supported: [403, 'Not available in this country'],
+  /** The opening question is switched off (app_config `profile.opener`): none is read or written; taking one's own away stays open. */
+  opener_off: [403, 'The opening question is off'],
   /** The profile video is switched off (app_config `profile.video`): no new upload; deleting one stays open. */
   profile_video_off: [403, 'Profile video is off'],
+  /** Hiding from phone numbers is switched off (app_config `safety.hide`): numbers already hidden stay hidden. */
+  hidden_contacts_off: [403, 'Hiding from numbers is off'],
   // 404
   /** An invite code that names nobody (or invites are off). */
   referral_code_unknown: [404, 'Invite code not found'],
@@ -81,6 +91,10 @@ const catalogue = {
   social_disabled: [409, 'Social mode not available'],
   /** A wave to this person is still waiting for theirs. */
   already_waved: [409, 'Already waved'],
+  /** The account has the badge: there is nothing to check. */
+  already_verified: [409, 'Already verified'],
+  /** A face check of this account was sent and waits for the team. */
+  face_check_open: [409, 'Face check waiting'],
   // 410
   otp_expired: [410, 'Code expired'],
   conversation_ended: [410, 'Conversation ended'],
@@ -101,10 +115,14 @@ const catalogue = {
   not_appealable: [422, 'Not appealable'],
   /** The account's own invite code. */
   referral_self: [422, 'Own invite code'],
+  /** The number to hide from is the account's own. */
+  phone_own: [422, 'Own phone number'],
   /** A social text (the line, a plan's title or note, a join message) holding a banned term or contact details. */
   line_rejected: [422, 'Line refused'],
   /** A GIF id the server has not listed (or no longer remembers). */
   gif_unknown: [422, 'Unknown GIF'],
+  /** A face check is compared with an approved photo in the first place, and there is none. */
+  main_photo_required: [422, 'Main photo required'],
   // 426
   upgrade_required: [426, 'Update required'],
   // 429
@@ -236,7 +254,7 @@ export const problemExtensions = {
   upgrade_required: z.strictObject({ minVersionCode: z.number().int().positive() }),
   quota_exceeded: z.strictObject({ feature: z.string().min(1), resetsAt: time, canBuy: z.boolean() }),
   maintenance: z.strictObject({ message: z.string().optional() }),
-  /** `limit`: how many there may be (open support requests). */
+  /** `limit`: how many there may be (open support requests, hidden numbers). */
   limit_reached: z.strictObject({ limit: z.number().int().positive().optional() }),
   /** Why, as a word a client can branch on (the admin API's: `adminConflictReasons`). */
   conflict: z.strictObject({ reason: z.string().min(1).optional() }),

@@ -5,6 +5,8 @@ import { assetLinks } from '../src/lib/assetLinks';
 import { brand, brandConfig, lightColor, lightGradient } from '../src/lib/brand';
 import { contentSecurityPolicy, scriptHash } from '../src/lib/csp';
 import { INVITE_LOGIC, inviteData, type InviteData } from '../src/lib/invite';
+import { legalInForceSince, longDate } from '../src/lib/legal';
+import { readPeriods } from '../src/lib/periods';
 import { readSettings, SettingsError } from '../src/lib/settings';
 import { PLAY_SUBSCRIPTIONS_URL, liveStores, storeOrder, subscriptionCentres } from '../src/lib/stores';
 
@@ -57,6 +59,7 @@ describe('build settings', () => {
       googleWebClientId: undefined,
       deletionGraceDays: 30,
       supportClosedDays: 730,
+      periods: readPeriods(undefined, (problem) => new Error(problem)),
     });
   });
 
@@ -86,6 +89,38 @@ describe('build settings', () => {
     for (const bad of ['29', '3651', '2.5', 'two years', '-730']) {
       expect(() => readSettings({ PUBLIC_SUPPORT_CLOSED_DAYS: bad }, brandConfig), bad).toThrow(SettingsError);
     }
+  });
+
+  it('reads the other periods the legal pages name, and stops at one it does not know', () => {
+    expect(readSettings({ PUBLIC_PERIODS: 'backupDays=21, clipDays=5' }, brandConfig).periods).toMatchObject({ backupDays: 21, clipDays: 5, unmatchedDays: 7 });
+    expect(() => readSettings({ PUBLIC_PERIODS: 'clipDays=31' }, brandConfig)).toThrow(SettingsError);
+    expect(() => readSettings({ PUBLIC_PERIODS: 'clip=5' }, brandConfig)).toThrow(/^PUBLIC_PERIODS: "clip=5" names no period/);
+  });
+});
+
+describe('the legal pages’ state', () => {
+  const line = { en: 'Example Person', fa: 'شخص نمونه', tr: 'Örnek Kişi' };
+  const processors = [{ name: 'Store North', country: line, encrypted: true, holds: ['photos' as const] }];
+  const legal = (more: Partial<Brand['legal']>): Brand['legal'] => {
+    const { operator: _operator, processors: _processors, inForceSince: _since, ...rest } = brandConfig.legal;
+    return { ...rest, ...more };
+  };
+
+  it('is a draft until the brand names the day, and refuses a day without who runs the app and who holds its data', () => {
+    // The template names no day: its pages are drafts.
+    expect(legalInForceSince()).toBeUndefined();
+    expect(legalInForceSince(legal({ operator: line, processors }))).toBeUndefined();
+    expect(legalInForceSince(legal({ operator: line, processors, inForceSince: '2027-03-21' }))).toBe('2027-03-21');
+    expect(() => legalInForceSince(legal({ processors, inForceSince: '2027-03-21' }))).toThrow(/not legal\.operator:/);
+    expect(() => legalInForceSince(legal({ operator: line, processors: [], inForceSince: '2027-03-21' }))).toThrow(/not legal\.processors:/);
+    expect(() => legalInForceSince(legal({ inForceSince: '2027-03-21' }))).toThrow(/legal\.operator and legal\.processors/);
+    expect(() => legalInForceSince(legal({ inForceSince: '2027-03-21' }))).toThrow(SettingsError);
+  });
+
+  it('writes the day in the page’s language, the Persian one by its own calendar', () => {
+    expect(longDate('en', '2027-03-21')).toBe('21 March 2027');
+    expect(longDate('fa', '2027-03-21')).toBe('۱ فروردین ۱۴۰۶');
+    expect(longDate('tr', '2027-03-21')).toBe('21 Mart 2027');
   });
 });
 

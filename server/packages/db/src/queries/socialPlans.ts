@@ -190,8 +190,9 @@ export type SocialPlanCancelOutcome = { outcome: 'missing' } | { outcome: 'uncha
 
 /**
  * The host cancels a plan open or full and not ended: status 3, and the
- * people whose request was accepted (to be told). Pending requests stay as
- * they are (the plan's status answers them). `unchanged` for a plan already
+ * people whose request was accepted (to be told; not one whose number the
+ * host has hidden and who has no conversation with the host any more).
+ * Pending requests stay as they are (the plan's status answers them). `unchanged` for a plan already
  * cancelled, removed or ended; `missing` for none of the host's. One statement.
  */
 export const cancelSocialPlan = defineQuery(
@@ -214,6 +215,7 @@ export const cancelSocialPlan = defineQuery(
                  EXISTS (SELECT 1 FROM upd) AS cancelled,
                  ARRAY(SELECT r.user_id::text FROM social_plan_requests r
                         WHERE r.plan_id = ${planId}::bigint AND r.status = 2 AND EXISTS (SELECT 1 FROM upd)
+                          AND NOT hidden_without_chat(r.user_id, ${hostId}::bigint)
                         ORDER BY r.user_id) AS guests`,
     );
     if (!row.found) return { outcome: 'missing' };
@@ -280,7 +282,8 @@ export interface MySocialPlans {
  * the ones they host (open, full, cancelled or removed, with the pending
  * requests of people they may see) and the ones they asked to join (a
  * request pending, accepted or declined, the host one they may see in a
- * relationship list, context 2). One statement.
+ * relationship list, context 2). Someone who has hidden the person's number
+ * is in neither, unless the two have a conversation. One statement.
  */
 export const mySocialPlans = defineQuery(
   { name: 'socialPlans.mine', statements: 1 },
@@ -294,7 +297,8 @@ export const mySocialPlans = defineQuery(
             SELECT p.id, p.host_id, p.purpose, p.title, p.note, p.starts_at, p.city_id, p.geo, p.capacity, p.going, p.status,
                    NULL::smallint AS my_request,
                    (SELECT count(r.user_id) FROM social_plan_requests r
-                     WHERE r.plan_id = p.id AND r.status = 1 AND can_see(${userId}::bigint, r.user_id, 2))::int AS pending
+                     WHERE r.plan_id = p.id AND r.status = 1 AND can_see(${userId}::bigint, r.user_id, 2)
+                       AND NOT hidden_without_chat(${userId}::bigint, r.user_id))::int AS pending
               FROM social_plans p
              WHERE p.host_id = ${userId}::bigint AND p.status IN (1, 2, 3, 5) AND p.starts_at > ${ended}
              ORDER BY p.starts_at, p.id
@@ -306,7 +310,7 @@ export const mySocialPlans = defineQuery(
               JOIN social_plans p ON p.id = r.plan_id
              WHERE r.user_id = ${userId}::bigint AND r.status IN (1, 2, 3)
                AND p.status IN (1, 2, 3, 5) AND p.starts_at > ${ended}
-               AND can_see(${userId}::bigint, p.host_id, 2)
+               AND can_see(${userId}::bigint, p.host_id, 2) AND NOT hidden_without_chat(${userId}::bigint, p.host_id)
              ORDER BY p.starts_at, p.id
              LIMIT ${limit}::integer
           ), shown AS (
@@ -364,7 +368,9 @@ const requestRow = z.object({
 /**
  * A plan's requests as its host reads them: pending first, then the newest,
  * withdrawn ones left out, people the host may not see (context 2) left out,
- * at most `limit`. Null when the plan is not the host's. One statement.
+ * and so is someone who has hidden the host's number, unless the two have a
+ * conversation; at most `limit`. Null when the plan is not the host's. One
+ * statement.
  */
 export const socialPlanRequests = defineQuery(
   { name: 'socialPlans.requests', statements: 1 },
@@ -380,6 +386,7 @@ export const socialPlanRequests = defineQuery(
               FROM social_plan_requests r
               JOIN plan ON plan.id = r.plan_id
              WHERE r.status IN (1, 2, 3) AND can_see(${hostId}::bigint, r.user_id, 2)
+               AND NOT hidden_without_chat(${hostId}::bigint, r.user_id)
              ORDER BY (r.status = 1) DESC, r.created_at DESC, r.user_id DESC
              LIMIT ${limit}::integer
           )
@@ -509,7 +516,8 @@ export type AdminSocialPlanRemoveOutcome =
  * The panel removes a plan of `userId`: status 5 with the reason's code, a
  * kind-7 record (note `social_plan`) with the reason, and the people whose
  * request was accepted while it was open or full and not ended (to be
- * told). `unchanged` for a plan removed before. One statement.
+ * told, as {@link cancelSocialPlan} tells them). `unchanged` for a plan
+ * removed before. One statement.
  */
 export const adminRemoveSocialPlan = defineQuery(
   { name: 'socialPlans.adminRemove', statements: 1 },
@@ -540,7 +548,7 @@ export const adminRemoveSocialPlan = defineQuery(
                  EXISTS (SELECT 1 FROM ins) AS removed,
                  ARRAY(SELECT r.user_id::text FROM social_plan_requests r JOIN p ON p.id = r.plan_id
                         WHERE r.status = 2 AND p.status IN (1, 2) AND p.starts_at > now() - make_interval(hours => ${END_HOURS}::integer)
-                          AND EXISTS (SELECT 1 FROM upd)
+                          AND EXISTS (SELECT 1 FROM upd) AND NOT hidden_without_chat(r.user_id, ${input.userId}::bigint)
                         ORDER BY r.user_id) AS guests`,
     );
     if (!row.user_found) return { outcome: 'missing_user' };

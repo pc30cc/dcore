@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { REALTIME_DISCONNECT_REVOKED, realtimeConnectionMetaSchema, userChannel } from '@app/shared';
+import { REALTIME_DISCONNECT_REVOKED, newsChannel, realtimeConnectionMetaSchema, userChannel } from '@app/shared';
 import type { DenyList, PublicIds } from '@app/shared/server';
 import Fastify, { LogController } from 'fastify';
 import type { Logger } from 'pino';
@@ -9,12 +9,15 @@ import { withTimeout } from '../lib/timeout.js';
 /**
  * Centrifugo's subscribe proxy: an internal listener of its own (its own
  * port, reached on the stack network only, no database pool, no plugins)
- * that Centrifugo asks before every subscription to a `user:` channel. It
- * reads Valkey only (`MGET deny:sid deny:uid`, the access-token deny list):
+ * that Centrifugo asks before every subscription to a `user:` or a `news:`
+ * channel. It reads Valkey only (`MGET deny:sid deny:uid`, the access-token
+ * deny list):
  *
  * - the person's own channel, with the connection token's `meta` (session
- *   and access-token issue time) not revoked: `{result: {}}`;
- * - someone else's channel, or not a personal channel: error 403;
+ *   and access-token issue time) not revoked: `{result: {}}`. A phone's
+ *   quiet connection (`meta` `bg`) has the `news:` channel as its own and
+ *   never the `user:` one, whose subscribers are who is online;
+ * - someone else's channel, or not the one of its kind: error 403;
  * - no or malformed `meta`, or a revoked session or account: disconnect
  *   4501, so that connection closes;
  * - Valkey not answering: error 503, temporary (fails closed; existing
@@ -60,9 +63,9 @@ export interface SubscribeProxyOptions {
 
 const digest = (value: string): Buffer => createHash('sha256').update(value, 'utf8').digest();
 
-function ownChannel(user: string, channel: string): boolean {
+function ownChannel(user: string, channel: string, quiet: boolean): boolean {
   try {
-    return channel === userChannel(user);
+    return channel === (quiet ? newsChannel(user) : userChannel(user));
   } catch {
     return false;
   }
@@ -92,10 +95,10 @@ export async function buildSubscribeProxy(options: SubscribeProxyOptions) {
     const parsed = requestSchema.safeParse(request.body);
     if (!parsed.success) return DENIED;
     const { user, channel, meta } = parsed.data;
-    if (!ownChannel(user, channel)) return DENIED;
+    const connection = realtimeConnectionMetaSchema.safeParse(meta);
+    if (!ownChannel(user, channel, connection.data?.bg === true)) return DENIED;
     const userId = options.publicIds.user.decodeId(user);
     if (userId === null) return DENIED;
-    const connection = realtimeConnectionMetaSchema.safeParse(meta);
     if (!connection.success) return REVOKED;
     try {
       const verdict = await withTimeout(options.denyList.check(connection.data.sid, userId, new Date(connection.data.ati * 1_000)), CHECK_TIMEOUT_MS);

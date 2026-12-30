@@ -19,6 +19,8 @@ import {
   parseAdminExportRecord,
   parseExportReady,
   chatMediaKey,
+  faceCheckClipKey,
+  faceCheckUploadKey,
   photoVariantKey,
   profileVideoKey,
   voicePromptKey,
@@ -43,7 +45,8 @@ import { TEST_REDIS_URL, baseEnv, connect, hasRedis } from './support.js';
  * the archive (the person's own data only: voice prompts, the files of their
  * own photo and voice messages still kept, the social profile, the city
  * names the API gave, warnings, suspensions and bans without a shadowban,
- * blocks, their own reports without the evidence; never a location; a file
+ * blocks, their own reports without the evidence, how each face check went
+ * without its clip; never a location; a file
  * over the per-file limit, or past the archive's budget, named in
  * README.txt; a message unsent before its clear without its body or file),
  * the link announced over realtime, a retry after the upload, the removal
@@ -240,6 +243,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
       'account.json',
       'blocks.json',
       'conversations.json',
+      'hidden-numbers.json',
       'messages.json',
       'moderation.json',
       'photos/1.webp',
@@ -267,6 +271,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
     // Nothing of the rest yet: an empty social profile, record, block list and report list.
     expect(JSON.parse(entries.get('social.json')!.toString('utf8'))).toBeNull();
     for (const name of ['moderation.json', 'blocks.json', 'reports.json']) expect(JSON.parse(entries.get(name)!.toString('utf8')), name).toEqual([]);
+    expect(JSON.parse(entries.get('hidden-numbers.json')!.toString('utf8'))).toEqual({ count: 0, addedAt: [] });
     // A block reads as an ended conversation, like any other end.
     const conversations = JSON.parse(entries.get('conversations.json')!.toString('utf8')) as { conversationId: string; state: string }[];
     expect(conversations.map((c) => [c.conversationId, c.state])).toEqual([
@@ -419,6 +424,17 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
     expect(listed).not.toContain('voice/3.m4a');
   });
 
+  it('puts the opening question in profile.json with its state, and the reason of a rejection', async () => {
+    const shown = await person('Roya');
+    await db.admin.query(`INSERT INTO profile_openers (user_id, text, status) VALUES ($1, 'Where was the best tea?', 2)`, [shown]);
+    const refused = await person('Kian');
+    await db.admin.query(`INSERT INTO profile_openers (user_id, text, status, reject_reason) VALUES ($1, 'My number?', 3, 1)`, [refused]);
+    const openerOf = async (userId: string) => (parsed(await archiveOf({ userId, exportId: ids.nextId() }), 'profile.json') as { opener: unknown }).opener;
+    expect(await openerOf(shown)).toEqual({ text: 'Where was the best tea?', status: 'approved', updatedAt: expect.any(String) as unknown });
+    expect(await openerOf(refused)).toEqual({ text: 'My number?', status: 'rejected', rejectReason: 'contact_details', updatedAt: expect.any(String) as unknown });
+    expect(await openerOf(await person('Nima'))).toBeNull();
+  });
+
   it('puts in the profile video while it waits or is approved, and only its state once it is rejected', async () => {
     const owners: string[] = [];
     const videos: string[] = [];
@@ -453,6 +469,40 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
 
     const none = await archiveOf({ userId: await person('Nima'), exportId: ids.nextId() });
     expect((parsed(none, 'profile.json') as { video: unknown }).video).toBeNull();
+  });
+
+  it('says how each face check went, and holds no clip, no word on where one is and nobody of the team', async () => {
+    const me = await person('Mina');
+    const owner = publicIds.user.encode(me);
+    const reviewer = (
+      await db.admin.query<{ id: number }>(`INSERT INTO admin_users (email, display_name, password_hash) VALUES ('faces@example.org', 'Faces', '$argon2id$x') RETURNING id`)
+    ).rows[0]!.id;
+    const refused = ids.nextId();
+    const waiting = ids.nextId();
+    await db.admin.query(
+      `INSERT INTO verifications (id, user_id, method, status, prompts, submitted_at, duration_ms, decided_at, reject_reason, reviewed_by, media_purge_at) VALUES
+         ($1, $3, 2, 4, '{1,4}', now(), 9000, now(), 3, $4, now()),
+         ($2, $3, 2, 2, '{3,2}', now(), 8000, NULL, NULL, NULL, now() + interval '7 days')`,
+      [refused, waiting, me, reviewer],
+    );
+    for (const key of [faceCheckClipKey(owner, waiting), faceCheckUploadKey(owner, waiting)]) {
+      await storage.putObject('uploads', key, Buffer.from('a face'), { contentType: 'video/mp4' });
+    }
+
+    const entries = await archiveOf({ userId: me, exportId: ids.nextId() });
+    const time = expect.any(String) as unknown;
+    expect((parsed(entries, 'account.json') as { faceChecks: unknown }).faceChecks).toEqual([
+      { startedAt: time, sentAt: time, decidedAt: time, durationMs: 9000, prompts: ['turn_right', 'blink'], status: 'rejected', rejectReason: 'unclear' },
+      { startedAt: time, sentAt: time, durationMs: 8000, prompts: ['smile', 'turn_left'], status: 'review' },
+    ]);
+    // No file but the ones an account without a check has, and no byte of the clip or of its place in any of them.
+    const plain = await archiveOf({ userId: await person('Nava'), exportId: ids.nextId() });
+    expect([...entries.keys()].sort()).toEqual([...plain.keys()].sort());
+    expect((parsed(plain, 'account.json') as { faceChecks: unknown }).faceChecks).toEqual([]);
+    for (const [name, body] of entries) {
+      const text = body.toString('utf8');
+      for (const needle of ['a face', 'fc/', 'fcu/', '.mp4', refused, waiting, 'faces@example.org', 'reviewed']) expect(text.includes(needle), `${name}: ${needle}`).toBe(false);
+    }
   });
 
   it('lists a photo, a voice message and a text unsent before their clear as unsent, without their bodies or files', async () => {
@@ -643,6 +693,34 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
     expect(text).not.toMatch(/"(lat|lng|h3|cell|geo|cityId|homeH3|travelH3|target|evidence)"/i);
   });
 
+  it('says how many numbers the person hides from and when, never which; somebody who hides the person’s own number is nowhere in theirs', async () => {
+    const her = await person('Sara');
+    const him = await person('Brother Name');
+    const [his, nobodys] = [randomBytes(32), randomBytes(32)];
+    await db.admin.query(
+      `INSERT INTO hidden_contacts (id, owner_id, viewer_id, created_at, subject_hash)
+       VALUES ($1, $2, $3, '2026-12-01T10:00:00Z', $4), ($5, $2, NULL, '2026-12-03T11:30:00Z', $6)`,
+      [ids.nextId(), her, him, his, ids.nextId(), nobodys],
+    );
+    // He blocked her before.
+    const [lo, hi] = BigInt(him) < BigInt(her) ? [him, her] : [her, him];
+    await db.admin.query(`INSERT INTO blocks (user_lo, user_hi, blocked_by) VALUES ($1, $2, $3)`, [lo, hi, him === lo ? 1 : 2]);
+    const textOf = (entries: Map<string, Buffer>) => [...entries.values()].map((data) => data.toString('utf8')).join('\n');
+
+    const hers = await archiveOf({ userId: her, exportId: ids.nextId() });
+    const numbers = parsed(hers, 'hidden-numbers.json') as { count: number; addedAt: string[] };
+    expect(numbers.count).toBe(2);
+    expect(numbers.addedAt.map((at) => new Date(at).toISOString())).toEqual(['2026-12-01T10:00:00.000Z', '2026-12-03T11:30:00.000Z']);
+    expect(Object.keys(numbers)).toEqual(['count', 'addedAt']);
+    for (const hash of [his, nobodys]) for (const form of ['hex', 'base64', 'base64url'] as const) expect(textOf(hers)).not.toContain(hash.toString(form));
+    expect(textOf(hers)).not.toContain('Brother Name');
+
+    const theirs = await archiveOf({ userId: him, exportId: ids.nextId() });
+    expect(parsed(theirs, 'hidden-numbers.json')).toEqual({ count: 0, addedAt: [] });
+    expect((parsed(theirs, 'blocks.json') as { name: string }[]).map((b) => b.name)).toEqual(['Deleted account']);
+    expect(textOf(theirs)).not.toContain('Sara');
+  });
+
   describe('for an admin', () => {
     const part = (messages: boolean, support: boolean, reports = true) => `m${messages ? 1 : 0}s${support ? 1 : 0}${reports ? '' : 'r0'}`;
 
@@ -707,6 +785,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
         'account.json',
         'blocks.json',
         'conversations.json',
+        'hidden-numbers.json',
         'messages.json',
         'moderation.json',
         'profile.json',
@@ -750,6 +829,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
         'account.json',
         'blocks.json',
         'conversations.json',
+        'hidden-numbers.json',
         'moderation.json',
         'profile.json',
         'purchases.json',

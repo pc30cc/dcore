@@ -87,6 +87,8 @@ export function foldLetters(value: string): string {
     .replaceAll('ى', 'ی')
     .replaceAll('ك', 'ک')
     .replaceAll('ة', 'ه')
+    // What the one-letter heh with yeh («ۀ») decomposes to.
+    .replaceAll('\u06d5', 'ه')
     .replaceAll('أ', 'ا')
     .replaceAll('إ', 'ا')
     .replaceAll('آ', 'ا')

@@ -2,7 +2,7 @@ import { accountStatus, type AccountStatus } from './codes.js';
 
 /**
  * The visibility rule, as the database applies it: `user_listable`,
- * `can_see` and `visible_subset` (migration 0006). Every list goes through
+ * `can_see` and `visible_subset` (migrations 0006 and 0083). Every list goes through
  * it: the deck (discovery membership), who liked me, profiles opened from a
  * list, conversation lists, calls and requests. This is its TypeScript
  * mirror, for the paths that decide without a statement (which hides
@@ -20,8 +20,12 @@ import { accountStatus, type AccountStatus } from './codes.js';
  *
  * `can_see` adds, for a pair: never oneself, test accounts (users.flags 1)
  * and everyone else never see each other, and a block either way hides
- * both from each other. The viewer's own status does not count (a
- * shadowbanned person behaves as active to themselves).
+ * both from each other. A phone number the target hides from hides the
+ * target from whoever signs in with it, in context 1 only (two who talk
+ * keep their conversation) and one way only: the person who hides sees as
+ * before, or the lists would tell whose a number is. The viewer's own
+ * status does not count (a shadowbanned person behaves as active to
+ * themselves).
  */
 
 export const visibilityContext = { discovery: 1, relationship: 2 } as const;
@@ -56,17 +60,22 @@ export interface VisibilityTarget extends VisibilityParty {
   shadowbanned: boolean;
 }
 
-/** `can_see(viewer, target, ctx)` over the facts it reads: the two accounts and whether a block row joins them. */
-export function canSee(viewer: VisibilityParty, target: VisibilityTarget, blocked: boolean, ctx: number): boolean {
+/**
+ * `can_see(viewer, target, ctx)` over the facts it reads: the two accounts,
+ * whether a block row joins them, and whether the target has hidden the
+ * number the viewer signs in with (`hides`).
+ */
+export function canSee(viewer: VisibilityParty, target: VisibilityTarget, blocked: boolean, ctx: number, hides = false): boolean {
   if (viewer.id === target.id) return false;
   if (!userListable(target.status, target.shadowbanned, ctx)) return false;
   if ((viewer.flags & TEST_ACCOUNT) !== (target.flags & TEST_ACCOUNT)) return false;
+  if (hides && ctx === visibilityContext.discovery) return false;
   return !blocked;
 }
 
 /** `visible_subset(viewer, ids, ctx)`: the targets the viewer may list, in input order. */
-export function visibleSubset(viewer: VisibilityParty, targets: readonly (VisibilityTarget & { blocked: boolean })[], ctx: number): string[] {
-  return targets.filter((t) => canSee(viewer, t, t.blocked, ctx)).map((t) => t.id);
+export function visibleSubset(viewer: VisibilityParty, targets: readonly (VisibilityTarget & { blocked: boolean; hides?: boolean })[], ctx: number): string[] {
+  return targets.filter((t) => canSee(viewer, t, t.blocked, ctx, t.hides)).map((t) => t.id);
 }
 
 /** What a change of an account's state means for the lists of others. */
@@ -134,12 +143,14 @@ export interface CanSeeCase {
   target: { status: AccountStatus; shadowbanned?: boolean; test?: boolean };
   /** Who blocked whom (users of the pair). */
   block?: 'viewer' | 'target' | 'both';
+  /** Who has hidden the other's phone number. */
+  hides?: 'viewer' | 'target' | 'both';
   /** Expected in context 1 and 2. */
   discovery: boolean;
   relationship: boolean;
 }
 
-/** Pairs: the block, the test-account separation, self, and the viewer's own state not counting. */
+/** Pairs: the block, the hidden number, the test-account separation, self, and the viewer's own state not counting. */
 export const canSeeCases: readonly CanSeeCase[] = [
   { name: 'two active people', viewer: { status: 'active' }, target: { status: 'active' }, discovery: true, relationship: true },
   { name: 'oneself', self: true, viewer: { status: 'active' }, target: { status: 'active' }, discovery: false, relationship: false },
@@ -148,6 +159,11 @@ export const canSeeCases: readonly CanSeeCase[] = [
   { name: 'both blocked each other', viewer: { status: 'active' }, target: { status: 'active' }, block: 'both', discovery: false, relationship: false },
   { name: 'a snoozed target', viewer: { status: 'active' }, target: { status: 'snoozed' }, discovery: false, relationship: true },
   { name: 'a snoozed target that blocked the viewer', viewer: { status: 'active' }, target: { status: 'snoozed' }, block: 'target', discovery: false, relationship: false },
+  { name: 'the target has hidden the viewer’s number', viewer: { status: 'active' }, target: { status: 'active' }, hides: 'target', discovery: false, relationship: true },
+  { name: 'the viewer has hidden the target’s number', viewer: { status: 'active' }, target: { status: 'active' }, hides: 'viewer', discovery: true, relationship: true },
+  { name: 'each has hidden the other’s number', viewer: { status: 'active' }, target: { status: 'active' }, hides: 'both', discovery: false, relationship: true },
+  { name: 'a snoozed target that has hidden the viewer’s number', viewer: { status: 'active' }, target: { status: 'snoozed' }, hides: 'target', discovery: false, relationship: true },
+  { name: 'a target the viewer blocked and that has hidden their number', viewer: { status: 'active' }, target: { status: 'active' }, block: 'viewer', hides: 'target', discovery: false, relationship: false },
   { name: 'a shadowbanned target', viewer: { status: 'active' }, target: { status: 'active', shadowbanned: true }, discovery: false, relationship: false },
   { name: 'a shadowbanned viewer sees others as before', viewer: { status: 'active', shadowbanned: true }, target: { status: 'active' }, discovery: true, relationship: true },
   { name: 'a suspended target', viewer: { status: 'active' }, target: { status: 'suspended' }, discovery: false, relationship: false },

@@ -1,6 +1,10 @@
 import { z } from 'zod';
+import { CRASH_REPORTS_DEFAULT } from '../crash.js';
+import { NEWS_SETTINGS_DEFAULT } from '../news.js';
 import { ANNOUNCEMENT_LIMITS, announcementPlanFilters } from '../growth.js';
+import { HIDDEN_CONTACTS_DEFAULT } from '../hiddenContacts.js';
 import { localeSchema } from '../locale.js';
+import { OPENER_IDEAS_COUNT, OPENER_MAX, openerSwitchSchema } from '../opener.js';
 import { POEMS_DEFAULT } from '../poems.js';
 import { profileLinksSwitchSchema } from '../profileLinks.js';
 import { PROFILE_VIDEO_DEFAULT, profileVideoSwitchSchema } from '../profileVideo.js';
@@ -221,17 +225,51 @@ export const configSchema = z.object({
   /** GIF search (`GET /v1/gifs`, `kind: "gif"` messages); off when the document predates it. */
   gif: gifConfigSchema.default({ enabled: false }),
   /**
-   * Face verification. While it is off, the verified-profiles-only filter is
-   * not offered: `PATCH /v1/me/preferences` stores `verifiedOnly` false
-   * whatever it is sent. Off when the document predates it.
+   * The face check (app_config `profile.face_check`, `/v1/me/verification`).
+   * While it is off the app shows neither the check nor the badge, and the
+   * verified-profiles-only filter is not offered: `PATCH /v1/me/preferences`
+   * stores `verifiedOnly` false whatever it is sent, and a stored one narrows
+   * nothing. Off when the document predates it.
    */
   verification: z.object({ enabled: z.boolean() }).default({ enabled: false }),
   /** The safety page's emergency numbers (app_config `safety.emergency`), the same for everyone. */
   safety: safetyConfigSchema,
+  /**
+   * Hidden from people I know (app_config `safety.hide`, `/v1/me/hidden-contacts`):
+   * new numbers a person may hide from in a day, and numbers in all. Off
+   * when the document predates it.
+   */
+  hiddenContacts: z
+    .object({ enabled: z.boolean(), perDay: z.number().int().positive(), max: z.number().int().positive() })
+    .default({ enabled: false, perDay: HIDDEN_CONTACTS_DEFAULT.per_day, max: HIDDEN_CONTACTS_DEFAULT.max }),
   /** Which profile links people may set and see (app_config `profile.links`); a kind turned off is hidden everywhere. */
   profileLinks: profileLinksSwitchSchema,
+  /**
+   * The opening question (app_config `profile.opener`; `/v1/me/opener`): its
+   * longest length in characters and the questions the app offers to start
+   * from, in this language (none while it is off). Off when the document
+   * predates it.
+   */
+  opener: openerSwitchSchema
+    .extend({ maxLength: z.number().int().positive(), ideas: z.array(z.string().min(1)).max(OPENER_IDEAS_COUNT.max) })
+    .default({ enabled: false, maxLength: OPENER_MAX, ideas: [] }),
   /** The profile's short video (app_config `profile.video`); off when the document predates it. */
   profileVideo: profileVideoSwitchSchema.default({ ...PROFILE_VIDEO_DEFAULT }),
+  /**
+   * Crash reports (`POST /v1/events/crash`): while on, the app sends what it
+   * kept, at most `perDay` a day; while off it keeps and sends none. Off when
+   * the document predates them.
+   */
+  crashReports: z.object({ enabled: z.boolean(), perDay: z.number().int().positive() }).default({ enabled: false, perDay: CRASH_REPORTS_DEFAULT.per_day }),
+  /**
+   * News without Google (`GET /v1/devices/current/news`): while on, a phone
+   * may ask for its news every `checkMinutes`; `live`: it may also keep a
+   * quiet connection to be told at once (false whenever `enabled` is). Off
+   * when the document predates them.
+   */
+  news: z
+    .object({ enabled: z.boolean(), checkMinutes: z.number().int().positive(), live: z.boolean() })
+    .default({ enabled: false, checkMinutes: NEWS_SETTINGS_DEFAULT.check_minutes, live: false }),
   /** The seasons still to come, each with its days (app_config `app.seasons`); none when the document predates them. */
   seasons: configSeasonsSchema.default([]),
   /** Where the poems the app carries are shown (app_config `app.poems`); everywhere when the document predates it. */

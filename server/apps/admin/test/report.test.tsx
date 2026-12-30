@@ -52,6 +52,7 @@ describe('the report page', () => {
     expect(await screen.findByRole('heading', { name: 'Harassment' })).toBeTruthy();
     expect(screen.getAllByText('They kept writing after I asked them to stop.').length).toBeGreaterThan(0);
     expect(screen.getByText('Hello there')).toBeTruthy();
+    expect(screen.getByText('Opening question').closest('div')!.textContent).toBe('Opening questionCoffee or tea?');
     expect(screen.getByText('2 messages named')).toBeTruthy();
     expect(screen.queryByText('Please stop')).toBeNull();
     expect(api.of(`POST /v1/admin/reports/${ID}/evidence`)).toHaveLength(0);

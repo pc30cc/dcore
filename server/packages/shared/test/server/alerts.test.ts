@@ -1,6 +1,7 @@
 import { Redis, ReplyError } from 'ioredis';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ALERT_CRASH_LINE,
   ALERT_DB_DOWN_CHECKS,
   ALERT_DEAD_LETTER_WINDOW_MS,
   ALERT_JOBS_FAILED_LINE,
@@ -31,7 +32,9 @@ import {
   alertText,
   alertTime,
   alertDbReadsOf,
+  appCrashVerdict,
   backupVerdict,
+  countNewCrash,
   createKeys,
   dbDownVerdict,
   deadLettersVerdict,
@@ -44,6 +47,7 @@ import {
   partitionXidAgeVerdict,
   partitionsVerdict,
   readAlertStatus,
+  photosWaitingVerdict,
   reportsOverdueVerdict,
   restoreDrillVerdict,
   sendAlert,
@@ -133,7 +137,10 @@ const FIGURES: AlertFigure[] = [
   { kind: 'partitions', parents: [], late: [{ parent: 'likes', days: 3 }] },
   { kind: 'partitions', parents: [{ parent: 'messages', ahead: 0 }], late: [{ parent: 'likes', days: 40 }] },
   { kind: 'jobs_failed', jobs: [{ queue: 'photo', name: 'process', count: 25 }] },
+  { kind: 'photos_waiting', waitedMs: 121 * MIN, lineMinutes: 120 },
+  { kind: 'photos_waiting', waitedMs: 95 * MIN, lineMinutes: 90 },
   { kind: 'reports_overdue', count: 3 },
+  { kind: 'app_crash', faults: [{ faultId: '1204', reports: 37 }, { faultId: '9', reports: 21 }] },
   { kind: 'kv_down', role: 'api', reason: 'unreachable', usedRatio: null },
   { kind: 'kv_down', role: 'worker', reason: 'refusing', usedRatio: 0.995 },
   { kind: 'kv_down', role: 'api', reason: 'refusing', usedRatio: null },
@@ -354,9 +361,27 @@ describe('the alert conditions, at and under their lines', () => {
     expect(jobsFailedVerdict([{ queue: 'photo', name: 'process', count: ALERT_JOBS_FAILED_LINE + 1 }]).firing).toBe(true);
   });
 
+  it('app_crash: a new fault with more than 20 reports in an hour', () => {
+    expect(appCrashVerdict([])).toEqual({ firing: false });
+    expect(appCrashVerdict([{ faultId: '7', reports: ALERT_CRASH_LINE }])).toEqual({ firing: false });
+    expect(appCrashVerdict([{ faultId: '7', reports: ALERT_CRASH_LINE + 1 }, { faultId: '8', reports: 3 }])).toEqual({
+      firing: true,
+      figure: { kind: 'app_crash', faults: [{ faultId: '7', reports: ALERT_CRASH_LINE + 1 }] },
+    });
+  });
+
   it('reports_overdue: any open report past its answer time', () => {
     expect(reportsOverdueVerdict(0)).toEqual({ firing: false });
     expect(reportsOverdueVerdict(1)).toEqual({ firing: true, figure: { kind: 'reports_overdue', count: 1 } });
+  });
+
+  it('photos_waiting: the oldest photo waited longer than the minutes set, never with none waiting or the minutes at 0', () => {
+    const wait = (waitedMs: number, alertMinutes: number) => photosWaitingVerdict({ sinceMs: T0 - waitedMs, alertMinutes }, T0);
+    expect(wait(120 * MIN, 120)).toEqual({ firing: false });
+    expect(wait(120 * MIN + 1, 120)).toEqual({ firing: true, figure: { kind: 'photos_waiting', waitedMs: 120 * MIN + 1, lineMinutes: 120 } });
+    expect(wait(2 * MIN, 1).firing).toBe(true);
+    expect(wait(30 * DAY, 0)).toEqual({ firing: false });
+    expect(photosWaitingVerdict({ sinceMs: null, alertMinutes: 120 }, T0)).toEqual({ firing: false });
   });
 });
 
@@ -492,8 +517,17 @@ describe('the alert texts', () => {
     expect(line({ kind: 'partitions', parents: [], late: [{ parent: 'likes', days: 3 }] })[1]).toBe('likes: a partition kept 3 days past its drop time');
     expect(line(partitions, 'fa')).toEqual(['هشدار: نگهداری پارتیشن\u200cها عقب افتاده است', 'messages: ۱ دوره جلوتر؛ likes: پارتیشنی ۳ روز پس از زمان حذفش مانده است']);
     expect(line(partitions, 'tr')[1]).toBe('messages: 1 dönem ileride; likes: bir bölüm silinme zamanından 3 gün sonra hâlâ duruyor');
+    // photos_waiting: how long the oldest has waited, and the minutes set for it as they were set.
+    expect(line({ kind: 'photos_waiting', waitedMs: 5 * HOUR + 40 * MIN, lineMinutes: 120 })).toEqual(['Alert: Photos are waiting too long for review', 'The oldest photo in the queue has waited 5 h (alert after 2 h)']);
+    expect(line({ kind: 'photos_waiting', waitedMs: 119 * MIN, lineMinutes: 90 })[1]).toBe('The oldest photo in the queue has waited 119 min (alert after 90 min)');
+    expect(line({ kind: 'photos_waiting', waitedMs: 3 * HOUR, lineMinutes: 150 })[1]).toBe('The oldest photo in the queue has waited 3 h (alert after 150 min)');
+    expect(line({ kind: 'photos_waiting', waitedMs: 5 * HOUR, lineMinutes: 120 }, 'fa')).toEqual([
+      'هشدار: عکس\u200cها منتظر بررسی مانده\u200cاند',
+      'قدیمی\u200cترین عکس صف ۵ ساعت منتظر مانده است (مرز هشدار: ۲ ساعت)',
+    ]);
+    expect(line({ kind: 'photos_waiting', waitedMs: 95 * MIN, lineMinutes: 90 }, 'tr')[1]).toBe('Kuyruktaki en eski fotoğraf 95 dk bekledi (uyarı sınırı: 90 dk)');
     for (const locale of alertLocales) {
-      for (const kind of ['db_down', 'write_behind_stuck', 'store_ack', 'partition_xid_age', 'partitions'] as const) {
+      for (const kind of ['db_down', 'write_behind_stuck', 'store_ack', 'partition_xid_age', 'partitions', 'photos_waiting'] as const) {
         expect(alertText(locale, alertMessage(locale, kind, 'cleared', T0)).split('\n'), `${locale} ${kind}`).toHaveLength(2);
       }
     }
@@ -891,6 +925,30 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     expect(readDb).toHaveBeenCalledTimes(3 + 3 * ALERT_CLEAR_AFTER_CHECKS);
   });
 
+  /** The worker's live snapshot with the oldest photo's wait (undefined: one written before it was recorded). */
+  async function photoSnapshot(photoWait: { sinceMs: number | null; alertMinutes: number } | undefined): Promise<void> {
+    const db = { signups: 0, matches: 0, calls: 0, callsAnswered: 0, reports: 0, photos: 1, texts: 0, reportsOpen: 0, reportsUrgent: 0, appeals: 0, tickets: 0, revenue: [], ...(photoWait === undefined ? {} : { photoWait }) };
+    await redis.set(keys.statsLive(), JSON.stringify({ at: new Date(clock).toISOString(), day: '2026-12-14', online: null, testActive: 0, db, streams: [], jobs: [] }), 'EX', 600);
+  }
+
+  it('reads photos_waiting from the live snapshot: it fires once the oldest photo has waited longer than the minutes set, and clears when it is decided', async () => {
+    const { checker: a, calls } = checker({ readDb: () => Promise.resolve(db) });
+    const since = T0 - 119 * MIN;
+    await photoSnapshot({ sinceMs: since, alertMinutes: 120 });
+    expect((await a.tick()).sent).toEqual([]);
+    // The same snapshot two minutes on: the wait is counted to the check, not to the snapshot.
+    expect(await minutes(a, 2)).toEqual([[], [{ kind: 'photos_waiting', state: 'firing', delivered: true }]]);
+    expect(String(calls[0]!.body['text']).split('\n').slice(0, 2)).toEqual(['Alert: Photos are waiting too long for review', 'The oldest photo in the queue has waited 2 h (alert after 2 h)']);
+    // An older worker's snapshot says nothing either way.
+    await photoSnapshot(undefined);
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], []]);
+    await photoSnapshot({ sinceMs: null, alertMinutes: 120 });
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'photos_waiting', state: 'cleared', delivered: true }]]);
+    // Turned off on the photo queue: however old, nothing is sent.
+    await photoSnapshot({ sinceMs: T0 - 40 * DAY, alertMinutes: 0 });
+    expect(await minutes(a, 3)).toEqual([[], [], []]);
+  });
+
   it('sends db_down once the database read failed on 3 checks in a row, without the database, and clears once reads answer again', async () => {
     let failing = false;
     const readDb = vi.fn(() => (failing ? Promise.reject(new Error('connection refused')) : Promise.resolve(db)));
@@ -1028,6 +1086,23 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     expect(String(calls.at(-1)!.body['text']).split('\n')[1]).toBe('Play purchases not acknowledged after 48 h: 2');
     db.playUnacknowledged = 0;
     expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'store_ack', state: 'cleared', delivered: true }]]);
+  });
+
+  it('sends app_crash once a new fault passed 20 reports in an hour, by its number alone, and clears when the hour is over', async () => {
+    const { checker: a, calls } = checker();
+    for (let i = 0; i < 12; i += 1) await countNewCrash(redis, keys, '1204', clock);
+    await countNewCrash(redis, keys, '9', clock);
+    expect(await minutes(a, 1)).toEqual([[]]);
+    // The rest of the 21 come twenty minutes later: the hour is counted across its ten-minute parts.
+    clock += 20 * MIN;
+    for (let i = 0; i < 9; i += 1) await countNewCrash(redis, keys, '1204', clock);
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'app_crash', state: 'firing', delivered: true }]]);
+    expect(String(calls.at(-1)!.body['text']).split('\n').slice(0, 2)).toEqual(['Alert: A new fault keeps crashing the app', 'Crash 1204: 21 reports in an hour']);
+    expect(alertText('fa', alertMessage('fa', { kind: 'app_crash', faults: [{ faultId: '1204', reports: 21 }] }, 'firing', T0))).toContain('کرش شمارهٔ ۱۲۰۴: ۲۱ گزارش در یک ساعت');
+    clock += 50 * MIN;
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'app_crash', state: 'cleared', delivered: true }]]);
+    // The counts are gone by themselves, not kept for ever.
+    expect(await redis.ttl(keys.crashNew(Math.floor(T0 / 600_000)))).toBeLessThanOrEqual(7_200);
   });
 
   it('sends partition_xid_age when a partition\'s transaction age is over the server\'s autovacuum_freeze_max_age plus 50 million, and clears under it', async () => {

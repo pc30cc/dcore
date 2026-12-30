@@ -306,13 +306,36 @@
       { "kind": "emergency", "number": "112" }
     ]
   },
+  "hiddenContacts": {
+    "enabled": true,
+    "perDay": 20,
+    "max": 300
+  },
   "profileLinks": {
     "instagram": true,
     "spotify": true
   },
+  "opener": {
+    "enabled": true,
+    "maxLength": 120,
+    "ideas": [
+      "Where did you have the best tea of your life?",
+      "If tomorrow were a day off, where would you go?",
+      "Early mornings or late nights?"
+    ]
+  },
   "profileVideo": {
     "enabled": true,
     "maxSeconds": 15
+  },
+  "crashReports": {
+    "enabled": true,
+    "perDay": 5
+  },
+  "news": {
+    "enabled": true,
+    "checkMinutes": 15,
+    "live": true
   },
   "seasons": [
     {

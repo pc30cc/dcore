@@ -30,11 +30,18 @@ export const statsLiveSnapshotSchema = z.object({
     photos: int,
     /** Profile videos waiting for a human; null in a snapshot written before it was recorded. */
     videos: int.nullable().default(null),
+    /** Face checks waiting for a human; null in a snapshot written before it was recorded. */
+    faces: int.nullable().default(null),
     texts: int,
     reportsOpen: int,
     reportsUrgent: int,
     /** Open reports filed more than REPORT_ANSWER_HOURS ago (capped like reportsOpen); null in a snapshot written before it was recorded. */
     reportsOverdue: int.nullable().default(null),
+    /**
+     * The oldest photo waiting for a human: since when (null: none waits), and the minutes after which it is an alert
+     * (0: never); null in a snapshot written before it was recorded.
+     */
+    photoWait: z.object({ sinceMs: int.nullable(), alertMinutes: int }).nullable().default(null),
     appeals: int,
     tickets: int,
     revenue: z.array(z.object({ currency: z.string().regex(/^[A-Z]{3}$/), micros: z.string().regex(/^-?[0-9]{1,19}$/), estimated: z.boolean() })),

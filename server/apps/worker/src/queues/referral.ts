@@ -40,8 +40,10 @@ import type { JobContext } from './types.js';
  *   are decided one at a time, so the 30-day cap counts the decision before),
  *   then decides it: invitee deleted or erased → refused (5); older than
  *   `pending_days` → expired; not qualified yet → left pending; inviter not
- *   active or shadowbanned → refused (3); inviter past `cap_per_30_days` →
- *   refused (4) with the invitee's reward; otherwise rewarded, both wallets
+ *   active or shadowbanned → refused (3); an invitee who has hidden the
+ *   inviter's number → refused (6), and an inviter past `cap_per_30_days` →
+ *   refused (4), both with the invitee's reward and nothing for the inviter
+ *   to see or hear; otherwise rewarded, both wallets
  *   credited (wallet_ledger reason 5, store 0, ref_id = the invitee; the
  *   partial unique index makes a second credit impossible). After the
  *   commit both people's entitlements move to a new version, the inviter
@@ -65,7 +67,7 @@ const DAY_MS = 86_400_000;
 
 type Settings = AppConfig['referral.settings'];
 
-export type ReferralRefusal = 'inviter_inactive' | 'cap_reached' | 'invitee_left';
+export type ReferralRefusal = 'inviter_inactive' | 'inviter_hidden' | 'cap_reached' | 'invitee_left';
 
 export type ReferralCheckResult =
   | { outcome: 'none' }
@@ -128,6 +130,11 @@ async function decide(context: JobContext, inviteeId: string, settings: Settings
         refId: inviteeId,
         adminId: null,
       });
+    if (claim.inviterHidden) {
+      await refuse('inviter_hidden');
+      await credit(inviteeId, settings.invitee_reward);
+      return { kind: 'refused', reason: 'inviter_hidden', inviterId: claim.inviterId, inviteeRewarded: true };
+    }
     const earned = await referralRecentRewards(tx, claim.inviterId, REFERRAL_LIMITS.capWindowDays);
     if (earned >= settings.cap_per_30_days) {
       await refuse('cap_reached');

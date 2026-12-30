@@ -9,7 +9,7 @@ import { detail, readOnlyAdmin, SARA } from './userFixtures';
 /**
  * `/growth/referrals`: the settings (a save sends every value with the
  * version read; a refusal lands at its field; a change meanwhile reloads;
- * face verification offered only once the server has it; read-only without
+ * face verification offered only while the face check is on; read-only without
  * `campaigns.write`), the counts of the last days with the top inviters
  * (linked to their pages for a reader of people only), the area's
  * navigation, and a person's invites on their page.
@@ -35,7 +35,7 @@ function settingsOf(overrides: Partial<AdminReferralSettings> = {}): AdminReferr
   };
 }
 
-const zero = { self: 0, same_device: 0, inviter_inactive: 0, cap_reached: 0, invitee_left: 0 };
+const zero = { self: 0, same_device: 0, inviter_inactive: 0, cap_reached: 0, invitee_left: 0, inviter_hidden: 0 };
 const MINA_REF = { id: 'minaaaaaaaaaa', name: 'Mina', status: 'active' as const };
 
 function statsOf(from: string, to: string): AdminReferralStats {
@@ -110,12 +110,12 @@ describe('the referral settings', () => {
     expect(field('Days a claim waits').getAttribute('aria-invalid')).toBe('true');
   });
 
-  it('offers face verification only once the server has it', async () => {
+  it('offers face verification only while the face check is on, and says where it is turned on', async () => {
     renderPanel('/growth/referrals', api());
     const qualify = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'An invited account qualifies when' });
     const verified = within(qualify).getByRole<HTMLOptionElement>('option', { name: 'Its face is verified' });
     expect(verified.disabled).toBe(true);
-    expect(screen.getByText('Face verification is not available on this server yet.')).toBeTruthy();
+    expect(screen.getByText('The face check is off. Turn it on in the app settings first.')).toBeTruthy();
   });
 
   it('reloads settings saved meanwhile', async () => {
@@ -152,7 +152,7 @@ describe('the referral counts', () => {
     renderPanel('/growth/referrals', fake);
     const total = await screen.findByText('Total (2 refused)');
     const cells = within(total.closest('tr')!).getAllByRole('cell').map((cell) => cell.textContent);
-    expect(cells).toEqual(['Total (2 refused)', '5', '2', '1', '0', '1', '0', '3']);
+    expect(cells).toEqual(['Total (2 refused)', '5', '2', '1', '0', '1', '0', '0', '3']);
     const query = fake.of('GET /v1/admin/referrals/stats')[0]!.query;
     expect(Date.parse(`${query.to}T00:00:00Z`) - Date.parse(`${query.from}T00:00:00Z`)).toBe(29 * 86_400_000);
     expect(screen.getByText('Mina')).toBeTruthy();
@@ -228,6 +228,15 @@ describe('a person’s invites on their page', () => {
     expect(within(card).getByText('Cap reached')).toBeTruthy();
     expect(within(card).getByText('6')).toBeTruthy();
     expect(within(card).getByText('4')).toBeTruthy();
+  });
+
+  it('says only that a claim was refused when the API gives no reason', async () => {
+    signInAs(adminWith(['users.read', 'campaigns.read'], ['custom']));
+    const invitedBy = { ...referral().invitedBy!, refuseReason: null };
+    renderPanel(`/users/${SARA}`, userApi({ [`GET /v1/admin/users/${SARA}/referral`]: () => referral({ invitedBy }) }));
+    const card = (await screen.findByRole('heading', { name: 'Invites' })).closest('section')!;
+    const status = await within(card).findByText('Refused');
+    expect(status.closest('dd')!.textContent).toMatch(/^Mina.*Refused.{0,3}Claimed/);
   });
 
   it('says none for a person who never opened their invite and claimed no code', async () => {

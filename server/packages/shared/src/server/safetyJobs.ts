@@ -16,6 +16,11 @@ import { jobId } from './queues.js';
  *   later): a block whose pair had a deck refill running drops the two from
  *   each other's queue once more, since that refill read its candidates
  *   before the block and may write one of them back.
+ * - `hidden-lists` (`hidden-lists.<contactId | userId>.<slot>`, as much
+ *   later, always): a phone number was hidden, or a person moved to a number
+ *   others hide. Whoever signs in with it loses the people who hide it from
+ *   the prepared deck and lists once more, for the same reason. Its data
+ *   names the hidden number's row or the person, never the two together.
  * - `evidence-sweep` (daily, under a lease): the evidence of closed reports
  *   whose retention is over is emptied, except while a legal hold names
  *   the report.
@@ -27,6 +32,7 @@ export const safetyJobNames = {
   moderationEnd: 'moderation-end',
   moderationSweep: 'moderation-sweep',
   blockDeck: 'block-deck',
+  hiddenLists: 'hidden-lists',
   evidenceSweep: 'evidence-sweep',
 } as const;
 
@@ -43,6 +49,10 @@ export type ModerationEndData = z.infer<typeof moderationEndDataSchema>;
 export const blockDeckDataSchema = z.object({ a: id, b: id });
 export type BlockDeckData = z.infer<typeof blockDeckDataSchema>;
 
+/** A number that was hidden (its row), or a person whose number is another one now. */
+export const hiddenListsDataSchema = z.union([z.strictObject({ contactId: id }), z.strictObject({ userId: id })]);
+export type HiddenListsData = z.infer<typeof hiddenListsDataSchema>;
+
 /** A refill guard lives 30 s; the second drop comes after it, when that refill has written or given up. */
 export const BLOCK_DECK_DELAY_MS = DECK_LOCK_MS + 2_000;
 
@@ -53,9 +63,13 @@ export const safetyJobIds = {
     const [lo, hi] = BigInt(a) < BigInt(b) ? [a, b] : [b, a];
     return jobId(safetyJobNames.blockDeck, lo, hi, Math.floor(now / 30_000));
   },
+  /** One per row (or person) per 30-second slot. */
+  hiddenLists: (data: HiddenListsData, now: number = Date.now()) =>
+    jobId(safetyJobNames.hiddenLists, 'contactId' in data ? data.contactId : data.userId, Math.floor(now / 30_000)),
 };
 
 export const safetyJobAttempts = {
   moderationEnd: { attempts: 8, backoffMs: 15_000 },
   blockDeck: { attempts: 3, backoffMs: 5_000 },
+  hiddenLists: { attempts: 5, backoffMs: 5_000 },
 } as const;

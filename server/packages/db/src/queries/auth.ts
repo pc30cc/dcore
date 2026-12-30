@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { many, maybeOne, one, query, sql, type Queryable, type SqlFragment } from '../query.js';
 import { defineQuery } from './define.js';
+import { holdHiddenNumber } from './hiddenContacts.js';
 
 /**
  * Sign-in, sessions and the refusals that go with them (auth_identities,
@@ -241,6 +242,8 @@ export interface NewAccountInput {
   identityId: string;
   provider: 1 | 2;
   subject: HashedValue;
+  /** A phone number's hashes under the server's other keys (a key change under way; none otherwise): people who hid it under one of them are hidden too. */
+  otherHashes?: readonly Buffer[] | undefined;
   /** The phone number sealed (provider 1); null for Google (the e-mail is not kept). */
   subjectSealed: Buffer | null;
   /** A purged account's identity of the same subject, taken over by the new account. */
@@ -265,13 +268,14 @@ export class IdentityTakenError extends Error {
 
 /**
  * Creates an account and signs it in, inside the caller's transaction (4
- * statements): users (with the install source and campaign, written only
- * here), the identity, the device, the session. A purged
- * account's identity of the same subject is moved to the new account; a
- * live account's makes it throw {@link IdentityTakenError} (two first
- * sign-ins at once: the caller rolls back and signs in to the winner).
+ * statements, 5 while a key change is under way): users (with the install
+ * source and campaign, written only here), the identity (whose trigger
+ * hides everyone who hides the number, 0083), the device, the session. A
+ * purged account's identity of the same subject is moved to the new
+ * account; a live account's makes it throw {@link IdentityTakenError} (two
+ * first sign-ins at once: the caller rolls back and signs in to the winner).
  */
-export const createAccount = defineQuery({ name: 'auth.createAccount', statements: 4 }, async (tx, input: NewAccountInput): Promise<CreatedSession> => {
+export const createAccount = defineQuery({ name: 'auth.createAccount', statements: 5 }, async (tx, input: NewAccountInput): Promise<CreatedSession> => {
   await query(
     tx,
     sql`INSERT INTO users (id, status, flags, locale, install_source, install_campaign)
@@ -292,6 +296,7 @@ export const createAccount = defineQuery({ name: 'auth.createAccount', statement
             RETURNING ai.id::text`,
   );
   if (identity === null) throw new IdentityTakenError();
+  if (input.provider === 1 && input.otherHashes && input.otherHashes.length > 0) await holdHiddenNumber(tx, input.userId, input.otherHashes);
   const deviceId = await upsertDevice(tx, input.userId, input.device);
   return insertSession(tx, input.userId, deviceId, input.session);
 });
@@ -413,9 +418,9 @@ export const liveSessions = defineQuery({ name: 'auth.liveSessions', statements:
 
 /**
  * Ends one session of `userId` from another of theirs: whether it was live
- * and theirs, and the device whose push token was dropped (none while
- * another live session uses that device), so the phone left behind gets no
- * more notifications.
+ * and theirs, and the device whose push token and way of asking for news
+ * were dropped (none while another live session uses that device), so the
+ * phone left behind gets no more notifications.
  */
 export const endOwnSession = defineQuery(
   { name: 'auth.endOwnSession', statements: 1 },
@@ -427,7 +432,7 @@ export const endOwnSession = defineQuery(
              WHERE id = ${sessionId}::bigint AND user_id = ${userId}::bigint AND revoked_at IS NULL
             RETURNING id, device_id
           ), quiet AS (
-            UPDATE devices d SET push_token = NULL, push_token_hash = NULL, updated_at = now()
+            UPDATE devices d SET push_token = NULL, push_token_hash = NULL, news = 0, updated_at = now()
               FROM ended e
              WHERE d.id = e.device_id AND d.user_id = ${userId}::bigint
                AND NOT EXISTS (SELECT 1 FROM sessions o
@@ -467,12 +472,18 @@ export const phoneProbe = defineQuery({ name: 'auth.phoneProbe', statements: 1 }
 /**
  * Gives `userId` the phone identity `subject` (replacing its earlier
  * number), inside the caller's transaction: 1 statement, or 2 when a purged
- * account's identity of the number is removed first. A live account taking
- * the number meanwhile fails on the unique key (23505).
+ * account's identity of the number is removed first, and 1 more while a key
+ * change is under way (`otherHashes`, as in {@link NewAccountInput}). The
+ * trigger of `auth_identities` (0083) lets go of what hid the earlier number
+ * and holds what hides this one. A live account taking the number meanwhile
+ * fails on the unique key (23505).
  */
 export const attachPhone = defineQuery(
-  { name: 'auth.attachPhone', statements: 2 },
-  async (tx, input: { userId: string; newIdentityId: string; subject: HashedValue; sealed: Buffer; purgedIdentityId: string | null }): Promise<void> => {
+  { name: 'auth.attachPhone', statements: 3 },
+  async (
+    tx,
+    input: { userId: string; newIdentityId: string; subject: HashedValue; otherHashes?: readonly Buffer[] | undefined; sealed: Buffer; purgedIdentityId: string | null },
+  ): Promise<void> => {
     if (input.purgedIdentityId !== null) {
       // Only while its account is still purged: a sign-up taking the row over meanwhile keeps it.
       await query(
@@ -493,6 +504,7 @@ export const attachPhone = defineQuery(
           SELECT ${input.newIdentityId}::bigint, ${input.userId}::bigint, now(), 1, ${input.subject.kid}, ${input.subject.hash}, ${input.sealed}
            WHERE NOT EXISTS (SELECT 1 FROM changed)`,
     );
+    if (input.otherHashes && input.otherHashes.length > 0) await holdHiddenNumber(tx, input.userId, input.otherHashes);
   },
 );
 

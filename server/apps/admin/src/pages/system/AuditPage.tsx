@@ -295,6 +295,7 @@ const targetLinks: Partial<Record<AuditTarget, (entry: AuditEntry) => string | n
   support_tag: () => (can(sessionState().me, 'support.read') ? '/support/settings' : null),
 
   // system
+  app_fault: (entry) => (entry.targetRef && can(sessionState().me, 'system.read') ? `/system/crashes/${entry.targetRef}` : null),
 };
 
 /**

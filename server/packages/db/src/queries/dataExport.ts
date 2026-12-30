@@ -4,10 +4,11 @@ import { defineQuery } from './define.js';
 /**
  * What an account's data export reads (the worker's `account/export` job): a
  * few keyset reads, never on a request path. Only the person's own data:
- * their account, profile, photos, voice prompts and profile video (the rows; the files come
- * from the media bucket), their social profile, the warnings, suspensions
+ * their account, profile, opening question, photos, voice prompts and profile video (the rows;
+ * the files come from the media bucket), their social profile, the warnings, suspensions
  * and bans they were shown (never a shadowban) with their appeals, whom they
- * blocked, the reports they filed (never whom they named, never the
+ * blocked, when they hid from a phone number (never the number, nor its
+ * hash), the reports they filed (never whom they named, never the
  * evidence), their conversations without the other person, their own
  * messages and their purchases. No other person's id, and no other person's
  * name but the display name of someone they blocked; an ended conversation
@@ -39,13 +40,17 @@ export interface ExportAccountRow {
   status: number;
   /**
    * The document of the person's own data: account, profile, fields, prompts,
+   * `opener` (the opening question, its status and when it was last changed; null without one),
    * preferences, consents, conversations, purchases, `video` (its status,
-   * length and upload time; null without one), `social` (purposes as
-   * bits, line, map switch), `socialPurposes` (the catalogue's purposes, for
+   * length and upload time; null without one), `faceChecks` (each face check:
+   * its times, the movements asked, the length, how it ended; never its clip
+   * or who decided), `social` (purposes as bits, line, map switch), `socialPurposes` (the catalogue's purposes, for
    * their labels), `viewOnceDays` (`chat.view_once_days`, for which view-once
    * photos are still kept), `moderation` (kinds 1-3 with the reason shown and each
-   * appeal), `blocks` (`name` null for an account deleted or purged) and
-   * `reports` (codes, the person's own note, times).
+   * appeal), `blocks` (`name` null for an account deleted or purged, or one that
+   * has hidden the person's number: the two read alike), `hiddenContacts` (the
+   * time of each number the person hides from) and `reports` (codes, the
+   * person's own note, times).
    */
   data: Record<string, unknown>;
   photos: ExportPhotoRow[];
@@ -104,9 +109,16 @@ export const exportAccount = defineQuery({ name: 'dataExport.account', statement
                                ORDER BY w.id), '[]'::jsonb)
                               FROM wallet_ledger w WHERE w.user_id = u.id)
                ) || jsonb_build_object(
+                 'opener', (SELECT jsonb_strip_nulls(jsonb_build_object(
+                               'text', po.text, 'status', po.status, 'rejectReason', po.reject_reason, 'updatedAt', po.updated_at))
+                              FROM profile_openers po WHERE po.user_id = u.id),
                  'video', (SELECT jsonb_strip_nulls(jsonb_build_object(
                               'status', pv.status, 'rejectReason', pv.reject_reason, 'durationMs', pv.duration_ms, 'uploadedAt', pv.created_at))
                              FROM profile_videos pv WHERE pv.user_id = u.id),
+                 'faceChecks', (SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+                                   'startedAt', id_time(fc.id), 'sentAt', fc.submitted_at, 'decidedAt', fc.decided_at, 'prompts', to_jsonb(fc.prompts),
+                                   'durationMs', fc.duration_ms, 'status', fc.status, 'rejectReason', fc.reject_reason)) ORDER BY fc.id), '[]'::jsonb)
+                                  FROM verifications fc WHERE fc.user_id = u.id),
                  'social', (SELECT jsonb_strip_nulls(jsonb_build_object(
                                'purposes', sp.purposes, 'line', sp.line, 'onMap', sp.on_map, 'updatedAt', sp.updated_at))
                               FROM social_profiles sp WHERE sp.user_id = u.id),
@@ -121,12 +133,15 @@ export const exportAccount = defineQuery({ name: 'dataExport.account', statement
                                    ORDER BY ma.id), '[]'::jsonb)
                                   FROM moderation_actions ma WHERE ma.user_id = u.id AND ma.kind IN (1, 2, 3)),
                  'blocks', (SELECT coalesce(jsonb_agg(jsonb_build_object(
-                               'name', CASE WHEN o.status IN (7, 8) THEN NULL ELSE op.display_name END, 'at', x.at) ORDER BY x.at, x.other), '[]'::jsonb)
+                               'name', CASE WHEN o.status NOT IN (7, 8)
+                                             AND NOT EXISTS (SELECT 1 FROM hidden_contacts hc WHERE hc.viewer_id = u.id AND hc.owner_id = x.other)
+                                            THEN op.display_name END, 'at', x.at) ORDER BY x.at, x.other), '[]'::jsonb)
                               FROM (SELECT b.user_hi AS other, b.lo_at AS at FROM blocks b WHERE b.user_lo = u.id AND (b.blocked_by & 1) <> 0
                                     UNION ALL
                                     SELECT b.user_lo, b.hi_at FROM blocks b WHERE b.user_hi = u.id AND (b.blocked_by & 2) <> 0) x
                               JOIN users o ON o.id = x.other
                               LEFT JOIN profiles op ON op.user_id = x.other),
+                 'hiddenContacts', (SELECT coalesce(jsonb_agg(hc.created_at ORDER BY hc.id), '[]'::jsonb) FROM hidden_contacts hc WHERE hc.owner_id = u.id),
                  'reports', (SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
                                 'filedAt', id_time(r.id), 'context', r.context, 'reason', r.reason, 'note', r.details, 'status', r.status,
                                 'decidedAt', r.resolved_at)) ORDER BY r.id), '[]'::jsonb)

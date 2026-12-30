@@ -250,6 +250,7 @@ describe.skipIf(!hasInfrastructure)('admin: the role editor', () => {
       'users.revoke_sessions',
       'users.shadowban',
       'users.suspend',
+      'users.verify',
       'users.warn',
     ]);
     const lead = await adminAs(h, manager);

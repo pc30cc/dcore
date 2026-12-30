@@ -1,0 +1,15 @@
+{
+  "kind": "crash",
+  "build": 42,
+  "buildName": "1.4.2",
+  "store": "bazaar",
+  "osVersion": "14",
+  "maker": "samsung",
+  "model": "SM-A546E",
+  "freeMemoryMb": 412,
+  "lowMemory": false,
+  "openSeconds": 184,
+  "screen": "Conversation",
+  "at": "2026-12-30T09:14:03.120Z",
+  "stack": "java.lang.RuntimeException\n\tat android.app.ActivityThread.performResumeActivity(ActivityThread.java:5093)\n\tat android.os.Handler.dispatchMessage(Handler.java:106)\nCaused by: java.lang.IllegalStateException\n\tat a.b.c(SourceFile:12)\n\tat a.b.d(SourceFile:48)\n\t... 9 more"
+}

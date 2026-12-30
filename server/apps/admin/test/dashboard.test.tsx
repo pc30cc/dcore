@@ -143,6 +143,7 @@ describe('the dashboard', () => {
     const card = await cardOf('Waiting for review');
     expect(within(card).getByRole('link', { name: /Photos/ }).getAttribute('href')).toBe('/moderation/photos');
     expect(within(card).getByRole('link', { name: /Videos/ }).getAttribute('href')).toBe('/moderation/videos');
+    expect(within(card).getByRole('link', { name: /Face checks/ }).getAttribute('href')).toBe('/moderation/faces');
     expect(within(card).getByRole('link', { name: /Texts/ }).getAttribute('href')).toBe('/moderation/texts');
     // No reports.read, no appeals.read: plain rows.
     expect(within(card).queryByRole('link', { name: /Open reports/ })).toBeNull();
@@ -157,6 +158,28 @@ describe('the dashboard', () => {
     for (const row of rows) expect(row.querySelectorAll('[data-chevron][aria-hidden="true"]')).toHaveLength(1);
   });
 
+  it('says how long the oldest photo has waited, in red once past the minutes set, and nothing when none waits or it is unknown', async () => {
+    signInAs(adminWith(['dashboard.read', 'moderation.read']));
+    const answer = live();
+    const at = (minutes: number) => new Date(Date.parse(answer.at) - minutes * 60_000).toISOString();
+    for (const [photoWait, words, late] of [
+      [{ since: at(90), alertMinutes: 120 }, 'Oldest: 1.5 hr', false],
+      [{ since: at(121), alertMinutes: 120 }, 'Oldest: 2 hr', true],
+      // 0 minutes: the warning is off, the time stays.
+      [{ since: at(3_000), alertMinutes: 0 }, 'Oldest: 2.1 days', false],
+      [{ since: null, alertMinutes: 120 }, null, false],
+      [null, null, false],
+    ] as const) {
+      const view = renderPanel('/stats/now', liveApi(() => live({ queues: { ...answer.queues!, photoWait } })));
+      const row = within(await cardOf('Waiting for review')).getByRole('link', { name: /Photos/ });
+      if (words === null) expect(within(row).queryByText(/Oldest/)).toBeNull();
+      else expect(within(row).getByText(words).className.includes('text-destructive'), words).toBe(late);
+      view.unmount();
+      resetPanel();
+      signInAs(adminWith(['dashboard.read', 'moderation.read']));
+    }
+  });
+
   it('leaves the video row out while the snapshot has no video count (an older worker wrote it)', async () => {
     signInAs(adminWith(['dashboard.read', 'moderation.read']));
     const answer = live();
@@ -164,6 +187,15 @@ describe('the dashboard', () => {
     const card = await cardOf('Waiting for review');
     expect(within(card).getByRole('link', { name: /Photos/ })).toBeTruthy();
     expect(within(card).queryByText('Videos')).toBeNull();
+  });
+
+  it('leaves the face check row out while the check is off, when the snapshot does not count it', async () => {
+    signInAs(adminWith(['dashboard.read', 'moderation.read']));
+    const answer = live();
+    renderPanel('/stats/now', liveApi(() => ({ ...answer, queues: { ...answer.queues, faces: null } })));
+    const card = await cardOf('Waiting for review');
+    expect(within(card).getByRole('link', { name: /Videos/ })).toBeTruthy();
+    expect(within(card).queryByText('Face checks')).toBeNull();
   });
 
   /** The live answer with these urgent and overdue report counts (null: a snapshot an older worker wrote). */

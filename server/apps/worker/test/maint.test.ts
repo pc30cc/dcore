@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { createPool, instrumentPool, statementCounter, type Pool } from '@app/db';
+import { crashNote, createPool, instrumentPool, statementCounter, type Pool } from '@app/db';
 import { FakeRealtimePublisher, IdGenerator, cellCentre, createKeys, createPublicIds, homeCell, utcDay } from '@app/shared/server';
 import type { Redis } from 'ioredis';
 import pino from 'pino';
@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig, type JobContext } from '../src/index.js';
 import { FakePhotoModerator } from '../src/photos/moderation.js';
 import { TRAVEL_EXPIRE_CHUNK, travelExpireJob } from '../src/deck/travelExpire.js';
+import { crashSweepJob } from '../src/queues/crashSweep.js';
 import { ACTIVE_BATCH, activeDrainJob, PartitionsDeferredError, partitionsJob, previousDay, sessionsCleanupJob } from '../src/queues/maint.js';
 import type { WorkerServices } from '../src/services.js';
 import { ensureGroupRoles, hasDatabase, loginRole, migratedDatabase, type TestDatabase } from './db.js';
@@ -240,5 +241,41 @@ describe.skipIf(!hasDatabase || !hasRedis)('maintenance jobs (PostgreSQL, Valkey
     const idle = await statementCounter.measure(() => travelExpireJob(context));
     expect(idle.result).toEqual({ leased: true, ended: 0 });
     expect(idle.tally.statements).toBe(1);
+  });
+
+  it('forgets the crashes nobody reports any more after the days the setting keeps them', async () => {
+    await db.admin.query(`UPDATE app_config SET value = '{"enabled": false, "per_day": 5, "keep_days": 30}' WHERE key = 'crash.reports'`);
+    await redis.incr(keys.configVersion());
+    const now = Date.now();
+    const seen = async (name: string, daysAgo: number) =>
+      (await crashNote(pool, {
+        fingerprint: Buffer.from(name.padEnd(16, '.')),
+        kind: 1,
+        error: 'java.lang.IllegalStateException',
+        place: name,
+        build: 42,
+        buildName: '1.4.2',
+        store: 2,
+        atMs: now - daysAgo * 86_400_000,
+        phone: null,
+        android: null,
+        screen: null,
+        freeMb: null,
+        lowMemory: false,
+        openSeconds: null,
+        stack: '',
+      }))!.faultId;
+    await seen('gone.a.b', 31);
+    const kept = await seen('kept.a.b', 40);
+    await seen('kept.a.b', 1);
+
+    const { result, tally } = await statementCounter.measure(() => crashSweepJob(context, now));
+    // The day and the stack of 40 days ago go, the fault that is still reported stays.
+    expect(result).toEqual({ leased: true, faults: 1, days: 1, stacks: 1 });
+    // The settings were loaded again for it, then one statement.
+    expect(tally.statements).toBeLessThanOrEqual(2);
+    const { rows } = await db.admin.query<{ id: string; days: number }>(`SELECT f.id::text AS id, (SELECT count(*) FROM app_fault_days d WHERE d.fault_id = f.id)::integer AS days FROM app_faults f`);
+    expect(rows).toEqual([{ id: kept, days: 1 }]);
+    expect((await crashSweepJob(context, now)).leased).toBe(false);
   });
 });

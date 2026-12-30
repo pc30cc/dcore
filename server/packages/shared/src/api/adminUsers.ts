@@ -172,6 +172,14 @@ export const adminProfilePromptSchema = z.object({
 });
 export type AdminProfilePrompt = z.infer<typeof adminProfilePromptSchema>;
 
+/** A member's opening question, in any state. */
+export const adminProfileOpenerSchema = z.object({
+  text: z.string(),
+  status: textState.schema,
+  rejectReason: textRejectReason.schema.optional(),
+});
+export type AdminProfileOpener = z.infer<typeof adminProfileOpenerSchema>;
+
 export const adminUserProfileSchema = z.object({
   name: z.string(),
   about: z.string().nullable(),
@@ -183,6 +191,8 @@ export const adminUserProfileSchema = z.object({
   /** profiles.version: the text decisions and the rename send it back. */
   version: z.number().int().positive(),
   prompts: z.array(adminProfilePromptSchema),
+  /** Absent: none. */
+  opener: adminProfileOpenerSchema.optional(),
   /**
    * The stored links, whatever the configuration shows (null: none): a
    * handle and a `<type>:<id>`, shown as text. Absent from an API that
@@ -695,6 +705,8 @@ export const adminUserDetailsSchema = z.object({
     language: z.string(),
     /** Derived from the account's country (`signup.countries`): the server stores no unit of its own. */
     distanceUnit: z.enum(['km', 'mi'] as const satisfies readonly DistanceUnit[]),
+    /** How many phone numbers the person hides from: only the count, for every role (which numbers, or who hides from the person, is told to nobody). */
+    hiddenContacts: z.number().int().min(0),
   }),
 });
 export type AdminUserDetails = z.infer<typeof adminUserDetailsSchema>;
@@ -751,7 +763,7 @@ export type AdminUserExportStatus = z.infer<typeof adminUserExportStatusSchema>;
 
 export const adminTextPartSchema = z.object({ text: z.string(), state: textState.schema });
 
-/** A person's texts as a decision sees them. */
+/** A person's texts as a decision sees them: about, job title, prompt answers and the opening question. */
 export const adminTextItemSchema = z.object({
   user: adminUserRefSchema,
   version: z.number().int().positive(),
@@ -759,11 +771,13 @@ export const adminTextItemSchema = z.object({
   job: adminTextPartSchema.nullable(),
   textRejectReason: textRejectReason.schema.optional(),
   prompts: z.array(adminProfilePromptSchema),
+  /** Absent: none. */
+  opener: adminProfileOpenerSchema.optional(),
 });
 export type AdminTextItem = z.infer<typeof adminTextItemSchema>;
 
 export const adminTextApproveRequestSchema = z.strictObject({ version: z.number().int().positive() });
-/** Neither `profile` nor `prompts`: every part that waits is rejected. Parts not named that wait are approved. */
+/** None of `profile`, `prompts` and `opener`: every part that waits is rejected. Parts not named that wait are approved. */
 export const adminTextRejectRequestSchema = z.strictObject({
   version: z.number().int().positive(),
   reason: textRejectReason.schema,
@@ -773,6 +787,7 @@ export const adminTextRejectRequestSchema = z.strictObject({
     .max(3)
     .refine((list) => new Set(list).size === list.length, 'each position once')
     .optional(),
+  opener: z.boolean().optional(),
 });
 export const adminTextDecisionSchema = z.object({ texts: adminTextItemSchema, sideEffects: sideEffectsSchema });
 
@@ -786,5 +801,7 @@ export const adminReasonsSchema = z.object({
   moderation: z.array(reasonEntry),
   photo: z.array(reasonEntry),
   text: z.array(reasonEntry),
+  /** app_config `photos.rules`, for reviewers who may not read the settings: whether `dress` is offered, and the oldest photo's longest wait (0: no alert). */
+  photoRules: z.object({ dress: z.boolean(), alertMinutes: z.number().int().nonnegative() }),
 });
 export type AdminReasons = z.infer<typeof adminReasonsSchema>;

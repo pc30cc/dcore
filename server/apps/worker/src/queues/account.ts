@@ -10,6 +10,7 @@ import {
   deletionFanoutDataSchema,
   EXPORT_JOB,
   MATCH_ENDED_TTL_SECONDS,
+  newsKeys,
   photoUploadKey,
   photoVariantKeys,
   purgeDataSchema,
@@ -33,6 +34,7 @@ import { referralCheckJob, referralSweepJob, type ReferralCheckResult, type Refe
 import { supportSweepJob, type SupportSweepResult } from './supportSweep.js';
 import { unmatchPurgeJob, type UnmatchPurgeResult } from './unmatch.js';
 import { purgeVoicePrompts } from './voicePrompts.js';
+import { purgeFaceChecks } from './faceChecks.js';
 import { purgeProfileVideos } from './video.js';
 import type { JobContext, QueueDefinition } from './types.js';
 
@@ -269,7 +271,7 @@ export async function purgeJob(job: Job<PurgeData>, context: JobContext, now: ()
   // Out of the shadowbanned ids and the quality job's queue (the counters themselves went above).
   pipeline.srem(keys.shadowbanned(), data.userId);
   pipeline.srem(keys.decisionsDirty(), data.userId);
-  for (const deviceId of outcome.deviceIds) pipeline.del(keys.device(deviceId));
+  for (const deviceId of outcome.deviceIds) pipeline.del(keys.device(deviceId), ...newsKeys(keys, [deviceId]));
   for (const sessionId of outcome.sessionIds) pipeline.del(keys.refreshGrace(sessionId));
   const replies = await pipeline.exec();
   const failed = replies?.find(([error]) => error !== null)?.[0];
@@ -297,10 +299,11 @@ export async function purgeJob(job: Job<PurgeData>, context: JobContext, now: ()
   let objects = 0;
   // Any data export an admin asked for that the deletion left (archives and keys).
   objects += await removeAdminExports(context, data.userId);
-  // The voice prompts' and the profile video's files (no ledger: the mirrors hold photos only).
+  // The voice prompts', the profile video's and the face checks' files (no ledger: the mirrors hold photos only).
   if (services.media) {
     objects += await purgeVoicePrompts(services.media, services.publicIds, data.userId);
     objects += await purgeProfileVideos(services.media, services.publicIds, data.userId);
+    objects += await purgeFaceChecks(services.media, services.publicIds, data.userId);
   }
   if (outcome.photos.length > 0) {
     const media = services.media;

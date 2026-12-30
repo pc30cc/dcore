@@ -57,6 +57,10 @@ export const adminConflictReasons = [
   'lifted',
   /** A rejected profile video is never approved again: its files are gone. */
   'files_gone',
+  /** The main photo a face check was sent with is no longer the approved main photo: the check lapsed. */
+  'photo_changed',
+  /** Nobody looked at the face check in time: its clip is deleted. */
+  'check_expired',
   // People
   /** The account is in onboarding, deleted or purged: its birth date and gender are not corrected. */
   'account_not_editable',
@@ -394,7 +398,7 @@ export const adminFieldCodes = [
   'steps_order',
   /** Quiet hours that start and end at the same minute. */
   'quiet_empty',
-  /** Invites qualify on face verification, which the server does not have. */
+  /** Invites qualify on face verification while the face check is off. */
   'verification_unavailable',
 
   // app
@@ -483,6 +487,8 @@ export const adminFieldCodes = [
   'not_runnable',
   /** No such queue (or job name) in this build. */
   'unknown_job',
+  /** A fault cannot be solved in a build that has reported it (a newer one only). */
+  'already_reported',
 
   // sign-in
   /** The number is a review number already (remove it first to change its code or label). */

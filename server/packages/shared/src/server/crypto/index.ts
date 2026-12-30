@@ -97,6 +97,8 @@ export const hashDomains = {
   gifQuery: 'gifq',
   /** A sent text, normalised, for the copied-messages detector's key (`sp:cp:<uid>:<hash>`), so no key name holds the text. */
   copiedText: 'spamtext',
+  /** The address and the phone a crash report came from, for the day's limit of one source, so no key name holds an address. */
+  crashSource: 'crash',
 } as const;
 export type HashDomain = (typeof hashDomains)[keyof typeof hashDomains];
 

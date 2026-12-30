@@ -432,6 +432,7 @@ describe.skipIf(!hasInfrastructure)('admin: a person’s data export (PostgreSQL
       'account.json',
       'blocks.json',
       'conversations.json',
+      'hidden-numbers.json',
       'moderation.json',
       'profile.json',
       'purchases.json',

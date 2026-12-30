@@ -71,7 +71,7 @@ export const pictureInsert = defineQuery(
             INSERT INTO app_pictures (hash, name, width, height, bytes, blurhash, data, created_by)
             SELECT ${v.hash}::text, ${v.name}::text, ${v.width}::integer, ${v.height}::integer, ${v.data.length}::integer,
                    ${v.blurhash}::text, ${v.data}::bytea, ${adminId}::integer
-             WHERE (SELECT count(*) FROM app_pictures) < ${max}::integer
+             WHERE (SELECT count(q.id) FROM (SELECT p.id FROM app_pictures p LIMIT ${max}::integer) q) < ${max}::integer
             ON CONFLICT (hash) DO NOTHING
             RETURNING id)
           SELECT EXISTS (SELECT 1 FROM n) AS added`,

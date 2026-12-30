@@ -399,6 +399,28 @@ export function limitsCheck(form: LimitsForm): {
   return Object.keys(problems).length > 0 ? { value: null, problems } : { value: out as AppConfig['limits.rates'], problems };
 }
 
+// ─── Hidden from people they know ─────────────────────────────────────────
+
+export const hideLimitNames = ['per_day', 'max'] as const;
+export type HideLimitName = (typeof hideLimitNames)[number];
+
+/** `safety.hide` as typed: the switch, the new numbers a day and the numbers in all. */
+export interface HideForm extends Record<HideLimitName, string> {
+  enabled: boolean;
+}
+
+export function hideFormOf(value: AppConfig['safety.hide'], plain: (n: number) => string): HideForm {
+  return { enabled: value.enabled, per_day: plain(value.per_day), max: plain(value.max) };
+}
+
+export function hideCheck(form: HideForm): { value: AppConfig['safety.hide'] | null; problems: Problems } {
+  const problems: Record<string, Problem> = {};
+  const { hiddenContacts } = ADMIN_CONFIG_BOUNDS;
+  const perDay = inRange(problems, 'per_day', form.per_day, hiddenContacts.per_day.min, hiddenContacts.per_day.max);
+  const max = inRange(problems, 'max', form.max, hiddenContacts.max.min, hiddenContacts.max.max);
+  return perDay === null || max === null ? { value: null, problems } : { value: { enabled: form.enabled, per_day: perDay, max }, problems };
+}
+
 // ─── GIFs ─────────────────────────────────────────────────────────────────
 
 export interface GifForm {
@@ -504,6 +526,29 @@ export function profileVideoCheck(form: ProfileVideoForm): { value: AppConfig['p
   const { min, max } = ADMIN_CONFIG_BOUNDS.profileVideoMaxSeconds;
   const seconds = inRange(problems, PROFILE_VIDEO_SECONDS_FIELD, form.maxSeconds, min, max);
   return seconds === null ? { value: null, problems } : { value: { enabled: form.enabled, maxSeconds: seconds }, problems };
+}
+
+// ─── Face check ───────────────────────────────────────────────────────────
+
+/** `profile.face_check` as typed: the switch, the days a clip nobody looked at is kept, and the super like of a yes. */
+export interface FaceCheckForm {
+  enabled: boolean;
+  keepDays: string;
+  superLike: boolean;
+}
+
+/** The days' field name in the card's problems (and the API's pointer under `/value`). */
+export const FACE_CHECK_DAYS_FIELD = 'keep_days';
+
+export function faceCheckFormOf(value: AppConfig['profile.face_check'], plain: (n: number) => string): FaceCheckForm {
+  return { enabled: value.enabled, keepDays: plain(value.keep_days), superLike: value.super_like };
+}
+
+export function faceCheckCheck(form: FaceCheckForm): { value: AppConfig['profile.face_check'] | null; problems: Problems } {
+  const problems: Record<string, Problem> = {};
+  const { min, max } = ADMIN_CONFIG_BOUNDS.faceCheckKeepDays;
+  const days = inRange(problems, FACE_CHECK_DAYS_FIELD, form.keepDays, min, max);
+  return days === null ? { value: null, problems } : { value: { enabled: form.enabled, keep_days: days, super_like: form.superLike }, problems };
 }
 
 // ─── Automatic spam detectors ─────────────────────────────────────────────
@@ -710,6 +755,52 @@ export function legalCheck(
 /** The texts a save asks everyone to accept again. */
 export function raisedTexts(before: AppConfig['legal.versions'], after: AppConfig['legal.versions']): LegalText[] {
   return legalTexts.filter((text) => after[text] > before[text]);
+}
+
+// ─── News without Google, crash reports ───────────────────────────────────
+
+/** `news.settings` as typed: the switch, the minutes between two askings, and whether a phone may keep a quiet connection. */
+export interface NewsForm {
+  enabled: boolean;
+  checkMinutes: string;
+  live: boolean;
+}
+
+/** The minutes' field name in the card's problems (and the API's pointer under `/value`). */
+export const NEWS_MINUTES_FIELD = 'check_minutes';
+
+export function newsFormOf(value: AppConfig['news.settings'], plain: (n: number) => string): NewsForm {
+  return { enabled: value.enabled, checkMinutes: plain(value.check_minutes), live: value.live };
+}
+
+export function newsCheck(form: NewsForm): { value: AppConfig['news.settings'] | null; problems: Problems } {
+  const problems: Record<string, Problem> = {};
+  const { min, max } = ADMIN_CONFIG_BOUNDS.news.checkMinutes;
+  const minutes = inRange(problems, NEWS_MINUTES_FIELD, form.checkMinutes, min, max);
+  return minutes === null ? { value: null, problems } : { value: { enabled: form.enabled, check_minutes: minutes, live: form.live }, problems };
+}
+
+/** `crash.reports` as typed: the switch, a phone's reports a day and the days a fault is kept. */
+export interface CrashReportsForm {
+  enabled: boolean;
+  perDay: string;
+  keepDays: string;
+}
+
+/** The numbers' field names in the card's problems (and the API's pointers under `/value`). */
+export const CRASH_PER_DAY_FIELD = 'per_day';
+export const CRASH_KEEP_DAYS_FIELD = 'keep_days';
+
+export function crashReportsFormOf(value: AppConfig['crash.reports'], plain: (n: number) => string): CrashReportsForm {
+  return { enabled: value.enabled, perDay: plain(value.per_day), keepDays: plain(value.keep_days) };
+}
+
+export function crashReportsCheck(form: CrashReportsForm): { value: AppConfig['crash.reports'] | null; problems: Problems } {
+  const problems: Record<string, Problem> = {};
+  const bounds = ADMIN_CONFIG_BOUNDS.crashReports;
+  const perDay = inRange(problems, CRASH_PER_DAY_FIELD, form.perDay, bounds.perDay.min, bounds.perDay.max);
+  const keepDays = inRange(problems, CRASH_KEEP_DAYS_FIELD, form.keepDays, bounds.keepDays.min, bounds.keepDays.max);
+  return perDay === null || keepDays === null ? { value: null, problems } : { value: { enabled: form.enabled, per_day: perDay, keep_days: keepDays }, problems };
 }
 
 // ─── Refusals ─────────────────────────────────────────────────────────────

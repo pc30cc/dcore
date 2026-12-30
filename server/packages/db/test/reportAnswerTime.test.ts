@@ -157,8 +157,10 @@ describe.skipIf(!hasDatabase)('migration 0069: reports past their answer time, v
     }
   });
 
-  it('reads the count through the statsLive query', async (ctx) => {
+  it('reads the count through the statsLive query, on the newest schema (which that query needs)', async (ctx) => {
     if (!ready) ctx.skip();
+    for (const name of readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql') && n > FILE)) copyFileSync(join(MIGRATIONS, name), join(dir, name));
+    await runMigrations({ connectionString: db.url, directory: dir, log: quiet });
     const pool = createPool({ connectionString: db.url, applicationName: 'db-test', max: 1 });
     try {
       expect(await statsLive(pool, 10_000)).toMatchObject({ reportsOpen: 3, reportsOverdue: 2 });

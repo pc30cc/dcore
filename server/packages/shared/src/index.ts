@@ -7,11 +7,15 @@ export * from './controls.js';
 export * from './deckFilters.js';
 export * from './birthday.js';
 export * from './exploreCollections.js';
+export * from './faceCheck.js';
 export * from './health.js';
+export * from './hiddenContacts.js';
 export * from './ids.js';
 export * from './locale.js';
+export * from './opener.js';
 export * from './pagination.js';
 export * from './permissions.js';
+export * from './photoRules.js';
 export * from './pictures.js';
 export * from './plans.js';
 export * from './problem.js';
@@ -44,3 +48,5 @@ export * from './growth.js';
 export * from './support.js';
 
 // system
+export * from './crash.js';
+export * from './news.js';
