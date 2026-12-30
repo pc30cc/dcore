@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -54,6 +55,9 @@ class FaceCheckScreenTest {
     private var sight by mutableStateOf(FaceSight.Ready)
     private var bell by mutableStateOf(false)
 
+    /** How often a player was asked for: each one starts black. */
+    private var players = 0
+
     private inner class Camera : FaceCamera {
         override val sight: FaceSight get() = this@FaceCheckScreenTest.sight
 
@@ -73,7 +77,12 @@ class FaceCheckScreenTest {
                 FaceCheckScreen(
                     ui = ui,
                     now = NOW,
-                    tools = StageTools(camera = { camera }, film = { _, _ -> }),
+                    tools = StageTools(camera = { camera }, film = { film, _ ->
+                        DisposableEffect(film) {
+                            players++
+                            onDispose { }
+                        }
+                    }),
                     actions = FaceActions(
                         onLeave = { calls += "leave" },
                         onStart = { calls += "start" },
@@ -217,6 +226,25 @@ class FaceCheckScreenTest {
         turn(FaceCheckUi(place = FacePlace.Looking(FILM)))
         assertEquals(before, brightness, 0f)
         assertFalse(awake())
+    }
+
+    @Test
+    fun theFilmPlaysOnFromTheFirstLookToTheLastByte() {
+        show(FaceCheckUi(place = FacePlace.Looking(FILM)))
+        assertEquals(1, players)
+        ui = FaceCheckUi(place = FacePlace.Sending(FILM, 0f))
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        compose.onNodeWithText("0%").assertExists()
+        turn(FaceCheckUi(place = FacePlace.Sending(FILM, 0.4f)))
+        compose.onNodeWithText("40%").assertExists()
+        turn(FaceCheckUi(place = FacePlace.Held(FILM), trouble = FaceTrouble.Offline))
+        turn(FaceCheckUi(place = FacePlace.Sending(FILM, 0f)))
+        assertEquals("the face does not blink black at each tap", 1, players)
+        turn(FaceCheckUi(place = FacePlace.Filming()))
+        turn(FaceCheckUi(place = FacePlace.Looking(File("another.mp4"))))
+        assertEquals(2, players)
     }
 
     @Test
