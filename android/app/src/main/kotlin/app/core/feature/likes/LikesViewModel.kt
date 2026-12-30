@@ -11,6 +11,7 @@ import app.core.feature.deck.MatchUi
 import app.core.feature.match.MatchPhoto
 import app.core.feature.match.isFinal
 import app.core.feature.match.ownMatchPhoto
+import app.core.model.Entitlements
 import app.core.model.ExplorePage
 import app.core.model.Id
 import app.core.model.LikeItem
@@ -157,6 +158,7 @@ class LikesViewModel(
 
     private var loadedAt = 0L
     private var likeAt = 0L
+    private var building = false
     private var loading: Job? = null
     private var messageIds = 0L
     private var myPhoto: MatchPhoto? = null
@@ -171,16 +173,21 @@ class LikesViewModel(
             return
         }
         viewModelScope.launch {
-            entitlements.ensure()?.let { e ->
-                val open = when (source) {
-                    LikesSource.Likes -> e.features.seeLikes
-                    LikesSource.SecondLook, LikesSource.QuickPasses -> e.features.secondLook
-                    LikesSource.Views -> e.features.profileViews
-                    LikesSource.Explore -> true
-                }
-                _state.update { it.copy(seeLikes = open) }
-            }
+            entitlements.ensure()?.let(::planRead)
         }
+    }
+
+    /** What the plan opens: a list read while it was closed is read again once it opens. */
+    fun planRead(e: Entitlements) {
+        val open = when (source) {
+            LikesSource.Likes -> e.features.seeLikes
+            LikesSource.SecondLook, LikesSource.QuickPasses -> e.features.secondLook
+            LikesSource.Views -> e.features.profileViews
+            LikesSource.Explore -> true
+        }
+        val opened = open && _state.value.seeLikes == false
+        _state.update { it.copy(seeLikes = open) }
+        if (opened && _state.value.status == LikesStatus.Ready) refresh(pull = false)
     }
 
     /**
@@ -203,7 +210,8 @@ class LikesViewModel(
                 // When it was asked for: a like arriving while it loads may not be in it.
                 val asked = clock.nowMillis()
                 val page = page(null)
-                loadedAt = asked
+                // An Explore list still being built is asked for again the next time it is in front.
+                loadedAt = if (building) 0L else asked
                 _state.update {
                     it.copy(
                         status = LikesStatus.Ready,
@@ -275,6 +283,7 @@ class LikesViewModel(
             page = services.explore(tab, cursor, PAGE)
             tries += 1
         }
+        building = page.building
         return page.asLikes()
     }
 

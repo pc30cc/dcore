@@ -26,8 +26,8 @@
     <string name="tab_chats">گفتگوها</string>
     <string name="home_hello">سلام %1$s</string>
     <string name="home_complete">%1$s کامل شده</string>
-    <string name="home_likes">لایکت کردن</string>
-    <string name="home_views">پروفایلت رو دیدن</string>
+    <string name="home_likes">لایک برای تو</string>
+    <string name="home_views">بازدید پروفایل</string>
     <string name="home_all">همه</string>
     <string name="likes_empty_title">هنوز لایکی نداری</string>
     <string name="chats_empty_title">هنوز گفتگویی نداری</string>

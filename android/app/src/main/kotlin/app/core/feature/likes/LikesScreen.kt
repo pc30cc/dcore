@@ -187,9 +187,13 @@ class ServerLikesServices(private val api: ServerApi, private val photos: LocalP
 @Composable
 internal fun likesList(source: LikesSource, exploreTab: String? = null): LikesViewModel {
     val graph = LocalAppGraph.current
-    return viewModel(key = "likes.${source.name}.${exploreTab.orEmpty()}") {
+    val vm = viewModel(key = "likes.${source.name}.${exploreTab.orEmpty()}") {
         LikesViewModel(ServerLikesServices(graph.api, graph.photoCache), graph.deck, graph.entitlements, graph.clock, source, exploreTab = exploreTab)
     }
+    // A plan bought with the list already read opens it at once.
+    val entitlements by graph.entitlements.entitlements.collectAsStateWithLifecycle()
+    LaunchedEffect(vm, entitlements?.features) { entitlements?.let(vm::planRead) }
+    return vm
 }
 
 /**
@@ -211,7 +215,8 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
     val viewsState by views.state.collectAsStateWithLifecycle()
     // Second Look or the views stand in for the list until the person goes back.
     var section by rememberSaveable { mutableStateOf(if (viewsFirst) LikesSource.Views else LikesSource.Likes) }
-    BackHandler(enabled = section != LikesSource.Likes) { section = LikesSource.Likes }
+    // From Home's tile the views are where Back leaves from, not a step into the list.
+    BackHandler(enabled = section != LikesSource.Likes && !(viewsFirst && section == LikesSource.Views)) { section = LikesSource.Likes }
     val config by graph.config.config.collectAsStateWithLifecycle()
     val total by rememberUpdatedState(onTotal)
     LaunchedEffect(state.status, state.total, state.totalPlus) {
@@ -521,8 +526,12 @@ internal fun PeopleOverlays(state: LikesUiState, catalog: Catalog, commentMax: I
     }
     if (notice != null && state.details == null) {
         LaunchedEffect(notice.id) {
-            snackbar.showSnackbar(notice.text)
-            actions.messageShown(notice.id)
+            // Left halfway, it was still said.
+            try {
+                snackbar.showSnackbar(notice.text)
+            } finally {
+                actions.messageShown(notice.id)
+            }
         }
     }
     // A hidden like opens the plans that show it, straight away (no sheet in between).

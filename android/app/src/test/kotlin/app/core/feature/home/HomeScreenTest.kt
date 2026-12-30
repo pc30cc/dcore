@@ -218,7 +218,7 @@ class HomeScreenTest {
     fun whenTheAccountCannotBeReadTheRestOfHomeIsStillThere() {
         show(null, own = OwnProfileUi(loading = false, error = StepError.Failed), template = Templates.White, likes = ready(3))
         compose.onNodeWithText("Try again").performScrollTo().performClick()
-        compose.onNodeWithText("Liked you").performScrollTo().performClick()
+        compose.onNodeWithText("Likes for you").performScrollTo().performClick()
         compose.onNodeWithText("Subscription").performScrollTo().performClick()
         assertEquals(listOf("retry", "likes", "plan"), calls)
     }
@@ -226,16 +226,16 @@ class HomeScreenTest {
     @Test
     fun whoLikedAndWhoViewedLeadToTheirLists() {
         show(me(), likes = ready(12), views = ready(40).copy(totalPlus = true))
-        compose.onNode(hasText("Liked you") and hasText("12")).performScrollTo().performClick()
-        compose.onNode(hasText("Viewed your profile") and hasText("40+")).performScrollTo().performClick()
+        compose.onNode(hasText("Likes for you") and hasText("12")).performScrollTo().performClick()
+        compose.onNode(hasText("Profile views") and hasText("40+")).performScrollTo().performClick()
         assertEquals(listOf("likes", "views"), calls)
     }
 
     @Test
     fun aCountNotReadYetIsNotSaid() {
         show(me(), likes = LikesUiState(status = LikesStatus.Loading))
-        compose.onNodeWithText("Liked you").performScrollTo().assertIsDisplayed()
-        assertEquals(0, compose.onAllNodesWithText("0").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Likes for you").performScrollTo().assertIsDisplayed()
+        assertEquals(0, compose.onAllNodes(hasText("Likes for you") and hasText("0")).fetchSemanticsNodes().size)
     }
 
     @Test
@@ -243,7 +243,7 @@ class HomeScreenTest {
         show(me(), people = ready(2, listOf(person("p1", "Sara"), person("p2", "Negar"))))
         compose.onNodeWithText("Near you").performScrollTo().assertIsDisplayed()
         compose.onNode(hasContentDescription("Sara", substring = true)).performScrollTo().performClick()
-        compose.onNodeWithText("All").performScrollTo().performClick()
+        compose.onNode(hasContentDescription("All, Near you")).performScrollTo().performClick()
         assertEquals(listOf("Sara", "people"), calls)
     }
 
@@ -251,7 +251,7 @@ class HomeScreenTest {
     fun withNobodyToShowTheShelfIsLeftOut() {
         show(me(), people = ready(0))
         compose.onNodeWithText("Near you").assertDoesNotExist()
-        compose.onNodeWithText("All").assertDoesNotExist()
+        compose.onNode(hasContentDescription("All, Near you")).assertDoesNotExist()
     }
 
     @Test

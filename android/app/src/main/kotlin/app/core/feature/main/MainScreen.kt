@@ -11,6 +11,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -119,10 +121,29 @@ fun MainRoute(
         tab = MainTab.DISCOVER
         exploring = false
     }
-    BackHandler(enabled = tab != MainTab.HOME) { if (tab == MainTab.DISCOVER && exploring) exploring = false else tab = MainTab.HOME }
+    // Opened from Home's own tiles: Back leads straight back to it.
+    var fromHome by rememberSaveable { mutableStateOf(false) }
+    // The Likes tab starts over (its own list, not the views) when it is asked for again.
+    var likesAsked by rememberSaveable { mutableIntStateOf(0) }
+    // Home and Settings keep where they were scrolled to while another tab is in front.
+    val kept = rememberSaveableStateHolder()
+    BackHandler(enabled = tab != MainTab.HOME) {
+        if (tab == MainTab.DISCOVER && exploring && !fromHome) {
+            exploring = false
+        } else {
+            exploring = false
+            tab = MainTab.HOME
+        }
+        fromHome = false
+        viewsFirst = false
+    }
     LaunchedEffect(tabRequests) {
         tabRequests.collect {
             viewsFirst = false
+            fromHome = false
+            likesAsked += 1
+            // What was open over the tab it leaves is closed with it.
+            if (it != tab) kept.removeState(tab)
             if (it == MainTab.DISCOVER) toDeck() else tab = it
         }
     }
@@ -179,8 +200,6 @@ fun MainRoute(
     LaunchedEffect(room, barHeight) { room.height = barHeight }
     DisposableEffect(room) { onDispose { room.height = 0.dp } }
 
-    // Home and Settings keep where they were scrolled to while another tab is in front.
-    val kept = rememberSaveableStateHolder()
     val over = remember { OverTabs() }
     // What lies under it is out of reach for a finger; for TalkBack too.
     val covered = if (over.content != null) Modifier.clearAndSetSemantics {} else Modifier
@@ -203,11 +222,13 @@ fun MainRoute(
                             },
                             onViews = {
                                 viewsFirst = true
+                                fromHome = true
                                 tab = MainTab.LIKES
                             },
                             onPeople = {
                                 tab = MainTab.DISCOVER
                                 exploring = true
+                                fromHome = true
                             },
                             onOpenEdit = onOpenEdit,
                             onOpenInvite = onOpenInvite,
@@ -230,13 +251,15 @@ fun MainRoute(
                             onOpenExplore = { exploring = true },
                         )
                     }
-                    MainTab.LIKES -> LikesRoute(
-                        onOpenChat = chat,
-                        onBrowse = toDeck,
-                        modifier = Modifier.tabTopInsets(),
-                        onTotal = graph.likesFeed::listed,
-                        viewsFirst = viewsFirst,
-                    )
+                    MainTab.LIKES -> key(likesAsked) {
+                        LikesRoute(
+                            onOpenChat = chat,
+                            onBrowse = toDeck,
+                            modifier = Modifier.tabTopInsets(),
+                            onTotal = graph.likesFeed::listed,
+                            viewsFirst = viewsFirst,
+                        )
+                    }
                     MainTab.CHATS -> ConversationsRoute(
                         onOpen = onOpenChat,
                         onOpenFirst = onOpenFirst,
@@ -254,7 +277,9 @@ fun MainRoute(
                 val next = MainTab.entries[it]
                 // Discover again, from Explore: back to the deck.
                 if (next == tab && next == MainTab.DISCOVER) exploring = false
-                if (next != tab) viewsFirst = false
+                viewsFirst = false
+                fromHome = false
+                if (next == MainTab.LIKES) likesAsked += 1
                 tab = next
             },
             modifier = covered

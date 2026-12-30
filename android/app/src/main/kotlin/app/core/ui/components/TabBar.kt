@@ -31,6 +31,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -136,6 +139,8 @@ fun AppTabBar(
         }
     }
 }
+
+private const val MAX_TEXT = 1.3f
 
 // The docked bar's frost: how much of its fill lies over the blurred page (dark photos under it keep the labels readable).
 private const val FROST_FILL = 0.64f
@@ -282,12 +287,16 @@ private fun TabCell(tab: TabItem, selected: Boolean, overPhoto: Boolean, modifie
                 null -> Unit
             }
         }
-        Text(
-            tab.label,
-            style = if (selected) t.type.captionStrong else t.type.caption,
-            color = labelColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        // Five words side by side: they grow with the reader's text only as far as a cell has room.
+        val density = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(MAX_TEXT))) {
+            Text(
+                tab.label,
+                style = if (selected) t.type.captionStrong else t.type.caption,
+                color = labelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

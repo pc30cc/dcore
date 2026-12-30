@@ -26,8 +26,8 @@
     <string name="tab_chats">Sohbetler</string>
     <string name="home_hello">Merhaba %1$s</string>
     <string name="home_complete">%1$s tamamlandı</string>
-    <string name="home_likes">Seni beğendi</string>
-    <string name="home_views">Profiline baktı</string>
+    <string name="home_likes">Sana gelen beğeni</string>
+    <string name="home_views">Profil görüntüleme</string>
     <string name="home_all">Tümü</string>
     <string name="likes_empty_title">Henüz beğeni yok</string>
     <string name="chats_empty_title">Henüz sohbet yok</string>

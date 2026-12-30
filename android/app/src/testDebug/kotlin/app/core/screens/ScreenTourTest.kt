@@ -1876,13 +1876,13 @@ class ScreenTourTest {
      */
     /** One's own profile: Home, the tab the app starts on. */
     private fun openProfile() {
-        waitFor(hasText(str(R.string.tab_home)) and hasClickAction(), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.tab_home)) and hasClickAction(), timeoutMs = 20_000, unmerged = false)
         tab(R.string.tab_home)
     }
 
     /** Discover, once its first card is there. */
     private fun openDeck() {
-        waitFor(hasText(str(R.string.tab_discover)) and hasClickAction(), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.tab_discover)) and hasClickAction(), timeoutMs = 20_000, unmerged = false)
         tab(R.string.tab_discover)
         waitFor(hasContentDescription(str(R.string.deck_action_like)) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
     }

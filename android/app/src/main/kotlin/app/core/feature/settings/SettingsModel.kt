@@ -109,6 +109,10 @@ class SettingsModel(
     private val offersConsent = offers ?: OffersConsent(api, viewModelScope)
     private var offersSaved = false
 
+    // Moved by each write of a switch, going out and answered: a read that was out meanwhile says what the switches were before.
+    private var writes = 0
+    private var writing = 0
+
     init {
         readIdentity()
         load()
@@ -136,19 +140,31 @@ class SettingsModel(
 
     fun load() {
         if (reading?.isActive == true) return
+        val asked = writes
         reading = viewModelScope.launch {
             runCatchingUnlessCancelled { api.me().value }.onSuccess { me ->
-                me.notifications?.let { offersSaved = it.offers }
+                val current = asked == writes && writing == 0
+                if (current) me.notifications?.let { offersSaved = it.offers }
                 place.read(me.location)
                 _state.update {
                     it.copy(
                         me = me,
-                        notifications = me.notifications ?: it.notifications,
-                        settings = me.profile?.settings ?: it.settings,
+                        notifications = if (current || it.notifications == null) me.notifications ?: it.notifications else it.notifications,
+                        settings = if (current || it.settings == null) me.profile?.settings ?: it.settings else it.settings,
                         loaded = true,
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun <T> written(write: suspend () -> T): Result<T> {
+        writes += 1
+        writing += 1
+        return try {
+            runCatchingUnlessCancelled { write() }
+        } finally {
+            writing -= 1
         }
     }
 
@@ -166,7 +182,7 @@ class SettingsModel(
         val before = _state.value.notifications ?: NotificationPrefs()
         _state.update { it.copy(notifications = (it.notifications ?: before).moved(patch)) }
         viewModelScope.launch {
-            runCatchingUnlessCancelled { api.updateNotifications(patch) }
+            written { api.updateNotifications(patch) }
                 .onSuccess { saved -> _state.update { it.copy(notifications = saved.copy(offers = it.notifications?.offers ?: saved.offers)) } }
                 .onFailure { e ->
                     _state.update { it.copy(notifications = (it.notifications ?: before).movedBack(patch, before)) }
@@ -202,7 +218,9 @@ class SettingsModel(
      */
     fun setOffers(on: Boolean) {
         _state.update { it.copy(notifications = (it.notifications ?: NotificationPrefs()).copy(offers = on)) }
+        writes += 1
         offersConsent.set(on) { result, last ->
+            writes += 1
             result
                 .onSuccess { recorded ->
                     offersSaved = recorded
@@ -234,7 +252,7 @@ class SettingsModel(
             )
         }
         viewModelScope.launch {
-            runCatchingUnlessCancelled { api.updateSettings(patch) }
+            written { api.updateSettings(patch) }
                 .onSuccess { saved ->
                     _state.update { it.copy(settings = saved) }
                     if (patch.snoozed != null) onSnoozeChanged()

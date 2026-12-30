@@ -37,7 +37,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
@@ -345,7 +347,8 @@ private fun ProfileCard(me: Me?, profile: OwnProfile, actions: HomeActions, modi
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(t.radii.card))
-            .clickable(onClickLabel = brandString(R.string.me_preview), onClick = actions.onPreview)
+            // A finger may tap the photo itself; TalkBack has the button that says so.
+            .pointerInput(actions) { detectTapGestures { actions.onPreview() } }
             .heightIn(min = HomeLayout.card),
         contentAlignment = Alignment.BottomStart,
     ) {
@@ -411,6 +414,7 @@ private fun RowScope.Interest(icon: ImageVector, label: String, list: LikesUiSta
     val t = AppTheme.template
     val read = list?.takeIf { it.status == LikesStatus.Ready }
     val count = read?.let { Numerals.format(it.total, screenLanguage()) + if (it.totalPlus) "+" else "" }
+        ?: "–".takeIf { list?.status == LikesStatus.Offline || list?.status == LikesStatus.Failed }
     Column(
         Modifier
             .weight(1f)
@@ -443,7 +447,8 @@ private fun Shelf(title: String, people: LikesUiState, actions: HomeActions) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
         Row(Modifier.fillMaxWidth().padding(start = Space.gutter, end = HomeLayout.allEnd), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = t.type.h2, color = t.colors.text, modifier = Modifier.weight(1f).semantics { heading() })
-            TextAction(brandString(R.string.home_all), actions.onPeople)
+            val all = brandString(R.string.home_all)
+            TextAction(all, actions.onPeople, Modifier.semantics { contentDescription = "$all, $title" })
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.gutter),
