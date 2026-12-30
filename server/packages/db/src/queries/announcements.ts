@@ -107,7 +107,7 @@ export interface AnnouncementValues {
   store: number | null;
   texts: Record<string, { title: string; body: string; action?: string | undefined }>;
   link: Record<string, unknown> | null;
-  audience: { plans: string; minVersion: number | null; maxVersion: number | null };
+  audience: { plans: string; minVersion: number | null; maxVersion: number | null; places?: readonly string[] | undefined };
   startsAt: string;
   endsAt: string;
   dismissible: boolean;

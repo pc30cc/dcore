@@ -66,8 +66,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.feature.announce.PageBanner
+import app.core.feature.announce.PageBannerCard
+import app.core.feature.announce.UnfoldingBanner
+import app.core.feature.announce.rememberPageBanner
 import app.core.i18n.brandString
 import app.core.i18n.searchFold
+import app.core.model.AnnouncementPlace
 import app.core.model.Catalog
 import app.core.model.Conversation
 import app.core.model.Id
@@ -83,6 +88,7 @@ import app.core.ui.components.GlassBox
 import app.core.ui.components.ToTopOnTabAgain
 import app.core.ui.components.glassSource
 import app.core.ui.components.listBottomPadding
+import app.core.ui.components.overPagePhoto
 import app.core.ui.components.rememberGlassBackdrop
 import app.core.ui.components.skeleton
 import app.core.ui.components.snackbarBottomPadding
@@ -157,7 +163,7 @@ fun ConversationsRoute(onOpen: (Id) -> Unit, onOpenFirst: (PublicUid) -> Unit, o
         }
     }
     val room = maxOf(WindowInsets.statusBars.asPaddingValues().calculateTopPadding(), STATUS_LEAST)
-    ConversationsScreen(state, actions, modifier, catalog = config?.catalog ?: Catalog(), room = room)
+    ConversationsScreen(state, actions, modifier, catalog = config?.catalog ?: Catalog(), banner = rememberPageBanner(AnnouncementPlace.Chats), room = room)
 }
 
 /** What `tabTopInsets` keeps free at the least. */
@@ -183,6 +189,8 @@ fun ConversationsScreen(
     now: Instant = rememberMinuteNow(),
     today: LocalDate = rememberToday(now),
     catalog: Catalog = Catalog(),
+    /** What the panel has to say over the chats, under the search. */
+    banner: PageBanner? = null,
     room: Dp = 0.dp,
 ) {
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -229,9 +237,10 @@ fun ConversationsScreen(
                 ChatsPage.Loading -> ChatsSkeleton(Modifier.padding(top = headerEnd + ChatsLayout.top))
                 ChatsPage.Empty -> Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = headerEnd, bottom = listBottomPadding), contentAlignment = Alignment.Center) {
                     EmptyState(title = brandString(R.string.chats_empty_title), action = brandString(R.string.chat_list_browse), onAction = actions::browse, photo = R.drawable.empty_chats)
+                    Box(Modifier.align(Alignment.TopCenter).overPagePhoto()) { UnfoldingBanner(banner, Modifier.padding(start = Space.gutter, end = Space.gutter, top = ChatsLayout.noticeTop)) }
                 }
                 ChatsPage.List -> Refreshable(state.refreshing, actions::refresh, headerEnd) {
-                    ChatList(state, actions, list, menu, filter, { filter = it }, today, headerEnd, fieldShown = { risen.value == 0f }, onSearch = { searching = true })
+                    ChatList(state, actions, list, menu, filter, { filter = it }, today, headerEnd, banner, fieldShown = { risen.value == 0f }, onSearch = { searching = true })
                 }
                 ChatsPage.Search -> Found(state, actions, query.trim(), found, menu, today, room + TopLayout.searchHeader)
             }
@@ -315,6 +324,7 @@ private fun ChatList(
     onFilter: (ChatFilter) -> Unit,
     today: LocalDate,
     headerEnd: Dp,
+    banner: PageBanner?,
     fieldShown: () -> Boolean,
     onSearch: () -> Unit,
 ) {
@@ -332,6 +342,7 @@ private fun ChatList(
     ) {
         item(key = SEARCH_KEY) { SearchField(onSearch, Modifier.graphicsLayer { alpha = if (fieldShown()) 1f else 0f }) }
         if (state.pushUnavailable) item(key = "push") { PushNotice(actions::dismissPushNotice, movingRow()) }
+        if (banner != null) item(key = "banner") { PageBannerCard(banner, movingRow().padding(start = Space.gutter, end = Space.gutter, top = ChatsLayout.noticeTop)) }
         if (state.newMatches.isNotEmpty() || state.hiddenLikes != null) {
             item(key = "tray") {
                 MatchTray(

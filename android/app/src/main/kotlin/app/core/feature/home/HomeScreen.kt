@@ -72,6 +72,9 @@ import app.core.LocalAppGraph
 import app.core.R
 import app.core.controls.AppControls
 import app.core.controls.rememberControl
+import app.core.feature.announce.PageBanner
+import app.core.feature.announce.UnfoldingBanner
+import app.core.feature.announce.rememberPageBanner
 import app.core.feature.boost.BoostHost
 import app.core.feature.card.DetailsSource
 import app.core.feature.card.ProfileDetailsDialog
@@ -100,6 +103,7 @@ import app.core.feature.profile.asSeenByOthers
 import app.core.feature.profile.nextStep
 import app.core.feature.season.SeasonHead
 import app.core.i18n.brandString
+import app.core.model.AnnouncementPlace
 import app.core.model.Catalog
 import app.core.model.Entitlements
 import app.core.model.FieldDef
@@ -165,6 +169,7 @@ fun HomeRoute(
     val config by graph.config.config.collectAsStateWithLifecycle()
     val entitlements by graph.entitlements.entitlements.collectAsStateWithLifecycle()
     val poem by graph.dailyPoem.state.collectAsStateWithLifecycle()
+    val banner = rememberPageBanner(AnnouncementPlace.Home)
 
     val likes = likesList(LikesSource.Likes)
     val views = likesList(LikesSource.Views)
@@ -255,6 +260,7 @@ fun HomeRoute(
             people = peopleState ?: LikesUiState(source = LikesSource.Explore).takeIf { exploreState.status == ExploreStatus.Loading },
             peopleTitle = shelf?.label.orEmpty(),
             poem = poem.takeIf { config?.poems?.daily != false },
+            banner = banner,
             refreshing = likesState.refreshing || viewsState.refreshing,
         )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = Space.gutter, end = Space.gutter, bottom = snackbarBottomPadding)) { data ->
@@ -340,6 +346,8 @@ fun HomeScreen(
     peopleTitle: String = "",
     /** The day's ghazal; null while it is read, and while it is taken off. */
     poem: DailyPoem.Today? = null,
+    /** What the panel has to say here, under hello. */
+    banner: PageBanner? = null,
     /** Whether the page is being read again after a pull. */
     refreshing: Boolean = false,
 ) {
@@ -378,6 +386,7 @@ fun HomeScreen(
             Column(Modifier.fillMaxSize().verticalScroll(scroll).tabTopInsets().padding(bottom = listBottomPadding)) {
                 Greeting(profile?.name, preview.takeIf { profile != null }, entrance.part(0))
                 Column(Modifier.fillMaxWidth()) {
+                    UnfoldingBanner(banner, entrance.part(0).then(inset).padding(top = Space.sm, bottom = Space.xs))
                     parts.forEachIndexed { index, part ->
                         key(part) {
                             Spacer(Modifier.height(HomeLayout.gap(parts.getOrNull(index - 1), part)))

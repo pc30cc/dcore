@@ -175,7 +175,7 @@ class PersianTourTest : PictureTour() {
         }
     } as ChatActions
 
-    private companion object {
+    internal companion object {
         /** The people under `GALLERY_PHOTOS`, each with one portrait. */
         val names = mapOf(
             "sara" to "سارا", "mahsa" to "مهسا", "kiana" to "کیانا", "hasti" to "هستی", "tarane" to "ترانه",

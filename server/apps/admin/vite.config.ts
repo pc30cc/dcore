@@ -10,8 +10,8 @@ import { gradientVars, panelColors, persianFamilies } from './src/lib/brandStyle
 
 /**
  * The brand is read at build time (BRAND=<id>, default the neutral template)
- * and only its names, colours, fonts and languages reach the bundle; none is
- * written in the code. No host is part of the build: the panel reads its API
+ * and only its names, colours, fonts, languages and the stores it is in reach
+ * the bundle; none is written in the code. No host is part of the build: the panel reads its API
  * address at run time from /config.js, which the container writes when it
  * starts (src/lib/runtimeConfig.ts).
  */
@@ -26,6 +26,8 @@ const brand = {
   fonts: publicBrand.fonts,
   defaultLocale: publicBrand.defaultLocale,
   locales: publicBrand.locales,
+  // Which stores, not how each is set up there: the panel only asks which there are.
+  stores: Object.fromEntries(Object.keys(publicBrand.stores).map((id) => [id, {}])),
 };
 
 /**

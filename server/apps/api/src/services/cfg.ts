@@ -151,6 +151,8 @@ export interface LiveAnnouncement {
   plans: ConfigAnnouncement['plans'];
   minVersion: number | null;
   maxVersion: number | null;
+  /** The pages a banner stands on; undefined: the contract's own. */
+  places: ConfigAnnouncement['places'];
   startsAtMs: number;
   endsAtMs: number;
   dismissible: boolean;
@@ -408,6 +410,7 @@ export function liveAnnouncementsOf(rows: ConfigSnapshotRows['announcements'], l
       plans: audience.data.plans,
       minVersion: audience.data.minVersion,
       maxVersion: audience.data.maxVersion,
+      places: kind === 'banner' ? audience.data.places : undefined,
       startsAtMs: row.startsAtMs,
       endsAtMs: row.endsAtMs,
       dismissible: row.dismissible,
@@ -441,6 +444,7 @@ export function documentAnnouncements(live: readonly LiveAnnouncement[], store: 
       plans: a.plans,
       ...(a.minVersion !== null ? { minVersion: a.minVersion } : {}),
       ...(a.maxVersion !== null ? { maxVersion: a.maxVersion } : {}),
+      ...(a.places ? { places: a.places } : {}),
     });
     if (entry.success) out.push(entry.data);
     else log.warn({ announcementId: a.id, locale }, 'config: an announcement the document does not accept is left out');

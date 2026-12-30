@@ -1,12 +1,15 @@
 import {
   ANNOUNCEMENT_LIMITS,
+  ANNOUNCEMENT_PLACES_OWN,
   ID_PATTERN,
+  announcementPlaces,
   announcementPlanFilters,
   announcementStatus,
   type AdminAnnouncement,
   type AdminAnnouncementSummary,
   type AnnouncementAudience,
   type AnnouncementKind,
+  type AnnouncementPlace,
   type AnnouncementPlanFilter,
   type AnnouncementStatus,
   type AnnouncementTexts,
@@ -22,6 +25,7 @@ import { apiRequest } from './api';
 import { inDigitsOf, typedNumber } from './appConfigForm';
 import { instantOf, localParts } from './campaigns';
 import { formatPlain } from './format';
+import { onlyStore, stores, textLanguages } from './market';
 import { queryClient } from './queries';
 
 /**
@@ -35,9 +39,17 @@ export type AnnouncementFilter = 'all' | AnnouncementStatus;
 export const announcementFilters: readonly AnnouncementFilter[] = ['all', ...announcementStatus.names];
 export const announcementKinds: readonly AnnouncementKind[] = ['banner', 'dialog'];
 export const announcementKindWord: Readonly<Record<AnnouncementKind, MessageKey>> = { banner: 'announcementKind.banner', dialog: 'announcementKind.dialog' };
-/** The builds that show it: both, or one store's. */
+/** The builds that show it: both, or one store's. In a market of one store it is that one's, and nothing asks. */
 export type AnnouncementStore = 'both' | 'play' | 'bazaar';
-export const announcementStores: readonly AnnouncementStore[] = ['both', 'play', 'bazaar'];
+export const announcementStores: readonly AnnouncementStore[] = ['both', ...stores];
+/** The pages a banner stands on, in the order of the app's own bar. */
+export const bannerPlaces: readonly AnnouncementPlace[] = announcementPlaces;
+export const bannerPlaceWord: Readonly<Record<AnnouncementPlace, MessageKey>> = {
+  home: 'announcement.places.home',
+  discover: 'announcement.places.discover',
+  likes: 'announcement.places.likes',
+  chats: 'announcement.places.chats',
+};
 export const announcementPlans: readonly AnnouncementPlanFilter[] = announcementPlanFilters;
 /** The button's destination: none (it closes the announcement) or one of the app's places. */
 export type AnnouncementTarget = 'none' | CampaignLinkTarget;
@@ -158,6 +170,8 @@ export interface AnnouncementForm {
   /** With `plans`: the plan shown first ('' any). */
   plan: string;
   plans: AnnouncementPlanFilter;
+  /** A banner's pages, at least one; a dialog has none and keeps them for when it is a banner again. */
+  places: readonly AnnouncementPlace[];
   /** Version codes as typed, '' for no bound. */
   minVersion: string;
   maxVersion: string;
@@ -174,6 +188,18 @@ const emptyTexts = (): Record<Locale, AnnouncementTextForm> => ({
   en: { title: '', body: '', action: '' },
   tr: { title: '', body: '', action: '' },
 });
+
+/** A banner's pages, in the bar's order: where one that names none stands is Discover. */
+export function placesOf(audience: AnnouncementAudience): readonly AnnouncementPlace[] {
+  const named = audience.places;
+  return named ? bannerPlaces.filter((place) => named.includes(place)) : ANNOUNCEMENT_PLACES_OWN;
+}
+
+/** An audience as a save writes it: a banner's pages are named only where they are not its own. */
+function audienceWire(rule: Omit<AnnouncementAudience, 'places'>, places: readonly AnnouncementPlace[]): AnnouncementAudience {
+  const { plans, minVersion, maxVersion } = rule;
+  return { plans, minVersion, maxVersion, ...(places.join() !== ANNOUNCEMENT_PLACES_OWN.join() && { places: [...places] }) };
+}
 
 /** An instant cut to its minute (the form's precision). */
 export function minuteOf(iso: string): string {
@@ -195,11 +221,12 @@ export function newAnnouncementForm(now: number = Date.now()): AnnouncementForm 
   return {
     name: '',
     kind: 'banner',
-    store: 'both',
+    store: onlyStore ?? 'both',
     texts: emptyTexts(),
     to: 'none',
     plan: '',
     plans: 'any',
+    places: ANNOUNCEMENT_PLACES_OWN,
     minVersion: '',
     maxVersion: '',
     startDay: start.day,
@@ -227,6 +254,7 @@ export function announcementFormOf(announcement: AdminAnnouncement, locale: Loca
     to: announcement.link?.to ?? 'none',
     plan: announcement.link?.plan ?? '',
     plans: announcement.audience.plans,
+    places: placesOf(announcement.audience),
     minVersion: plain(announcement.audience.minVersion),
     maxVersion: plain(announcement.audience.maxVersion),
     startDay: start.day,
@@ -322,7 +350,7 @@ export function announcementWire(form: AnnouncementForm): { wire: AnnouncementWi
       store: form.store === 'both' ? null : form.store,
       texts,
       link: form.to === 'none' ? null : form.to === 'plans' && form.plan !== '' ? { to: form.to, plan: form.plan } : { to: form.to },
-      audience: { plans: form.plans, minVersion: min ?? null, maxVersion: max ?? null },
+      audience: audienceWire({ plans: form.plans, minVersion: min ?? null, maxVersion: max ?? null }, form.places),
       startsAt: startsAt!,
       endsAt: endsAt!,
       dismissible: form.dismissible,
@@ -348,7 +376,7 @@ export function announcementWireOf(announcement: AdminAnnouncement): Announcemen
     store: announcement.store,
     texts: announcement.texts,
     link: announcement.link,
-    audience: announcement.audience,
+    audience: audienceWire(announcement.audience, placesOf(announcement.audience)),
     startsAt: minuteOf(announcement.startsAt),
     endsAt: minuteOf(announcement.endsAt),
     dismissible: announcement.dismissible,
@@ -386,7 +414,8 @@ export function announcementFieldOf(pointer: string): AnnouncementField | null {
   const [top, sub, part] = pointer.split('/').slice(1);
   if (top === 'name') return 'name';
   if (top === 'texts') {
-    const code = announcementLocales.find((c) => c === sub);
+    // A language the form does not ask for has no field: its problem is said of the texts.
+    const code = textLanguages.find((c) => c === sub);
     if (!code) return 'texts';
     return part === 'title' || part === 'body' || part === 'action' ? `texts.${code}.${part}` : `texts.${code}`;
   }

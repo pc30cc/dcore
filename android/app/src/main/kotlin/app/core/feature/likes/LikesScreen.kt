@@ -69,6 +69,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.feature.announce.PageBanner
+import app.core.feature.announce.UnfoldingBanner
+import app.core.feature.announce.rememberPageBanner
 import app.core.feature.boost.BoostButton
 import app.core.feature.boost.BoostHost
 import app.core.feature.card.DetailsNotice
@@ -96,6 +99,7 @@ import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallRequest
 import app.core.i18n.brandString
 import app.core.media.LocalPhotoCache
+import app.core.model.AnnouncementPlace
 import app.core.model.Catalog
 import app.core.model.ExplorePage
 import app.core.model.Id
@@ -218,6 +222,7 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
     // The tab chosen again while it is in front: its own list, whichever of the others is open.
     ToTopOnTabAgain { section = LikesSource.Likes }
     val config by graph.config.config.collectAsStateWithLifecycle()
+    val banner = rememberPageBanner(AnnouncementPlace.Likes)
     val total by rememberUpdatedState(onTotal)
     LaunchedEffect(state.status, state.total, state.totalPlus) {
         if (state.status == LikesStatus.Ready) total(LikesTotal(state.total, state.totalPlus))
@@ -317,6 +322,7 @@ fun LikesRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifi
                     coming = viewsState.coming || secondState.coming || (quickOn && quickState.coming),
                     boost = boost,
                     covered = covered,
+                    banner = banner,
                 )
             }
         }
@@ -409,6 +415,8 @@ fun LikesScreen(
     covered: Boolean = false,
     keep: ((LikeItem) -> Boolean)? = null,
     onKeepAll: () -> Unit = {},
+    /** What the panel has to say over the likes; it scrolls with them, and stands aside while they are narrowed. */
+    banner: PageBanner? = null,
     grid: LazyGridState = rememberLazyGridState(),
 ) {
     val number = rememberNumbers()
@@ -464,9 +472,11 @@ fun LikesScreen(
                             covered = covered,
                             bottom = if (locked) pinned + LikesLayout.overButton else listBottomPadding,
                             lead = lead,
+                            banner = banner,
                         )
                     } else {
-                        Nobody(state.source, shown, actions, boost, back = onBack != null, lead = lead)
+                        val head = lead ?: { UnfoldingBanner(banner, Modifier.padding(top = LikesLayout.gridTop)) }
+                        Nobody(state.source, shown, actions, boost, back = onBack != null, lead = head)
                     }
                 }
             }
@@ -765,6 +775,7 @@ private fun PeopleGrid(
     covered: Boolean,
     bottom: Dp,
     lead: (@Composable () -> Unit)?,
+    banner: PageBanner?,
 ) {
     val haptics = rememberHaptics()
     val unlock = brandString(unlockLabel(state.source))
@@ -785,14 +796,22 @@ private fun PeopleGrid(
         if (lead != null) item(key = "lead", span = { GridItemSpan(maxLineSpan) }, contentType = "lead") { lead() }
         if (loading) {
             if (state.source == LikesSource.Likes && lead == null) {
-                item(key = "line place", span = { GridItemSpan(maxLineSpan) }, contentType = "place") { LinePlace(tileMotion()) }
+                item(key = "line place", span = { GridItemSpan(maxLineSpan) }, contentType = "place") {
+                    Column(tileMotion()) {
+                        UnfoldingBanner(banner, Modifier.padding(bottom = LikesLayout.bannerEnd))
+                        LinePlace(Modifier)
+                    }
+                }
             }
             items(SKELETON_TILES, key = { "place:$it" }, contentType = { "place" }) { SkeletonTile(tileMotion()) }
             return@LazyVerticalGrid
         }
         if (state.source == LikesSource.Likes && !filtered) {
             item(key = "line", span = { GridItemSpan(maxLineSpan) }, contentType = "line") {
-                Text(brandString(R.string.likes_line), style = lineStyle(), color = AppTheme.template.colors.text2, modifier = tileMotion().padding(bottom = LikesLayout.lineEnd))
+                Column(tileMotion().padding(bottom = LikesLayout.lineEnd)) {
+                    UnfoldingBanner(banner, Modifier.padding(bottom = LikesLayout.bannerEnd))
+                    Text(brandString(R.string.likes_line), style = lineStyle(), color = AppTheme.template.colors.text2)
+                }
             }
         }
         items(tiles, key = { it.key }, contentType = { "person" }) { tile ->
@@ -939,6 +958,9 @@ private const val SKELETON_TILES = 6
 private object LikesLayout {
     /** The grid's first row, 14 dp under the chips' targets. */
     val gridTop = 14.dp
+
+    /** Between a banner over the likes and their line. */
+    val bannerEnd = 14.dp
     val gap = 10.dp
 
     /** Under the line over the likes, beyond the gap. */

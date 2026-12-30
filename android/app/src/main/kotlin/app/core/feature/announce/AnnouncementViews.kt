@@ -58,12 +58,14 @@ import app.core.LocalAppGraph
 import app.core.R
 import app.core.i18n.brandString
 import app.core.model.Announcement
+import app.core.model.AnnouncementPlace
 import app.core.model.PlanKey
 import app.core.push.OpenTarget
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.DialogMotion
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.TextAction
+import app.core.ui.components.Unfolding
 import app.core.ui.components.aurora
 import app.core.ui.components.evenLines
 import app.core.ui.components.passingLight
@@ -83,13 +85,23 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+/** The banner that stands on a page now ([item]) and what is done with it; [onShown] hears that it was drawn. */
+class PageBanner(
+    val item: Announcement,
+    /** What a tap opens; null: nothing. */
+    val onOpen: (() -> Unit)?,
+    /** Closes it for good, on every page; null: it stays until its end. */
+    val onClose: (() -> Unit)?,
+    val onShown: () -> Unit = {},
+)
+
 /**
- * The banner the panel published for the top of Discover, or nothing. Shown
+ * The banner the panel published for the head of [place], or null. Shown
  * from the copy of the configuration the server sent in this process (never
  * a stored one, whose announcement may have been ended since).
  */
 @Composable
-fun AnnouncementBannerSlot(modifier: Modifier = Modifier, overPhoto: Boolean = false) {
+fun rememberPageBanner(place: AnnouncementPlace): PageBanner? {
     val graph = LocalAppGraph.current
     val announcements = graph.announcements
     val config by graph.config.fresh.collectAsStateWithLifecycle()
@@ -97,21 +109,41 @@ fun AnnouncementBannerSlot(modifier: Modifier = Modifier, overPhoto: Boolean = f
     val dismissed by announcements.dismissed.collectAsStateWithLifecycle()
     LaunchedEffect(announcements) { announcements.load(null) }
     val paid = entitlements?.let { PlanKey.isPaid(it.plan) }
-    val item = remember(config, paid, dismissed) { announcements.banner(config, paid, dismissed) } ?: return
-    LaunchedEffect(item.id) { announcements.bannerShown(item.id) }
-    val link = item.link
-    AnnouncementBanner(
-        item = item,
-        onOpen = link?.let {
-            {
-                announcements.tapped(item.id)
-                graph.push.links.open(OpenTarget.InApp(it.deeplink()))
-            }
-        },
-        onClose = if (item.dismissible) ({ announcements.closed(item.id, banner = true) }) else null,
-        overPhoto = overPhoto,
-        modifier = modifier,
-    )
+    return remember(config, place, paid, dismissed) {
+        announcements.banner(config, place, paid, dismissed)?.let { item ->
+            PageBanner(
+                item = item,
+                onOpen = item.link?.let { link ->
+                    {
+                        announcements.tapped(item.id)
+                        graph.push.links.open(OpenTarget.InApp(link.deeplink()))
+                    }
+                },
+                onClose = if (item.dismissible) ({ announcements.closed(item.id, banner = true) }) else null,
+                onShown = { announcements.bannerShown(item.id) },
+            )
+        }
+    }
+}
+
+/** A page's [banner] drawn, and counted as seen. */
+@Composable
+fun PageBannerCard(banner: PageBanner, modifier: Modifier = Modifier, overPhoto: Boolean = false) {
+    LaunchedEffect(banner.item.id) { banner.onShown() }
+    AnnouncementBanner(banner.item, banner.onOpen, banner.onClose, modifier, overPhoto)
+}
+
+/**
+ * A page's [banner] in the flow of the page: one that comes while the page
+ * is read unfolds and one that goes folds away, so what is under it moves
+ * softly. [modifier] is its room, which nothing keeps while there is none.
+ */
+@Composable
+fun UnfoldingBanner(banner: PageBanner?, modifier: Modifier = Modifier, overPhoto: Boolean = false) {
+    // One that folds away still says what it said.
+    val last = remember { arrayOfNulls<PageBanner>(1) }
+    if (banner != null) last[0] = banner
+    Unfolding(banner != null) { last[0]?.let { PageBannerCard(it, modifier, overPhoto) } }
 }
 
 /**
@@ -161,7 +193,8 @@ fun AnnouncementBanner(
                 item.title,
                 style = t.type.bodyStrong.evenLines(),
                 color = words,
-                maxLines = 2,
+                // Large words need more of the narrow column: a title is at most 60 letters.
+                maxLines = if (LocalDensity.current.fontScale > BannerLayout.large) 4 else 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
@@ -382,6 +415,9 @@ private object BannerLayout {
     val arrow = 14.dp
     val close = 40.dp
     val closeIcon = 18.dp
+
+    /** The font scale from which a title takes more lines. */
+    const val large = 1.3f
 }
 
 private object NewsLayout {

@@ -2,11 +2,13 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   ANNOUNCEMENT_LIMITS,
+  ANNOUNCEMENT_PLACES_OWN,
   adminAnnouncementCreateSchema,
   adminAnnouncementUpdateSchema,
   announcementEventBodySchema,
   announcementKind,
   announcementLanguages,
+  announcementPlaces,
   announcementStatus,
   announcementTextNamesStore,
   announcementTextSchema,
@@ -64,6 +66,17 @@ describe('announcement rules', () => {
     expect(adminAnnouncementUpdateSchema.safeParse({ baseRev: 2, link: null, store: null }).success).toBe(true);
   });
 
+  it('takes the pages a banner stands on, each once and at least one, or none said', () => {
+    const audience = { plans: 'any', minVersion: null, maxVersion: null };
+    const takes = (places?: unknown) => adminAnnouncementUpdateSchema.safeParse({ baseRev: 1, audience: { ...audience, ...(places === undefined ? {} : { places }) } }).success;
+    expect(takes()).toBe(true);
+    expect(takes(['home'])).toBe(true);
+    expect(takes([...announcementPlaces])).toBe(true);
+    for (const bad of [[], ['settings'], ['home', 'home'], 'home', null]) expect(takes(bad), JSON.stringify(bad)).toBe(false);
+    // What stands nowhere else stands on Discover, as every banner did before.
+    expect(ANNOUNCEMENT_PLACES_OWN).toEqual(['discover']);
+  });
+
   it('keeps its codes and its audit target', () => {
     expect(announcementKind.code('banner')).toBe(1);
     expect(announcementKind.code('dialog')).toBe(2);
@@ -101,6 +114,8 @@ describe('announcements on the wire', () => {
     expect(configAnnouncementSchema.safeParse({ ...entry, plans: 'plus' }).success).toBe(false);
     expect(configAnnouncementSchema.safeParse({ ...entry, title: '' }).success).toBe(false);
     expect(configAnnouncementSchema.safeParse({ ...entry, link: { to: 'store' } }).success).toBe(false);
+    expect(configAnnouncementSchema.parse({ ...entry, places: ['likes', 'chats'] }).places).toEqual(['likes', 'chats']);
+    expect(configAnnouncementSchema.safeParse({ ...entry, places: ['somewhere'] }).success).toBe(false);
     expect(configAnnouncementSchema.safeParse({ ...entry, link: { to: 'plans', plan: 'plus' }, minVersion: 40, maxVersion: 90, action: 'Go' }).success).toBe(true);
     // At most the live cap in one document.
     const many = Array.from({ length: ANNOUNCEMENT_LIMITS.liveMax + 1 }, (_, i) => ({ ...entry, id: i + 1 }));

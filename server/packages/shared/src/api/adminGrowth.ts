@@ -14,6 +14,7 @@ import {
   deckWeightKeys,
   flagRuleNames,
   announcementEvents,
+  announcementPlaces,
   announcementPlanFilters,
   wallTimeSchema,
 } from '../growth.js';
@@ -335,11 +336,20 @@ export type AnnouncementTexts = z.infer<typeof announcementTextsSchema>;
 
 const versionCode = z.number().int().min(1).max(2_100_000_000).nullable();
 
-/** Whom the app shows it to: by plan (free: no paid plan; paid: any paid plan) and inclusive version codes (null: no bound). */
+/**
+ * Whom the app shows it to: by plan (free: no paid plan; paid: any paid plan)
+ * and inclusive version codes (null: no bound); and the pages a banner stands
+ * on, each once (absent: ANNOUNCEMENT_PLACES_OWN).
+ */
 export const announcementAudienceSchema = z.strictObject({
   plans: z.enum(announcementPlanFilters),
   minVersion: versionCode,
   maxVersion: versionCode,
+  places: z
+    .array(z.enum(announcementPlaces))
+    .min(1)
+    .refine((places) => new Set(places).size === places.length, 'each page once')
+    .optional(),
 });
 export type AnnouncementAudience = z.infer<typeof announcementAudienceSchema>;
 

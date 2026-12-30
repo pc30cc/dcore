@@ -1,10 +1,13 @@
-import { ANNOUNCEMENT_LIMITS, announcementEvents, campaignLinkTargets, type AdminAnnouncement, type AnnouncementPlanFilter, type Locale } from '@app/shared';
+import { ANNOUNCEMENT_LIMITS, announcementEvents, campaignLinkTargets, type AdminAnnouncement, type AnnouncementPlace, type AnnouncementPlanFilter, type Locale } from '@app/shared';
 import { Ban, CalendarClock, ChartColumn, Copy, History, PanelTop, Radio, Save, Send, Trash2, TriangleAlert, Users } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { DayField } from '@/components/form/DayField';
 import { Field } from '@/components/form/Field';
+import { PerLanguage } from '@/components/form/PerLanguage';
 import { PageHeader } from '@/components/layout/PageHeader';
+import type { GlyphName } from '@/components/preview/glyphs';
+import { Glyph } from '@/components/preview/pieces';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
@@ -15,7 +18,6 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/select';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { localeNames } from '@/i18n/localeNames';
 import type { MessageKey } from '@/i18n/messages';
@@ -30,13 +32,14 @@ import {
   announcementKeys,
   announcementKindWord,
   announcementKinds,
-  announcementLocales,
   announcementPatchBody,
   announcementPhase,
   announcementPlans,
   announcementServerProblems,
   announcementStores,
   announcementWire,
+  bannerPlaceWord,
+  bannerPlaces,
   createAnnouncement,
   deleteAnnouncement,
   endAnnouncement,
@@ -56,6 +59,7 @@ import { numberInput, useDigitsFollowLocale } from '@/lib/appConfigForm';
 import { digitsTyped, instantOf, percentOf, useCampaignSettings, usePlanChoices, zoneName } from '@/lib/campaigns';
 import { formatDateTime, formatNumber, todayDay } from '@/lib/format';
 import { asApiError, type ApiError } from '@/lib/http';
+import { onlyLanguage, onlyStore, textLanguages } from '@/lib/market';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
 import { can } from '@/lib/session';
@@ -116,9 +120,9 @@ const PLANS_WORD: Readonly<Record<AnnouncementPlanFilter, MessageKey>> = {
   paid: 'announcement.plans.paid',
 };
 
-/** The language tab to show first: the first written one, else Persian. */
+/** The language tab to show first: the first written one, else the market's first. */
 function firstLanguage(form: AnnouncementForm): Locale {
-  return announcementLocales.find((code) => form.texts[code].title.trim() !== '' || form.texts[code].body.trim() !== '') ?? 'fa';
+  return textLanguages.find((code) => form.texts[code].title.trim() !== '' || form.texts[code].body.trim() !== '') ?? textLanguages[0]!;
 }
 
 function storeWord(store: AnnouncementStore, t: Translate): string {
@@ -167,7 +171,7 @@ function AnnouncementEditor({ announcement }: { announcement: AdminAnnouncement 
 
   /** Opens the tab of the first language a problem names. */
   function showLanguageOf(found: AnnouncementProblems) {
-    const code = announcementLocales.find((c) => Object.keys(found).some((field) => field.startsWith(`texts.${c}`)));
+    const code = textLanguages.find((c) => Object.keys(found).some((field) => field.startsWith(`texts.${c}`)));
     if (code) setLanguage(code);
   }
 
@@ -314,7 +318,7 @@ function AnnouncementEditor({ announcement }: { announcement: AdminAnnouncement 
             <>
               <AnnouncementPhaseBadge phase={phase} />
               <Badge variant="secondary">{t(announcementKindWord[announcement.kind])}</Badge>
-              <Badge variant="secondary">{storeWord(shownStore, t)}</Badge>
+              {!onlyStore && <Badge variant="secondary">{storeWord(shownStore, t)}</Badge>}
               <span className="inline-flex items-center gap-1.5">
                 {announcement.updatedBy ? (
                   <Worded text={(t) => t('settings.changedBy', { time: formatDateTime(announcement.updatedAt, locale), name: announcement.updatedBy?.displayName ?? '' })} />
@@ -492,7 +496,7 @@ function ContentCard({
   err: ProblemOf;
   problems: AnnouncementProblems;
 }) {
-  const { t, dir } = useI18n();
+  const { t } = useI18n();
   const setText = (code: Locale, part: 'title' | 'body' | 'action', value: string) => set({ texts: { ...form.texts, [code]: { ...form.texts[code], [part]: value } } });
   const languageProblem = (code: Locale) => Boolean(err(`texts.${code}`)) || Boolean(problems.texts);
   return (
@@ -507,34 +511,30 @@ function ContentCard({
           <Segmented label={t('announcement.kind')} value={form.kind} options={announcementKinds} text={(kind) => t(announcementKindWord[kind])} onChange={(kind) => set({ kind })} className="w-full sm:w-80" />
           <p className="text-xs leading-relaxed text-muted-foreground">{t(form.kind === 'banner' ? 'announcement.kind.bannerHint' : 'announcement.kind.dialogHint')}</p>
         </div>
+        {form.kind === 'banner' && <PlacesField places={form.places} onChange={(places) => set({ places })} />}
         {problems.texts && (
           <p className="flex items-start gap-2 text-sm text-destructive" role="alert">
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             {err('texts')}
           </p>
         )}
-        <Tabs value={language} onValueChange={(value) => setLanguage(value as Locale)} dir={dir} className="gap-4">
-          <TabsList aria-label={t('campaign.languages')}>
-            {announcementLocales.map((code) => {
-              const text = form.texts[code];
-              const written = text.title.trim() !== '' && text.body.trim() !== '';
-              const wrong = Object.keys(problems).some((field) => field.startsWith(`texts.${code}`));
-              return (
-                <TabsTrigger key={code} value={code} className="gap-2">
-                  {localeNames[code]}
-                  {(written || wrong) && <span aria-hidden="true" className={cn('size-1.5 rounded-full', wrong ? 'bg-destructive-dot' : 'bg-success-dot')} />}
-                  {wrong && <span className="sr-only">{t('campaign.languageProblem')}</span>}
-                </TabsTrigger>
-              );
-            })}
-          </TabsList>
-          {announcementLocales.map((code) => {
+        <PerLanguage
+          language={language}
+          onLanguage={setLanguage}
+          label={t('campaign.languages')}
+          wrongWord={t('campaign.languageProblem')}
+          state={(code) => {
+            if (Object.keys(problems).some((field) => field.startsWith(`texts.${code}`))) return 'wrong';
+            return form.texts[code].title.trim() !== '' && form.texts[code].body.trim() !== '' ? 'written' : null;
+          }}
+        >
+          {(code) => {
             const text = form.texts[code];
             const blank = text.title.trim() === '' && text.body.trim() === '' && text.action.trim() === '';
             return (
-              <TabsContent key={code} value={code} lang={code} className="grid gap-4">
+              <>
                 {err(`texts.${code}`) && <p className="text-sm text-destructive">{err(`texts.${code}`)}</p>}
-                {blank && <p className="text-[0.8125rem] text-muted-foreground">{t('announcement.languageMissing', { language: localeNames[code] })}</p>}
+                {blank && !onlyLanguage && <p className="text-[0.8125rem] text-muted-foreground">{t('announcement.languageMissing', { language: localeNames[code] })}</p>}
                 <Field id={`announcement-title-${code}`} label={t('campaign.pushTitle')} error={err(`texts.${code}.title`)}>
                   {(control) => (
                     <div className="grid gap-1">
@@ -589,10 +589,10 @@ function ContentCard({
                     </div>
                   )}
                 </Field>
-              </TabsContent>
+              </>
             );
-          })}
-        </Tabs>
+          }}
+        </PerLanguage>
         <div className="grid gap-5 border-t pt-5 sm:grid-cols-2">
           <Field id="announcement-link" label={t('campaign.link')} hint={t('announcement.link.hint')}>
             {(control) => (
@@ -610,6 +610,48 @@ function ContentCard({
         </div>
       </CardBody>
     </Card>
+  );
+}
+
+/** The app's own signs of its pages. */
+const PLACE_GLYPH: Readonly<Record<AnnouncementPlace, GlyphName>> = { home: 'home', discover: 'discover', likes: 'heartLine', chats: 'chat' };
+
+/** The pages a banner stands on, as the app's bar shows them; the last one chosen stays. */
+function PlacesField({ places, onChange }: { places: readonly AnnouncementPlace[]; onChange: (places: readonly AnnouncementPlace[]) => void }) {
+  const { t } = useI18n();
+  const turn = (place: AnnouncementPlace) => {
+    const next = bannerPlaces.filter((other) => (other === place ? !places.includes(place) : places.includes(other)));
+    if (next.length > 0) onChange(next);
+  };
+  return (
+    <div className="grid gap-2">
+      <span id="announcement-places" className="text-sm font-medium">
+        {t('announcement.places')}
+      </span>
+      <div role="group" aria-labelledby="announcement-places" aria-describedby="announcement-places-hint" className="grid grid-cols-4 gap-2 sm:max-w-md">
+        {bannerPlaces.map((place) => {
+          const on = places.includes(place);
+          return (
+            <button
+              key={place}
+              type="button"
+              aria-pressed={on}
+              onClick={() => turn(place)}
+              className={cn(
+                'grid min-h-16 content-center justify-items-center gap-1 rounded-xl border px-1 py-2 text-[0.8125rem] font-medium text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none',
+                on && 'border-primary-line bg-primary-soft font-semibold text-primary hover:text-primary',
+              )}
+            >
+              <Glyph name={PLACE_GLYPH[place]} size={20} />
+              {t(bannerPlaceWord[place])}
+            </button>
+          );
+        })}
+      </div>
+      <p id="announcement-places-hint" className="text-xs leading-relaxed text-muted-foreground">
+        {t('announcement.places.hint')}
+      </p>
+    </div>
   );
 }
 
@@ -639,10 +681,12 @@ function AudienceCard({ form, set, err }: { form: AnnouncementForm; set: Set; er
     <Card className="gap-0 py-0">
       <CardHead icon={Users} tone="blue" title={t('campaign.section.audience')} />
       <CardBody className="grid gap-5">
-        <div className="grid gap-2">
-          <span className="text-sm font-medium">{t('campaign.store')}</span>
-          <Segmented label={t('campaign.store')} value={form.store} options={announcementStores} text={(store) => storeWord(store, t)} onChange={(store) => set({ store })} className="w-full sm:w-96" />
-        </div>
+        {!onlyStore && (
+          <div className="grid gap-2">
+            <span className="text-sm font-medium">{t('campaign.store')}</span>
+            <Segmented label={t('campaign.store')} value={form.store} options={announcementStores} text={(store) => storeWord(store, t)} onChange={(store) => set({ store })} className="w-full sm:w-96" />
+          </div>
+        )}
         <div className="grid gap-2">
           <span className="text-sm font-medium">{t('campaign.plans')}</span>
           <Segmented label={t('campaign.plans')} value={form.plans} options={announcementPlans} text={(plans) => t(PLANS_WORD[plans])} onChange={(plans) => set({ plans })} className="w-full sm:w-[28rem]" />

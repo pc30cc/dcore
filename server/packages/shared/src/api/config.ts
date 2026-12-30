@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { CRASH_REPORTS_DEFAULT } from '../crash.js';
 import { NEWS_SETTINGS_DEFAULT } from '../news.js';
-import { ANNOUNCEMENT_LIMITS, announcementPlanFilters } from '../growth.js';
+import { ANNOUNCEMENT_LIMITS, announcementPlaces, announcementPlanFilters } from '../growth.js';
 import { HIDDEN_CONTACTS_DEFAULT } from '../hiddenContacts.js';
 import { localeSchema } from '../locale.js';
 import { OPENER_IDEAS_COUNT, OPENER_MAX, openerSwitchSchema } from '../opener.js';
@@ -110,9 +110,10 @@ export type UiConfig = z.infer<typeof uiConfigSchema>;
  * for the store in the query (or both). The app shows it between `startsAt`
  * and `endsAt` by its own clock, to the plans in `plans` (free: no paid
  * plan; paid: any paid plan) and to version codes within `minVersion` and
- * `maxVersion` (inclusive; absent: no bound). `action` is the button's label
- * (absent: no button); `link` is where it, or a tap on a banner, leads
- * (absent: the button closes it).
+ * `maxVersion` (inclusive; absent: no bound). A banner stands on the pages in
+ * `places` (absent: Discover), closed on one it is closed on all. `action` is
+ * the button's label (absent: no button); `link` is where it, or a tap on a
+ * banner, leads (absent: the button closes it).
  */
 export const configAnnouncementSchema = z.object({
   id: z.number().int().positive(),
@@ -128,6 +129,7 @@ export const configAnnouncementSchema = z.object({
   plans: z.enum(announcementPlanFilters),
   minVersion: z.number().int().positive().optional(),
   maxVersion: z.number().int().positive().optional(),
+  places: z.array(z.enum(announcementPlaces)).min(1).optional(),
 });
 export type ConfigAnnouncement = z.infer<typeof configAnnouncementSchema>;
 

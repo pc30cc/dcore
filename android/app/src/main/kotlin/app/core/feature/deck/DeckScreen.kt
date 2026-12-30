@@ -38,7 +38,8 @@ import app.core.LocalAppGraph
 import app.core.R
 import app.core.controls.AppControls
 import app.core.controls.rememberControl
-import app.core.feature.announce.AnnouncementBannerSlot
+import app.core.feature.announce.UnfoldingBanner
+import app.core.feature.announce.rememberPageBanner
 import app.core.feature.boost.boostsLeft
 import app.core.feature.card.DetailsNotice
 import app.core.feature.card.DetailsSource
@@ -57,6 +58,7 @@ import app.core.i18n.brandString
 import app.core.media.LocalPhotoCache
 import app.core.media.LocalUnmeteredNetwork
 import app.core.media.rememberUnmetered
+import app.core.model.AnnouncementPlace
 import app.core.model.BoostKind
 import app.core.model.BoostStarted
 import app.core.model.Catalog
@@ -247,6 +249,7 @@ fun DeckRoute(
             override fun block(card: ProfileCard) = vm.block(card)
         }
     }
+    val announcement = rememberPageBanner(AnnouncementPlace.Discover)
     DeckScreen(
         state = state,
         catalog = config?.catalog ?: Catalog(),
@@ -255,7 +258,7 @@ fun DeckRoute(
         modifier = modifier,
         backdrop = backdrop,
         onPhotoBehindBar = onPhotoBehindBar,
-        banner = { m, overPhoto -> AnnouncementBannerSlot(m, overPhoto) },
+        banner = { m, overPhoto -> UnfoldingBanner(announcement, m, overPhoto) },
         onSocial = onOpenSocial.takeIf { config?.social?.enabled == true },
         verification = config?.verification?.enabled == true,
         writingTo = writingToId,

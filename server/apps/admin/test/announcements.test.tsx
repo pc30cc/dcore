@@ -177,6 +177,53 @@ describe('a new draft', () => {
   });
 });
 
+describe('the pages a banner stands on', () => {
+  const page = (name: string) => within(screen.getByRole('group', { name: 'On which pages' })).getByRole('button', { name });
+  const pressed = () => ['Home', 'Discover', 'Likes', 'Chats'].filter((name) => page(name).getAttribute('aria-pressed') === 'true');
+
+  it('starts on Discover, takes others, and never none', async () => {
+    const fake = api({ 'POST /v1/admin/announcements': (call) => [201, { announcement: announcementOf('33', { ...(call.body as object), rev: 1 }) }] });
+    const user = userEvent.setup();
+    renderPanel('/growth/announcements/new', fake);
+    await user.type(await screen.findByRole('textbox', { name: 'Name (admins only)' }), 'Yalda');
+    expect(pressed()).toEqual(['Discover']);
+    // The only one left stays.
+    await user.click(page('Discover'));
+    expect(pressed()).toEqual(['Discover']);
+    await user.click(page('Chats'));
+    await user.click(page('Home'));
+    await user.click(page('Discover'));
+    expect(pressed()).toEqual(['Home', 'Chats']);
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(fake.of('POST /v1/admin/announcements')).toHaveLength(1));
+    // In the order of the app's bar, however they were pressed.
+    expect((fake.of('POST /v1/admin/announcements')[0]!.body as { audience: object }).audience).toEqual({ plans: 'any', minVersion: null, maxVersion: null, places: ['home', 'chats'] });
+  });
+
+  it('keeps the pages of a stored one when something else of its audience changes', async () => {
+    const fake = api({
+      'GET /v1/admin/announcements/8': () => ({ announcement: announcementOf('8', { audience: { plans: 'any', minVersion: null, maxVersion: null, places: ['chats', 'likes'] } }) }),
+      'PATCH /v1/admin/announcements/8': (call) => ({ announcement: announcementOf('8', { ...(call.body as object), rev: 3 }) }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/growth/announcements/8', fake);
+    await screen.findByRole('textbox', { name: 'Name (admins only)' });
+    expect(pressed()).toEqual(['Likes', 'Chats']);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save draft' }).disabled).toBe(true);
+    await user.click(screen.getByRole('radio', { name: 'With a paid plan' }));
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(fake.of('PATCH /v1/admin/announcements/8')).toHaveLength(1));
+    expect(fake.of('PATCH /v1/admin/announcements/8')[0]!.body).toEqual({ baseRev: 2, audience: { plans: 'paid', minVersion: null, maxVersion: null, places: ['likes', 'chats'] } });
+  });
+
+  it('asks nothing of a dialog', async () => {
+    const user = userEvent.setup();
+    renderPanel('/growth/announcements/8', api());
+    await user.click(await screen.findByRole('radio', { name: 'Dialog' }));
+    expect(screen.queryByRole('group', { name: 'On which pages' })).toBeNull();
+  });
+});
+
 describe('the preview', () => {
   it('draws the language being written in the light and the dark theme, in the brand’s colours', async () => {
     const user = userEvent.setup();

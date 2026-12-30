@@ -18,6 +18,7 @@ export default defineConfig({
       fonts: { latin: 'Inter', persian: 'Vazirmatn' },
       defaultLocale: 'en',
       locales: ['en', 'fa', 'tr'],
+      stores: { play: {}, bazaar: {} },
     }),
   },
   test: {
