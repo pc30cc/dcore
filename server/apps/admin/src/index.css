@@ -370,7 +370,7 @@
   }
   /* On a wide screen the way back stands over a decision that stays at the foot, and a notice over both. */
   @media (width >= 64rem) {
-    :root:has([data-slot='decision-bar'][data-sticky]) {
+    :root:has([data-slot='decision-bar']) {
       --shell-bar: 76px;
     }
     :root:has([data-slot='undo-strip']) {

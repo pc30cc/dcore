@@ -202,14 +202,9 @@ function usePages<T>(queryKey: readonly unknown[], path: string, limit: number, 
   });
 }
 
-/** The photos on a person's cards or on their way there: those waiting for a human, oldest first; with `approvedBefore` (an instant), those approved before it, the longest approved first. */
-export function usePhotoQueue(approvedBefore: string | null = null, enabled = true) {
-  return usePages<AdminQueuePhoto>(
-    approvedBefore === null ? queryKeys.photoQueue : queryKeys.approvedPhotos(approvedBefore),
-    approvedBefore === null ? '/v1/admin/moderation/photos' : `/v1/admin/moderation/photos?approvedBefore=${encodeURIComponent(approvedBefore)}`,
-    24,
-    enabled,
-  );
+/** Photos waiting for a human, oldest first. */
+export function usePhotoQueue() {
+  return usePages<AdminQueuePhoto>(queryKeys.photoQueue, '/v1/admin/moderation/photos', 24);
 }
 
 /** Profile videos waiting for a human, oldest first. */

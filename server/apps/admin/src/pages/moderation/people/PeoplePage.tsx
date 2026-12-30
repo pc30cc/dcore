@@ -19,7 +19,7 @@ import { useQueueKeys } from '@/lib/queueKeys';
 import { acceptance, dropParts, partKey, picturesOf, sendParts, unseenOf, useReviewPeople, warmUp } from '@/lib/reviewPeople';
 import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
-import { useLookAgain, useQueue } from '@/lib/useQueue';
+import { useFromHead, useQueue } from '@/lib/useQueue';
 import { useSeen } from '@/lib/useSeen';
 import { motionBehavior } from '@/lib/useSelectedInView';
 import { useSession } from '@/lib/useSession';
@@ -38,9 +38,6 @@ interface Press {
   part: AdminReviewPart;
   pressed: Pressed;
 }
-
-/** Under this from the top of the window a card's head is behind the bar. */
-const HEAD_PX = 60;
 
 const placeOf = ({ part }: CardPart) => adminReviewPartKinds.indexOf(part.kind) * 10 + (part.kind === 'photo' ? part.position : 0);
 
@@ -87,7 +84,7 @@ export function PeoplePage() {
       }),
     [loaded, covered, mayDecide, mayVerify],
   );
-  const { current, index, select, show } = useQueue(people, uidOf);
+  const { current, index, select, show } = useQueue(queue, people, uidOf, 3);
   const uid = current?.user.id ?? '';
   const open = current?.parts ?? [];
   const openKeys = new Set(open.map((part) => partKey(uid, part)));
@@ -100,18 +97,10 @@ export function PeoplePage() {
   const face = open.length > 0 && open.every((part) => part.kind === 'face') ? open[0] : undefined;
   const unseen = unseenOf(uid, open, seen.has);
 
-  const { hasNextPage, isFetchingNextPage, fetchNextPage, refetch } = queue;
-  useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage && people.length - index <= 3) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, people.length, index]);
   useEffect(() => warmUp([...picturesOf(people[index + 1]), ...picturesOf(people[index + 2])]), [people, index]);
-  useLookAgain(queue.isSuccess && people.length === 0, refetch);
-
-  // Another person, or only the face left of this one: the card is read from its top.
+  // Another person, or only the face left of this one.
   const alone = face !== undefined;
-  useEffect(() => {
-    if (card.current && card.current.getBoundingClientRect().top < HEAD_PX) card.current.scrollIntoView?.({ block: 'start' });
-  }, [uid, alone]);
+  useFromHead(card, alone ? `${uid} face` : uid);
 
   const nameIn = (words: Translate, item: AdminReviewItem) => item.user.name ?? words('users.noName');
   const go = (to: number) => {
@@ -193,7 +182,7 @@ export function PeoplePage() {
     onReject: current && mayDecide ? () => refuse(open.find((part) => partKey(uid, part) === partAtHand()) ?? open[0]) : undefined,
     onNext: current ? skip : undefined,
     onPrevious: current ? () => go(index - 1) : undefined,
-    onUndo: waiting.some((it) => it.state === 'waiting') ? undoLast : undefined,
+    onUndo: undoLast,
   });
 
   const total = Math.max(people.length, (queue.data?.pages[0]?.waiting ?? 0) - (loaded.length - people.length));
@@ -230,13 +219,13 @@ export function PeoplePage() {
             </>
           )
         }
-        actions={wide && <RefreshButton onClick={() => void refetch()} busy={queue.isFetching} />}
+        actions={wide && <RefreshButton onClick={() => void queue.refetch()} busy={queue.isFetching} />}
       />
       <QueuePosition text={current ? `${nameIn(t, current)}. ${count}` : ''} done={done} />
       {queue.isPending ? (
         <CardSkeleton />
       ) : queue.isError && loaded.length === 0 ? (
-        <LoadError error={queue.error} onRetry={() => void refetch()} />
+        <LoadError error={queue.error} onRetry={() => void queue.refetch()} />
       ) : !current ? (
         <QueueDone kinds={KINDS} title={t('reviewPeople.done')} />
       ) : (
@@ -260,17 +249,17 @@ export function PeoplePage() {
             />
           </div>
           {!mayDecide ? (
-            <DecisionBar sticky other={next} />
+            <DecisionBar broad other={next} />
           ) : face ? (
             <DecisionBar
-              sticky
+              broad
               note={note}
               reject={{ label: t('reviewPeople.face.no'), icon: X, onPress: () => refuse(face) }}
               other={next}
               approve={{ label: t('reviewPeople.face.yes'), icon: Check, onPress: acceptFace, disabled: watched !== face.id }}
             />
           ) : (
-            <DecisionBar sticky note={note} other={next} approve={{ label: t(kept.some((it) => it.pressed.reason !== null) ? 'reviewPeople.rest' : 'reviewPeople.all'), onPress: acceptRest, disabled: unseen.first !== null }} />
+            <DecisionBar broad note={note} other={next} approve={{ label: t(kept.some((it) => it.pressed.reason !== null) ? 'reviewPeople.rest' : 'reviewPeople.all'), onPress: acceptRest, disabled: unseen.first !== null }} />
           )}
         </article>
       )}

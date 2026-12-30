@@ -1,17 +1,17 @@
 import type { AdminReviewFace, AdminReviewItem, AdminReviewPart, AdminReviewPhoto, AdminReviewProfile, AdminReviewText, AdminReviewVideo } from '@app/shared';
-import { Check, CircleX, DoorOpen, Maximize2, Undo2, X } from 'lucide-react';
+import { Check, DoorOpen, Maximize2, X } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { CloseLook } from '@/components/moderation/CloseLook';
+import { DecidedLine, DecidedOver } from '@/components/moderation/Decided';
 import { FaceClip, FaceMoves, LockedFaceClip } from '@/components/moderation/FaceClip';
+import { ModFlags } from '@/components/moderation/ModFlags';
 import { PersonLine } from '@/components/moderation/PersonLine';
 import { ReviewClip } from '@/components/moderation/ReviewClip';
 import { ReviewPhoto } from '@/components/moderation/ReviewPhoto';
 import { RefuseButton, WordText } from '@/components/moderation/Words';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
-import { undo } from '@/lib/decisions';
 import { formatDateTime, formatNumber, formatPlain, gregorianPanel, listOf, localized, regionName } from '@/lib/format';
 import type { ApiError } from '@/lib/http';
 import { isSensitive } from '@/lib/moderation';
@@ -39,40 +39,8 @@ export interface CardPart {
 /** What of a card somebody refuses. */
 export type Refusing = { kind: 'photo'; part: AdminReviewPhoto } | { kind: 'video'; part: AdminReviewVideo } | { kind: 'face'; part: AdminReviewFace } | { kind: 'text'; part: AdminReviewText; from: WordPart | null } | { kind: 'profile'; part: AdminReviewProfile };
 
-/** A part's press where it stands: what was decided, and its way back while there is one. */
-function Decided({ part, label }: { part: CardPart & { key: string }; label: string }) {
-  return (
-    <div className={cn('flex min-h-11 items-center justify-between gap-2 rounded-xl border bg-card ps-3.5 pe-1 text-[0.8125rem] leading-6 font-semibold', part.pressed?.reason === null ? 'text-success' : 'text-destructive')}>
-      <span className="min-w-0 py-1.5">{label}</span>
-      {part.undoable && <Back of={part.key} />}
-    </div>
-  );
-}
-
-/** The same over a photo or the clip. */
-function DecidedOver({ part, reason }: { part: CardPart & { key: string }; reason: string }) {
-  return (
-    <div className="absolute inset-0 grid animate-in place-content-center justify-items-center gap-1.5 rounded-xl bg-card/80 p-3 text-center duration-240 ease-enter fade-in-0">
-      <CircleX className="size-6 text-destructive" strokeWidth={1.75} aria-hidden="true" />
-      <span className="text-[0.8125rem] leading-6 font-semibold text-destructive">{reason}</span>
-      {part.undoable && <Back of={part.key} className="bg-card shadow-card" />}
-    </div>
-  );
-}
-
-function Back({ of, className }: { of: string; className?: string }) {
-  const { t } = useI18n();
-  return (
-    <button
-      type="button"
-      onClick={() => undo(of)}
-      className={cn('inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[0.8125rem] font-bold text-primary transition-colors duration-160 ease-standard hover:bg-primary-soft max-sm:h-10', className)}
-    >
-      <Undo2 className="size-4 rtl:-scale-x-100" aria-hidden="true" />
-      {t('queue.undo')}
-    </button>
-  );
-}
+/** What takes a part's press back, while something does. */
+const backOf = (part: CardPart & { key: string }) => (part.undoable ? part.key : null);
 
 const HEAD = 'text-[0.9375rem] leading-6 font-semibold text-foreground';
 const BLOCK = 'grid gap-3 border-t pt-4 first:border-t-0 first:pt-0';
@@ -134,17 +102,6 @@ export function PersonCard({
 
   const born = user.birthYear && t('reviewPeople.born', { year: formatPlain(gregorianPanel(locale) ? user.birthYear.gregorian : user.birthYear.persian, locale) });
   const place = user.city ? localized(user.city, locale, '') : user.country && regionName(user.country, locale);
-  const flags = (modFlags: readonly string[]) =>
-    modFlags.length > 0 && (
-      <span className="pointer-events-none absolute start-2.5 top-2.5 flex max-w-[calc(100%-1.25rem)] flex-wrap gap-1.5">
-        {modFlags.map((flag) => (
-          <Badge key={flag} variant={isSensitive([flag]) ? 'destructive' : 'warning'} dot className="shadow-card">
-            {t(`modFlag.${flag}` as MessageKey)}
-          </Badge>
-        ))}
-      </span>
-    );
-
   return (
     <>
       <PersonLine
@@ -187,9 +144,9 @@ export function PersonCard({
                         <Maximize2 className="absolute end-2.5 top-2.5 size-7 rounded-full bg-black/35 p-1.5 text-white" aria-hidden="true" />
                       </button>
                     )}
-                    {flags(part.modFlags)}
+                    <ModFlags flags={part.modFlags} />
                     {mayDecide && !pressed && <RefuseButton onPress={() => onRefuse({ kind: 'photo', part })} label={t('reviewPeople.refuse', { what: which })} className="absolute end-2.5 bottom-2.5 h-10 bg-card text-foreground shadow-raised hover:bg-card" />}
-                    {pressed && <DecidedOver part={it} reason={t('reviewPeople.refused', { reason: t(`reason.photo.${pressed.reason}` as MessageKey) })} />}
+                    {pressed && <DecidedOver back={backOf(it)} label={t('reviewPeople.refused', { reason: t(`reason.photo.${pressed.reason}` as MessageKey) })} />}
                   </ReviewPhoto>
                 </li>
               );
@@ -202,10 +159,10 @@ export function PersonCard({
                   ) : (
                     <p className="grid size-full place-items-center p-4 text-center text-sm text-muted-foreground">{t('videos.noFile')}</p>
                   )}
-                  {flags(clip.part.modFlags)}
+                  <ModFlags flags={clip.part.modFlags} />
                 </div>
                 {clip.pressed ? (
-                  <DecidedOver part={clip} reason={t('reviewPeople.refused', { reason: t(`reason.photo.${clip.pressed.reason}` as MessageKey) })} />
+                  <DecidedOver back={backOf(clip)} label={t('reviewPeople.refused', { reason: t(`reason.photo.${clip.pressed.reason}` as MessageKey) })} />
                 ) : (
                   // At the head: the player's own controls are at its foot.
                   mayDecide && <RefuseButton onPress={() => onRefuse({ kind: 'video', part: clip.part })} label={t('reviewPeople.refuse', { what: t('videos.one') })} className="absolute end-2.5 top-2.5 h-10 bg-card text-foreground shadow-raised hover:bg-card" />
@@ -224,7 +181,7 @@ export function PersonCard({
                   <FaceMoves prompts={face.part.prompts} className="text-[0.8125rem]" />
                 </div>
                 {face.pressed ? (
-                  <Decided part={face} label={face.pressed.reason === null ? t('reviewPeople.face.yes') : t('reviewPeople.refused', { reason: t(`reason.face.${face.pressed.reason}` as MessageKey) })} />
+                  <DecidedLine back={backOf(face)} refused={face.pressed.reason !== null} label={face.pressed.reason === null ? t('reviewPeople.face.yes') : t('reviewPeople.refused', { reason: t(`reason.face.${face.pressed.reason}` as MessageKey) })} />
                 ) : (
                   <>
                     <div className={cn('grid grid-cols-2 gap-2.5', alone && 'mx-auto w-full max-w-2xl')}>
@@ -358,8 +315,9 @@ function Words({ part, uid, seen, mayDecide, onRefuse }: { part: CardPart & { ke
         })}
       </ul>
       {pressed && (
-        <Decided
-          part={part}
+        <DecidedLine
+          back={backOf(part)}
+          refused
           label={t('reviewPeople.refused.words', {
             what: listOf(
               pieces.filter((piece) => pressed.parts?.includes(piece.part)).map((piece) => piece.label),
@@ -389,7 +347,7 @@ function Door({ part, name, bare, mayDecide, onRefuse }: { part: CardPart & { ke
   const { t, locale } = useI18n();
   const { decision } = part.part;
   let foot: ReactNode = null;
-  if (part.pressed) foot = <Decided part={part} label={t(part.pressed.reason === 'reject' ? 'profiles.refused' : 'profiles.sentBack')} />;
+  if (part.pressed) foot = <DecidedLine back={backOf(part)} refused label={t(part.pressed.reason === 'reject' ? 'profiles.refused' : 'profiles.sentBack')} />;
   else if (mayDecide)
     foot = (
       <Button type="button" variant="outline" onClick={onRefuse} className="h-10 justify-self-start rounded-full px-4">
