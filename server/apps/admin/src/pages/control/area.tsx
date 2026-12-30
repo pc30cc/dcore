@@ -1,23 +1,27 @@
-import { SlidersVertical } from 'lucide-react';
+import { History, SlidersVertical } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
 import { RequirePermission } from '@/components/layout/RequireAdmin';
 import type { Section } from '@/lib/sections';
 import { Loading } from '@/pages/lazy';
-import { ControlCentrePage } from './lazy';
+import { ChangesPage, ControlCentrePage } from './lazy';
 
-/** The control centre of the panel: its navigation item and its routes (`/control`, and `/control/<place of the app>`). */
+/** The control centre of the panel: its navigation items and its routes (`/control`, `/control/<place of the app>`, and the changes). */
 
-export const sections: readonly Section[] = [{ path: 'control', label: 'nav.control', short: 'nav.control.all', icon: SlidersVertical, permission: 'config.read' }];
+export const sections: readonly Section[] = [
+  { path: 'control', label: 'nav.control', short: 'nav.control.all', icon: SlidersVertical, permission: 'config.read' },
+  { path: 'control/changes', label: 'nav.control.changes', icon: History, permission: 'config.read' },
+];
 
-const page = (
+const page = (element: ReactNode) => (
   <RequirePermission permission="config.read">
-    <Loading>
-      <ControlCentrePage />
-    </Loading>
+    <Loading>{element}</Loading>
   </RequirePermission>
 );
+const centre = page(<ControlCentrePage />);
 
 export const routes: readonly RouteObject[] = [
-  { path: 'control', element: page },
-  { path: 'control/:screen', element: page },
+  { path: 'control', element: centre },
+  { path: 'control/changes', element: page(<ChangesPage />) },
+  { path: 'control/:screen', element: centre },
 ];

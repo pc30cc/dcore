@@ -1106,6 +1106,7 @@ describe('the alerts card', () => {
       'store_ack',
       'partition_xid_age',
       'app_crash',
+      'brake',
     ]);
     expect(lines['worker_down']).toContain('Job runner stoppedNo beat for over 3 minutes');
     expect(lines['kv_memory']).toContain('80% of its memory limit or more');
@@ -1127,6 +1128,7 @@ describe('the alerts card', () => {
     // partition_xid_age's line is the one the checker read (the server's setting plus 50 million).
     expect(lines['partition_xid_age']).toContain('Partition transaction ageDatabase auto-cleanup (autovacuum) is not keeping up: a partition\u2019s transaction age over 250,000,000 (the server\u2019s freeze age plus 50,000,000)');
     expect(lines['app_crash']).toContain('New app crashA crash not seen before (or one that came back) reported over 20 times in an hour');
+    expect(lines['brake']).toContain('Something still closedEvery hour while a brake is closed, and once when one opens by itself');
     const backup = rowOf(a, 'backup');
     expect(backup.getAttribute('data-state')).toBe('firing');
     const state = cellOf(backup, 'State');

@@ -1,4 +1,4 @@
-import type { AdminControl, ControlValue, Locale } from '@app/shared';
+import type { Locale } from '@app/shared';
 import { ChevronRight, ShieldAlert, TriangleAlert } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -8,7 +8,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError } from '@/components/QueryState';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useI18n } from '@/i18n/useI18n';
-import { changeControl, dropDraft, useControlDraft, useControls } from '@/lib/controls';
+import { dropDraft, useControlDraft, useControls } from '@/lib/controls';
 import { formatNumber } from '@/lib/format';
 import { placesOf } from '@/lib/sections';
 import { can } from '@/lib/session';
@@ -53,11 +53,6 @@ export function TodayPage() {
   const tasks = tasksOf(data, work, t, locale);
   const waiting = items.filter((item) => draft.has(item.id)).length;
 
-  function putBack(item: AdminControl, value: ControlValue | null) {
-    changeControl(item, value);
-    setReviewing(true);
-  }
-
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       <PageHeader
@@ -88,7 +83,7 @@ export function TodayPage() {
           <div className={cn('grid grid-cols-1 items-start gap-4 sm:gap-5', seesControls && 'xl:grid-cols-2')}>
             {seesControls && (controls.isError && items.length === 0 ? <LoadError error={controls.error} onRetry={() => void controls.refetch()} /> : <AtHandCard items={items} draft={draft} />)}
             <div className="grid min-w-0 gap-4 sm:gap-5">
-              {can(me, 'audit.read') && <LastChangesCard items={items} onBack={putBack} />}
+              {seesControls && <LastChangesCard />}
               {me?.totpRequired === false && <FactorOff />}
               <HealthLine data={data} />
             </div>

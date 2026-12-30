@@ -1,4 +1,4 @@
-import { controlOf, controlProblem, controlScreens, type AdminControl, type ControlId, type ControlScreen } from '@app/shared';
+import { controlOf, controlProblem, type AdminControl, type ControlId, type ControlScreen } from '@app/shared';
 import { ChevronRight, Eye, Info, Search, SearchX, Smartphone, X } from 'lucide-react';
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
@@ -26,7 +26,7 @@ import { useSelectedInView, motionBehavior } from '@/lib/useSelectedInView';
 import { useSession } from '@/lib/useSession';
 import { useWide } from '@/lib/useWide';
 import { cn } from '@/lib/utils';
-import { pagesOf } from './places';
+import { appPlaces, pagesOf } from './places';
 
 /** The phone and its screens come after the page they stand beside. */
 const PhonePreview = lazy(() => import('@/components/preview/PhonePreview').then((m) => ({ default: m.PhonePreview })));
@@ -55,7 +55,7 @@ export function ControlCentrePage() {
   const beside = useWide('xl');
   const listId = useId();
 
-  const place: ControlScreen = controlScreens.find((it) => it === named) ?? 'home';
+  const place: ControlScreen = appPlaces.find((it) => it === named) ?? 'home';
   const [text, setText] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [looked, setLooked] = useState<Looked | null>(null);
@@ -81,7 +81,7 @@ export function ControlCentrePage() {
     if (filter === 'off' && drafted(item, draft) !== false) return false;
     return wanted === '' || wordsOf(item.id).some((word) => foldText(word).includes(wanted));
   });
-  const places = everywhere ? controlScreens.filter((it) => shown.some((item) => controlOf(item.id).screen === it)) : [place];
+  const places = everywhere ? appPlaces.filter((it) => shown.some((item) => controlOf(item.id).screen === it)) : [place];
   /** The place the phone shows: of what is looked at, else the open one. */
   const phone = looked !== null && everywhere ? controlOf(looked.id).screen : everywhere ? (places[0] ?? place) : place;
 
@@ -250,7 +250,7 @@ function Places({ items, current, waiting, onOpen, listId }: { items: readonly A
   const { t, locale } = useI18n();
   const strip = useRef<HTMLDivElement>(null);
   useSelectedInView(strip, current ?? '', locale);
-  const stop = current ?? controlScreens[0];
+  const stop = current ?? appPlaces[0];
   return (
     <div className="sticky top-(--shell-head) z-20 -mx-4 bg-background/92 py-2 backdrop-blur-md sm:-mx-6 lg:-mx-10">
       <div
@@ -270,7 +270,7 @@ function Places({ items, current, waiting, onOpen, listId }: { items: readonly A
           tabs[next]?.click();
         }}
       >
-        {controlScreens.map((screen) => {
+        {appPlaces.map((screen) => {
           const Icon = screenIcons[screen];
           const n = items.filter((item) => controlOf(item.id).screen === screen).length;
           const on = screen === current;

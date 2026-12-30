@@ -21,6 +21,8 @@ export class ApiError extends Error {
   readonly reason: string | undefined;
   /** `forbidden` (`beyond_grants`): the permissions a refused role change would give. */
   readonly permissions: readonly string[];
+  /** `conflict` (`changed_since`): who changed it after all, and when; null: not known. */
+  readonly changed: { by: string | null; at: string | null } | undefined;
 
   constructor(
     status: number,
@@ -33,6 +35,7 @@ export class ApiError extends Error {
       requestId?: string | undefined;
       reason?: string | undefined;
       permissions?: readonly string[] | undefined;
+      changed?: { by: string | null; at: string | null } | undefined;
     } = {},
   ) {
     super(message);
@@ -45,6 +48,7 @@ export class ApiError extends Error {
     this.requestId = extra.requestId;
     this.reason = extra.reason;
     this.permissions = extra.permissions ?? [];
+    this.changed = extra.changed;
   }
 }
 
@@ -72,6 +76,7 @@ export function problemError(status: number, text: string, retryAfterHeader?: st
       requestId?: unknown;
       reason?: unknown;
       permissions?: unknown;
+      changed?: { by?: unknown; at?: unknown } | null;
     };
     const code = typeof body.code === 'string' ? body.code : `http_${status}`;
     const message = typeof body.detail === 'string' ? body.detail : typeof body.title === 'string' ? body.title : `HTTP ${status}`;
@@ -84,6 +89,7 @@ export function problemError(status: number, text: string, retryAfterHeader?: st
       requestId: typeof body.requestId === 'string' && body.requestId.length <= 100 ? body.requestId : undefined,
       reason: word(body.reason),
       permissions: Array.isArray(body.permissions) ? body.permissions.map(word).filter((p): p is string => p !== undefined) : [],
+      changed: body.changed ? { by: typeof body.changed.by === 'string' ? body.changed.by : null, at: typeof body.changed.at === 'string' ? body.changed.at : null } : undefined,
     });
   } catch {
     return new ApiError(status, `http_${status}`, `HTTP ${status}`, [], { retryAfterSeconds: headerSeconds });

@@ -35,6 +35,7 @@ export const tr = {
   // Words people use for a page besides its name: the search finds it by them.
   'search.page.today': 'pano, ana sayfa, bekleyenler',
   'search.page.control': 'ayarlar, anahtarlar, düğmeler, sekmeler, sıra, aç, kapat',
+  'search.page.control.changes': 'geri al, kim değiştirdi, geçmiş, önceki',
   'search.page.content.pictures': 'görseller, afiş, resimler, yükle',
   'search.page.content.i18n': 'sözler, metinler, cümleler, çeviri, etiketler',
   'search.page.app.appearance': 'renkler, tema, görünüm, koyu, açık, şablon',

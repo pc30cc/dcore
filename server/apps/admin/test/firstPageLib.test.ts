@@ -1,6 +1,4 @@
-import { controlKey, ownValue, type AuditEntry } from '@app/shared';
 import { describe, expect, it } from 'vitest';
-import { canGoBack, changesIn } from '../src/lib/changes';
 import { healthOf } from '../src/lib/health';
 import { shortMoney } from '../src/lib/money';
 import { places } from '../src/lib/sections';
@@ -8,8 +6,6 @@ import { waitingIn, waitingNumber, waitingOf } from '../src/lib/waiting';
 import { live, liveWaiting } from './statsFixtures';
 
 /** What the frame and the first page work out of what the API says. */
-
-const record = (detail: Record<string, unknown> | null, over: Partial<AuditEntry> = {}) => ({ id: '71', at: '2026-11-27T08:00:00.000Z', admin: { id: '1', displayName: 'Sara' }, detail, ...over });
 
 describe('what waits', () => {
   const waiting = waitingIn(live());
@@ -66,30 +62,6 @@ describe('the server’s light', () => {
     expect(stream({ lagMs: 61_000 })).toBe('slow');
     expect(stream({ dead: 1 })).toBe('slow');
     expect(stream({ lagMs: null })).toBe('ok');
-  });
-});
-
-describe('the last changes', () => {
-  it('are the controls a record changed, before and after, and nothing for another setting', () => {
-    const changes = changesIn(record({ key: 'chat.nudge', before: null, after: { enabled: false, afterHours: 24 } }));
-    expect(changes).toEqual([{ key: '71-chat.nudge', id: 'chat.nudge', before: true, after: false, by: 'Sara', at: '2026-11-27T08:00:00.000Z' }]);
-    // Two controls live in that setting: one write may change both.
-    expect(changesIn(record({ key: 'chat.nudge', before: { enabled: true, afterHours: 24 }, after: { enabled: false, afterHours: 48 } })).map((change) => [change.id, change.before, change.after])).toEqual([
-      ['chat.nudge', true, false],
-      ['chat.nudge_hours', 24, 48],
-    ]);
-    // A control with a row of its own.
-    expect(changesIn(record({ key: controlKey('tabs.first'), before: null, after: 'discover' }, { admin: null })).map((change) => [change.id, change.before, change.after, change.by])).toEqual([['tabs.first', ownValue('tabs.first'), 'discover', null]]);
-    expect(changesIn(record({ key: 'deck.weights', before: {}, after: {} }))).toEqual([]);
-    expect(changesIn(record(null))).toEqual([]);
-    expect(changesIn(record({ before: 1 }))).toEqual([]);
-  });
-
-  it('have a way back while the control still says what it was changed to', () => {
-    const [change] = changesIn(record({ key: 'chat.nudge', before: null, after: { enabled: false, afterHours: 24 } }));
-    expect(canGoBack(change!, false)).toBe(true);
-    // Somebody has turned it on again since.
-    expect(canGoBack(change!, true)).toBe(false);
   });
 });
 

@@ -1,19 +1,26 @@
-import { controlOf, controlProblem, ownValue, type AdminControl, type AdminControlChange, type ControlId } from '@app/shared';
+import { controlOf, controlProblem, CONTROL_NOTE_MAX, ownValue, type AdminControl, type AdminControlChange, type ControlId } from '@app/shared';
 import { ArrowRight, TriangleAlert, Undo2 } from 'lucide-react';
 import { useId, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { Field } from '@/components/form/Field';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
 import { Worded } from '@/i18n/Worded';
+import { useNow } from '@/lib/clock';
 import { changesOf, CONTROLS_KEY, dropDraft, publishControls, type ControlDraft } from '@/lib/controls';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
 import { showToast } from '@/lib/toast';
+import { endOf, type Ending } from './ending';
+import { EndPicker } from './EndPicker';
 import { controlIcons } from './icons';
 import { problemWords } from './problems';
+import { wayBack } from './undo';
 import { controlTitle, screenName, valueText } from './words';
 
 /**
@@ -22,13 +29,18 @@ import { controlTitle, screenName, valueText } from './words';
  * take it out again. A control that changes the app for everybody at once
  * wants to be agreed to. One write, all or none: what the API refuses is
  * said at its row and nothing is kept; when somebody else saved one of them
- * meanwhile, their value is read again and shown beside ours.
+ * meanwhile, their value is read again and shown beside ours. A switch may
+ * take a time after which it goes back by itself, and the whole a name to
+ * find it by in the history; once out, one press takes it back.
  */
 export function ReviewDialog({ open, onOpenChange, items, draft }: { open: boolean; onOpenChange: (open: boolean) => void; items: readonly AdminControl[]; draft: ControlDraft }) {
   const { t, locale } = useI18n();
   const baseId = useId();
+  const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [agreed, setAgreed] = useState(false);
+  const [note, setNote] = useState('');
+  const [ends, setEnds] = useState<ReadonlyMap<ControlId, Ending>>(new Map());
   const [notice, setNotice] = useWording();
   const [refused, setRefused] = useState<ControlId | null>(null);
 
@@ -40,21 +52,30 @@ export function ReviewDialog({ open, onOpenChange, items, draft }: { open: boole
   }));
   const asks = changes.filter(({ id }) => controlOf(id).ask === true);
   const later = changes.some(({ id }) => controlOf(id).takes === 'later');
+  // An end that was still to come when it was chosen can pass while the dialog is open.
+  const nowMs = useNow(ends.size > 0);
+  const unended = changes.some(({ id }) => typeof endOf(ends.get(id) ?? { mode: 'always' }, nowMs) === 'string');
 
   function close() {
     onOpenChange(false);
     setAgreed(false);
+    setNote('');
+    setEnds(new Map());
     setNotice(null);
     setRefused(null);
   }
 
-  async function publish(sent: readonly AdminControlChange[]) {
+  async function publish(wanted: readonly AdminControlChange[]) {
+    const sent = wanted.map((change): AdminControlChange => {
+      const end = change.value === null ? null : endOf(ends.get(change.id) ?? { mode: 'always' }, Date.now());
+      return typeof end === 'number' ? { ...change, until: new Date(end).toISOString() } : change;
+    });
     setBusy(true);
     setNotice(null);
     setRefused(null);
     try {
-      await publishControls(sent);
-      showToast((t) => t(later ? 'controls.published.later' : 'controls.published', { n: sent.length }));
+      const change = await publishControls(sent, note);
+      showToast((t) => t(later ? 'controls.published.later' : 'controls.published', { n: sent.length }), 'success', undefined, wayBack(change, sent.map(({ id }) => id), () => void navigate('/control/changes')));
       close();
     } catch (error) {
       const failure = asApiError(error);
@@ -97,6 +118,7 @@ export function ReviewDialog({ open, onOpenChange, items, draft }: { open: boole
                     <span className="font-semibold text-primary">{value === null ? t('controls.back', { value: valueText(t, locale, id, ownValue(id)) }) : valueText(t, locale, id, value)}</span>
                   </p>
                   {problem !== undefined && <p className="text-[0.8125rem] leading-[1.7] font-medium text-destructive">{problemWords(t, locale, id, problem)}</p>}
+                  {controlOf(id).kind === 'switch' && value !== null && <EndPicker id={id} value={ends.get(id) ?? { mode: 'always' }} nowMs={nowMs} disabled={busy} onChange={(end) => setEnds(new Map(ends).set(id, end))} />}
                 </div>
                 <Button type="button" variant="ghost" size="icon" disabled={busy} onClick={() => dropDraft([id])} aria-label={t('controls.review.take', { name: controlTitle(t, id) })} title={t('controls.review.takeShort')}>
                   <Undo2 className="rtl:-scale-x-100" aria-hidden="true" />
@@ -105,6 +127,10 @@ export function ReviewDialog({ open, onOpenChange, items, draft }: { open: boole
             );
           })}
         </ul>
+
+        <Field id={`${baseId}-note`} label={t('controls.review.note')} hint={t('controls.review.note.hint')}>
+          {(control) => <Input {...control} dir="auto" autoComplete="off" maxLength={CONTROL_NOTE_MAX} disabled={busy} value={note} onChange={(event) => setNote(event.target.value)} />}
+        </Field>
 
         {notice && (
           <Alert variant="destructive">
@@ -126,7 +152,7 @@ export function ReviewDialog({ open, onOpenChange, items, draft }: { open: boole
           <Button type="button" variant="outline" disabled={busy} onClick={close}>
             {t('controls.review.close')}
           </Button>
-          <Button type="button" gradient disabled={busy || problems.size > 0 || (asks.length > 0 && !agreed)} onClick={() => void publish(changes)}>
+          <Button type="button" gradient disabled={busy || problems.size > 0 || unended || (asks.length > 0 && !agreed)} onClick={() => void publish(changes)}>
             {busy ? t('controls.review.busy') : t('controls.review.publish')}
           </Button>
         </DialogFooter>

@@ -1,5 +1,8 @@
-import type { ControlScreen, AdminMe } from '@app/shared';
+import { controlScreens, type ControlScreen, type AdminMe } from '@app/shared';
 import { mayOpen, sections, type Section } from '@/lib/sections';
+
+/** The places of the app in the control centre; the brakes are none of them. */
+export const appPlaces = controlScreens.filter((screen) => screen !== 'brakes');
 
 /**
  * The pages of the panel that hold the larger settings of a place of the
@@ -15,6 +18,7 @@ const pages: Readonly<Record<ControlScreen, readonly string[]>> = {
   signup: ['content/fields', 'content/prompts', 'moderation/profiles', 'app/providers'],
   money: ['revenue/plans', 'revenue/products', 'growth/referrals'],
   everywhere: ['app/appearance', 'content/i18n', 'app/brand', 'content/help', 'growth/flags', 'app/config'],
+  brakes: ['control'],
 };
 
 /** The pages of a place this admin may open, as the menu names them. */
