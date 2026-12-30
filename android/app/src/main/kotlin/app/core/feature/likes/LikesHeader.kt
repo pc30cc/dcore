@@ -75,10 +75,12 @@ private data class Headline(val text: String, val count: String? = null, val val
 internal fun LikesTitle(state: LikesUiState, onBack: (() -> Unit)?, boost: BoostButton?, modifier: Modifier = Modifier) {
     val t = AppTheme.template
     val headline = headlineOf(state)
+    // Over the likes themselves; a page with nobody on it has the boost as its own button.
+    val bolt = boost?.takeIf { state.source == LikesSource.Likes && state.items.isNotEmpty() }
     Row(
         modifier
             .fillMaxWidth()
-            .padding(start = if (onBack != null) LikesHeaderLayout.backStart else Space.gutter, end = if (boost != null) LikesHeaderLayout.boostEnd else Space.gutter, top = LikesHeaderLayout.titleTop)
+            .padding(start = if (onBack != null) LikesHeaderLayout.backStart else Space.gutter, end = if (bolt != null) LikesHeaderLayout.boostEnd else Space.gutter, top = LikesHeaderLayout.titleTop)
             .heightIn(min = LikesHeaderLayout.titleHeight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -97,14 +99,14 @@ internal fun LikesTitle(state: LikesUiState, onBack: (() -> Unit)?, boost: Boost
                 CountSentence(shown.text, shown.count, shown.value, if (state.source == LikesSource.Views) t.tints.violet.ink else if (t.dark) t.colors.like else t.tints.rose.ink)
             }
         }
-        if (boost != null && state.source == LikesSource.Likes && state.items.isNotEmpty()) {
+        if (bolt != null) {
             AppIconButton(
                 AppIcons.Bolt,
-                boost.label(brandString(R.string.likes_empty_boost)),
-                boost.ask,
+                bolt.label(brandString(R.string.likes_empty_boost)),
+                bolt.ask,
                 kind = IconButtonKind.Tonal,
                 size = LikesHeaderLayout.bolt,
-                tint = if (boost.minutesLeft != null) t.colors.primary else null,
+                tint = if (bolt.minutesLeft != null) t.colors.primary else null,
             )
         }
     }
