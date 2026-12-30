@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { STARTER_INSULT_SCOPE, STARTER_SCAM_SCOPE, STARTER_TERMS, adminBannedTermCreateSchema } from '../src/index.js';
+import { STARTER_INSULT_PLACES, STARTER_REFUSED_PLACES, STARTER_SCAM_PLACES, STARTER_TERMS, adminBannedTermCreateSchema } from '../src/index.js';
 
 const LOCALES = ['fa', 'en', 'tr'] as const;
 /** Arabic forms of yeh and kaf (and alef maksura, teh marbuta, heh with yeh): Persian uses U+06CC and U+06A9. */
@@ -10,14 +10,14 @@ const INVISIBLE = /[\u200B\u200D-\u200F\u202A-\u202E\u2066-\u2069]/;
 const NON_JOINER = '\u200C';
 const PERSIAN_LETTERS = /[\u0600-\u06FF]/;
 /** A modest list: real words people type, not a dictionary. */
-const MAX_TERMS = 160;
+const MAX_TERMS = 200;
 
 describe('the starter terms', () => {
-  it('is a modest list of valid create bodies, each once by the table’s unique key', () => {
+  it('is a modest list of valid create bodies, each word once (its text, match and language)', () => {
     expect(STARTER_TERMS.length).toBeGreaterThan(0);
     expect(STARTER_TERMS.length).toBeLessThanOrEqual(MAX_TERMS);
     for (const term of STARTER_TERMS) {
-      expect(() => adminBannedTermCreateSchema.parse({ ...term, scope: [...term.scope] }), term.term).not.toThrow();
+      expect(() => adminBannedTermCreateSchema.parse(term), term.term).not.toThrow();
       expect(term.term.trim(), term.term).toBe(term.term);
       expect(/\s{2}/.test(term.term), term.term).toBe(false);
     }
@@ -25,24 +25,31 @@ describe('the starter terms', () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it('holds insults (ask, messages, whole word) and scam phrases (flag, about, prompts and messages) in every language', () => {
-    const insults = STARTER_TERMS.filter((term) => term.severity === 'ask');
-    const scams = STARTER_TERMS.filter((term) => term.severity === 'flag');
-    expect(insults.length + scams.length).toBe(STARTER_TERMS.length);
-    expect([...STARTER_INSULT_SCOPE]).toEqual(['messages']);
-    expect([...STARTER_SCAM_SCOPE].sort()).toEqual(['about', 'messages', 'prompts']);
-    for (const term of insults) {
-      expect(term.match, term.term).toBe('word');
-      expect([...term.scope], term.term).toEqual([...STARTER_INSULT_SCOPE]);
-    }
-    for (const term of scams) {
-      expect(['word', 'substring'], term.term).toContain(term.match);
-      expect([...term.scope], term.term).toEqual([...STARTER_SCAM_SCOPE]);
-    }
+  it('holds insults (asked about in messages, whole word) and scam phrases (flagged in about, prompts and messages) in every language', () => {
+    const insults = STARTER_TERMS.filter((term) => term.places === STARTER_INSULT_PLACES);
+    const scams = STARTER_TERMS.filter((term) => term.places === STARTER_SCAM_PLACES);
+    const refused = STARTER_TERMS.filter((term) => term.places === STARTER_REFUSED_PLACES);
+    expect(insults.length + scams.length + refused.length).toBe(STARTER_TERMS.length);
+    expect(STARTER_INSULT_PLACES).toEqual({ messages: 'ask' });
+    expect(STARTER_SCAM_PLACES).toEqual({ about: 'flag', prompts: 'flag', messages: 'flag' });
+    for (const term of insults) expect(term.match, term.term).toBe('word');
     for (const locale of LOCALES) {
       expect(insults.some((term) => term.locale === locale), `insults ${locale}`).toBe(true);
       expect(scams.some((term) => term.locale === locale), `scams ${locale}`).toBe(true);
     }
+  });
+
+  it('refuses what the app is not for in everything a profile says, and only asks about it in a message', () => {
+    expect(STARTER_REFUSED_PLACES).toEqual({ name: 'refuse', about: 'refuse', prompts: 'refuse', messages: 'ask', job: 'refuse' });
+    const refused = STARTER_TERMS.filter((term) => term.places === STARTER_REFUSED_PLACES);
+    const words = new Set(refused.map((term) => term.term));
+    for (const word of ['صیغه', 'صیغه موقت', 'ازدواج موقت', 'همسریابی', 'همسر موقت', 'متعه', 'شوگر ددی', 'شوگر بیبی', 'شوگر مامی', 'sigheh', 'sighe', 'sugar daddy', 'sugar baby', 'sugar mommy']) {
+      expect(words.has(word), word).toBe(true);
+    }
+    // Ordinary words on their own: never in the list.
+    for (const word of ['همسر', 'ازدواج', 'موقت', 'شوگر', 'مامان', 'sugar', 'daddy', 'baby']) expect(words.has(word), word).toBe(false);
+    // Persian letters say what the text is; Latin ones do not, so those apply whatever language the app is set to.
+    for (const term of refused) expect(term.locale, term.term).toBe(PERSIAN_LETTERS.test(term.term) ? 'fa' : null);
   });
 
   it('writes Persian with its own letters (or as Finglish), and no invisible character but the non-joiner inside Persian words', () => {
@@ -59,6 +66,8 @@ describe('the starter terms', () => {
     // Matching reads the non-joiner as a space: a word written with one is listed joined too.
     const persian = new Set(STARTER_TERMS.filter((term) => term.locale === 'fa').map((term) => term.term));
     for (const term of persian) if (term.includes(NON_JOINER)) expect(persian.has(term.replaceAll(NON_JOINER, '')), term).toBe(true);
+    const folded = STARTER_TERMS.map((term) => `${term.term.replaceAll(NON_JOINER, ' ').toLowerCase()}|${term.locale}`);
+    expect(new Set(folded).size).toBe(folded.length);
     // The non-joiner is written as an escape in the source, never as the character.
     const source = readFileSync(new URL('../src/starterTerms.ts', import.meta.url), 'utf8');
     expect(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/.test(source)).toBe(false);

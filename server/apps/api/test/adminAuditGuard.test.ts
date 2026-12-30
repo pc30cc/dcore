@@ -325,7 +325,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   });
 
   async function bannedTerm(): Promise<string> {
-    const res = await send('POST', '/v1/admin/banned-terms', { term: unique('guardterm'), match: 'substring', severity: 'ask', scope: ['name'] })();
+    const res = await send('POST', '/v1/admin/banned-terms', { term: unique('guardterm'), match: 'substring', places: { name: 'ask' } })();
     return res.json<{ term: { id: string } }>().term.id;
   }
 
@@ -602,9 +602,9 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     // ─── Rules and records ───
     'POST /v1/admin/banned-terms': {
       actions: ['banned_term.create'],
-      prepare: async () => send('POST', '/v1/admin/banned-terms', { term: unique('guardnew'), match: 'word', severity: 'flag', scope: ['about'] }),
+      prepare: async () => send('POST', '/v1/admin/banned-terms', { term: unique('guardnew'), match: 'word', places: { about: 'flag' } }),
     },
-    'PATCH /v1/admin/banned-terms/{id}': { actions: ['banned_term.update'], prepare: async () => send('PATCH', `/v1/admin/banned-terms/${await bannedTerm()}`, { severity: 'refuse' }) },
+    'PATCH /v1/admin/banned-terms/{id}': { actions: ['banned_term.update'], prepare: async () => send('PATCH', `/v1/admin/banned-terms/${await bannedTerm()}`, { places: { name: 'refuse' } }) },
     'DELETE /v1/admin/banned-terms/{id}': { actions: ['banned_term.delete'], prepare: async () => send('DELETE', `/v1/admin/banned-terms/${await bannedTerm()}`) },
     'POST /v1/admin/terms/starter': {
       actions: ['safety.terms_starter_load'],

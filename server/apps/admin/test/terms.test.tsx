@@ -13,8 +13,7 @@ function term(id: string, overrides: Partial<AdminBannedTerm> = {}): AdminBanned
     id,
     term: `term${id}`,
     match: 'word',
-    severity: 'refuse',
-    scope: ['name', 'messages'],
+    places: { name: 'refuse', messages: 'refuse' },
     locale: null,
     active: true,
     createdAt: '2026-11-20T10:00:00.000Z',
@@ -26,7 +25,7 @@ function term(id: string, overrides: Partial<AdminBannedTerm> = {}): AdminBanned
 function termsApi(extra: Record<string, Parameters<typeof fakeApi>[0][string]> = {}) {
   return fakeApi({
     'GET /v1/admin/banned-terms': (call) =>
-      call.query['cursor'] ? page([term('3', { term: 'older' })]) : page([term('9', { term: '(?:buy|sell)\\s+now', match: 'regex', severity: 'flag', scope: ['messages'] }), term('8', { term: 'تلگرام', locale: 'fa', active: false, severity: 'ask' })], 'c1'),
+      call.query['cursor'] ? page([term('3', { term: 'older' })]) : page([term('9', { term: '(?:buy|sell)\\s+now', match: 'regex', places: { messages: 'flag' } }), term('8', { term: 'تلگرام', locale: 'fa', active: false, places: { name: 'refuse', about: 'refuse', messages: 'ask' } })], 'c1'),
     ...extra,
   });
 }
@@ -37,7 +36,7 @@ beforeEach(() => {
 });
 
 describe('the banned terms page', () => {
-  it('lists the terms with their match, severity, scope, language and state; Load more sends the cursor', async () => {
+  it('lists the terms with what they do in each place, their match, language and state; Load more sends the cursor', async () => {
     const api = termsApi();
     const user = userEvent.setup();
     renderPanel('/moderation/terms', api);
@@ -49,8 +48,11 @@ describe('the banned terms page', () => {
     // In its column, and again under the term for a phone (one of the two hidden by width).
     expect(within(rows[0]!).getAllByText('Flag')).toHaveLength(2);
     expect(within(within(rows[0]!).getAllByRole('cell')[0]!).getByText('Flag').closest('.sm\\:hidden')).not.toBeNull();
-    expect(within(rows[0]!).getByText('Messages')).toBeTruthy();
+    expect(within(within(rows[0]!).getAllByRole('cell')[1]!).getByText('Messages')).toBeTruthy();
     expect(within(rows[0]!).getByText('Any language')).toBeTruthy();
+    // One term, a line for each severity with its places, the strictest first.
+    const lines = within(within(rows[1]!).getAllByRole('cell')[1]!).getAllByRole('listitem');
+    expect(lines.map((line) => line.textContent)).toEqual(['RefuseName and About', 'AskMessages']);
     expect(within(rows[1]!).getByText('تلگرام').getAttribute('dir')).toBe('auto');
     expect(within(rows[1]!).getByText('Persian')).toBeTruthy();
     expect(within(rows[1]!).getByRole('switch', { name: 'Active: تلگرام' }).getAttribute('aria-checked')).toBe('false');
@@ -86,13 +88,46 @@ describe('the banned terms page', () => {
     expect(api.of('POST /v1/admin/banned-terms')).toHaveLength(0);
     await user.type(within(dialog).getByLabelText('Term'), 'scamlink');
     await user.click(within(dialog).getByRole('radio', { name: 'Part of a word' }));
-    await user.click(within(dialog).getByRole('radio', { name: 'Ask' }));
-    for (const scope of ['Name', 'Job title']) await user.click(within(dialog).getByRole('checkbox', { name: scope }));
+    // A new term is refused everywhere until told otherwise; every place at once, then a place on its own.
+    const rule = (place: string, name: string) => within(within(dialog).getByRole('radiogroup', { name: place })).getByRole('radio', { name });
+    expect(rule('Everywhere', 'Refuse').getAttribute('aria-checked')).toBe('true');
+    await user.click(rule('Everywhere', 'Flag'));
+    expect(rule('Messages', 'Flag').getAttribute('aria-checked')).toBe('true');
+    await user.click(rule('Messages', 'Ask'));
+    await user.click(rule('Job title', 'Nothing'));
+    await user.click(rule('Name', 'Refuse'));
+    // They differ now: no rule of every place is marked.
+    expect(within(within(dialog).getByRole('radiogroup', { name: 'Everywhere' })).getAllByRole('radio').map((option) => option.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false', 'false']);
     await user.selectOptions(within(dialog).getByLabelText('Language'), 'en');
     await user.click(within(dialog).getByRole('button', { name: 'Add term' }));
     await waitFor(() => expect(api.of('POST /v1/admin/banned-terms')).toHaveLength(1));
-    expect(api.of('POST /v1/admin/banned-terms')[0]?.body).toEqual({ term: 'scamlink', match: 'substring', severity: 'ask', scope: ['about', 'prompts', 'messages'], locale: 'en', active: true });
+    expect(api.of('POST /v1/admin/banned-terms')[0]?.body).toEqual({
+      term: 'scamlink',
+      match: 'substring',
+      places: { name: 'refuse', about: 'flag', prompts: 'flag', messages: 'ask' },
+      locale: 'en',
+      active: true,
+    });
     expect(await screen.findByText('Saved.')).toBeTruthy();
+  });
+
+  it('does not save a term that does nothing anywhere', async () => {
+    const api = termsApi({ 'POST /v1/admin/banned-terms': () => [201, { term: term('10'), sideEffects: 'done' }] });
+    const user = userEvent.setup();
+    renderPanel('/moderation/terms', api);
+    await screen.findByText('تلگرام');
+    await user.click(screen.getByRole('button', { name: 'New term' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New term' });
+    await user.type(within(dialog).getByLabelText('Term'), 'scamlink');
+    const everywhere = within(dialog).getByRole('radiogroup', { name: 'Everywhere' });
+    await user.click(within(everywhere).getByRole('radio', { name: 'Nothing' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add term' }));
+    expect(await within(dialog).findByText('Choose at least one.')).toBeTruthy();
+    expect(api.of('POST /v1/admin/banned-terms')).toHaveLength(0);
+    await user.click(within(everywhere).getByRole('radio', { name: 'Ask' }));
+    expect(within(dialog).queryByText('Choose at least one.')).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Add term' }));
+    await waitFor(() => expect(api.of('POST /v1/admin/banned-terms')).toHaveLength(1));
   });
 
   it('shows the API’s refusals at the term: a pattern outside the subset, a term that exists', async () => {
@@ -125,10 +160,15 @@ describe('the banned terms page', () => {
     await user.click(screen.getByRole('button', { name: 'Actions for (?:buy|sell)\\s+now' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit term' });
-    await user.click(within(dialog).getByRole('radio', { name: 'Refuse' }));
+    const messagesRow = within(dialog).getByRole('radiogroup', { name: 'Messages' });
+    expect(within(messagesRow).getByRole('radio', { name: 'Flag' }).getAttribute('aria-checked')).toBe('true');
+    expect(within(within(dialog).getByRole('radiogroup', { name: 'About' })).getByRole('radio', { name: 'Nothing' }).getAttribute('aria-checked')).toBe('true');
+    await user.click(within(messagesRow).getByRole('radio', { name: 'Ask' }));
+    await user.click(within(within(dialog).getByRole('radiogroup', { name: 'About' })).getByRole('radio', { name: 'Refuse' }));
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(api.of('PATCH /v1/admin/banned-terms/9')).toHaveLength(1));
-    expect(api.of('PATCH /v1/admin/banned-terms/9')[0]?.body).toEqual({ severity: 'refuse' });
+    // Every place it has now, and nothing else: the API takes them together.
+    expect(api.of('PATCH /v1/admin/banned-terms/9')[0]?.body).toEqual({ places: { about: 'refuse', messages: 'ask' } });
     expect(await screen.findByText('Saved. Some updates in the app will be late.')).toBeTruthy();
 
     await user.click(screen.getByRole('switch', { name: 'Active: تلگرام' }));
@@ -157,17 +197,17 @@ describe('the banned terms page', () => {
     expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull();
   });
 
-  it('names the row-action column, shows one chip for every place, and keeps the search in the page’s direction', async () => {
+  it('names the row-action column, says "everywhere" for every place, and keeps the search in the page’s direction', async () => {
     const api = termsApi({
-      'GET /v1/admin/banned-terms': () => page([term('11', { scope: ['name', 'about', 'prompts', 'messages', 'job'] }), term('12', { scope: ['name', 'messages'] })]),
+      'GET /v1/admin/banned-terms': () => page([term('11', { places: { name: 'ask', about: 'ask', prompts: 'ask', messages: 'ask', job: 'ask' } }), term('12', { places: { name: 'ask', messages: 'ask' } })]),
     });
     renderPanel('/moderation/terms', api);
     const rows = (await screen.findAllByRole('row')).slice(1);
     expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeTruthy();
-    expect(within(rows[0]!).getByText('Everywhere')).toBeTruthy();
-    expect(within(rows[0]!).queryByText('Name')).toBeNull();
-    expect(within(rows[1]!).getByText('Name')).toBeTruthy();
-    expect(within(rows[1]!).getByText('Messages')).toBeTruthy();
+    const places = (row: HTMLElement) => within(within(row).getAllByRole('cell')[1]!);
+    expect(places(rows[0]!).getByText('Everywhere')).toBeTruthy();
+    expect(places(rows[0]!).queryByText(/Name/)).toBeNull();
+    expect(places(rows[1]!).getByText('Name and Messages')).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Search terms' }).getAttribute('dir')).toBeNull();
   });
 
@@ -190,7 +230,7 @@ describe('the banned terms page', () => {
     expect(regex!.getAttribute('aria-checked')).toBe('true');
     await user.keyboard('{ArrowRight}');
     expect(whole!.getAttribute('aria-checked')).toBe('true');
-    expect(within(dialog).getByRole('radio', { name: 'پرسش از کاربر' })).toBeTruthy();
+    expect(within(within(dialog).getByRole('radiogroup', { name: 'پیام‌ها' })).getByRole('radio', { name: 'پرسش' })).toBeTruthy();
   });
 
   it('words the refusals of the pattern engine at the term', async () => {

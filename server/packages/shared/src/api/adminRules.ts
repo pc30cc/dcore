@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { auditTarget, bannedTermMatch, bannedTermScope, bannedTermSeverity, deviceBanKind, store } from '../codes.js';
+import { auditTarget, bannedTermMatch, bannedTermScope, bannedTermSeverity, deviceBanKind, store, type BannedTermScope } from '../codes.js';
 import { localeSchema } from '../locale.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { adminIdSchema } from './admin.js';
@@ -21,12 +21,17 @@ import { dateSchema, idSchema, publicUidSchema, timeSchema } from './common.js';
 /** The languages a term may be limited to; null: every language. */
 export const bannedTermLocaleSchema = localeSchema.nullable();
 
+/** What a term does in each place it applies in (a place left out: nothing), so one word may be refused in a profile and only asked about in a message. */
+export const bannedTermPlacesSchema = z
+  .strictObject(Object.fromEntries(bannedTermScope.names.map((name) => [name, bannedTermSeverity.schema.optional()])) as Record<BannedTermScope, z.ZodOptional<typeof bannedTermSeverity.schema>>)
+  .refine((places) => Object.values(places).some((severity) => severity !== undefined), 'at least one place');
+export type BannedTermPlaces = z.infer<typeof bannedTermPlacesSchema>;
+
 export const adminBannedTermSchema = z.object({
   id: idSchema,
   term: z.string(),
   match: bannedTermMatch.schema,
-  severity: bannedTermSeverity.schema,
-  scope: z.array(bannedTermScope.schema).min(1),
+  places: bannedTermPlacesSchema,
   locale: bannedTermLocaleSchema,
   active: z.boolean(),
   createdAt: timeSchema,
@@ -38,30 +43,24 @@ export type AdminBannedTerm = z.infer<typeof adminBannedTermSchema>;
 export const adminBannedTermListQuerySchema = pageQuerySchema.extend({ q: z.string().trim().min(1).max(200).optional() });
 export const adminBannedTermPageSchema = pageSchema(adminBannedTermSchema);
 
-const termScopes = z
-  .array(bannedTermScope.schema)
-  .min(1)
-  .max(bannedTermScope.names.length)
-  .refine((list) => new Set(list).size === list.length, 'each scope once');
-
 const termFields = {
   term: z.string().min(1).max(200).refine((value) => value.trim().length > 0, 'not blank'),
   match: bannedTermMatch.schema,
-  severity: bannedTermSeverity.schema,
-  scope: termScopes,
+  places: bannedTermPlacesSchema,
   locale: bannedTermLocaleSchema.optional(),
   active: z.boolean().optional(),
 };
 
+/** A word the list holds already, in any place, is a 409 (`term_exists`): the one there is edited. */
 export const adminBannedTermCreateSchema = z.strictObject(termFields);
 export type AdminBannedTermCreate = z.infer<typeof adminBannedTermCreateSchema>;
 
+/** Any of the fields; `places` replaces every place the word had. */
 export const adminBannedTermUpdateSchema = z
   .strictObject({
     term: termFields.term.optional(),
     match: termFields.match.optional(),
-    severity: termFields.severity.optional(),
-    scope: termScopes.optional(),
+    places: bannedTermPlacesSchema.optional(),
     locale: bannedTermLocaleSchema.optional(),
     active: z.boolean().optional(),
   })

@@ -13,8 +13,7 @@ function term(id: string, overrides: Partial<AdminBannedTerm> = {}): AdminBanned
     id,
     term: `term${id}`,
     match: 'word',
-    severity: 'ask',
-    scope: ['messages'],
+    places: { messages: 'ask' },
     locale: 'en',
     active: true,
     createdAt: '2026-11-20T10:00:00.000Z',
@@ -59,7 +58,7 @@ describe('the starter list on the banned terms page', () => {
   });
 
   it('asks first, sends nothing when cancelled, then says how many were added and reloads the list', async () => {
-    const added = [term('20', { term: 'idiot' }), term('21', { term: 'guaranteed profit', severity: 'flag', scope: ['about', 'prompts', 'messages'] })];
+    const added = [term('20', { term: 'idiot' }), term('21', { term: 'guaranteed profit', places: { about: 'flag', prompts: 'flag', messages: 'flag' } })];
     const api = starterApi(() => result({ terms: added, skipped: 3 }), [], added);
     const user = userEvent.setup();
     renderPanel('/moderation/terms', api);

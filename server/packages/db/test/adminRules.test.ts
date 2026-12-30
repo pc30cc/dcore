@@ -94,20 +94,20 @@ describe.skipIf(!hasDatabase)('admin rules (migration 0028)', () => {
     expect(record).toContain('device_bans_action_key');
   });
 
-  it('changes a term in one statement: unchanged, changed, and refused onto another term of the same key', async (ctx) => {
+  it('changes a term: unchanged, changed, and refused onto another term of the same text, match and language', async (ctx) => {
     if (!ready) ctx.skip();
     const { rows } = await client.query<{ id: string }>(
       `INSERT INTO banned_terms (match_kind, severity, scope, term) VALUES (1, 1, 2, 'alpha'), (1, 1, 2, 'beta') RETURNING id::text`,
     );
     const [alpha, beta] = rows.map((r) => r.id);
     await withTransaction(pool, async (tx) => {
-      expect((await adminUpdateBannedTerm(tx, alpha!, { severity: 1 })).outcome).toBe('unchanged');
-      const changed = await adminUpdateBannedTerm(tx, alpha!, { severity: 3, locale: 'fa' });
+      expect((await adminUpdateBannedTerm(tx, alpha!, { rules: [{ severity: 1, scope: 2 }] })).outcome).toBe('unchanged');
+      const changed = await adminUpdateBannedTerm(tx, alpha!, { rules: [{ severity: 3, scope: 2 }], locale: 'fa' });
       expect(changed.outcome).toBe('updated');
-      if (changed.outcome === 'updated') expect([changed.before.severity, changed.after.severity, changed.after.locale]).toEqual([1, 3, 'fa']);
+      if (changed.outcome === 'updated') expect([changed.before.rules, changed.after.rules, changed.after.locale]).toEqual([[{ severity: 1, scope: 2 }], [{ severity: 3, scope: 2 }], 'fa']);
       expect((await adminUpdateBannedTerm(tx, beta!, { locale: 'fa', term: 'alpha' })).outcome).toBe('conflict');
       expect((await adminUpdateBannedTerm(tx, beta!, { locale: null })).outcome).toBe('unchanged');
-      expect((await adminUpdateBannedTerm(tx, '99999999', { severity: 2 })).outcome).toBe('missing');
+      expect((await adminUpdateBannedTerm(tx, '99999999', { active: false })).outcome).toBe('missing');
     });
   });
 

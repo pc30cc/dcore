@@ -271,6 +271,7 @@ describe('server values the panel shows have words in every language', () => {
       ['banKind.', deviceBanKind.names],
       ['termMatch.', bannedTermMatch.names],
       ['termSeverity.', bannedTermSeverity.names],
+      ['termRule.', ['none', ...bannedTermSeverity.names]],
       ['termScope.', bannedTermScope.names],
       ['period.', billingPeriodSchema.options],
       ['plan.flag.', planFlagKeys],
@@ -653,7 +654,7 @@ const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'stats.stage.', 'status.account.', 'storage.code.', 'storage.field.', 'storage.jurisdiction.', 'storage.preset.', 'storage.protocol.',
   'storage.recent.', 'storage.remove.block.', 'storage.role.', 'storage.state.', 'storage.test.step.', 'storage.tls.', 'storage.verdict.',
   'storage.walk.mode.', 'storage.walkReason.', 'store.', 'storeEvent.', 'storeEventSource.', 'subscriptionStatus.', 'support.empty.',
-  'support.view.', 'supportCategory.', 'termMatch.', 'termScope.', 'termSeverity.', 'textGroup.', 'textState.', 'theme.', 'ticket.field.',
+  'support.view.', 'supportCategory.', 'termMatch.', 'termRule.', 'termScope.', 'termSeverity.', 'textGroup.', 'textState.', 'theme.', 'ticket.field.',
   'ticketClosed.', 'ticketStatus.', 'users.filter.', 'users.match.', 'walletItem.',
 ];
 

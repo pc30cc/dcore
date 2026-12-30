@@ -2,7 +2,7 @@ import { adminBannedTermPageSchema, adminBannedTermResultSchema, problemSchemaFo
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BannedTerms, checkTerm } from '../src/services/bannedTerms.js';
-import { call, json, migratedDatabase, row, seedUser, startHarness, statements, type Harness, type TestDatabase } from './accountSupport.js';
+import { call, json, migratedDatabase, row, rows, seedUser, startHarness, statements, type Harness, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, auditRows, installAuditFailure, refuseAudit, startAdminHarness, type AdminHarness, type AdminSession } from './adminSupport.js';
 import { hasInfrastructure } from './support.js';
 
@@ -167,7 +167,7 @@ describe.skipIf(!hasInfrastructure)('admin: banned terms', () => {
     return call(target, '/v1/me/profile', { method: 'PATCH', token, body: { about } });
   }
 
-  it('adds a term (two statements, 201, its audit row) and every API process refuses a text holding it', async () => {
+  it('adds a term (three statements, 201, its audit row) and every API process refuses a text holding it', async () => {
     const other = await startHarness(db, { REDIS_KEY_PREFIX: h.prefix });
     try {
       const here = await seedUser(h, { name: 'Here' });
@@ -175,16 +175,16 @@ describe.skipIf(!hasInfrastructure)('admin: banned terms', () => {
       expect((await editAbout(h, here.token, 'I sell zorblax cheap')).statusCode).toBe(200);
       const before = h.app.cfg.peek()!.bannedTerms.size;
 
-      const res = await as('moderator', '/v1/admin/banned-terms', { term: 'Zorblax', match: 'word', severity: 'refuse', scope: ['about', 'messages'], locale: null });
+      const res = await as('moderator', '/v1/admin/banned-terms', { term: 'Zorblax', match: 'word', places: { about: 'refuse', messages: 'refuse' }, locale: null });
       expect(res.statusCode, res.body).toBe(201);
-      expect(statements(res)).toBe(2);
+      expect(statements(res)).toBe(3);
       const { term, sideEffects } = adminBannedTermResultSchema.parse(res.json());
       expect(sideEffects).toBe('done');
-      expect(term).toMatchObject({ term: 'Zorblax', match: 'word', severity: 'refuse', scope: ['about', 'messages'], locale: null, active: true });
+      expect(term).toMatchObject({ term: 'Zorblax', match: 'word', places: { about: 'refuse', messages: 'refuse' }, locale: null, active: true });
       expect(term.createdBy?.id).toBe(String(admins.get('moderator')!.account.id));
       expect((await row<{ scope: number }>(db, 'SELECT scope FROM banned_terms WHERE id = $1', [term.id])).scope).toBe(2 + 8);
       const audits = await auditRows(db, { action: 'banned_term.create', targetType: TERM_TARGET, targetId: term.id });
-      expect(audits.map((a) => a.detail)).toEqual([{ after: { term: 'Zorblax', match: 'word', severity: 'refuse', scope: ['about', 'messages'], locale: null, active: true } }]);
+      expect(audits.map((a) => a.detail)).toEqual([{ after: { term: 'Zorblax', match: 'word', places: { about: 'refuse', messages: 'refuse' }, locale: null, active: true } }]);
       expect(audits[0]).toMatchObject({ admin_id: admins.get('moderator')!.account.id, session_id: admins.get('moderator')!.sessionId });
 
       // This process, and another one through cfg:changed.
@@ -205,11 +205,13 @@ describe.skipIf(!hasInfrastructure)('admin: banned terms', () => {
   });
 
   it('refuses a term twice, an empty one and a pattern outside the subset', async () => {
-    const body = { term: 'dupterm', match: 'substring', severity: 'flag', scope: ['name'] };
+    const body = { term: 'dupterm', match: 'substring', places: { name: 'flag' } };
     expect((await as('admin', '/v1/admin/banned-terms', body)).statusCode).toBe(201);
     const again = await as('admin', '/v1/admin/banned-terms', body);
     expect(again.statusCode).toBe(409);
     expect(problemSchemaFor('conflict').parse(again.json())).toMatchObject({ detail: 'This term exists.', reason: 'term_exists' });
+    // In other places and with another severity too: the one there is edited.
+    expect((await as('admin', '/v1/admin/banned-terms', { ...body, places: { messages: 'ask' } })).statusCode).toBe(409);
     // The same text in one language is another term.
     expect((await as('admin', '/v1/admin/banned-terms', { ...body, locale: 'fa' })).statusCode).toBe(201);
     expect(issue(await as('admin', '/v1/admin/banned-terms', { ...body, term: '...' }))).toMatchObject({ pointer: '/term', code: 'term_empty' });
@@ -217,14 +219,15 @@ describe.skipIf(!hasInfrastructure)('admin: banned terms', () => {
     expect(issue(await as('admin', '/v1/admin/banned-terms', { ...body, term: 'x(?=a)', match: 'regex' }))).toMatchObject({ pointer: '/term', code: 'regex_group' });
     expect(issue(await as('admin', '/v1/admin/banned-terms', { ...body, term: '\\bعلی\\b', match: 'regex' }))).toMatchObject({ pointer: '/term', code: 'regex_word_boundary' });
     expect(issue(await as('admin', '/v1/admin/banned-terms', { ...body, term: '.{60}.{60}', match: 'regex' }))).toMatchObject({ pointer: '/term', code: 'regex_too_large' });
-    expect((await as('admin', '/v1/admin/banned-terms', { ...body, scope: [] })).statusCode).toBe(400);
-    expect((await as('admin', '/v1/admin/banned-terms', { ...body, scope: ['name', 'name'] })).statusCode).toBe(400);
+    expect((await as('admin', '/v1/admin/banned-terms', { ...body, places: {} })).statusCode).toBe(400);
+    expect((await as('admin', '/v1/admin/banned-terms', { ...body, places: { everywhere: 'flag' } })).statusCode).toBe(400);
+    expect((await as('admin', '/v1/admin/banned-terms', { ...body, places: { name: 'delete' } })).statusCode).toBe(400);
     expect((await row<{ n: number }>(db, `SELECT count(*)::integer AS n FROM banned_terms WHERE term = 'dupterm'`)).n).toBe(2);
   });
 
   it('applies a term of one language to people writing in it (the app language of the request)', async () => {
     const user = await seedUser(h, { name: 'Lang' });
-    expect((await as('admin', '/v1/admin/banned-terms', { term: 'zuplek', match: 'word', severity: 'refuse', scope: ['about'], locale: 'tr' })).statusCode).toBe(201);
+    expect((await as('admin', '/v1/admin/banned-terms', { term: 'zuplek', match: 'word', places: { about: 'refuse' }, locale: 'tr' })).statusCode).toBe(201);
     await loaded(h.app, () => h.app.cfg.peek()!.bannedTerms.severity('zuplek', 'about', 'tr') === 3);
     const about = (language: string) => call(h, '/v1/me/profile', { method: 'PATCH', token: user.token, body: { about: 'my zuplek' }, headers: { 'accept-language': language } });
     expect((await about('fa')).statusCode).toBe(200);
@@ -235,7 +238,7 @@ describe.skipIf(!hasInfrastructure)('admin: banned terms', () => {
 
   it('applies a term in Persian letters to every Persian text, whatever language the app asks in', async () => {
     const user = await seedUser(h, { name: 'Script' });
-    expect((await as('admin', '/v1/admin/banned-terms', { term: 'تلگرامم', match: 'word', severity: 'refuse', scope: ['about'], locale: 'fa' })).statusCode).toBe(201);
+    expect((await as('admin', '/v1/admin/banned-terms', { term: 'تلگرامم', match: 'word', places: { about: 'refuse' }, locale: 'fa' })).statusCode).toBe(201);
     await loaded(h.app, () => h.app.cfg.peek()!.bannedTerms.severity('تلگرامم', 'about', 'fa') === 3);
     const about = (text: string, language: string) => call(h, '/v1/me/profile', { method: 'PATCH', token: user.token, body: { about: text }, headers: { 'accept-language': language } });
     // The header is the client's choice: Persian text is checked against the Persian term in English and Turkish too.
@@ -250,7 +253,7 @@ describe.skipIf(!hasInfrastructure)('admin: banned terms', () => {
 
   it('lists newest first with its search and cursor, in one statement, for the moderation roles only', async () => {
     for (const term of ['listalpha', 'listbeta', 'listgamma']) {
-      expect((await as('admin', '/v1/admin/banned-terms', { term, match: 'substring', severity: 'ask', scope: ['messages'] })).statusCode).toBe(201);
+      expect((await as('admin', '/v1/admin/banned-terms', { term, match: 'substring', places: { messages: 'ask' } })).statusCode).toBe(201);
     }
     const first = await as('moderator', '/v1/admin/banned-terms?q=list&limit=2');
     expect(first.statusCode).toBe(200);
@@ -266,22 +269,22 @@ describe.skipIf(!hasInfrastructure)('admin: banned terms', () => {
     expect((await as('support', '/v1/admin/banned-terms')).statusCode).toBe(403);
     expect((await as('analyst', '/v1/admin/banned-terms')).statusCode).toBe(403);
     expect((await admin(h, '/v1/admin/banned-terms')).statusCode).toBe(401);
-    expect((await as('support', '/v1/admin/banned-terms', { term: 'x', match: 'substring', severity: 'ask', scope: ['name'] })).statusCode).toBe(403);
+    expect((await as('support', '/v1/admin/banned-terms', { term: 'x', match: 'substring', places: { name: 'ask' } })).statusCode).toBe(403);
   });
 
   it('changes a term (the audit row names what changed), leaves an unchanged one alone, and checks the term as it then reads', async () => {
-    const created = adminBannedTermResultSchema.parse((await as('admin', '/v1/admin/banned-terms', { term: 'edit(me', match: 'substring', severity: 'ask', scope: ['about'] })).json()).term;
-    const res = await as('admin', `/v1/admin/banned-terms/${created.id}`, { severity: 'refuse', scope: ['about', 'job'] }, 'PATCH');
+    const created = adminBannedTermResultSchema.parse((await as('admin', '/v1/admin/banned-terms', { term: 'edit(me', match: 'substring', places: { about: 'ask' } })).json()).term;
+    const res = await as('admin', `/v1/admin/banned-terms/${created.id}`, { places: { about: 'refuse', job: 'refuse' } }, 'PATCH');
     expect(res.statusCode, res.body).toBe(200);
-    expect(statements(res)).toBe(2);
-    expect(adminBannedTermResultSchema.parse(res.json()).term).toMatchObject({ severity: 'refuse', scope: ['about', 'job'] });
+    expect(statements(res)).toBe(4);
+    expect(adminBannedTermResultSchema.parse(res.json()).term).toMatchObject({ id: created.id, places: { about: 'refuse', job: 'refuse' } });
     const audit = await auditRows(db, { action: 'banned_term.update', targetType: TERM_TARGET, targetId: created.id });
-    expect(audit.map((a) => a.detail?.['changed'])).toEqual([['severity', 'scope']]);
-    expect(audit[0]?.detail).toMatchObject({ before: { severity: 'ask', scope: ['about'] }, after: { severity: 'refuse', scope: ['about', 'job'] } });
+    expect(audit.map((a) => a.detail?.['changed'])).toEqual([['places']]);
+    expect(audit[0]?.detail).toMatchObject({ before: { places: { about: 'ask' } }, after: { places: { about: 'refuse', job: 'refuse' } } });
 
-    const same = await as('admin', `/v1/admin/banned-terms/${created.id}`, { severity: 'refuse' }, 'PATCH');
+    const same = await as('admin', `/v1/admin/banned-terms/${created.id}`, { places: { job: 'refuse', about: 'refuse' } }, 'PATCH');
     expect(same.statusCode).toBe(200);
-    expect(statements(same)).toBe(1);
+    expect(statements(same)).toBe(2);
     expect(await auditRows(db, { action: 'banned_term.update', targetType: TERM_TARGET, targetId: created.id })).toHaveLength(1);
 
     // A regular expression of the old text does not compile: refused at the match, the row as it was.
@@ -289,25 +292,67 @@ describe.skipIf(!hasInfrastructure)('admin: banned terms', () => {
     expect((await row<{ match_kind: number }>(db, 'SELECT match_kind FROM banned_terms WHERE id = $1', [created.id])).match_kind).toBe(1);
 
     // Onto another term's key: 409.
-    const other = adminBannedTermResultSchema.parse((await as('admin', '/v1/admin/banned-terms', { term: 'othertaken', match: 'substring', severity: 'ask', scope: ['about'] })).json()).term;
+    const other = adminBannedTermResultSchema.parse((await as('admin', '/v1/admin/banned-terms', { term: 'othertaken', match: 'substring', places: { messages: 'ask' } })).json()).term;
     const clash = await as('admin', `/v1/admin/banned-terms/${created.id}`, { term: 'othertaken' }, 'PATCH');
     expect(clash.statusCode).toBe(409);
+    expect(await row(db, 'SELECT term, severity, scope FROM banned_terms WHERE id = $1', [created.id])).toEqual({ term: 'edit(me', severity: 3, scope: 2 + 16 });
     expect((await as('admin', `/v1/admin/banned-terms/${other.id}`, { active: false }, 'PATCH')).statusCode).toBe(200);
     expect((await as('admin', '/v1/admin/banned-terms/99999999', { active: false }, 'PATCH')).statusCode).toBe(404);
     expect((await as('admin', `/v1/admin/banned-terms/${created.id}`, {}, 'PATCH')).statusCode).toBe(400);
   });
 
+  it('gives a term a severity for each place: refused in a profile, asked about in a message, and every one of them changes at once', async () => {
+    const user = await seedUser(h, { name: 'Places' });
+    const severities = () => {
+      const terms = h.app.cfg.peek()!.bannedTerms;
+      return (['name', 'about', 'prompts', 'messages', 'job'] as const).map((place) => terms.severity('a vlimpork here', place, 'fa'));
+    };
+    const res = await as('moderator', '/v1/admin/banned-terms', { term: 'vlimpork', match: 'word', places: { name: 'refuse', about: 'refuse', prompts: 'flag', messages: 'ask' } });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(statements(res)).toBe(3);
+    const created = adminBannedTermResultSchema.parse(res.json()).term;
+    expect(created.places).toEqual({ name: 'refuse', about: 'refuse', prompts: 'flag', messages: 'ask' });
+    await loaded(h.app, () => severities().join() === '3,3,2,1,0');
+    expect((await editAbout(h, user.token, 'a vlimpork here')).statusCode).toBe(422);
+    // One line of the list, whatever the number of its severities.
+    const listed = adminBannedTermPageSchema.parse((await as('moderator', '/v1/admin/banned-terms?q=vlimpork')).json()).items;
+    expect(listed).toEqual([created]);
+
+    // Fewer severities, then more of them, a place moved from one to another each time: the same term throughout.
+    const patched = async (body: object) => {
+      const answer = await as('moderator', `/v1/admin/banned-terms/${created.id}`, body, 'PATCH');
+      expect(answer.statusCode, answer.body).toBe(200);
+      return adminBannedTermResultSchema.parse(answer.json()).term;
+    };
+    expect(await patched({ places: { about: 'ask', messages: 'refuse' } })).toEqual({ ...created, places: { about: 'ask', messages: 'refuse' } });
+    await loaded(h.app, () => severities().join() === '0,1,0,3,0');
+    expect((await editAbout(h, user.token, 'a vlimpork here')).statusCode).toBe(200);
+    expect(await patched({ places: { about: 'flag', messages: 'flag', job: 'refuse', name: 'ask' } })).toEqual({ ...created, places: { name: 'ask', about: 'flag', messages: 'flag', job: 'refuse' } });
+    await loaded(h.app, () => severities().join() === '1,2,0,2,3');
+    // Off and on again: with every place it has.
+    expect((await patched({ active: false })).active).toBe(false);
+    await loaded(h.app, () => severities().join() === '0,0,0,0,0');
+    expect(await patched({ active: true })).toEqual({ ...created, places: { name: 'ask', about: 'flag', messages: 'flag', job: 'refuse' } });
+    await loaded(h.app, () => severities().join() === '1,2,0,2,3');
+    // Its text changes in every row of it.
+    expect((await patched({ term: 'vlimporks' })).term).toBe('vlimporks');
+    expect((await rows<{ term: string }>(db, `SELECT DISTINCT term FROM banned_terms WHERE term LIKE 'vlimpork%'`)).map((r) => r.term)).toEqual(['vlimporks']);
+    await loaded(h.app, () => severities().join() === '0,0,0,0,0');
+  });
+
   it('removes a term: 204, its audit row, and texts holding it pass again', async () => {
     const user = await seedUser(h, { name: 'Gone' });
-    const created = adminBannedTermResultSchema.parse((await as('admin', '/v1/admin/banned-terms', { term: 'qwxzterm', match: 'word', severity: 'refuse', scope: ['about'] })).json()).term;
+    const created = adminBannedTermResultSchema.parse((await as('admin', '/v1/admin/banned-terms', { term: 'qwxzterm', match: 'word', places: { about: 'refuse', messages: 'ask' } })).json()).term;
     await loaded(h.app, () => h.app.cfg.peek()!.bannedTerms.severity('qwxzterm', 'about', null) === 3);
     expect((await editAbout(h, user.token, 'qwxzterm')).statusCode).toBe(422);
     const res = await as('admin', `/v1/admin/banned-terms/${created.id}`, undefined, 'DELETE');
     expect(res.statusCode).toBe(204);
-    expect(statements(res)).toBe(2);
+    expect(statements(res)).toBe(3);
     expect((await auditRows(db, { action: 'banned_term.delete', targetType: TERM_TARGET, targetId: created.id })).map((a) => a.detail)).toEqual([
-      { before: { term: 'qwxzterm', match: 'word', severity: 'refuse', scope: ['about'], locale: null, active: true } },
+      { before: { term: 'qwxzterm', match: 'word', places: { about: 'refuse', messages: 'ask' }, locale: null, active: true } },
     ]);
+    // Everywhere: no row of it is left behind.
+    expect((await row<{ n: number }>(db, `SELECT count(*)::integer AS n FROM banned_terms WHERE term = 'qwxzterm'`)).n).toBe(0);
     await loaded(h.app, () => h.app.cfg.peek()!.bannedTerms.severity('qwxzterm', 'about', null) === 0);
     expect((await editAbout(h, user.token, 'qwxzterm')).statusCode).toBe(200);
     expect((await as('admin', `/v1/admin/banned-terms/${created.id}`, undefined, 'DELETE')).statusCode).toBe(404);
@@ -316,15 +361,15 @@ describe.skipIf(!hasInfrastructure)('admin: banned terms', () => {
   it('rolls every write back with a refused audit row, and nothing is announced', async () => {
     await refuseAudit(db, 'banned_term.create', 'banned_term.update', 'banned_term.delete');
     const version = h.app.cfg.peek()!.version;
-    expect((await as('admin', '/v1/admin/banned-terms', { term: 'refusedterm', match: 'substring', severity: 'ask', scope: ['name'] })).statusCode).toBe(500);
+    expect((await as('admin', '/v1/admin/banned-terms', { term: 'refusedterm', match: 'substring', places: { name: 'ask' } })).statusCode).toBe(500);
     expect((await row<{ n: number }>(db, `SELECT count(*)::integer AS n FROM banned_terms WHERE term = 'refusedterm'`)).n).toBe(0);
     await refuseAudit(db);
-    const created = adminBannedTermResultSchema.parse((await as('admin', '/v1/admin/banned-terms', { term: 'refusedterm', match: 'substring', severity: 'ask', scope: ['name'] })).json()).term;
+    const created = adminBannedTermResultSchema.parse((await as('admin', '/v1/admin/banned-terms', { term: 'refusedterm', match: 'substring', places: { name: 'ask' } })).json()).term;
     await loaded(h.app, () => h.app.cfg.peek()!.bannedTerms.severity('refusedterm', 'name', null) === 1);
     await refuseAudit(db, 'banned_term.update', 'banned_term.delete');
     const afterCreate = h.app.cfg.peek()!.version;
     expect(afterCreate).toBeGreaterThan(version);
-    expect((await as('admin', `/v1/admin/banned-terms/${created.id}`, { severity: 'refuse' }, 'PATCH')).statusCode).toBe(500);
+    expect((await as('admin', `/v1/admin/banned-terms/${created.id}`, { places: { name: 'refuse' } }, 'PATCH')).statusCode).toBe(500);
     expect((await as('admin', `/v1/admin/banned-terms/${created.id}`, undefined, 'DELETE')).statusCode).toBe(500);
     expect(await row(db, 'SELECT severity, is_active FROM banned_terms WHERE id = $1', [created.id])).toEqual({ severity: 1, is_active: true });
     expect(h.app.cfg.peek()!.version).toBe(afterCreate);
