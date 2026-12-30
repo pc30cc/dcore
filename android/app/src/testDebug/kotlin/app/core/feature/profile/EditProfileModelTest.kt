@@ -22,6 +22,7 @@ import app.core.model.DiscoveryPreferences
 import app.core.model.Id
 import app.core.model.Me
 import app.core.model.OwnProfile
+import app.core.model.PhotoStatus
 import app.core.model.PreferencesPatch
 import app.core.model.Problem
 import app.core.model.ProblemCodes
@@ -111,10 +112,14 @@ class EditProfileModelTest {
         /** Holds what an account read has already read, as a slow answer does. */
         var late: CompletableDeferred<Unit>? = null
 
+        /** Their first photo is still being made ready, for which the editor keeps asking. */
+        var photoOnItsWay = false
+
         override suspend fun me(): Fetched<Me> {
             val read = sample.me()
             late?.await()
-            return Fetched(read.value, changed = true)
+            val own = read.value.profile?.takeIf { photoOnItsWay }?.let { it.copy(photos = it.photos.mapIndexed { i, photo -> if (i == 0) photo.copy(status = PhotoStatus.Processing) else photo }) }
+            return Fetched(if (own != null) read.value.copy(profile = own) else read.value, changed = true)
         }
 
         override suspend fun updateProfile(patch: ProfilePatch): OwnProfile {
@@ -219,6 +224,19 @@ class EditProfileModelTest {
         model.refresh()
         runCurrent()
         assertEquals("a read that sets out after it is the account's own word", other, model.state.value.meets)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun whomTheyMeetIsReadTooWhileAPhotoIsWaitedFor() = runTest(dispatcher) {
+        val sample = SampleApi(clock = clock)
+        val model = choosing(ChoicesApi(sample).apply { photoOnItsWay = true }, sample)
+        val other = Meets.entries.first { it.genders != model.state.value.meets }.genders
+        // Chosen on another phone: the server says only once that the account is new.
+        sample.updatePreferences(PreferencesPatch(interestedIn = other.toList()))
+        advanceTimeBy(2_001)
+        runCurrent()
+        assertEquals(other, model.state.value.meets)
         model.viewModelScope.cancel()
     }
 

@@ -103,12 +103,11 @@ sealed interface SaveOutcome {
  * changed; the answer is the profile as it now is), and whom they want to
  * meet (`PATCH /v1/me/preferences`; [onMeetsChanged] once it is another
  * answer than before: the deck starts again with it). A save answers how it
- * went ([SaveOutcome]:
- * the sheet closes only once saved, and says why and keeps the text
- * otherwise); the profile stays as the server has it. An answer older than
- * the profile already held is ignored. The short video goes up through
- * [video] (app-scoped like the photos); a completed one is drawn at once
- * and read again until the server has decided.
+ * went ([SaveOutcome]: the sheet closes only once saved, and says why and
+ * keeps the text otherwise); the profile stays as the server has it. An
+ * answer older than the profile already held is ignored. The short video
+ * goes up through [video] (app-scoped like the photos); a completed one is
+ * drawn at once and read again until the server has decided.
  */
 class EditProfileModel(
     private val api: ServerApi,
@@ -222,16 +221,17 @@ class EditProfileModel(
 
     /** Reads the account again (a photo processed, a change on another phone), and the consent while it is unknown. */
     fun refresh() {
-        viewModelScope.launch {
-            val saves = meetsSaves
-            runCatchingUnlessCancelled { api.me() }.onSuccess { fetched ->
-                if (fetched.changed || _state.value.profile == null) {
-                    adoptMeets(fetched.value, saves)
-                    fetched.value.profile?.let(::adopt)
-                }
-            }
-        }
+        viewModelScope.launch { readAgain() }
         if (_state.value.sensitiveConsent == null && sensitiveFields().isNotEmpty()) readConsent()
+    }
+
+    /** The account as the server has it now, all of it: the server says only once that something is new. */
+    private suspend fun readAgain() {
+        val saves = meetsSaves
+        val fetched = runCatchingUnlessCancelled { api.me() }.getOrNull() ?: return
+        if (!fetched.changed && _state.value.profile != null) return
+        adoptMeets(fetched.value, saves)
+        fetched.value.profile?.let(::adopt)
     }
 
     /** The fields the editor offers in "About me": the catalogue's, as sign-up offers them, and a country. */
@@ -493,7 +493,7 @@ class EditProfileModel(
             val until = clock.nowMillis() + POLL_FOR_MS
             while (processing() && clock.nowMillis() < until) {
                 delay(wait)
-                runCatchingUnlessCancelled { api.me() }.onSuccess { fetched -> if (fetched.changed) fetched.value.profile?.let(::adopt) }
+                readAgain()
                 wait = (wait * 3 / 2).coerceAtMost(POLL_MAX_MS)
             }
         }
