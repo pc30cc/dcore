@@ -202,6 +202,22 @@ describe('the users page', () => {
     expect(router.state.location.search).toBe('?gender=woman');
   });
 
+  it('moves no chip when the first one is pressed: what gives everybody back is always there', async () => {
+    const user = userEvent.setup();
+    renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: people, nextCursor: null }) }));
+    await screen.findByText('Sara Ahmadi');
+    const order = () => chips().getAllByRole('button').map((chip) => chip.textContent);
+    const all = () => chips().getByRole('button', { name: 'Show everybody' });
+    const before = order();
+    expect(all().getAttribute('aria-pressed')).toBe('true');
+    await user.click(chips().getByRole('button', { name: 'Women' }));
+    expect(order()).toEqual(before);
+    expect(all().getAttribute('aria-pressed')).toBe('false');
+    await user.click(all());
+    expect(order()).toEqual(before);
+    expect(all().getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('keeps the chips still while a search answers, and gives them back after the search is cleared', async () => {
     const api = fakeApi({
       'GET /v1/admin/users': () => ({ items: people, nextCursor: null }),

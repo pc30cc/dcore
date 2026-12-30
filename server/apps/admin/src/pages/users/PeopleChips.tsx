@@ -1,4 +1,4 @@
-import { Check, Flag, Gem, Heart, MapPin, Search, SlidersHorizontal, Sparkles, X, type LucideIcon } from 'lucide-react';
+import { Check, Flag, Gem, Heart, MapPin, Search, SlidersHorizontal, Sparkles, type LucideIcon } from 'lucide-react';
 import { useDeferredValue, useState } from 'react';
 import { LoadError } from '@/components/QueryState';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -63,14 +63,14 @@ const without = (view: PeopleView, key: keyof PeopleView): PeopleView => Object.
 /** What the list is narrowed to: its chips in a strip that stays at the head of the page, the state of the account last. */
 export function PeopleChips({ view, parts, states, onChange, disabled }: { view: PeopleView; parts: readonly PeoplePart[]; states: readonly AdminUserFilter[]; onChange: (view: PeopleView) => void; disabled: boolean }) {
   const { t, dir } = useI18n();
+  const everybody = isEverybody(view);
   return (
     <div className="sticky top-(--shell-head) z-20 -mx-4 bg-background/92 py-2 backdrop-blur-md sm:-mx-6 lg:-mx-10">
       <div role="group" aria-label={t('users.chips')} className="flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:px-6 lg:px-10">
-        {!isEverybody(view) && (
-          <Chip on={false} disabled={disabled} onClick={() => onChange({})} aria-label={t('users.chips.clear')} title={t('users.chips.clear')} className="w-9.5 justify-center px-0 max-sm:w-10.5">
-            <X className="size-4" aria-hidden="true" />
-          </Chip>
-        )}
+        {/* Always there, so no chip moves from under the finger when the first one is pressed. */}
+        <Chip on={everybody} disabled={disabled} aria-pressed={everybody} aria-label={t('users.chips.clear')} onClick={() => onChange({})}>
+          {t('users.chips.all')}
+        </Chip>
         <ViewChips view={view} parts={parts} onChange={onChange} disabled={disabled} />
         <DropdownMenu dir={dir}>
           <DropdownMenuTrigger asChild disabled={disabled}>

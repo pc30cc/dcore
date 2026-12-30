@@ -546,6 +546,7 @@ export const en = {
   'users.search.placeholderShort': 'Name, phone or order',
   'users.search.clear': 'Clear search',
   'users.chips': 'Make the list smaller',
+  'users.chips.all': 'Everybody',
   'users.chips.clear': 'Show everybody',
   'users.chip.city': 'City',
   'users.chip.women': 'Women',

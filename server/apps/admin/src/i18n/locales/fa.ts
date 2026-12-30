@@ -542,6 +542,7 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'users.search.placeholderShort': 'نام، شماره یا سفارش',
   'users.search.clear': 'پاک کردن جست‌وجو',
   'users.chips': 'کوچک کردن فهرست',
+  'users.chips.all': 'همه',
   'users.chips.clear': 'نمایش همه',
   'users.chip.city': 'شهر',
   'users.chip.women': 'زن‌ها',

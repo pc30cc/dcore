@@ -543,6 +543,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'users.search.placeholderShort': 'Ad, telefon ya da sipariş',
   'users.search.clear': 'Aramayı temizle',
   'users.chips': 'Listeyi daralt',
+  'users.chips.all': 'Herkes',
   'users.chips.clear': 'Herkesi göster',
   'users.chip.city': 'Şehir',
   'users.chip.women': 'Kadınlar',
