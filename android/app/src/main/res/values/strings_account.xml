@@ -7,18 +7,16 @@
     <string name="me_complete">Profile completion</string>
     <string name="me_complete_why">More complete profiles are seen more</string>
     <string name="me_next_step">One step to %1$s: %2$s</string>
-    <string name="me_step_about">write a few lines about yourself</string>
-    <string name="me_step_fields">fill in your profile details</string>
-    <string name="me_step_intention">say what you’re looking for</string>
-    <string name="me_step_photo">add another photo</string>
-    <string name="me_step_prompt">answer a prompt</string>
-    <string name="me_step_job">add your job</string>
+    <string name="me_step_about">Write a few lines about yourself</string>
+    <string name="me_step_fields">Fill in your profile details</string>
+    <string name="me_step_intention">Say what you’re looking for</string>
+    <string name="me_step_photo">Add another photo</string>
+    <string name="me_step_prompt">Answer a prompt</string>
+    <string name="me_step_job">Add your job</string>
     <string name="me_plan">Subscription</string>
     <string name="me_plan_renews">Renews %1$s</string>
     <string name="me_plan_ends">Ends %1$s</string>
     <string name="me_free">Free</string>
-    <!-- The store at the top of the profile: the subscription's card, and what is left of each. -->
-    <string name="me_store_line">More messages, and more people to meet</string>
     <string name="me_store_see">See plans</string>
     <string name="me_store_messages">Messages</string>
     <string name="me_unlimited">Unlimited</string>

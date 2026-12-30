@@ -28,7 +28,17 @@
     <string name="home_complete">%1$s کامل شده</string>
     <string name="home_likes">لایک برای تو</string>
     <string name="home_views">بازدید پروفایل</string>
+    <!-- On the likes tile: how many came since the Likes tab was last looked at. -->
+    <string name="home_new">%1$s جدید</string>
+    <!-- On the likes and the views tile, in place of a zero. -->
+    <string name="home_none">هنوز هیچی</string>
     <string name="home_all">همه</string>
+    <!-- Under the profile's next step: what taking it brings. -->
+    <string name="home_step_gain">پروفایلت می‌رسه به %1$s و بیشتر دیده می‌شی</string>
+    <!-- What a plan brings, on Home's plan card. -->
+    <string name="home_plan_offer">ببین کی لایکت کرده، بی‌نهایت لایک کن</string>
+    <!-- TalkBack, on what is left of the messages, the boosts and the super likes. -->
+    <string name="home_get_more">بیشتر بگیر</string>
     <string name="likes_empty_title">هنوز لایکی نداری</string>
     <string name="chats_empty_title">هنوز گفتگویی نداری</string>
     <string name="settings_language">زبان</string>

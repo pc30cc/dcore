@@ -6,7 +6,7 @@
     <string name="me_complete">تکمیل پروفایل</string>
     <string name="me_complete_why">پروفایل‌های کامل‌تر بیشتر دیده می‌شن</string>
     <string name="me_next_step">یه قدم تا %1$s: %2$s</string>
-    <string name="me_step_about">چند خط درباره‌ی خودت بنویس</string>
+    <string name="me_step_about">یه جمله درباره‌ی خودت بنویس</string>
     <string name="me_step_fields">جزئیات پروفایلت رو کامل کن</string>
     <string name="me_step_intention">بگو دنبال چی هستی</string>
     <string name="me_step_photo">یه عکس دیگه اضافه کن</string>
@@ -16,8 +16,6 @@
     <string name="me_plan_renews">تمدید خودکار در %1$s</string>
     <string name="me_plan_ends">پایان در %1$s</string>
     <string name="me_free">رایگان</string>
-    <!-- The store at the top of the profile: the subscription's card, and what is left of each. -->
-    <string name="me_store_line">بیشتر پیام بده و راحت‌تر آشنا شو</string>
     <string name="me_store_see">دیدن اشتراک‌ها</string>
     <string name="me_store_messages">پیام</string>
     <string name="me_unlimited">نامحدود</string>

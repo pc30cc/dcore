@@ -6,18 +6,16 @@
     <string name="me_complete">Profil tamamlama</string>
     <string name="me_complete_why">Daha eksiksiz profiller daha çok görülür</string>
     <string name="me_next_step">%1$s için bir adım: %2$s</string>
-    <string name="me_step_about">kendinden birkaç satır yaz</string>
-    <string name="me_step_fields">profil ayrıntılarını tamamla</string>
-    <string name="me_step_intention">ne aradığını söyle</string>
-    <string name="me_step_photo">bir fotoğraf daha ekle</string>
-    <string name="me_step_prompt">bir soruyu yanıtla</string>
-    <string name="me_step_job">işini ekle</string>
+    <string name="me_step_about">Kendinden birkaç satır yaz</string>
+    <string name="me_step_fields">Profil ayrıntılarını tamamla</string>
+    <string name="me_step_intention">Ne aradığını söyle</string>
+    <string name="me_step_photo">Bir fotoğraf daha ekle</string>
+    <string name="me_step_prompt">Bir soruyu yanıtla</string>
+    <string name="me_step_job">İşini ekle</string>
     <string name="me_plan">Abonelik</string>
     <string name="me_plan_renews">%1$s tarihinde yenilenir</string>
     <string name="me_plan_ends">%1$s tarihinde biter</string>
     <string name="me_free">Ücretsiz</string>
-    <!-- The store at the top of the profile: the subscription's card, and what is left of each. -->
-    <string name="me_store_line">Daha çok mesaj, daha çok tanışma</string>
     <string name="me_store_see">Planları gör</string>
     <string name="me_store_messages">Mesaj</string>
     <string name="me_unlimited">Sınırsız</string>
