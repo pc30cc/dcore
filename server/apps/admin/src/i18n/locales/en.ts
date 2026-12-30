@@ -1197,7 +1197,7 @@ export const en = {
   'photos.rules.dress': 'A photo can be refused for its dress',
   'photos.rules.dress.help': 'Adds “Dress” to the reasons for photos and profile videos. The person is kindly asked for one in everyday clothes.',
   'photos.rules.minutes': 'Warn when a photo has waited (minutes)',
-  'photos.rules.minutes.hint': 'Past it, the wait turns red here and on the dashboard, and the team’s alert is sent. 0 turns the warning off.',
+  'photos.rules.minutes.hint': 'Past it, the wait turns red here and on Today, and the team’s alert is sent. 0 turns the warning off.',
   'videos.title': 'Videos',
   'videos.done': 'No video is waiting',
   'videos.next': 'Next video',

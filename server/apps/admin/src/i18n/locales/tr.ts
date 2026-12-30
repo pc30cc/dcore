@@ -1194,7 +1194,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'photos.rules.dress': 'Fotoğraf kıyafeti nedeniyle reddedilebilir',
   'photos.rules.dress.help': 'Fotoğraf ve profil videosu nedenlerine “Kıyafet” eklenir. Kişiden nazikçe günlük kıyafetli bir tane istenir.',
   'photos.rules.minutes': 'Fotoğraf bu kadar bekleyince uyar (dakika)',
-  'photos.rules.minutes.hint': 'Aşılınca bekleme süresi burada ve panoda kırmızıya döner, ekibin uyarısı gönderilir. 0 uyarıyı kapatır.',
+  'photos.rules.minutes.hint': 'Aşılınca bekleme süresi burada ve Bugün sayfasında kırmızıya döner, ekibin uyarısı gönderilir. 0 uyarıyı kapatır.',
   'videos.title': 'Videolar',
   'videos.done': 'Bekleyen video yok',
   'videos.next': 'Sonraki video',
