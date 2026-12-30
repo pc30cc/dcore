@@ -191,6 +191,17 @@
     <string name="likes_quick_passes">Hızlı geçtiklerin</string>
     <string name="likes_quick_passes_empty">Hızlıca geçtiğin kimse burada yok</string>
     <string name="likes_quick_passes_unlock">Hızlıca geçtiklerini gör</string>
+    <string name="likes_new">Yeni</string>
+    <!-- Over the likes: a like back is a match at once. -->
+    <string name="likes_line">Birini beğenirsen anında eşleşirsiniz</string>
+    <!-- The last tile of a locked list: how many more there are. -->
+    <string name="likes_more_people">ve %1$s kişi daha</string>
+    <string name="likes_hidden_viewer">Profiline bakan biri. Planında gizli.</string>
+    <string name="likes_hidden_passed">Geçtiğin biri. Planında gizli.</string>
+    <string name="explore_filter_online">Sadece çevrimiçi</string>
+    <string name="explore_filter_on">Filtreler açık</string>
+    <string name="explore_filter_nobody">Bu filtrelere uyan kimse yok</string>
+    <string name="explore_filter_clear">Filtreleri temizle</string>
     <!-- The panel's announcements: the Discover banner and the launch's dialog -->
     <string name="announce_open">Aç</string>
     <string name="announce_ok">Tamam</string>

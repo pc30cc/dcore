@@ -1,5 +1,6 @@
 package app.core.feature.likes
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.core.common.Clock
@@ -32,6 +33,7 @@ import app.core.sync.EntitlementRepository
 import app.core.sync.LikeOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -79,21 +81,29 @@ enum class LikesStatus { Loading, Ready, Offline, Failed }
  */
 enum class LikesSource { Likes, SecondLook, QuickPasses, Views, Explore }
 
+/** A page of any of the lists as the grid's tiles, with [at] each one's moment where the server says it (the views, the quick passes; never a like). */
+internal class ListPage(val page: LikesPage, val at: List<Instant?> = emptyList())
+
 /** A views page as tiles of the same grid: a viewer is a person to like or pass, like a liker. */
-internal fun ViewsPage.asLikes(): LikesPage =
-    LikesPage(total = total, items = items.map { LikeItem(liker = it.viewer, blurhash = it.blurhash, kind = LikeKind.Like) }, nextCursor = nextCursor)
+internal fun ViewsPage.asLikes(): ListPage = ListPage(
+    LikesPage(total = total, items = items.map { LikeItem(liker = it.viewer, blurhash = it.blurhash, kind = LikeKind.Like) }, nextCursor = nextCursor),
+    items.map { it.at },
+)
 
 /** Quick passes as tiles of the same grid: someone passed is a person to like or pass again, like a liker. */
-internal fun QuickPassesPage.asLikes(): LikesPage =
-    LikesPage(total = total, items = items.map { LikeItem(liker = it.card, blurhash = it.blurhash, kind = LikeKind.Like) }, nextCursor = nextCursor)
+internal fun QuickPassesPage.asLikes(): ListPage = ListPage(
+    LikesPage(total = total, items = items.map { LikeItem(liker = it.card, blurhash = it.blurhash, kind = LikeKind.Like) }, nextCursor = nextCursor),
+    items.map { it.at },
+)
 
 /** An Explore page as tiles of the same grid: someone who super liked the account says so. */
-internal fun ExplorePage.asLikes(): LikesPage =
+internal fun ExplorePage.asLikes(): ListPage = ListPage(
     LikesPage(
         total = cards.size,
         items = cards.map { LikeItem(liker = it, kind = if (it.superliked) LikeKind.Superlike else LikeKind.Like) },
         nextCursor = nextCursor,
-    )
+    ),
+)
 
 enum class LikesNotice { LikeOffline, LikeFailed, RateLimited, Passed, Reported, Blocked, Offline, SafetyFailed }
 
@@ -123,14 +133,50 @@ data class LikesUiState(
     /** The likers whose like back is on its way: their tiles' buttons wait for the answer. */
     val liking: Set<Id> = emptySet(),
     val source: LikesSource = LikesSource.Likes,
+    /** Each tile's moment by the person's id or, of a hidden one, its [hiddenKey]; empty where the server says none. */
+    val times: Map<String, Instant> = emptyMap(),
+    /** Who stands where a hidden tile stood when the plan opened the list, with that tile's key: the tile itself opens, instead of a new list coming in. */
+    val opened: Map<Id, String> = emptyMap(),
+    /** The people who came into the list while it was known (a like that arrived), until it is left. */
+    val fresh: Set<Id> = emptySet(),
+    /** How many of the hidden ones came since the list was last looked at ([LikesSeen]). */
+    val freshHidden: Int = 0,
 ) {
+    /** Not read yet, not even once. */
+    val coming: Boolean get() = status == LikesStatus.Loading && items.isEmpty()
+
     /** True when at least one like is hidden: the plan does not include seeing them. */
     val anyHidden: Boolean get() = items.any { it.liker == null }
+
+    /**
+     * The items as tiles, each with a key that stays its own while the list
+     * changes around it: the person's id, or the how-manieth hidden one it is.
+     */
+    internal fun tiles(): List<LikesTile> {
+        var hidden = 0
+        return items.mapIndexed { place, item ->
+            val id = item.liker?.id
+            if (id != null) {
+                LikesTile(opened[id] ?: id, item, place, times[id], fresh = id in fresh)
+            } else {
+                val nth = hidden++
+                val key = hiddenKey(nth)
+                LikesTile(key, item, place, times[key], fresh = nth < freshHidden)
+            }
+        }
+    }
 
     /** Free plan: the like shown open that is neither a super like nor bought access is the day's free look. */
     fun isDailyReveal(item: LikeItem): Boolean =
         source == LikesSource.Likes && item.liker != null && item.kind != LikeKind.Superlike && (seeLikes == false || (seeLikes == null && anyHidden))
 }
+
+/** One tile of a list of people: its [key] in the grid, its [place] in the list, its moment [at] and whether it is [fresh] («جدید»). */
+@Immutable
+internal data class LikesTile(val key: String, val item: LikeItem, val place: Int, val at: Instant? = null, val fresh: Boolean = false)
+
+/** The [nth] hidden tile's key: the server names nobody behind it. */
+internal fun hiddenKey(nth: Int): String = "hidden:$nth"
 
 /**
  * Who liked the account (`GET /v1/likes`). On the free plan the server sends
@@ -209,7 +255,8 @@ class LikesViewModel(
             try {
                 // When it was asked for: a like arriving while it loads may not be in it.
                 val asked = clock.nowMillis()
-                val page = page(null)
+                val read = page(null)
+                val page = read.page
                 // An Explore list still being built is asked for again the next time it is in front.
                 loadedAt = if (building) 0L else asked
                 _state.update {
@@ -221,6 +268,9 @@ class LikesViewModel(
                         nextCursor = page.nextCursor,
                         refreshing = false,
                         moreFailed = false,
+                        times = timesOf(page.items, read.at),
+                        opened = it.openedBy(page.items),
+                        fresh = it.freshIn(page.items),
                     )
                 }
             } catch (e: CancellationException) {
@@ -244,12 +294,14 @@ class LikesViewModel(
         _state.update { it.copy(loadingMore = true, moreFailed = false) }
         loading = viewModelScope.launch {
             try {
-                val page = page(cursor)
+                val read = page(cursor)
+                val page = read.page
                 _state.update { s ->
                     val known = s.items.mapNotNull { it.liker?.id }.toSet()
                     val items = s.items + page.items.filter { it.liker == null || it.liker.id !in known }
                     s.copy(
                         items = items,
+                        times = s.times + timesOf(page.items, read.at, hiddenBefore = s.items.count { it.liker == null }),
                         nextCursor = page.nextCursor,
                         // An Explore page has no total: the tiles are it.
                         total = if (source == LikesSource.Explore) items.size else page.total,
@@ -265,17 +317,17 @@ class LikesViewModel(
         }
     }
 
-    private suspend fun page(cursor: String?): LikesPage = when (source) {
-        LikesSource.Likes -> services.likes(cursor, PAGE)
-        LikesSource.SecondLook -> services.secondLook(cursor, PAGE)
+    private suspend fun page(cursor: String?): ListPage = when (source) {
+        LikesSource.Likes -> ListPage(services.likes(cursor, PAGE))
+        LikesSource.SecondLook -> ListPage(services.secondLook(cursor, PAGE))
         LikesSource.QuickPasses -> services.quickPasses(cursor, PAGE).asLikes()
         LikesSource.Views -> services.views(cursor, PAGE).asLikes()
         LikesSource.Explore -> explorePage(cursor)
     }
 
     /** A page of the Explore tab; while the server builds the list, asked for again after a short wait, a few times. */
-    private suspend fun explorePage(cursor: String?): LikesPage {
-        val tab = exploreTab ?: return LikesPage()
+    private suspend fun explorePage(cursor: String?): ListPage {
+        val tab = exploreTab ?: return ListPage(LikesPage())
         var page = services.explore(tab, cursor, PAGE)
         var tries = 0
         while (page.building && tries < BUILD_TRIES) {
@@ -300,6 +352,9 @@ class LikesViewModel(
     fun online() {
         if (_state.value.status == LikesStatus.Offline) refresh(pull = false)
     }
+
+    /** The list was left: whoever was new in it has been seen. */
+    fun looked() = _state.update { if (it.fresh.isEmpty()) it else it.copy(fresh = emptySet()) }
 
     /** A tile was tapped: an open like shows the profile, a hidden one what would open it. */
     fun open(item: LikeItem) {
@@ -341,13 +396,19 @@ class LikesViewModel(
         _state.update { it.copy(liking = it.liking + card.id) }
         viewModelScope.launch {
             val outcome = try {
-                deck.like(card, SwipeAction.Like)
+                coroutineScope {
+                    // The tile stays until its heart has been seen to land, however fast the answer is.
+                    val landed = launch { delay(HEART_MS) }
+                    deck.like(card, SwipeAction.Like).also { if (it.went) landed.join() else landed.cancel() }
+                }
             } finally {
                 _state.update { it.copy(liking = it.liking - card.id) }
             }
             handle(card, outcome)
         }
     }
+
+    private val LikeOutcome.went: Boolean get() = this is LikeOutcome.Sent || this is LikeOutcome.Matched
 
     /** Pass from the open profile: the like leaves the list. False when no profile was open. */
     fun pass(): Boolean {
@@ -443,6 +504,39 @@ class LikesViewModel(
 
     private fun notice(notice: LikesNotice) = _state.update { it.copy(message = LikesMessage(notice, ++messageIds)) }
 
+    /** Each item's moment under its tile's key; [hiddenBefore] hidden ones come before this page. */
+    private fun timesOf(items: List<LikeItem>, at: List<Instant?>, hiddenBefore: Int = 0): Map<String, Instant> {
+        if (at.isEmpty()) return emptyMap()
+        var hidden = hiddenBefore
+        return buildMap {
+            items.forEachIndexed { i, item ->
+                val key = item.liker?.id ?: hiddenKey(hidden++)
+                at.getOrNull(i)?.let { put(key, it) }
+            }
+        }
+    }
+
+    /**
+     * Whoever stands in [next] where a hidden tile stands now takes that
+     * tile's key: the server keeps the order, so the plan opens each in its
+     * place. A list with anyone hidden in it opens nobody.
+     */
+    private fun LikesUiState.openedBy(next: List<LikeItem>): Map<Id, String> {
+        if (next.any { it.liker == null }) return emptyMap()
+        val ids = next.mapNotNull { it.liker?.id }
+        if (!anyHidden) return opened.filterKeys(ids::contains)
+        val known = items.mapNotNull { it.liker?.id }.toSet()
+        return tiles().zip(ids).filter { (tile, id) -> tile.item.liker == null && id !in known }.associate { (tile, id) -> id to tile.key }
+    }
+
+    /** The people of [next] who were not in the list when it was read before; opening the hidden ones makes nobody new. */
+    private fun LikesUiState.freshIn(next: List<LikeItem>): Set<Id> {
+        val ids = next.mapNotNull { it.liker?.id }.toSet()
+        val opening = anyHidden && next.none { it.liker == null }
+        if (source != LikesSource.Likes || status != LikesStatus.Ready || opening) return fresh intersect ids
+        return (fresh intersect ids) + (ids - items.mapNotNull { it.liker?.id }.toSet())
+    }
+
     private fun LikesUiState.without(card: ProfileCard): LikesUiState {
         val left = items.filterNot { it.liker?.id == card.id }
         return copy(items = left, total = (total - (items.size - left.size)).coerceAtLeast(left.size))
@@ -455,5 +549,8 @@ class LikesViewModel(
         /** An Explore list being built is asked for again this often, at most [BUILD_TRIES] times. */
         const val BUILD_WAIT_MS = 1_200L
         const val BUILD_TRIES = 5
+
+        /** How long a like's heart takes to reach the middle of its tile and be seen there. */
+        const val HEART_MS = 620L
     }
 }

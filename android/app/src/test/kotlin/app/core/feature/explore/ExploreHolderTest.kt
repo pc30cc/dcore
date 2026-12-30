@@ -38,7 +38,7 @@ class ExploreHolderTest {
     private fun start() {
         compose.setContent {
             AppTheme(template = Templates.of(Templates.WHITE)) {
-                ExploreHolder(state, chips = {}, retry = { retries++ }, modifier = Modifier)
+                ExploreHolder(state, cards = {}, retry = { retries++ }, modifier = Modifier)
             }
         }
     }

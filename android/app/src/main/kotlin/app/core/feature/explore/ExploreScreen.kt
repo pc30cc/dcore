@@ -1,16 +1,23 @@
 package app.core.feature.explore
 
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,14 +26,18 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -38,6 +49,7 @@ import app.core.R
 import app.core.common.Clock
 import app.core.feature.likes.LikesScreen
 import app.core.feature.likes.LikesSource
+import app.core.feature.likes.Pane
 import app.core.feature.likes.SkeletonGrid
 import app.core.feature.likes.likesActions
 import app.core.feature.likes.likesList
@@ -51,11 +63,14 @@ import app.core.model.ExploreKind
 import app.core.model.ExploreTab
 import app.core.model.ExploreTabs
 import app.core.model.Id
+import app.core.model.LikeItem
+import app.core.model.ProfileCard
 import app.core.net.ApiError
 import app.core.net.internetAvailability
-import app.core.ui.components.ChoiceChip
-import app.core.ui.components.ChoiceKind
+import app.core.ui.components.AppIconButton
+import app.core.ui.components.AppMenu
 import app.core.ui.components.EmptyState
+import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
 import kotlinx.coroutines.CancellationException
@@ -177,11 +192,24 @@ internal fun exploreTabs(): ExploreViewModel {
     }
 }
 
+/** Who of the people read so far the list shows; kept while the collections are gone through. */
+internal data class ExploreFilter(val online: Boolean = false, val verified: Boolean = false) {
+    val on: Boolean get() = online || verified
+
+    fun keeps(card: ProfileCard?): Boolean = card != null && (!online || card.activeRecently) && (!verified || card.verified)
+
+    companion object {
+        val Saver = listSaver<ExploreFilter, Boolean>(save = { listOf(it.online, it.verified) }, restore = { (online, verified) -> ExploreFilter(online, verified) })
+    }
+}
+
 /**
- * Explore, beside the deck in Discover: the panel's tabs as a row of chips
- * over the same grid as the likes, under Discover's own header ([top]). Each
- * tab keeps its own list. The visitors are the Likes tab's
- * ([ExploreUiState.lists]). [onBrowse] goes to the deck.
+ * Explore, beside the deck in Discover, under Discover's own header
+ * ([top]): the panel's collections as cards ([CollectionCards]), the chosen
+ * one's name with the filters, and its people in the same tiles as the
+ * likes. The cards scroll away with the people. Each collection keeps its
+ * own list. The visitors are the Likes tab's ([ExploreUiState.lists]).
+ * [onBrowse] goes to the deck.
  */
 @Composable
 fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modifier = Modifier, top: @Composable () -> Unit = {}) {
@@ -198,20 +226,17 @@ fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modi
         context.internetAvailability().collect { if (it) vm.online() }
     }
     var wanted by rememberSaveable { mutableStateOf<String?>(null) }
+    var filter by rememberSaveable(stateSaver = ExploreFilter.Saver) { mutableStateOf(ExploreFilter()) }
     val selected = state.shown(wanted)
     val paywall = LocalPaywall.current
-    // Above the lists, which are made anew for each tab: the row stays where it was scrolled to.
     val row = rememberScrollState()
-    val chips: @Composable () -> Unit = {
-        Column {
-            ExploreChips(state.tabs, selected?.id, row) { tab ->
-                if (tab.locked) paywall.open(PaywallRequest.Plans(paywallEntryFor(tab.feature))) else wanted = tab.id
-            }
-            if (selected?.kind == ExploreKind.Collection) CollectionLine(selected.until)
+    val cards: @Composable () -> Unit = {
+        CollectionCards(state.tabs, selected?.id, row) { tab ->
+            if (tab.locked) paywall.open(PaywallRequest.Plans(paywallEntryFor(tab.feature))) else wanted = tab.id
         }
     }
     if (selected == null) {
-        ExploreHolder(state, chips, vm::reload, modifier, top)
+        ExploreHolder(state, cards, vm::reload, modifier, top)
         return
     }
     val config by graph.config.config.collectAsStateWithLifecycle()
@@ -219,30 +244,54 @@ fun ExploreRoute(onOpenChat: (Id?) -> Unit, onBrowse: () -> Unit, modifier: Modi
     val commentMax = config?.limits?.commentMax ?: 300
     val chat by rememberUpdatedState(onOpenChat)
     val browse by rememberUpdatedState(onBrowse)
-    key(selected.id) {
-        val list = likesList(LikesSource.Explore, selected.id)
-        val listState by list.state.collectAsStateWithLifecycle()
-        LifecycleStartEffect(list) {
-            list.start()
-            onStopOrDispose { }
+    val list = likesList(LikesSource.Explore, selected.id)
+    val listState by key(list) { list.state.collectAsStateWithLifecycle() }
+    LifecycleStartEffect(list) {
+        list.start()
+        onStopOrDispose { }
+    }
+    LaunchedEffect(list) {
+        context.internetAvailability().collect { if (it) list.online() }
+    }
+    val actions = remember(list) { likesActions(list, { chat(it) }, { browse() }) }
+    val keep: ((LikeItem) -> Boolean)? = remember(filter) { if (filter.on) { item -> filter.keeps(item.liker) } else null }
+    LikesScreen(
+        state = listState,
+        catalog = catalog,
+        commentMax = commentMax,
+        actions = actions,
+        modifier = modifier,
+        lead = {
+            Column {
+                cards()
+                ListLine(selected, filter) { filter = it }
+            }
+        },
+        top = top,
+        keep = keep,
+        onKeepAll = { filter = ExploreFilter() },
+        // Each collection is read from its own first people.
+        grid = key(selected.id) { rememberLazyGridState() },
+    )
+}
+
+/** The chosen collection's name over its people, until when it is this week's, and the filters. */
+@Composable
+private fun ListLine(tab: ExploreTab, filter: ExploreFilter, onFilter: (ExploreFilter) -> Unit) {
+    val t = AppTheme.template
+    Row(
+        Modifier.fillMaxWidth().padding(top = CollectionLayout.lineTop).heightIn(min = CollectionLayout.lineHeight),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(tab.label.ifBlank { tab.id }, style = t.type.h2, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+            if (tab.kind == ExploreKind.Collection) CollectionLine(tab.until)
         }
-        LaunchedEffect(list) {
-            context.internetAvailability().collect { if (it) list.online() }
-        }
-        val actions = remember(list) { likesActions(list, { chat(it) }, { browse() }) }
-        LikesScreen(
-            state = listState,
-            catalog = catalog,
-            commentMax = commentMax,
-            actions = actions,
-            modifier = modifier,
-            header = chips,
-            top = top,
-        )
+        ListFilters(filter, onFilter)
     }
 }
 
-/** Under the chips on this week's collection: «انتخاب این هفته، تا یکشنبه» (the last day before [until]). */
+/** Under this week's collection: «انتخاب این هفته، تا یکشنبه» (the last day before [until]). */
 @Composable
 private fun CollectionLine(until: java.time.Instant?) {
     val t = AppTheme.template
@@ -252,63 +301,83 @@ private fun CollectionLine(until: java.time.Instant?) {
     } else {
         brandString(R.string.explore_collection_until, clock.weekday(clock.date(until.minusSeconds(60))))
     }
-    Text(
-        text,
-        style = t.type.bodySm,
-        color = t.colors.text3,
-        modifier = Modifier.padding(start = Space.gutter, end = Space.gutter, top = 8.dp).testTag(COLLECTION_LINE_TAG),
-    )
+    Text(text, style = t.type.bodySm, color = t.colors.text2, modifier = Modifier.testTag(COLLECTION_LINE_TAG))
 }
 
 internal const val COLLECTION_LINE_TAG = "explore.collection.line"
 
-/** The tabs as one row of chips that scrolls sideways; a locked one says so to TalkBack and opens the plans. */
+/** The round filter button and its two switches; violet with a dot while one is on. */
 @Composable
-private fun ExploreChips(tabs: List<ExploreTab>, selected: String?, row: ScrollState, onTab: (ExploreTab) -> Unit) {
-    if (tabs.isEmpty()) return
-    val locked = brandString(R.string.explore_locked)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .horizontalScroll(row)
-            .padding(start = Space.gutter, end = Space.gutter, top = ExploreLayout.chipsTop)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        for (tab in tabs) {
-            ChoiceChip(
-                label = tab.label.ifBlank { tab.id },
-                selected = tab.id == selected,
-                onClick = { onTab(tab) },
-                kind = ChoiceKind.Tab,
-                modifier = if (tab.locked) Modifier.semantics { stateDescription = locked } else Modifier,
-            )
+internal fun ListFilters(filter: ExploreFilter, onFilter: (ExploreFilter) -> Unit) {
+    val t = AppTheme.template
+    var open by rememberSaveable { mutableStateOf(false) }
+    val on = brandString(R.string.explore_filter_on)
+    val tint = t.tints.violet
+    Box(Modifier.offset(x = ExploreLayout.filterOut), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(ExploreLayout.filter).background(if (filter.on) tint.fill else t.colors.surface2, CircleShape))
+        AppIconButton(
+            AppIcons.Tune,
+            brandString(R.string.deck_filters),
+            { open = true },
+            modifier = if (filter.on) Modifier.semantics { stateDescription = on } else Modifier,
+            size = ExploreLayout.filter,
+            iconSize = 22.dp,
+            tint = if (filter.on) tint.ink else null,
+        )
+        if (filter.on) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(12.dp).background(t.colors.bg, CircleShape).padding(2.dp).background(tint.ink, CircleShape))
+        AppMenu(open, { open = false }) {
+            FilterRow(brandString(R.string.explore_filter_online), filter.online) { onFilter(filter.copy(online = it)) }
+            FilterRow(brandString(R.string.filters_verified_only), filter.verified) { onFilter(filter.copy(verified = it)) }
         }
     }
 }
 
-/** No tab to show yet: loading (the grid's tiles), offline, failed, or none open to the account. */
+/** One switch of the menu: it stays open, so both can be set. */
 @Composable
-internal fun ExploreHolder(state: ExploreUiState, chips: @Composable () -> Unit, retry: () -> Unit, modifier: Modifier, top: @Composable () -> Unit = {}) {
+private fun FilterRow(text: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    val t = AppTheme.template
+    Row(
+        Modifier
+            .widthIn(min = ExploreLayout.menu)
+            .heightIn(min = 52.dp)
+            .toggleable(on, role = Role.Checkbox, onValueChange = onChange)
+            .padding(horizontal = Space.lg),
+        horizontalArrangement = Arrangement.spacedBy(Space.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = t.type.body, color = t.colors.text, modifier = Modifier.weight(1f))
+        Box(
+            Modifier.size(22.dp).then(if (on) Modifier.background(t.colors.primary, CircleShape) else Modifier.border(1.5.dp, t.colors.lineStrong, CircleShape)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (on) Icon(AppIcons.CheckBold, contentDescription = null, tint = t.colors.onPrimary, modifier = Modifier.size(14.dp))
+        }
+    }
+}
+
+/** No collection to show yet: loading (the cards' and the people's places), offline, failed, or none open to the account. */
+@Composable
+internal fun ExploreHolder(state: ExploreUiState, cards: @Composable () -> Unit, retry: () -> Unit, modifier: Modifier, top: @Composable () -> Unit = {}) {
     Column(modifier.fillMaxSize()) {
         top()
-        chips()
         if (state.status == ExploreStatus.Loading) {
-            // The first read draws the grid's tiles, as each tab's list does while its first page loads.
-            SkeletonGrid()
+            SkeletonGrid(lead = { CollectionPlaces() })
         } else {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val again = brandString(R.string.action_try_again)
+            Pane(lead = cards) {
                 when (state.status) {
-                    ExploreStatus.Offline -> EmptyState(brandString(R.string.error_offline), action = brandString(R.string.action_try_again), onAction = retry)
-                    ExploreStatus.Failed -> EmptyState(brandString(R.string.error_generic), action = brandString(R.string.action_try_again), onAction = retry)
-                    ExploreStatus.Ready, ExploreStatus.Loading -> EmptyState(brandString(R.string.explore_empty), action = brandString(R.string.action_try_again), onAction = retry, photo = R.drawable.empty_explore)
+                    ExploreStatus.Offline -> EmptyState(brandString(R.string.error_offline), action = again, onAction = retry)
+                    ExploreStatus.Failed -> EmptyState(brandString(R.string.error_generic), action = again, onAction = retry)
+                    ExploreStatus.Ready, ExploreStatus.Loading -> EmptyState(brandString(R.string.explore_empty), action = again, onAction = retry, photo = R.drawable.empty_explore)
                 }
             }
         }
     }
 }
 
-/** The chip spacing of the likes grid it stands in for. */
 private object ExploreLayout {
-    val chipsTop = 6.dp
+    /** The filter's disc in its larger target: its edge on the page's gutter, as the tiles' under it. */
+    val filter = 44.dp
+    val filterOut = 2.dp
+    val menu = 220.dp
 }
