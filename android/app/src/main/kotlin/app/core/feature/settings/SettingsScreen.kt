@@ -64,6 +64,7 @@ import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.RestoreNotice
 import app.core.feature.paywall.isError
 import app.core.feature.paywall.message
+import app.core.feature.referral.InviteCodeRow
 import app.core.i18n.AppLanguage
 import app.core.i18n.AppLocales
 import app.core.i18n.Digits
@@ -120,7 +121,8 @@ private enum class SettingsSheet { Template, Language, Location, Units, HomeCity
  * rows: «قالب» (with the stored choice), «زبان» (with the language), «موقعیت»
  * (the city, or the trip's), «واحدها» (automatic, kilometres or miles),
  * «اعلان‌ها», «حریم خصوصی و ایمنی»; «حساب», «اشتراک» (with the plan), «بازیابی
- * خریدها» ([RestorePurchasesRow]); «کمک و پشتیبانی», «قوانین و حریم خصوصی»;
+ * خریدها» ([RestorePurchasesRow]) and, while one may still be given, «کد
+ * دعوت داری؟» ([InviteCodeRow]); «کمک و پشتیبانی», «قوانین و حریم خصوصی»;
  * last and quiet «خروج از حساب» and «حذف حساب»; under them the brand's own
  * pages elsewhere, where the panel names any ([BrandPages]), and the version. Each
  * row has its icon on a tile of its own tint, and opens a sheet (or the
@@ -307,6 +309,7 @@ private fun SettingsPage(links: SettingsLinks, snackbar: SnackbarHostState) {
                         onClick = { paywall.plans(PaywallEntry.GENERAL) },
                     )
                     RestorePurchasesRow(state.restoring, state.restoreNotice, onRestore = model::restorePurchases)
+                    InviteCodeRow()
                 }
                 SettingsGroup {
                     SettingsRow(
