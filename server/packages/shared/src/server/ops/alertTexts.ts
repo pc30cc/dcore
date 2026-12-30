@@ -7,7 +7,8 @@ import type { RestoreDrillOutcome } from '../../codes.js';
  * message carries the kind's title, its figure and the time (UTC), nothing
  * else: no person, no public id, no host, URL or token. Figures name only
  * the system's own parts (a stream, a queue and job name, a partitioned
- * table) and counts (reports past their answer time: the count only).
+ * table), counts (reports past their answer time: the count only) and
+ * lengths of time (the oldest photo waiting: how long, never whose).
  */
 
 export const alertLocales = ['fa', 'en', 'tr'] as const;
@@ -44,7 +45,9 @@ export type AlertFigure =
   /** Today's Play acknowledgements and consumes that ended gave_up or refused, and granted Play purchases still not acknowledged 48 h after their start. */
   | { kind: 'store_ack'; gaveUp: number; refused: number; unacknowledged: number }
   /** Parents whose oldest partition's age is over `line` (the server's autovacuum_freeze_max_age plus 50 million). */
-  | { kind: 'partition_xid_age'; parents: readonly { parent: string; xidAge: number }[]; line: number };
+  | { kind: 'partition_xid_age'; parents: readonly { parent: string; xidAge: number }[]; line: number }
+  /** How long the oldest photo of the queue has waited, and the minutes set for it. */
+  | { kind: 'photos_waiting'; waitedMs: number; lineMinutes: number };
 
 /** What holds on one write-behind stream (each part only when it holds). */
 export interface WriteBehindStuck {
@@ -115,6 +118,9 @@ interface Words {
   ackLate: (n: string, hours: string) => string;
   xidAge: (parent: string, millions: string) => string;
   xidOver: (line: string, list: string) => string;
+  photosWaiting: (waited: string, line: string) => string;
+  minutes: (n: string) => string;
+  hours: (n: string) => string;
 }
 
 const WORDS: Record<AlertLocale, Words> = {
@@ -137,6 +143,7 @@ const WORDS: Record<AlertLocale, Words> = {
       write_behind_stuck: 'صف نوشتن گیر کرده است',
       store_ack: 'تأیید خریدهای گوگل\u200cپلی مشکل دارد',
       partition_xid_age: 'پاک\u200cسازی خودکار (autovacuum) عقب مانده است',
+      photos_waiting: 'عکس\u200cها منتظر بررسی مانده\u200cاند',
       test: 'پیام آزمایشی هشدار',
     },
     kvRefusing: 'پایگاه کلید-مقدار اصلی نوشتن را رد می\u200cکند',
@@ -182,6 +189,9 @@ const WORDS: Record<AlertLocale, Words> = {
     ackLate: (n, hours) => `${n} خرید گوگل\u200cپلی پس از ${hours} ساعت هنوز تأیید نشده`,
     xidAge: (parent, millions) => `${parent} ${millions} میلیون`,
     xidOver: (line, list) => `سن تراکنش بیش از ${line} میلیون: ${list}`,
+    photosWaiting: (waited, line) => `قدیمی\u200cترین عکس صف ${waited} منتظر مانده است (مرز هشدار: ${line})`,
+    minutes: (n) => `${n} دقیقه`,
+    hours: (n) => `${n} ساعت`,
   },
   en: {
     tag: 'en-GB',
@@ -202,6 +212,7 @@ const WORDS: Record<AlertLocale, Words> = {
       write_behind_stuck: 'A write-behind stream is stuck',
       store_ack: 'Play purchases are not being acknowledged',
       partition_xid_age: 'Autovacuum is not keeping up',
+      photos_waiting: 'Photos are waiting too long for review',
       test: 'Test alert',
     },
     kvRefusing: 'kv-core is refusing writes',
@@ -247,6 +258,9 @@ const WORDS: Record<AlertLocale, Words> = {
     ackLate: (n, hours) => `Play purchases not acknowledged after ${hours} h: ${n}`,
     xidAge: (parent, millions) => `${parent} ${millions} million`,
     xidOver: (line, list) => `Transaction age over ${line} million: ${list}`,
+    photosWaiting: (waited, line) => `The oldest photo in the queue has waited ${waited} (alert after ${line})`,
+    minutes: (n) => `${n} min`,
+    hours: (n) => `${n} h`,
   },
   tr: {
     tag: 'tr-TR',
@@ -267,6 +281,7 @@ const WORDS: Record<AlertLocale, Words> = {
       write_behind_stuck: 'Bir yazma akışı takıldı',
       store_ack: 'Play satın alımları onaylanmıyor',
       partition_xid_age: 'Autovacuum yetişemiyor',
+      photos_waiting: 'Fotoğraflar incelenmeyi çok uzun süredir bekliyor',
       test: 'Test uyarısı',
     },
     kvRefusing: 'kv-core yazmaları reddediyor',
@@ -312,6 +327,9 @@ const WORDS: Record<AlertLocale, Words> = {
     ackLate: (n, hours) => `${hours} saat sonra hâlâ onaylanmamış Play satın alımları: ${n}`,
     xidAge: (parent, millions) => `${parent} ${millions} milyon`,
     xidOver: (line, list) => `İşlem yaşı ${line} milyonun üzerinde: ${list}`,
+    photosWaiting: (waited, line) => `Kuyruktaki en eski fotoğraf ${waited} bekledi (uyarı sınırı: ${line})`,
+    minutes: (n) => `${n} dk`,
+    hours: (n) => `${n} saat`,
   },
 };
 
@@ -382,6 +400,15 @@ function detailOf(words: Words, figure: AlertFigure): string {
     }
     case 'partition_xid_age':
       return words.xidOver(n(Math.floor(figure.line / 1_000_000)), join(figure.parents.map((p) => words.xidAge(p.parent, n(Math.floor(p.xidAge / 1_000_000))))));
+    case 'photos_waiting': {
+      // The wait in whole hours from two hours on, in minutes below; the line exactly as it was set (150 minutes stay 150 minutes).
+      const waited = Math.floor(figure.waitedMs / 60_000);
+      const line = figure.lineMinutes;
+      return words.photosWaiting(
+        waited >= 120 ? words.hours(n(Math.floor(waited / 60))) : words.minutes(n(waited)),
+        line >= 120 && line % 60 === 0 ? words.hours(n(line / 60)) : words.minutes(n(line)),
+      );
+    }
   }
 }
 

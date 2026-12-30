@@ -32,13 +32,16 @@ export function Kbd({ children, className, inline = false }: { children: ReactNo
   );
 }
 
-/** A queue's keys as caps (J and K move, A approves, R rejects, each where offered); the full sentence for a screen reader. */
-export function QueueKeysHint({ approve = true, reject = true, className }: { approve?: boolean; reject?: boolean; className?: string }) {
+/**
+ * A queue's keys as caps (J and K move, A approves, R rejects, each where offered); the full sentence for a screen
+ * reader. `keep`: A leaves what is already approved as it is (the photos looked at again).
+ */
+export function QueueKeysHint({ approve = true, reject = true, keep = false, className }: { approve?: boolean; reject?: boolean; keep?: boolean; className?: string }) {
   const { t } = useI18n();
   if (!useSingleKeys()) return null;
   return (
     <p className={cn('items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground', className)}>
-      <span className="sr-only">{t('queue.keys.hint')}</span>
+      <span className="sr-only">{t(keep ? 'photos.keys.hint' : 'queue.keys.hint')}</span>
       <span aria-hidden="true" className="inline-flex items-center gap-1.5">
         <KeyCap>J</KeyCap>
         <KeyCap>K</KeyCap>
@@ -47,7 +50,7 @@ export function QueueKeysHint({ approve = true, reject = true, className }: { ap
       {approve && (
         <span aria-hidden="true" className="inline-flex items-center gap-1.5">
           <KeyCap>A</KeyCap>
-          {t('queue.approve')}
+          {t(keep ? 'photos.keep' : 'queue.approve')}
         </span>
       )}
       {reject && (
@@ -75,7 +78,7 @@ export function EmptyLine({ text }: { text: string }) {
 }
 
 /** Nothing waiting in a queue: a quiet card with an icon and the line that says so. */
-export function EmptyQueue({ text, icon = Inbox, tone = 'neutral' }: { text?: string; icon?: LucideIcon; tone?: Tone }) {
+export function EmptyQueue({ text, icon = Inbox, tone = 'neutral' }: { text?: string | undefined; icon?: LucideIcon; tone?: Tone }) {
   const { t } = useI18n();
   return (
     <Card className="py-0">

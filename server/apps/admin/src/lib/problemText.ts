@@ -180,7 +180,7 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   phone_invalid: 'deviceBans.error.phone',
   unknown_action: 'deviceBans.error.unknownAction',
   nothing_to_ban: 'deviceBans.error.nothing',
-  wrong_reason: 'photos.error.autoReason',
+  wrong_reason: 'photos.error.reasonGone',
   not_a_part: 'texts.error.notAPart',
   name_refused: 'action.error.nameRefused',
   unknown_report: 'holds.error.reportId',

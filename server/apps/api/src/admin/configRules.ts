@@ -80,6 +80,8 @@ function boundedNumbers(key: AdminConfigKey): readonly (readonly [path: readonly
       return [[[], ADMIN_CONFIG_BOUNDS.quickPassMs]];
     case 'profile.video':
       return [[['maxSeconds'], ADMIN_CONFIG_BOUNDS.profileVideoMaxSeconds]];
+    case 'photos.rules':
+      return [[['alert_minutes'], ADMIN_CONFIG_BOUNDS.photoAlertMinutes]];
     case 'spam':
       return [
         [['likeBurst', 'minSwipes'], ADMIN_CONFIG_BOUNDS.spam.likeBurstMinSwipes],

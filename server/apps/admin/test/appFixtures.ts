@@ -23,6 +23,7 @@ export const STORED: { spam: StoredSpam } & Pick<
   | 'profile.links'
   | 'profile.video'
   | 'profile.opener'
+  | 'photos.rules'
   | 'limits.rates'
   | 'legal.versions'
   | 'safety.child_safety_contact'
@@ -52,6 +53,7 @@ export const STORED: { spam: StoredSpam } & Pick<
   'profile.links': { instagram: true, spotify: true },
   'profile.video': { enabled: false, maxSeconds: 15 },
   'profile.opener': { enabled: true },
+  'photos.rules': { dress: false, alert_minutes: 120 },
   'limits.rates': {
     swipes_per_hour: 600,
     messages_per_minute: 60,

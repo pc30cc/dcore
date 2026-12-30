@@ -142,7 +142,9 @@ export function alerts(overrides: Partial<AdminSystemAlerts> = {}): AdminSystemA
         ? { kind, state: 'firing' as const, since: '2026-11-28T09:40:00.000Z', mutedUntil: '2026-11-28T15:40:00.000Z', lastSentAt: '2026-11-28T09:40:00.000Z' }
         : kind === 'partition_xid_age'
           ? { kind, state: 'fine' as const, since: null, mutedUntil: null, lastSentAt: null, line: 250_000_000 }
-          : { kind, state: 'fine' as const, since: null, mutedUntil: null, lastSentAt: null },
+          : kind === 'photos_waiting'
+            ? { kind, state: 'fine' as const, since: null, mutedUntil: null, lastSentAt: null, line: 90 }
+            : { kind, state: 'fine' as const, since: null, mutedUntil: null, lastSentAt: null },
     ),
     ...overrides,
   };

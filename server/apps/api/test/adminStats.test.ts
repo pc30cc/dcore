@@ -98,6 +98,7 @@ describe.skipIf(!hasInfrastructure)('admin: dashboard and statistics', () => {
         reportsOpen: 4,
         reportsUrgent: 1,
         reportsOverdue: 2,
+        photoWait: { sinceMs: now - 3 * 3_600_000, alertMinutes: 120 },
         appeals: 0,
         tickets: 3,
         revenue: [
@@ -150,6 +151,7 @@ describe.skipIf(!hasInfrastructure)('admin: dashboard and statistics', () => {
       reportsToday: 1,
       queues: {
         photos: { count: 10_000, more: true },
+        photoWait: { since: new Date(now - 3 * 3_600_000).toISOString(), alertMinutes: 120 },
         videos: { count: 5, more: false },
         texts: { count: 2, more: false },
         reports: { count: 4, more: false },
@@ -178,13 +180,18 @@ describe.skipIf(!hasInfrastructure)('admin: dashboard and statistics', () => {
     expect(plain.likesToday).toBe(4);
   });
 
-  it('reads the overdue reports and the waiting videos as unknown in a snapshot an older worker wrote', async () => {
+  it('reads the overdue reports, the waiting videos and the oldest photo as unknown in a snapshot an older worker wrote', async () => {
     const older = JSON.parse(snapshot(today)) as { db: Record<string, unknown> };
     delete older.db['reportsOverdue'];
     delete older.db['videos'];
+    delete older.db['photoWait'];
     await h.redis.set(h.app.keys.statsLive(), JSON.stringify(older), 'EX', 600);
     const live = adminStatsLiveSchema.parse((await get(superAdmin, '/v1/admin/stats/live')).json());
-    expect(live.queues).toMatchObject({ reports: { count: 4, more: false }, overdueReports: null, videos: null });
+    expect(live.queues).toMatchObject({ reports: { count: 4, more: false }, overdueReports: null, videos: null, photoWait: null });
+    // No photo waits: known, and nothing to show.
+    older.db['photoWait'] = { sinceMs: null, alertMinutes: 0 };
+    await h.redis.set(h.app.keys.statsLive(), JSON.stringify(older), 'EX', 600);
+    expect(adminStatsLiveSchema.parse((await get(superAdmin, '/v1/admin/stats/live')).json()).queues?.photoWait).toEqual({ since: null, alertMinutes: 0 });
   });
 
   it('passes the API’s response time on as the snapshot carries it; one written before it was recorded, or of a shape it refuses, reads null', async () => {

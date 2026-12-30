@@ -166,6 +166,28 @@ describe('the dashboard', () => {
     expect(within(card).queryByText('Videos')).toBeNull();
   });
 
+  it('says how long the oldest photo has waited, in red once past the minutes set, and nothing when none waits or it is unknown', async () => {
+    signInAs(adminWith(['dashboard.read', 'moderation.read']));
+    const answer = live();
+    const at = (minutes: number) => new Date(Date.parse(answer.at) - minutes * 60_000).toISOString();
+    for (const [photoWait, words, late] of [
+      [{ since: at(90), alertMinutes: 120 }, 'Oldest: 1.5 hr', false],
+      [{ since: at(121), alertMinutes: 120 }, 'Oldest: 2 hr', true],
+      // 0 minutes: the warning is off, the time stays.
+      [{ since: at(3_000), alertMinutes: 0 }, 'Oldest: 2.1 days', false],
+      [{ since: null, alertMinutes: 120 }, null, false],
+      [null, null, false],
+    ] as const) {
+      const view = renderPanel('/', liveApi(() => live({ queues: { ...answer.queues!, photoWait } })));
+      const row = within(await cardOf('Waiting for review')).getByRole('link', { name: /Photos/ });
+      if (words === null) expect(within(row).queryByText(/Oldest/)).toBeNull();
+      else expect(within(row).getByText(words).className.includes('text-destructive'), words).toBe(late);
+      view.unmount();
+      resetPanel();
+      signInAs(adminWith(['dashboard.read', 'moderation.read']));
+    }
+  });
+
   /** The live answer with these urgent and overdue report counts (null: a snapshot an older worker wrote). */
   const reportQueues = (urgent: number, overdue: number | null) => {
     const base = live();

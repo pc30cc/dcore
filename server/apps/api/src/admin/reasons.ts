@@ -1,4 +1,4 @@
-import { locales, moderationReason, photoRejectReason, textRejectReason, type AdminReasons, type CodeTable, type Locale } from '@app/shared';
+import { locales, moderationReason, photoRejectReason, textRejectReason, type AdminReasons, type CodeTable, type Locale, type PhotoRejectReason } from '@app/shared';
 import type { ConfigSnapshot } from '../services/cfg.js';
 import { label, moderationReasonLabels, photoRejectLabels, textRejectLabels } from '../services/labels.js';
 
@@ -33,8 +33,14 @@ export function reasonTexts(cfg: ConfigSnapshot, table: ReasonTable, code: numbe
   return Object.fromEntries(locales.map((locale) => [locale, reasonTextFor(cfg, table, code, locale)])) as Record<Locale, string>;
 }
 
-/** `GET /v1/admin/moderation/reasons`: every reason of every table with its texts. */
+/** Whether an admin may give this reason now: `dress` only while app_config `photos.rules` offers it. */
+export function pictureReasonOffered(cfg: ConfigSnapshot, reason: PhotoRejectReason): boolean {
+  return reason !== 'dress' || cfg.app['photos.rules'].dress;
+}
+
+/** `GET /v1/admin/moderation/reasons`: every reason of every table with its texts, and the photo rules in force. */
 export function reasonsOf(cfg: ConfigSnapshot): AdminReasons {
   const list = (table: ReasonTable) => tables[table].codes.names.map((name) => ({ reason: name, texts: reasonTexts(cfg, table, tables[table].codes.code(name)) }));
-  return { moderation: list('moderation'), photo: list('photo'), text: list('text') };
+  const rules = cfg.app['photos.rules'];
+  return { moderation: list('moderation'), photo: list('photo'), text: list('text'), photoRules: { dress: rules.dress, alertMinutes: rules.alert_minutes } };
 }

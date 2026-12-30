@@ -1044,6 +1044,7 @@ describe('the alerts card', () => {
       'write_behind_stuck',
       'store_ack',
       'partition_xid_age',
+      'photos_waiting',
     ]);
     expect(lines['worker_down']).toContain('Job runner stoppedNo beat for over 3 minutes');
     expect(lines['kv_memory']).toContain('80% of its memory limit or more');
@@ -1062,6 +1063,8 @@ describe('the alerts card', () => {
     expect(lines['store_ack']).toContain('Play purchase acknowledgementsAn acknowledgement or consume given up or refused today, or a purchase not acknowledged after 48 hours');
     // partition_xid_age's line is the one the checker read (the server's setting plus 50 million).
     expect(lines['partition_xid_age']).toContain('Partition transaction ageDatabase auto-cleanup (autovacuum) is not keeping up: a partition\u2019s transaction age over 250,000,000 (the server\u2019s freeze age plus 50,000,000)');
+    // photos_waiting's is the photo rules' own.
+    expect(lines['photos_waiting']).toContain('Photos waiting too longThe oldest photo in the queue has waited over 90 minutes (set under Photos)');
     const backup = rowOf(a, 'backup');
     expect(backup.getAttribute('data-state')).toBe('firing');
     const state = cellOf(backup, 'State');
@@ -1094,6 +1097,20 @@ describe('the alerts card', () => {
     expect(rowOf(a, 'partition_xid_age').querySelector('td')!.textContent).toContain(
       'Partition transaction ageDatabase auto-cleanup (autovacuum) is not keeping up: a partition\u2019s transaction age over the server\u2019s freeze age plus 50,000,000',
     );
+  });
+
+  it('says the photo alert is off at 0 minutes, and names no figure before the settings are read', async () => {
+    const base = alerts();
+    for (const [line, words] of [
+      [0, 'Turned off: no waiting time is set under Photos'],
+      [null, 'The oldest photo in the queue has waited longer than the time set under Photos'],
+    ] as const) {
+      const view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/alerts': () => ({ ...base, kinds: base.kinds.map((k) => (k.kind === 'photos_waiting' ? { ...k, line } : k)) }) }));
+      expect(rowOf(await card('Alerts'), 'photos_waiting').querySelector('td')!.textContent).toContain(`Photos waiting too long${words}`);
+      view.unmount();
+      resetPanel();
+      signInAs(OWNER);
+    }
   });
 
   it('says alerts are not set up, naming the variables, with no table and no action', async () => {

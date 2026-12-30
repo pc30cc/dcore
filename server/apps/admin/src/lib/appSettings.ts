@@ -41,6 +41,7 @@ export const COLLECTIONS_KEY = 'explore.collections' satisfies AdminConfigKey;
 export const PROFILE_VIDEO_KEY = 'profile.video' satisfies AdminConfigKey;
 export const OPENER_KEY = 'profile.opener' satisfies AdminConfigKey;
 export const OPENER_IDEAS_KEY = 'profile.opener_ideas' satisfies AdminConfigKey;
+export const PHOTO_RULES_KEY = 'photos.rules' satisfies AdminConfigKey;
 
 export const appKeys = {
   config: ['app', 'config'] as const,
@@ -53,6 +54,7 @@ export const appKeys = {
   collections: ['content', 'collections'] as const,
   profileVideo: ['content', 'profileVideo'] as const,
   opener: ['content', 'opener'] as const,
+  photoRules: ['content', 'photoRules'] as const,
 };
 
 function readConfig(keys: readonly AdminConfigKey[], signal: AbortSignal) {
@@ -102,6 +104,14 @@ export function useOpenerSettings() {
   });
 }
 
+/** The photo rules: whether a photo can be refused for its dress, and the minutes one may wait (read with `content.read` or `config.read`, written with `content.write`). */
+export function usePhotoRules() {
+  return useQuery({
+    queryKey: appKeys.photoRules,
+    queryFn: ({ signal }) => readConfig([PHOTO_RULES_KEY], signal),
+  });
+}
+
 /** The SMS routing (read with `config.read`, written with `config.providers`). */
 export function useSmsRouting(enabled = true) {
   return useQuery({
@@ -143,7 +153,7 @@ export function useRtcSettings() {
 
 /** One setting as the API now has it, in every read that holds it. */
 export function storeConfigItem(item: AdminConfigItem): void {
-  for (const key of [appKeys.config, appKeys.routing, appKeys.explore, appKeys.collections, appKeys.profileVideo, appKeys.opener]) {
+  for (const key of [appKeys.config, appKeys.routing, appKeys.explore, appKeys.collections, appKeys.profileVideo, appKeys.opener, appKeys.photoRules]) {
     queryClient.setQueryData<AdminConfigList>(key, (list) =>
       list
         ? {

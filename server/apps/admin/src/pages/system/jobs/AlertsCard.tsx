@@ -71,6 +71,7 @@ const KIND_NAME: Readonly<Record<AlertKind, MessageKey>> = {
   write_behind_stuck: 'jobs.alerts.kind.write_behind_stuck',
   store_ack: 'jobs.alerts.kind.store_ack',
   partition_xid_age: 'jobs.alerts.kind.partition_xid_age',
+  photos_waiting: 'jobs.alerts.kind.photos_waiting',
 };
 
 const MINUTE_MS = 60_000;
@@ -87,7 +88,8 @@ function kindName(kind: string, t: Translate): string {
 
 /**
  * Each kind's line, with the figures the checker uses (a count before a noun as a number, for its plural form);
- * partition_xid_age's comes from the server (its autovacuum_freeze_max_age); none for a kind this panel does not know.
+ * partition_xid_age's comes from the server (its autovacuum_freeze_max_age), photos_waiting's from the photo rules (0: off);
+ * none for a kind this panel does not know.
  */
 function kindLine(entry: KindEntry, t: Translate, locale: Locale): string {
   const minutes = (ms: number) => Math.round(ms / MINUTE_MS);
@@ -129,6 +131,11 @@ function kindLine(entry: KindEntry, t: Translate, locale: Locale): string {
       return line === null
         ? t('jobs.alerts.line.partition_xid_age_unread', { margin })
         : t('jobs.alerts.line.partition_xid_age', { count: formatNumber(line, locale), margin });
+    }
+    case 'photos_waiting': {
+      const line = entry.line ?? null;
+      if (line === null) return t('jobs.alerts.line.photos_waiting_unread');
+      return line === 0 ? t('jobs.alerts.line.photos_waiting_off') : t('jobs.alerts.line.photos_waiting', { minutes: line });
     }
     default:
       return '';

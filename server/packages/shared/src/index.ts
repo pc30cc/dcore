@@ -12,6 +12,7 @@ export * from './locale.js';
 export * from './opener.js';
 export * from './pagination.js';
 export * from './permissions.js';
+export * from './photoRules.js';
 export * from './plans.js';
 export * from './problem.js';
 export * from './profileLinks.js';

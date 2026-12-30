@@ -498,6 +498,11 @@ describe.skipIf(!hasDatabase || !hasRedis)('stats jobs (PostgreSQL, Valkey)', ()
     await redis.hincrby(latency, 'b3', 6);
     await redis.hincrby(latency, 'b10', 1);
     await redis.expire(latency, 7_200);
+    // The oldest photo waiting for a human, with the minutes the photo rules allow it (the API's process never reads them).
+    const [longAgo, lately, owner] = [idOn(statsAddDays(today, -9), 23), idOn(statsAddDays(today, -1), 24), idOn(statsAddDays(today, -40), 22)];
+    await db.admin.query(`INSERT INTO users (id, status, onboarding_step, flags) VALUES ($1, 1, 0, 0)`, [owner]);
+    await db.admin.query(`INSERT INTO photos (id, user_id, position, status) VALUES ($1, $3, 0, 2), ($2, $3, 1, 2)`, [lately, longAgo, owner]);
+    await db.admin.query(`UPDATE app_config SET value = '{"dress": false, "alert_minutes": 45}' WHERE key = 'photos.rules'`);
     const first = await statsLiveJob(context);
     expect(first).toEqual({ leased: true, online: 5, testActive: 1 });
     // The test-account ids for the API's exact subtraction (and the member that keeps the set when it has none).
@@ -505,6 +510,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('stats jobs (PostgreSQL, Valkey)', ()
     expect(await redis.ttl(keys.statsTestIds())).toBeGreaterThan(600);
     const snapshot = statsLiveSnapshotSchema.parse(JSON.parse((await redis.get(keys.statsLive()))!));
     expect(snapshot.day).toBe(today);
+    expect(snapshot.db.photoWait).toEqual({ sinceMs: Date.parse(`${statsAddDays(today, -9)}T12:00:00Z`), alertMinutes: 45 });
     expect(snapshot.streams.map((s) => s.name)).toEqual(['like', 'match', 'msg']);
     expect(snapshot.streams[0]).toMatchObject({ name: 'like', length: 2, pending: 1, waiting: 2 });
     expect(snapshot.streams[1]).toMatchObject({ name: 'match', waiting: null });

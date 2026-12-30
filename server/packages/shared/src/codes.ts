@@ -561,7 +561,10 @@ export const textRejectReason = codes('profiles', 'text_reject_reason', {
 });
 export type TextRejectReason = (typeof textRejectReason.names)[number];
 
-/** photos.reject_reason (0026): why a photo was rejected; the worker sets `low_quality` and `unreadable`. */
+/**
+ * photos.reject_reason (0026, 0085): why a photo was rejected; the worker sets `low_quality` and `unreadable`, and
+ * `dress` is given only while app_config `photos.rules` offers it.
+ */
 export const photoRejectReason = codes('photos', 'reject_reason', {
   no_face: [1, 'no face visible'],
   nudity: [2, 'nudity or sexual content'],
@@ -572,6 +575,7 @@ export const photoRejectReason = codes('photos', 'reject_reason', {
   minor: [7, 'a minor in the photo'],
   unreadable: [8, 'unreadable file'],
   other: [9, 'other'],
+  dress: [10, 'dress against the rules'],
 });
 export type PhotoRejectReason = (typeof photoRejectReason.names)[number];
 

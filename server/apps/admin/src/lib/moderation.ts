@@ -7,6 +7,7 @@ import {
   legalHoldKind,
   photoRejectReason,
   type AdminPenaltyKind,
+  type AdminReasons,
   type AdminReportSummary,
   type AdminReportView,
   type LegalHoldKind,
@@ -19,8 +20,8 @@ import {
  * The moderation pages' rules, apart from the components: the reports
  * views, a priority's tone, the resolutions of each way to close, what a
  * penalty taken from a report closes it with, the photo and video reasons
- * an admin gives, a hold kind's tone and the labels that veil a photo or a
- * video.
+ * an admin gives, the day whose earlier photos are looked at again, a hold
+ * kind's tone and the labels that veil a photo or a video.
  */
 
 export const reportViews: readonly AdminReportView[] = adminReportViews;
@@ -61,11 +62,41 @@ export const resolutionOfPenalty: Readonly<Record<AdminPenaltyKind, ReportResolu
   shadowban: 'shadowban',
 };
 
-/** The reasons an admin rejects a photo with (`unreadable` is the automatic checks' own). */
-export const photoReasons: readonly PhotoRejectReason[] = photoRejectReason.names.filter((name) => name !== 'unreadable');
+/** The photo rules as they come with the reasons (undefined until those are read: nothing the rules decide is offered yet). */
+type PhotoRules = AdminReasons['photoRules'];
 
-/** The reasons an admin rejects a profile video with: neither the automatic checks' `unreadable` nor `no_face` (the API refuses both). */
-export const videoReasons: readonly PhotoRejectReason[] = photoReasons.filter((name) => name !== 'no_face');
+/** The reasons always there (`unreadable` is the automatic checks' own; `dress` and `other` are placed below). */
+const PHOTO_REASONS: readonly PhotoRejectReason[] = photoRejectReason.names.filter((name) => name !== 'unreadable' && name !== 'dress' && name !== 'other');
+
+/**
+ * The reasons an admin rejects a photo with: `dress` only while the photo
+ * rules offer it, before "other", so that every other reason keeps its
+ * place (and its digit) whether it is offered or not.
+ */
+export function photoReasons(rules: PhotoRules | undefined): readonly PhotoRejectReason[] {
+  return [...PHOTO_REASONS, ...(rules?.dress ? (['dress'] as const) : []), 'other'];
+}
+
+/** The reasons an admin rejects a profile video with: a photo's, without `no_face` (the API refuses it, as it does `unreadable`). */
+export function videoReasons(rules: PhotoRules | undefined): readonly PhotoRejectReason[] {
+  return photoReasons(rules).filter((name) => name !== 'no_face');
+}
+
+/**
+ * The day in the photo queue's address (`?before=2026-12-01`) whose earlier
+ * photos are looked at again: null without one (the photos waiting), '' when
+ * it names no day up to `today` (one is asked for).
+ */
+export function approvedDayOf(raw: string | null, today: string): string | null {
+  if (raw === null) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || raw > today) return '';
+  const noon = new Date(`${raw}T12:00:00.000Z`);
+  // The 31st of a month of 30 days reads as the next month's first in some browsers: no such day either.
+  return Number.isNaN(noon.getTime()) || noon.toISOString().slice(0, 10) !== raw ? '' : raw;
+}
+
+/** The start of an admin's day, as the API takes it: "approved before" means before that day began where they are. */
+export const approvedBeforeOf = (day: string) => new Date(`${day}T00:00:00`).toISOString();
 
 export const filingAuthorities = filingAuthority.names;
 export const holdKinds = legalHoldKind.names;

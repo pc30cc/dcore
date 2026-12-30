@@ -36,15 +36,17 @@ const liveSchema = z.object({
   reportsUrgent: z.number().int(),
   /** Open reports filed more than 24 h ago (0069); null from a function before it. */
   reportsOverdue: z.number().int().nullable().default(null),
+  /** The oldest photo waiting for a human (0085): since when, null with none waiting, and the minutes its alert waits for (0: no alert). */
+  photoWait: z.object({ sinceMs: z.number().int().nullable(), alertMinutes: z.number().int() }),
   appeals: z.number().int(),
   tickets: z.number().int(),
   revenue: z.array(z.object({ currency: z.string(), micros: z.string(), estimated: z.boolean() })),
 });
 export type StatsLiveCounts = z.infer<typeof liveSchema>;
 
-/** Today's counts and the review queues, each queue up to `cap + 1` (`stats_live`). */
+/** Today's counts and the review queues, each queue up to `cap + 1` (`stats_live`, and `stats_waiting` for what it does not count). */
 export const statsLive = defineQuery({ name: 'stats.live', statements: 1 }, async (db, cap: number) => {
-  const row = await one<{ v: unknown }>(db, sql`SELECT stats_live(${cap}::integer) AS v`);
+  const row = await one<{ v: unknown }>(db, sql`SELECT stats_live(${cap}::integer) || stats_waiting(${cap}::integer) AS v`);
   return liveSchema.parse(row.v);
 });
 

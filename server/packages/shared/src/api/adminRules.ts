@@ -189,6 +189,8 @@ export const auditActions = [
   'text.reject',
   'photo.approve',
   'photo.reject',
+  /** An approved photo looked at again and kept (it stayed on the person's card throughout). */
+  'photo.keep',
   'video.approve',
   'video.reject',
   'report.view_chat',

@@ -384,6 +384,7 @@ export const alertKinds = [
   'write_behind_stuck',
   'store_ack',
   'partition_xid_age',
+  'photos_waiting',
 ] as const;
 export type AlertKind = (typeof alertKinds)[number];
 export const alertKindSchema = z.enum(alertKinds);
@@ -434,6 +435,8 @@ export const ALERT_STORE_ACK_LATE_MS = 48 * 3_600_000;
  * this far over it means autovacuum is not keeping up (a closed partition below it is normal).
  */
 export const ALERT_PARTITION_XID_AGE_MARGIN = 50_000_000;
+// photos_waiting has no line here: the oldest photo waited longer than app_config `photos.rules` `alert_minutes`, set on
+// the photo queue (0: never).
 
 /** Why a send failed: `timeout`, `dns`, `refused`, `reset`, `tls`, `connection`, `redirect`, `http_<status>`; never a host, URL or token. */
 export const alertFailureCodeSchema = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/);
@@ -457,8 +460,10 @@ export const adminAlertKindSchema = z.object({
   /** The last message of this kind a channel took (start, repeat or clear). */
   lastSentAt: timeSchema.nullable(),
   /**
-   * partition_xid_age only: its line as the checker last read it (the server's `autovacuum_freeze_max_age` plus
-   * {@link ALERT_PARTITION_XID_AGE_MARGIN}); null before a read. Absent for the other kinds.
+   * A line that is not the same everywhere. partition_xid_age: as the checker last read it (the server's
+   * `autovacuum_freeze_max_age` plus {@link ALERT_PARTITION_XID_AGE_MARGIN}), null before a read. photos_waiting: the
+   * minutes set with it (`photos.rules`; 0: this alert is off), null before the settings are read. Absent for the
+   * other kinds.
    */
   line: z.number().int().nonnegative().nullable().optional(),
 });

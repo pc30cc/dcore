@@ -799,5 +799,7 @@ export const adminReasonsSchema = z.object({
   moderation: z.array(reasonEntry),
   photo: z.array(reasonEntry),
   text: z.array(reasonEntry),
+  /** app_config `photos.rules`, for reviewers who may not read the settings: whether `dress` is offered, and the oldest photo's longest wait (0: no alert). */
+  photoRules: z.object({ dress: z.boolean(), alertMinutes: z.number().int().nonnegative() }),
 });
 export type AdminReasons = z.infer<typeof adminReasonsSchema>;

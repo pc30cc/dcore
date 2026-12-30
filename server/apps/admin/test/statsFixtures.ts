@@ -73,6 +73,8 @@ export function live(overrides: Partial<AdminStatsLive> = {}): AdminStatsLive {
     reportsToday: 41,
     queues: {
       photos: { count: 37, more: false },
+      // An hour and a half before the answer, under the two hours set.
+      photoWait: { since: '2026-11-27T08:29:30.000Z', alertMinutes: 120 },
       videos: { count: 6, more: false },
       texts: { count: 12, more: false },
       reports: { count: 23, more: false },

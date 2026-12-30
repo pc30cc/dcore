@@ -198,6 +198,11 @@ async function live(app: FastifyInstance, request: FastifyRequest, now: number):
     queues: snapshot
       ? {
           photos: cap(snapshot.db.photos, 10_000),
+          // Null in a snapshot an older worker wrote.
+          photoWait:
+            snapshot.db.photoWait === null
+              ? null
+              : { since: snapshot.db.photoWait.sinceMs === null ? null : wireTime(snapshot.db.photoWait.sinceMs), alertMinutes: snapshot.db.photoWait.alertMinutes },
           videos: snapshot.db.videos === null ? null : cap(snapshot.db.videos, 10_000),
           texts: cap(snapshot.db.texts, 10_000),
           reports: cap(snapshot.db.reportsOpen, 10_000),

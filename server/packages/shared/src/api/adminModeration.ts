@@ -26,7 +26,7 @@ import {
   promptQuestionSchema,
   sideEffectsSchema,
 } from './adminUsers.js';
-import { httpUrl, idSchema, publicUidSchema, timeSchema } from './common.js';
+import { dateSchema, httpUrl, idSchema, publicUidSchema, timeSchema } from './common.js';
 
 /**
  * The admin panel's moderation routes: the photo and text queues, reports
@@ -46,7 +46,12 @@ import { httpUrl, idSchema, publicUidSchema, timeSchema } from './common.js';
 
 const queueLimit = (fallback: number) => z.coerce.number().int().min(1).max(50).default(fallback);
 
-export const adminPhotoQueueQuerySchema = pageQuerySchema.extend({ limit: queueLimit(24) });
+/**
+ * `approvedBefore` (a UTC day or an instant): in place of the photos waiting,
+ * the ones on people's cards that were approved before it, the longest
+ * approved first. They stay on the cards while a reviewer looks at them.
+ */
+export const adminPhotoQueueQuerySchema = pageQuerySchema.extend({ limit: queueLimit(24), approvedBefore: z.union([dateSchema, timeSchema]).optional() });
 
 /** A person as a queue shows them: the reference and what a decision on a photo weighs. */
 export const adminQueuePersonSchema = adminUserRefSchema.extend({
@@ -56,7 +61,7 @@ export const adminQueuePersonSchema = adminUserRefSchema.extend({
   verified: z.boolean(),
 });
 
-/** A photo waiting for a human, oldest first, with the person's other photos. */
+/** A photo waiting for a human, oldest first (or an approved one, with `approvedBefore`), with the person's other photos. */
 export const adminQueuePhotoSchema = z.object({
   id: idSchema,
   position: z.number().int().min(0).max(8),
@@ -66,6 +71,8 @@ export const adminQueuePhotoSchema = z.object({
   width: z.number().int().nullable(),
   height: z.number().int().nullable(),
   uploadedAt: timeSchema,
+  /** With `approvedBefore` only: when it was approved, or last looked at again and kept. */
+  approvedAt: timeSchema.optional(),
   /** 640 px; absent without a CDN. */
   url: httpUrl.optional(),
   /** 320 px. */
@@ -76,8 +83,14 @@ export const adminQueuePhotoSchema = z.object({
 export type AdminQueuePhoto = z.infer<typeof adminQueuePhotoSchema>;
 export const adminPhotoQueueSchema = pageSchema(adminQueuePhotoSchema);
 
-/** `unreadable` is the worker's own code (a file that is not a photo): an admin rejects with another (422 `wrong_reason`). */
-/** `from`: the photo's status as the admin saw it; a photo decided otherwise meanwhile is a 409 (`Already decided.`). */
+/**
+ * `unreadable` is the worker's own code (a file that is not a photo) and
+ * `dress` is off unless app_config `photos.rules` has it: an admin rejects
+ * with another (422 `wrong_reason`). `from`: the photo's status as the admin
+ * saw it; a photo decided otherwise meanwhile is a 409 (`Already decided.`).
+ * Approving with `from: 'approved'` keeps a photo of the `approvedBefore`
+ * list: nothing about it changes but when it was last looked at, and by whom.
+ */
 export const adminPhotoApproveRequestSchema = z.strictObject({ from: photoStatus.schema.optional() });
 export const adminPhotoRejectRequestSchema = z.strictObject({ reason: photoRejectReason.schema, from: photoStatus.schema.optional() });
 
@@ -111,7 +124,8 @@ export const adminVideoQueueSchema = pageSchema(adminQueueVideoSchema);
 /**
  * `from`: the video's status as the admin saw it; one decided otherwise
  * meanwhile is a 409. Approving a rejected video is a 409 too (its files are
- * gone); `unreadable` and `no_face` are not an admin's reasons (422 `wrong_reason`).
+ * gone); `unreadable` and `no_face` are not an admin's reasons, nor is `dress`
+ * while app_config `photos.rules` has it off (422 `wrong_reason`).
  */
 export const adminVideoApproveRequestSchema = z.strictObject({ from: photoStatus.schema.optional() });
 export const adminVideoRejectRequestSchema = z.strictObject({ reason: photoRejectReason.schema, from: photoStatus.schema.optional() });

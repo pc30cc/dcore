@@ -16,7 +16,7 @@ import { factsOf, formatDateTime, formatDuration, formatNumber, regionName } fro
 import { asApiError } from '@/lib/http';
 import { isSensitive, positionText, videoReasons } from '@/lib/moderation';
 import { problemText, videoConflictText } from '@/lib/problemText';
-import { dropFromPages, queryClient, queryKeys, useVideoQueue } from '@/lib/queries';
+import { dropFromPages, queryClient, queryKeys, useReasons, useVideoQueue } from '@/lib/queries';
 import { useQueueKeys } from '@/lib/queueKeys';
 import { motionBehavior } from '@/lib/useSelectedInView';
 import { can } from '@/lib/session';
@@ -132,6 +132,11 @@ export function VideoQueuePage() {
         setRejecting(null);
       } else {
         showToast((t, lang) => problemText(failure, t, lang), 'error', 6_000);
+        // A reason that is not offered any more: the picker shows the ones that are.
+        if (failure.code === 'field_invalid') {
+          setReason('');
+          void queryClient.invalidateQueries({ queryKey: queryKeys.reasons });
+        }
       }
     } finally {
       setBusy(false);
@@ -157,7 +162,8 @@ export function VideoQueuePage() {
     onPrevious: () => select(index - 1),
   });
 
-  const options = useMemo(() => videoReasons.map((name) => ({ value: name, label: t(`reason.photo.${name}` as MessageKey) })), [t]);
+  const rules = useReasons().data?.photoRules;
+  const options = useMemo(() => videoReasons(rules).map((name) => ({ value: name, label: t(`reason.photo.${name}` as MessageKey) })), [t, rules]);
   const name = (video: AdminQueueVideo) => video.user.name ?? video.user.id;
 
   return (

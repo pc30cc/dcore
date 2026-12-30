@@ -5,6 +5,7 @@ import { gender, photoStatus, profileReviewState } from '../codes.js';
 import { localeSchema } from '../locale.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { permissions, type Permission } from '../permissions.js';
+import { PHOTO_ALERT_MINUTES } from '../photoRules.js';
 import { PROFILE_VIDEO_MAX_SECONDS } from '../profileVideo.js';
 import { adminProfileOpenerSchema, adminProfilePromptSchema, adminRefSchema, adminUserRefSchema, sideEffectsSchema } from './adminUsers.js';
 import { httpUrl, idSchema, timeSchema } from './common.js';
@@ -75,6 +76,8 @@ export const adminConfigKeys = {
   'explore.tabs': { write: 'content.write' },
   /** Explore's weekly collections: content, on their own page (the field rules are checked against the catalogue). */
   'explore.collections': { write: 'content.write' },
+  /** What a photo may be refused for and when the waiting ones raise an alert: content, on the photo queue. */
+  'photos.rules': { write: 'content.write' },
 } as const satisfies Partial<Record<AppConfigKey, { write: Permission | null }>>;
 
 export type AdminConfigKey = keyof typeof adminConfigKeys;
@@ -125,6 +128,8 @@ export const ADMIN_CONFIG_BOUNDS = {
   nudgeAfterHours: { min: 6, max: 72 },
   /** `profile.video` `maxSeconds`. */
   profileVideoMaxSeconds: PROFILE_VIDEO_MAX_SECONDS,
+  /** `photos.rules` `alert_minutes`. */
+  photoAlertMinutes: PHOTO_ALERT_MINUTES,
   /** `deck.quick_pass_ms` (the schema's QUICK_PASS_MS, for the same reason). */
   quickPassMs: { min: 0, max: 5_000 },
   /** `spam` (the schema's SPAM_BOUNDS, for the same reason). */
