@@ -330,5 +330,24 @@ describe.skipIf(!hasDatabase || !hasRedis)('hidden contacts: the worker (Postgre
       expect([...heard(full.she), ...heard(full.he)].filter((e) => e.t === 'conversation')).toEqual([]);
       expect(heard(full.he)).toEqual([]);
     });
+
+    it('makes none of his later like when hers is looked up after it: one batch holds both', async () => {
+      const { she, he, cap } = await crowded();
+      // Her inbox is past its cap too: whether he had liked her is the writer's to find, and by then he has, after her.
+      await written([like(await person(), she, cap), 'liked']);
+      realtime.published.length = 0;
+      const both = await written([like(she, he, cap), 'check'], [like(he, she, cap), 'check']);
+      expect(both.likes).toMatchObject({ batches: 1, rows: 2, checked: 2 });
+      expect(both.matches).toMatchObject({ announced: 0 });
+      expect(await matches(she, he)).toBe(0);
+      expect([...heard(she), ...heard(he)]).toEqual([]);
+
+      // The same two the other way round: his came first, so hers is the answer to it, and a match.
+      const again = await crowded();
+      await written([like(await person(), again.she, cap), 'liked']);
+      const hers = await written([like(again.he, again.she, cap), 'liked'], [like(again.she, again.he, cap), 'check']);
+      expect(hers.likes).toMatchObject({ batches: 1, rows: 2, checked: 1, matched: 1 });
+      expect(await matches(again.she, again.he)).toBe(1);
+    });
   });
 });
