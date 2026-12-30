@@ -1,75 +1,82 @@
-import type { AdminPurchaseListItem, AdminPurchaseSearchResult, AdminPurchaseSummary, AppStore, PurchaseMatch } from '@app/shared';
-import { ChevronDown, ChevronLeft, ChevronRight, ListFilter, PlugZap, Receipt, Search, SearchX, X } from 'lucide-react';
+import { publicUidSchema, type AdminPurchaseSearchResult, type AppStore } from '@app/shared';
+import { ChartNoAxesColumn, ChevronDown, PlugZap, Receipt, Search, SearchX, X } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { LoadError, TableSkeleton } from '@/components/QueryState';
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { LoadError } from '@/components/QueryState';
+import { Avatar } from '@/components/UserRef';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/select';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Segmented } from '@/components/ui/segmented';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsScroller, TabsTrigger } from '@/components/ui/tabs';
 import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
-import { asciiDigits, formatDate } from '@/lib/format';
-import { asApiError } from '@/lib/http';
-import { listState } from '@/lib/listState';
+import { asciiDigits } from '@/lib/format';
+import { ApiError, asApiError } from '@/lib/http';
+import { mainStore, otherStores, useShop } from '@/lib/products';
 import { problemText } from '@/lib/problemText';
-import { isPurchaseState, matchText, purchaseStates, purchaseStores, usePurchases, type PurchaseState } from '@/lib/purchases';
+import { isPurchaseView, matchText, purchaseViews, usePurchases, viewText, type PurchaseView } from '@/lib/purchases';
+import { usePlans } from '@/lib/queries';
 import { useSearchHint } from '@/lib/searchHints';
+import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
+import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
-import { PersonCell, PurchaseStateDot } from './parts';
-
-interface Results {
-  items: AdminPurchaseSummary[];
-  matchedBy: PurchaseMatch | null;
-}
+import { HelpFold } from './PurchaseHelp';
+import { PurchaseRows, PurchaseRowsSkeleton } from './PurchaseRows';
 
 /**
- * `/revenue/purchases`: a store's purchases newest first (`?store=`, one
- * state at a time `?state=`), and a search by purchase id, person, order
- * id or purchase token whose text stays in this page (posted in a body,
- * never in the address or the browser's history). One card: the stores as
- * its tabs, the state and the search in its top bar, the table, the footer.
+ * `/revenue/purchases`: what people bought, newest first, some of it at a
+ * time (`?view=`), or everything one person bought (`?person=`, their public
+ * id). The app is sold on Cafe Bazaar; another store is a choice only once
+ * it sells something (`?store=`).
  */
 export function PurchasesPage() {
+  const [params] = useSearchParams();
+  const person = publicUidSchema.safeParse(params.get('person'));
+  return person.success ? <PersonPurchases key={person.data} id={person.data} /> : <StorePurchases />;
+}
+
+function StorePurchases() {
   const { t, dir } = useI18n();
+  const { me } = useSession();
   const hint = useSearchHint('purchases');
   const [params, setParams] = useSearchParams();
-  const store: AppStore = params.get('store') === 'bazaar' ? 'bazaar' : 'play';
-  const rawState = params.get('state');
-  const state: PurchaseState | null = isPurchaseState(rawState) ? rawState : null;
-  const purchases = usePurchases(store, state);
+  const store: AppStore = params.get('store') === 'play' ? 'play' : mainStore;
+  const chosen = params.get('view');
+  const view: PurchaseView | null = isPurchaseView(chosen) ? chosen : null;
+  const purchases = usePurchases({ store, person: null, view });
+  const plans = usePlans();
+  const shop = useShop();
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<Results | null>(null);
+  const [results, setResults] = useState<AdminPurchaseSearchResult | null>(null);
   const [searching, setSearching] = useState(false);
   /** Moves when a search ends (cleared, or its box emptied): an answer that arrives after that is dropped. */
   const searchEpoch = useRef(0);
 
-  function view(next: { store?: AppStore; state?: PurchaseState | null }) {
-    const nextStore = next.store ?? store;
-    const nextState = next.state === undefined ? state : next.state;
-    const entries: Record<string, string> = {};
-    if (nextStore !== 'play') entries.store = nextStore;
-    if (nextState) entries.state = nextState;
-    setParams(entries, { replace: true });
+  function show(next: { store?: AppStore; view?: PurchaseView | null }) {
+    const [nextStore, nextView] = [next.store ?? store, next.view === undefined ? view : next.view];
+    setParams({ ...(nextStore === mainStore ? {} : { store: nextStore }), ...(nextView ? { view: nextView } : {}) }, { replace: true });
   }
 
   async function search(event: FormEvent) {
     event.preventDefault();
-    // Ids typed on a Persian keyboard count; a token or an order id is taken as typed otherwise.
+    // Numbers typed on a Persian keyboard count; everything else is taken as typed.
     const q = asciiDigits(query.trim());
     if (!q || searching) return;
     setSearching(true);
     const epoch = searchEpoch.current;
     try {
       const found = await apiRequest<AdminPurchaseSearchResult>('/v1/admin/purchases/search', { method: 'POST', body: { q } });
-      if (epoch === searchEpoch.current) setResults(found);
+      if (epoch !== searchEpoch.current) return;
+      const person = found.matchedBy === 'person' ? found.items[0]?.user : null;
+      // A person's own list, with a way back to this one.
+      if (person) setParams({ person: person.id });
+      else setResults(found);
     } catch (error) {
       const failure = asApiError(error);
       showToast((t, lang) => problemText(failure, t, lang), 'error', 6_000);
@@ -93,60 +100,70 @@ export function PurchasesPage() {
 
   const first = purchases.data?.pages[0];
   const rows = results?.items ?? purchases.data?.pages.flatMap((page) => page.items) ?? [];
+  const others = shop.data ? otherStores(shop.data) : [];
+  const stores: readonly AppStore[] = store === mainStore || others.includes(store) ? [mainStore, ...others] : [mainStore, store];
+  const loading = plans.isPending || (results === null && purchases.isPending);
   const failed = results === null && purchases.isError;
-  const more = results === null && purchases.hasNextPage;
+  const storeWord = t(`store.${store}`);
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
-      <PageHeader icon={Receipt} title={t('purchases.title')} description={t('purchases.intro')} />
-      {results === null && first?.connected === false && (
-        <Alert variant="warning">
-          <PlugZap aria-hidden="true" />
-          <AlertDescription>{t('purchases.storeOff')}</AlertDescription>
-        </Alert>
+      <PageHeader
+        icon={Receipt}
+        title={t('purchases.title')}
+        description={t('purchases.intro')}
+        actions={
+          can(me, 'dashboard.revenue') && (
+            <Button asChild variant="outline">
+              <Link to="/stats">
+                <ChartNoAxesColumn aria-hidden="true" />
+                {t('purchases.sales')}
+              </Link>
+            </Button>
+          )
+        }
+      />
+      {stores.length > 1 && (
+        <Segmented
+          label={t('products.store')}
+          value={store}
+          options={stores}
+          text={(item) => t(`store.${item}`)}
+          onChange={(next) => {
+            clear();
+            show({ store: next });
+          }}
+          className="w-fit"
+        />
       )}
-      <Tabs
-        value={store}
-        onValueChange={(value) => {
-          clear();
-          view({ store: value as AppStore });
-        }}
-        dir={dir}
-        className="min-w-0 gap-0"
-      >
-        <Card className="gap-0 overflow-hidden py-0">
+      {first?.connected === false && (
+        <div className="flex gap-3.5 rounded-2xl bg-warning-soft px-4 py-3.5 text-sm leading-6 font-medium text-warning sm:items-center sm:px-5">
+          <PlugZap className="mt-0.5 size-5 shrink-0 sm:mt-0" aria-hidden="true" />
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3.5">
+            <span className="min-w-0 flex-1 basis-60">{t('purchases.storeOff', { store: storeWord })}</span>
+            {can(me, 'config.providers') && (
+              <Link to="/app/providers" className="inline-flex min-h-10 items-center rounded-sm font-semibold underline underline-offset-4">
+                {t('shop.connect')}
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+      <Tabs value={view ?? 'all'} onValueChange={(value) => show({ view: isPurchaseView(value) ? value : null })} dir={dir} className="min-w-0 gap-0">
+        <Card className="gap-0 overflow-hidden rounded-2xl py-0">
           <div className="flex flex-col gap-3 border-b px-4 py-3.5 lg:flex-row lg:items-center lg:gap-4">
-            {/* On a phone the state filter takes its own row when the store tabs leave it too little room for its words. */}
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 sm:flex-nowrap sm:gap-3 lg:flex-1">
-              <TabsList aria-label={t('purchases.col.store')}>
-                {purchaseStores.map((code) => (
-                  <TabsTrigger key={code} value={code}>
-                    {t(`store.${code}`)}
+            <TabsScroller value={view ?? 'all'} className="min-w-0 lg:-mx-1 lg:flex-1 lg:px-1">
+              <TabsList aria-label={t('purchases.view.label')}>
+                <TabsTrigger value="all" disabled={results !== null}>
+                  {t('purchases.view.all')}
+                </TabsTrigger>
+                {purchaseViews.map((item) => (
+                  <TabsTrigger key={item} value={item} disabled={results !== null}>
+                    {t(viewText[item].title)}
                   </TabsTrigger>
                 ))}
               </TabsList>
-              <span className="relative block max-w-56 min-w-44 flex-1 sm:w-56 sm:flex-none">
-                <ListFilter className="pointer-events-none absolute start-2.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                <NativeSelect
-                  aria-label={t('purchases.col.state')}
-                  className="h-10 ps-8 pe-8"
-                  value={state ?? ''}
-                  disabled={results !== null}
-                  onChange={(event) =>
-                    view({
-                      state: isPurchaseState(event.target.value) ? event.target.value : null,
-                    })
-                  }
-                >
-                  <option value="">{t('purchases.state.all')}</option>
-                  {purchaseStates.map((code) => (
-                    <option key={code} value={code}>
-                      {t(`purchaseState.${code}`)}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </span>
-            </div>
-            {/* On a phone the search comes first (its hint is the longest line of the bar). */}
+            </TabsScroller>
+            {/* On a phone the search comes first, and the choices scroll under it. */}
             <form role="search" className="relative order-first min-w-0 lg:order-none lg:w-[24rem] lg:shrink-0" onSubmit={(event) => void search(event)}>
               <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               {/* A text box, not type=search: the browser's own clear button would empty the box but leave the results. */}
@@ -160,7 +177,7 @@ export function PurchasesPage() {
                 {...hint.description}
                 autoComplete="off"
                 spellCheck={false}
-                className={cn('h-10 ps-9 max-sm:h-12', results !== null ? 'pe-32 max-sm:pe-36' : 'pe-24 max-sm:pe-28')}
+                className={cn('h-10 text-ellipsis ps-9 max-sm:h-12', results !== null ? 'pe-32 max-sm:pe-36' : 'pe-24 max-sm:pe-28')}
               />
               <span className="absolute inset-y-1 end-1 flex items-center gap-1">
                 {results !== null && (
@@ -174,128 +191,120 @@ export function PurchasesPage() {
               </span>
             </form>
           </div>
-          <TabsContent value={store} className="flex flex-col">
-            {results?.matchedBy && (
-              <div className="flex items-center gap-2 border-b bg-muted/50 px-5 py-2.5">
+          <TabsContent value={view ?? 'all'} className="flex flex-col">
+            {results?.matchedBy ? (
+              <p className="flex border-b px-4 py-2.5 sm:px-5">
                 <Badge variant="info">
                   <Search aria-hidden="true" />
                   {t(matchText[results.matchedBy])}
                 </Badge>
-              </div>
+              </p>
+            ) : (
+              results === null && view && <p className="border-b px-4 py-2.5 text-[0.8125rem] leading-6 text-muted-foreground sm:px-5">{t(viewText[view].about)}</p>
             )}
             {failed && !purchases.data ? (
               <div className="p-4">
                 <LoadError error={purchases.error} onRetry={() => void purchases.refetch()} />
               </div>
-            ) : results === null && purchases.isPending ? (
-              <TableSkeleton rows={8} />
-            ) : rows.length === 0 ? (
-              results !== null ? (
-                <EmptyState icon={SearchX} title={t('purchases.noMatch')} />
-              ) : (
-                <EmptyState icon={state ? ListFilter : Receipt} title={state ? t('purchases.emptyFiltered') : t('purchases.empty')} />
-              )
+            ) : loading ? (
+              <PurchaseRowsSkeleton rows={6} />
+            ) : rows.length > 0 ? (
+              <PurchaseRows rows={rows} plans={plans.data?.items ?? []} store={store} />
+            ) : results !== null ? (
+              <EmptyState icon={SearchX} title={t('purchases.noMatch')} body={t('purchases.noMatch.body')} />
+            ) : view ? (
+              <EmptyState icon={Receipt} title={t('purchases.emptyFiltered')} />
             ) : (
-              <PurchaseTable rows={rows} searched={results !== null} />
+              <EmptyState icon={Receipt} title={t('purchases.none')} body={t('purchases.none.body')} />
             )}
-            {failed && purchases.data && (
-              <div className="border-t p-4">
-                <LoadError error={purchases.error} onRetry={() => void purchases.refetch()} />
-              </div>
-            )}
-            {more && (
-              <div className="flex justify-center border-t px-4 py-3">
-                <Button variant="outline" size="sm" onClick={() => void purchases.fetchNextPage()} disabled={purchases.isFetchingNextPage}>
-                  <ChevronDown aria-hidden="true" />
-                  {t('common.loadMore')}
-                </Button>
-              </div>
-            )}
+            {results === null && <More list={purchases} />}
           </TabsContent>
         </Card>
       </Tabs>
+      {rows.some((row) => row.amount?.estimated) && <p className="px-1 text-[0.8125rem] leading-6 text-muted-foreground">{t('purchases.amount.about', { store: storeWord })}</p>}
+      <HelpFold store={store} />
     </div>
   );
 }
 
-/**
- * The list's rows carry no order id (it never pairs order ids with people in
- * bulk); a search's do, and only then is the column shown.
- */
-function PurchaseTable({ rows, searched }: { rows: readonly (AdminPurchaseListItem | AdminPurchaseSummary)[]; searched: boolean }) {
-  const { t, locale, dir } = useI18n();
-  const navigate = useNavigate();
-  // The purchase's page goes back to this store and state.
-  const state = listState(useLocation().search);
-  const Chevron = dir === 'rtl' ? ChevronLeft : ChevronRight;
+/** What stands under a list: the next page, or why it did not come. */
+function More({ list }: { list: ReturnType<typeof usePurchases> }) {
+  const { t } = useI18n();
+  if (list.isError && list.data) {
+    return (
+      <div className="border-t p-4">
+        <LoadError error={list.error} onRetry={() => void list.refetch()} />
+      </div>
+    );
+  }
+  if (!list.hasNextPage) return null;
   return (
-    <Table>
-      <TableHeader>
-        <TableRow className="hover:bg-transparent">
-          <TableHead>{t('purchases.col.product')}</TableHead>
-          <TableHead>{t('purchases.col.person')}</TableHead>
-          <TableHead className="hidden sm:table-cell">{t('purchases.col.state')}</TableHead>
-          <TableHead className="hidden sm:table-cell">{t('purchases.col.purchased')}</TableHead>
-          <TableHead className="hidden md:table-cell">{t('purchases.col.expires')}</TableHead>
-          {searched && <TableHead className="hidden lg:table-cell">{t('purchases.col.order')}</TableHead>}
-          <td aria-hidden="true" className="hidden w-10 sm:table-cell" />
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((p) => (
-          <TableRow key={p.id} className="cursor-pointer" onClick={(event) => !(event.target as HTMLElement).closest('a') && void navigate(`/revenue/purchases/${p.id}`, { state })}>
-            <TableCell className="max-w-72 py-3.5">
-              <span className="grid justify-items-start gap-1.5">
-                <Link
-                  to={`/revenue/purchases/${p.id}`}
-                  state={state}
-                  dir="ltr"
-                  className="max-w-full truncate rounded-sm font-mono text-[0.8125rem] font-semibold text-foreground hover:text-primary hover:underline"
-                  title={p.basePlanId ? `${p.productId} · ${p.basePlanId}` : p.productId}
-                >
-                  {p.productId}
-                  {p.basePlanId && <span className="font-normal text-muted-foreground"> {p.basePlanId}</span>}
-                  {p.quantity > 1 && <span> {t('purchases.quantity', { count: p.quantity })}</span>}
-                </Link>
-                <span className="flex flex-wrap gap-1">
-                  <Badge variant="outline">{t(`productKind.${p.kind}`)}</Badge>
-                  {searched && <Badge variant="outline">{t(`store.${p.store}`)}</Badge>}
-                  {p.isTest && <Badge variant="secondary">{t('purchases.test')}</Badge>}
-                </span>
-                {/* On a phone the state and the day sit here (their columns are hidden). */}
-                <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary-foreground sm:hidden">
-                  <PurchaseStateDot state={p.state} />
-                  <span className="whitespace-nowrap">{formatDate(p.purchasedAt, locale)}</span>
-                </span>
-              </span>
-            </TableCell>
-            <TableCell className="max-w-56">
-              {/* An unclaimed purchase's state already says "no account". */}
-              <PersonCell user={p.user} compact />
-            </TableCell>
-            <TableCell className="hidden sm:table-cell">
-              <PurchaseStateDot state={p.state} />
-            </TableCell>
-            <TableCell className="hidden whitespace-nowrap text-secondary-foreground sm:table-cell">{formatDate(p.purchasedAt, locale)}</TableCell>
-            <TableCell className="hidden whitespace-nowrap text-secondary-foreground md:table-cell">{p.expiresAt ? formatDate(p.expiresAt, locale) : t('common.none')}</TableCell>
-            {searched && (
-              <TableCell className="hidden lg:table-cell">
-                {/* The cell keeps the page's direction (start-aligned under its header); only the id reads left to right. */}
-                <span className="block max-w-48 truncate font-mono text-xs text-muted-foreground" title={orderIdOf(p) ?? undefined}>
-                  {orderIdOf(p) ? <bdi dir="ltr">{orderIdOf(p)}</bdi> : t('common.none')}
-                </span>
-              </TableCell>
-            )}
-            <TableCell aria-hidden="true" className="hidden w-10 text-muted-foreground sm:table-cell">
-              <Chevron className="size-4" />
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <div className="flex justify-center border-t px-4 py-3">
+      <Button variant="outline" size="sm" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
+        <ChevronDown aria-hidden="true" />
+        {t('common.loadMore')}
+      </Button>
+    </div>
   );
 }
 
-function orderIdOf(row: AdminPurchaseListItem | AdminPurchaseSummary): string | null {
-  return 'orderId' in row ? row.orderId : null;
+/** Everything one person bought, whatever the store: from their name on a purchase, or found by their id. */
+function PersonPurchases({ id }: { id: string }) {
+  const { t } = useI18n();
+  const { me } = useSession();
+  const purchases = usePurchases({ store: mainStore, person: id, view: null });
+  const plans = usePlans();
+  const person = purchases.data?.pages[0]?.person ?? null;
+  const missing = purchases.error instanceof ApiError && purchases.error.status === 404;
+  const rows = purchases.data?.pages.flatMap((page) => page.items) ?? [];
+  const name = person === null ? null : person.status === 'purged' ? t('chats.deletedAccount') : (person.name ?? t('users.noName'));
+  return (
+    <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
+      <PageHeader
+        crumb={name ?? undefined}
+        eyebrow={
+          <Link to="/revenue/purchases" className="hover:text-foreground hover:underline max-sm:inline-flex max-sm:min-h-10 max-sm:items-center">
+            {t('purchases.title')}
+          </Link>
+        }
+        title={
+          name !== null ? (
+            <span className="flex min-w-0 items-center gap-3">
+              <Avatar url={person?.photoUrl} size={40} />
+              <span className="truncate">{t('purchases.of', { name })}</span>
+            </span>
+          ) : purchases.isError ? (
+            t(missing ? 'user.notFound' : 'purchases.title')
+          ) : (
+            <Skeleton className="h-10 w-56" aria-hidden="true" />
+          )
+        }
+        description={missing ? undefined : t('purchases.matched.person')}
+        actions={
+          person !== null &&
+          person.status !== 'purged' &&
+          can(me, 'users.read') && (
+            <Button asChild variant="outline">
+              <Link to={`/users/${person.id}`}>{t('purchases.of.page')}</Link>
+            </Button>
+          )
+        }
+      />
+      {missing ? null : purchases.isError && !purchases.data ? (
+        <LoadError error={purchases.error} onRetry={() => void purchases.refetch()} />
+      ) : (
+        <Card className="gap-0 overflow-hidden rounded-2xl py-0">
+          {purchases.isPending || plans.isPending ? (
+            <PurchaseRowsSkeleton rows={3} />
+          ) : rows.length === 0 ? (
+            <EmptyState icon={Receipt} title={t('purchases.of.none')} />
+          ) : (
+            <PurchaseRows rows={rows} plans={plans.data?.items ?? []} store={mainStore} mine />
+          )}
+          <More list={purchases} />
+        </Card>
+      )}
+      <HelpFold store={mainStore} />
+    </div>
+  );
 }

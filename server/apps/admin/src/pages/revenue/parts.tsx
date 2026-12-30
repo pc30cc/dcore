@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { IconChip, type Tone } from '@/components/ui/icon-chip';
 import { useI18n } from '@/i18n/useI18n';
 import { localized } from '@/lib/format';
+import { moneyParts } from '@/lib/money';
 import { purchaseStateTone, type PurchaseState } from '@/lib/purchases';
 import { usePlans } from '@/lib/queries';
 import { can } from '@/lib/session';
@@ -100,10 +101,27 @@ export function PurchaseStateDot({ state, className }: { state: PurchaseState; c
   );
 }
 
+/**
+ * An amount, the number before the word. One that went back is grey with a
+ * line through its middle (the browser's own line sits on top of Persian
+ * figures, and breaks where the size changes).
+ */
+export function Amount({ micros, currency, back = false, size = 'sm' }: { micros: string; currency: string; back?: boolean; size?: 'sm' | 'lg' }) {
+  const { locale } = useI18n();
+  const { figure, unit } = moneyParts(micros, currency, locale);
+  const Tag = back ? 's' : 'span';
+  return (
+    <Tag className={cn('whitespace-nowrap no-underline', back && 'relative text-muted-foreground after:absolute after:inset-x-0 after:top-1/2 after:h-px after:bg-current')}>
+      <span className={cn('font-bold', size === 'lg' ? 'text-[1.375rem] leading-9 sm:text-[1.75rem]' : 'text-[0.9375rem] leading-6', back && 'font-medium')}>{figure}</span>{' '}
+      {unit && <span className={size === 'lg' ? 'text-[0.8125rem]' : 'text-xs text-muted-foreground'}>{unit}</span>}
+    </Tag>
+  );
+}
+
 const ITEM_ICON: Readonly<Record<WalletItem, LucideIcon>> = { superlike: Star, boost: Zap, spotlight: Sparkles, dm: MessageCircle };
 
 /** A wallet item's chip: super likes pink (likes), the rest violet; decorative (the item's name is beside it). */
-export function WalletItemChip({ item, size = 'md', className }: { item: WalletItem; size?: 'sm' | 'md'; className?: string }) {
+export function WalletItemChip({ item, size = 'md', className }: { item: WalletItem; size?: 'sm' | 'md' | 'lg'; className?: string }) {
   return <IconChip icon={ITEM_ICON[item]} tone={item === 'superlike' ? 'pink' : 'violet'} size={size} {...(className ? { className } : {})} />;
 }
 

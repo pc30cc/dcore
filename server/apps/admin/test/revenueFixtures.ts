@@ -27,7 +27,7 @@ export function summaryOf(id: string, overrides: Partial<AdminPurchaseSummary> =
     item: null,
     grantQuantity: null,
     quantity: 1,
-    amount: { micros: '149000000000', currency: 'IRR', estimated: true },
+    amount: { micros: '1490000000000', currency: 'IRR', estimated: true },
     state: 'active',
     user: personRef(),
     purchasedAt: '2026-10-18T10:00:00.000Z',

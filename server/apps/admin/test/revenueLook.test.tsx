@@ -30,7 +30,7 @@ beforeEach(() => {
 function api(handlers: Record<string, Handler> = {}) {
   return fakeApi({
     'GET /v1/admin/plans': plans,
-    'GET /v1/admin/purchases': () => ({ items: [listItemOf('101'), listItemOf('102', { state: 'revoked' })], nextCursor: null, connected: true }),
+    'GET /v1/admin/purchases': () => ({ items: [listItemOf('101'), listItemOf('102', { state: 'revoked' })], nextCursor: null, connected: true, person: null }),
     [`GET /v1/admin/purchases/${ID}`]: () =>
       purchaseOf(ID, {
         state: 'revoked',
@@ -52,64 +52,66 @@ function api(handlers: Record<string, Handler> = {}) {
 }
 
 describe('the purchases list', () => {
-  it('draws each state as a pill with its dot, and keeps the stores, the state and the search in the card’s top bar', async () => {
+  it('draws each state as a pill with its dot, and keeps the choices and the search in the card’s top bar', async () => {
     renderPanel('/revenue/purchases', api());
-    const links = await screen.findAllByRole('link', { name: /sub\.premium/ });
+    const main = within(await screen.findByRole('main'));
+    const links = await main.findAllByRole('link', { name: /Daniel Weber/ });
     const link = links.find((each) => each.getAttribute('href') === '/revenue/purchases/102')!;
-    const row = link.closest('tr')!;
-    // The State column's pill (the phone copy under the product is hidden from sm).
-    const pill = within(row).getAllByText('Refunded').find((el) => el.closest('td')?.className.includes('sm:table-cell'))!;
+    const pill = within(link).getByText('Refunded');
     expect(pill.getAttribute('data-slot')).toBe('badge');
     expect(pill.querySelector('.bg-destructive-dot')).not.toBeNull();
-    const card = link.closest('[data-slot="card"]')!;
-    expect(within(card as HTMLElement).getByRole('tab', { name: 'Google Play' })).toBeTruthy();
-    expect(within(card as HTMLElement).getByRole('combobox', { name: 'State' })).toBeTruthy();
-    expect(within(card as HTMLElement).getByRole('search')).toBeTruthy();
+    const card = within(link.closest<HTMLElement>('[data-slot="card"]')!);
+    expect(card.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['All', 'On', 'Delivered', 'Stuck', 'Refunded', 'Ended']);
+    expect(card.getByRole('search')).toBeTruthy();
+    // One row, one link: nothing else in it takes a finger.
+    expect(within(link).queryByRole('button')).toBeNull();
+    expect(link.querySelector('a')).toBeNull();
     // The page says what it lists under its title.
-    expect(screen.getByText('Each store’s purchases, newest first.')).toBeTruthy();
+    expect(screen.getByText('Who bought what, for how much, and where it stands now.')).toBeTruthy();
+    expect(gradients()).toEqual([]);
   });
 
   it('says "nothing here" with an empty state, not a lone grey line', async () => {
-    renderPanel('/revenue/purchases', api({ 'GET /v1/admin/purchases': () => ({ items: [], nextCursor: null, connected: true }) }));
-    const empty = await screen.findByText('No purchases.');
+    renderPanel('/revenue/purchases', api({ 'GET /v1/admin/purchases': () => ({ items: [], nextCursor: null, connected: true, person: null }) }));
+    const empty = await screen.findByText('Nobody has bought anything yet.');
     expect(empty.closest('[data-slot="empty-state"]')).not.toBeNull();
   });
 });
 
 describe('a purchase', () => {
-  it('ends the trail with the product, and draws the store events and the admins’ actions as timelines', async () => {
+  it('ends the trail with what was bought, and draws one line of time with each step’s dot in its colour', async () => {
     renderPanel(`/revenue/purchases/${ID}`, api());
-    await screen.findByRole('heading', { level: 1, name: 'sub.premium' });
+    await screen.findByRole('heading', { level: 1, name: /^Premium, 1 month/ });
     const trail = screen.getByRole('navigation', { name: 'Where you are' });
     expect(trail.textContent).toContain('Purchases');
-    expect(trail.textContent).toContain('sub.premium');
-    const events = screen.getByRole('heading', { name: 'Store events' }).closest('section')!;
-    const steps = within(events).getAllByRole('listitem');
-    expect(steps).toHaveLength(2);
-    // Each step has its dot in its state's colour: the refund red, the verified purchase green.
-    expect(steps[0]!.querySelector('.bg-destructive-dot')).not.toBeNull();
-    expect(steps[1]!.querySelector('.bg-success-dot')).not.toBeNull();
+    expect(trail.textContent).toContain('Premium, 1 month');
+    const steps = within(screen.getByRole('region', { name: 'From the purchase until today' })).getAllByRole('listitem');
+    expect(steps).toHaveLength(3);
+    // The refund and the colleague's try the store refused red, the purchase green.
+    expect(steps.map((step) => ['.bg-destructive-dot', '.bg-success-dot'].find((dot) => step.querySelector(dot)))).toEqual(['.bg-destructive-dot', '.bg-destructive-dot', '.bg-success-dot']);
     // The line runs down to the next step only.
-    expect(steps[0]!.querySelectorAll('.bg-border')).toHaveLength(1);
-    expect(steps[1]!.querySelectorAll('.bg-border')).toHaveLength(0);
-    const history = screen.getByRole('heading', { name: 'Admin actions' }).closest('section')!;
-    expect(within(history).getByRole('listitem').querySelector('.bg-destructive-dot')).not.toBeNull();
-    // No gradient action on a purchase: its actions are a store's, the refund a red one.
-    expect(gradients()).toHaveLength(0);
+    expect(steps.map((step) => step.querySelectorAll('.bg-border').length)).toEqual([1, 1, 0]);
   });
 
-  it('puts whose purchase it is first in the summary', async () => {
+  it('makes asking the store the one gradient action, the closing a quiet red one in its fold', async () => {
+    renderPanel(`/revenue/purchases/${ID}`, api({ [`GET /v1/admin/purchases/${ID}`]: () => purchaseOf(ID, { store: 'bazaar', available: ['recheck', 'revoke'] }) }));
+    await screen.findByRole('button', { name: 'Check the purchase' });
+    expect(gradients().map((button) => button.textContent)).toEqual(['Check the purchase']);
+    expect(screen.queryByRole('button', { name: /close the subscription/ })).toBeNull();
+  });
+
+  it('puts whose purchase it is, and how much, before the sentence that answers', async () => {
     renderPanel(`/revenue/purchases/${ID}`, api());
-    const summary = (await screen.findByRole('heading', { name: 'Summary' })).closest('section')!;
-    const person = within(summary).getByText('Daniel Weber');
-    const firstFact = summary.querySelector('dl dt');
-    expect(person.compareDocumentPosition(firstFact!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const answer = await screen.findByRole('region', { name: 'This purchase, now' });
+    const [person, amount, sentence] = [within(answer).getByText('Daniel Weber'), within(answer).getByText('149,000'), within(answer).getByText(/^The money went back/)];
+    expect(person.compareDocumentPosition(amount) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(amount.compareDocumentPosition(sentence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('separates a refused action from what was refused with the Persian comma, never a "·"', async () => {
+  it('never sets a "·" beside a Persian figure', async () => {
     renderPanel(`/revenue/purchases/${ID}`, api(), { locale: 'fa' });
-    const chip = await screen.findByText(revenueFa['purchase.history.refused']);
-    expect(chip.textContent).toBe(`${revenueFa['purchase.history.refused']}، ${revenueFa['purchase.history.action.refund']}`);
+    await screen.findByRole('region', { name: revenueFa['purchase.story.title'] });
+    expect(screen.getByRole('main').textContent).not.toContain('·');
   });
 });
 
