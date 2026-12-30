@@ -275,7 +275,7 @@ export const en = {
   'jobs.summary.maint.sessions-cleanup.deleted': 'Sessions deleted',
   'jobs.summary.maint.sessions-cleanup.chunks': 'Batches walked',
   'jobs.summary.maint.travel-expire.ended': 'Trips ended',
-  'jobs.summary.maint.crash-sweep.faults': 'Crashes forgotten',
+  'jobs.summary.maint.crash-sweep.faults': 'Old crashes deleted',
   'jobs.summary.maint.crash-sweep.days': 'Old days deleted',
   'jobs.summary.maint.crash-sweep.stacks': 'Old stacks deleted',
   'jobs.summary.maint.lk-rebuild.likes': 'Likes read',

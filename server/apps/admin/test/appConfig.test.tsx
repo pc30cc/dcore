@@ -473,7 +473,7 @@ describe('/app/config', () => {
     renderPanel('/app/config', fake);
     const news = await card('News without Google');
     expect(fake.of('GET /v1/admin/config')[0]!.query['keys']!.split(',')).toContain('news.settings');
-    const minutes = news.getByRole<HTMLInputElement>('textbox', { name: 'Minutes between two askings' });
+    const minutes = news.getByRole<HTMLInputElement>('textbox', { name: 'Asks every (minutes)' });
     expect(minutes.value).toBe('15');
     expect(news.getByRole('switch', { name: 'News from the server itself' }).getAttribute('aria-checked')).toBe('true');
     expect(news.getByRole('switch', { name: 'Allow a quiet connection' }).getAttribute('aria-checked')).toBe('true');
