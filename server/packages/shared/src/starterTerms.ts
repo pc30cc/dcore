@@ -26,7 +26,8 @@ import type { BannedTermMatch, BannedTermScope, BannedTermSeverity } from './cod
  * every text with Persian letters (the matcher's rule); one of no language
  * applies to everyone, whatever language their app is set to. Matching folds
  * case, marks and letter forms (Turkish `ş` also matches `s`) and reads a
- * zero-width non-joiner as a space, so the joined form is listed apart.
+ * zero-width non-joiner as a space and as nothing, but a space as a space, so
+ * the joined form is listed apart.
  */
 
 export type StarterTermLocale = 'fa' | 'en' | 'tr';

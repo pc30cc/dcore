@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { ADMIN_CONFIG_BOUNDS, appConfigFallbacks } from '@app/shared';
 import { describe, expect, it } from 'vitest';
+import { deletion } from '../src/content/deletion';
 import { sitePages } from '../src/content/pages';
 import { periodNames, periodRules, readPeriods, type PeriodName } from '../src/lib/periods';
 
@@ -116,5 +117,36 @@ describe('the numbers the privacy page says in words', () => {
     expect(page).toContain('Likes and passes: about six weeks.');
     // Weekly partitions, dropped once their newest row is older than this: five to six weeks and a bit.
     expect(partitionKeeps('likes')).toBe('37 days');
+  });
+});
+
+describe('what stays when an account is deleted', () => {
+  // The last definition is the one that runs.
+  const purge = [...migrations.matchAll(/CREATE OR REPLACE FUNCTION account_purge\(.*?\n\$\$;/gs)].at(-1)?.[0] ?? '';
+  const kept = (sections: readonly { heading: string; list?: readonly string[] | undefined }[], heading: string) =>
+    sections.find((section) => section.heading === heading)?.list?.join('\n') ?? '';
+  const privacy = kept(sitePages.privacy.content.en.sections, 'What has no end date yet');
+  const deletionPage = kept(deletion.en.sections, 'What is kept, and why');
+
+  it.each<[table: string, privacySays: string, deletionSays: string]>([
+    ['store_purchases', 'Purchases, so that', 'Purchase records'],
+    ['reports', 'Reports about someone', 'Reports,'],
+    ['moderation_actions', 'our decisions', 'moderation decisions'],
+    ['device_bans', 'A ban keeps a code of the number and the phone', 'A ban keeps only a protected form'],
+    ['user_consents', 'Which version of these texts you agreed to', 'Which version of our texts you agreed to'],
+    ['users', 'An empty record that the account existed', 'An empty record that the account existed'],
+    ['referrals', 'whose invitation it came with', 'whose invitation it came with'],
+  ])('%s is on both pages', (table, privacySays, deletionSays) => {
+    expect(purge).toContain('DELETE FROM profiles WHERE user_id = p_user;');
+    expect(migrations).toMatch(new RegExp(`CREATE TABLE (IF NOT EXISTS )?${table} \\(`));
+    expect(purge).not.toMatch(new RegExp(`DELETE FROM ${table}\\b`));
+    expect(privacy).toContain(privacySays);
+    expect(deletionPage).toContain(deletionSays);
+  });
+
+  it('a report copies the texts of the profile it is about, and the line on reports says so', () => {
+    const snapshot = [...migrations.matchAll(/CREATE OR REPLACE FUNCTION report_profile_snapshot\(.*?;\n/gs)].at(-1)?.[0] ?? '';
+    for (const part of ["'about', p.about", "'prompts'", "'opener'"]) expect(snapshot).toContain(part);
+    expect(kept(sitePages.privacy.content.en.sections, 'How long we keep it')).toContain('the texts of their profile at that moment');
   });
 });
