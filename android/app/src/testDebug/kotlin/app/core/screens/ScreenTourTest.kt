@@ -1861,6 +1861,8 @@ class ScreenTourTest {
     @Test @Config(qualifiers = "+en") fun peopleEnglishLight() = people()
     @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun peoplePersianLargeText() = people()
     @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun peopleSmallPhonePersian() = people(flow = "x")
+    @Test @Config(qualifiers = "+fa") fun newcomerPersianLight() = newcomer()
+    @Test @Config(qualifiers = "+fa-night") fun newcomerPersianDark() = newcomer()
 
     /** The board people's photos ([SampleData.boardPeople]): the design's own, where `GALLERY_PHOTOS` has them. */
     /**
@@ -2032,6 +2034,40 @@ class ScreenTourTest {
         compose.onNode(hasText(str(R.string.explore_filter_online)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         capture("explore-online-only")
+    }
+
+    /**
+     * Before anybody has liked or viewed the account, or is there to meet:
+     * Home with nothing to count yet, then the views, the likes and Explore with
+     * nobody in them.
+     */
+    private fun newcomer() {
+        flow = "y"
+        TourPhotos.photoAliases = ownPhotos
+        start(signedIn = true) { sample ->
+            runBlocking {
+                sample.stageOwnProfile()
+                for (person in SampleData.people) sample.block(person.id)
+            }
+        }
+        openProfile()
+        waitFor(hasText(str(R.string.home_likes)) and hasText(str(R.string.home_none)), timeoutMs = 20_000, unmerged = false)
+        captureDrawn("home-newcomer")
+        captureRest("home-newcomer-end")
+
+        compose.onNode(hasText(str(R.string.home_views)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.likes_views_empty)), timeoutMs = 20_000)
+        captureDrawn("views-nobody")
+
+        tab(R.string.tab_likes)
+        waitFor(hasText(str(R.string.likes_empty_title)), timeoutMs = 20_000)
+        captureDrawn("likes-nobody")
+
+        tab(R.string.tab_discover)
+        waitFor(hasText(str(R.string.tab_explore)) and hasClickAction(), timeoutMs = 20_000, unmerged = false)
+        compose.onNode(hasText(str(R.string.tab_explore)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.explore_empty)), timeoutMs = 20_000)
+        captureDrawn("explore-nobody")
     }
 
     /**
