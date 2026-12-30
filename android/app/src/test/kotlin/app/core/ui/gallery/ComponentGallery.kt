@@ -72,18 +72,20 @@ import app.core.ui.components.NameLine
 import app.core.ui.components.OptionRow
 import app.core.ui.components.OtpCells
 import app.core.ui.components.OtpState
-import app.core.ui.components.PackCard
 import app.core.ui.components.PackChoice
+import app.core.ui.components.PackChooser
+import app.core.ui.components.PeriodChooser
 import app.core.ui.components.PeriodOption
-import app.core.ui.components.PeriodRow
 import app.core.ui.components.PersonSilhouette
 import app.core.ui.components.PhoneField
 import app.core.ui.components.PhotoTile
 import app.core.ui.components.PhotoToast
 import app.core.ui.components.Pill
 import app.core.ui.components.PillKind
+import app.core.ui.components.PlanBenefit
 import app.core.ui.components.PlanCard
 import app.core.ui.components.PlanOption
+import app.core.ui.components.PlanSelector
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.ProgressBar
 import app.core.ui.components.PromptQuote
@@ -495,19 +497,20 @@ object ComponentGallery {
     @Composable
     private fun Paywall(x: Texts) {
         Card("Paywall") {
-            SegmentedControl(listOf(x.plus, x.premium, x.platinum), 1, {})
-            Caption("2 or 3 plans: segmented. 4 or more: the rail below (runs off the screen edge).")
+            PlanSelector(listOf(PlanOption("plus", x.plus), PlanOption("premium", x.premium), PlanOption("platinum", x.platinum)), "premium", {})
+            Caption("2 or 3 plans: tabs in their own colours. 4 or more: the rail below (runs off the screen edge).")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlanCard(PlanOption("plus", x.plus), selected = false, onClick = {}, modifier = Modifier.width(132.dp))
                 PlanCard(PlanOption("gold", x.summerGold), selected = true, onClick = {}, modifier = Modifier.width(132.dp))
             }
-            BenefitList(listOf(x.seeWhoLiked, x.unlimitedLikes))
-            PeriodRow(PeriodOption("1m", x.oneMonth, x.price1, x.toman), selected = false, onClick = {})
-            PeriodRow(PeriodOption("12m", x.twelveMonths, x.price12, x.toman, saving = x.saving), selected = true, onClick = {})
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PackCard(PackChoice("5", x.five, "${x.price1} ${x.toman}", x.five), selected = false, onClick = {}, modifier = Modifier.weight(1f))
-                PackCard(PackChoice("15", x.fifteen, "${x.price12} ${x.toman}", x.fifteen), selected = true, onClick = {}, modifier = Modifier.weight(1f))
-            }
+            BenefitList(listOf(PlanBenefit(x.seeWhoLiked, AppIcons.Heart), PlanBenefit(x.unlimitedLikes, AppIcons.Star)))
+            PeriodChooser(listOf(PeriodOption("1m", x.oneMonth, x.price1, x.toman), PeriodOption("12m", x.twelveMonths, x.price12, x.toman, saving = x.saving)), "12m", {})
+            PackChooser(
+                listOf(PackChoice("5", x.five, "${x.price1} ${x.toman}", x.five), PackChoice("15", x.fifteen, "${x.price12} ${x.toman}", x.fifteen)),
+                "15",
+                {},
+                AppIcons.Star,
+            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                 TextAction(x.restore, {}, kind = TextActionKind.Neutral)
                 TextAction(x.terms, {}, kind = TextActionKind.Neutral)

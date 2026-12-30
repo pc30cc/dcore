@@ -3,16 +3,44 @@
     <!-- The paywall and the packs sheet (design v2). %1$s is the store's name where it appears; prices are the store's own. -->
     <string name="paywall_close">Close</string>
     <string name="paywall_choose">Choose a plan</string>
-    <!-- %1$s: how many people like the person, in the reader's digits. paywall_likes_who is the part of the title the dark template highlights. -->
+    <string name="paywall_choose_line">Wait less, meet more.</string>
+    <!-- What the page says at its top for each place it is opened from: a title and one line under it. -->
+    <!-- %1$s: how many people like the person, in the reader's digits. -->
     <plurals name="paywall_likes">
         <item quantity="one">%1$s person likes you</item>
         <item quantity="other">%1$s people like you</item>
     </plurals>
-    <plurals name="paywall_likes_who">
-        <item quantity="one">%1$s person</item>
-        <item quantity="other">%1$s people</item>
-    </plurals>
+    <string name="paywall_likes_line">Like one back and it’s a match.</string>
+    <string name="paywall_who_likes">Who likes you?</string>
+    <string name="paywall_who_likes_line">See who’s into you.</string>
     <string name="paywall_out_of_likes">You’re out of likes for today</string>
+    <string name="paywall_out_of_likes_line">Keep liking with a plan.</string>
+    <string name="paywall_out_of_superlikes">You’re out of super likes</string>
+    <string name="paywall_out_of_superlikes_line">A plan gives you more of them.</string>
+    <string name="paywall_rewind">Passed by mistake?</string>
+    <string name="paywall_rewind_line">Bring back the last card you passed.</string>
+    <string name="paywall_boosts">Get seen more</string>
+    <string name="paywall_boosts_line">With a boost, more people see you for half an hour.</string>
+    <string name="paywall_messages">Don’t wait for a match</string>
+    <string name="paywall_messages_line">Say what you want to say, right now.</string>
+    <string name="paywall_receipts">Did they read it?</string>
+    <string name="paywall_receipts_line">No more guessing.</string>
+    <string name="paywall_incognito">Browse unseen</string>
+    <string name="paywall_incognito_line">Only people you’ve liked can see you.</string>
+    <string name="paywall_filters">Search your way</string>
+    <string name="paywall_filters_line">Find people closer to your taste.</string>
+    <string name="paywall_travel">See another city</string>
+    <string name="paywall_travel_line">Meet people there before you arrive.</string>
+    <string name="paywall_views">Who viewed your profile?</string>
+    <string name="paywall_views_line">One of them may be the one.</string>
+    <string name="paywall_second_look">A second chance</string>
+    <string name="paywall_second_look_line">You may have passed someone too soon.</string>
+    <string name="paywall_photos">Send a photo</string>
+    <string name="paywall_photos_line">Sometimes a photo says it better.</string>
+    <string name="paywall_voice">Let them hear you</string>
+    <string name="paywall_voice_line">A few seconds of your voice beat ten messages.</string>
+    <string name="paywall_gifs">Reply with a GIF</string>
+    <string name="paywall_gifs_line">Some things a GIF says better.</string>
     <plurals name="paywall_months">
         <item quantity="one">%1$s month</item>
         <item quantity="other">%1$s months</item>
@@ -24,6 +52,13 @@
     <!-- %1$s: the saving as a percentage («۱۷٪», "17%", "%17"). -->
     <string name="paywall_save">Save %1$s</string>
     <string name="paywall_currency">Toman</string>
+    <!-- Under a month's share of a longer period's price. %1$s: the currency; paywall_month stands alone where the price carries its own. -->
+    <string name="paywall_unit_month">%1$s a month</string>
+    <string name="paywall_month">a month</string>
+    <!-- Before what is paid at once for such a period ("Total 450,000"). -->
+    <string name="paywall_total">Total</string>
+    <!-- On the period we would choose. -->
+    <string name="paywall_pick">Our pick</string>
     <!-- %1$s: the store's price with its currency. -->
     <string name="paywall_cta">Continue for %1$s</string>
     <string name="paywall_renew_week">Renews every week. Cancel in %1$s.</string>
@@ -46,8 +81,15 @@
     <string name="paywall_step_pending">Your payment is pending.</string>
     <string name="paywall_step_queued">Payment received. We’ll confirm it once you’re online.</string>
     <!-- %1$s: the plan's name. -->
-    <string name="paywall_done_plan">%1$s is active.</string>
+    <string name="paywall_done_plan">%1$s is active</string>
     <string name="paywall_done_action">Continue</string>
+    <!-- The one button after paying for a plan: it leads to what the person came for. -->
+    <string name="paywall_use_discover">Back to Discover</string>
+    <string name="paywall_use_chat">Back to the chat</string>
+    <string name="paywall_use_switch">Go turn it on</string>
+    <string name="paywall_use_second_look">Take a second look</string>
+    <string name="paywall_use_start">Let’s go</string>
+    <string name="paywall_later">Later</string>
     <string name="paywall_fail_store_missing">%1$s isn’t on this phone.</string>
     <string name="paywall_fail_not_ready">Sign in to %1$s or update it, then try again.</string>
     <string name="paywall_fail_not_supported">%1$s can’t sell this here.</string>
@@ -109,6 +151,14 @@
     <string name="packs_title_boost">More boosts</string>
     <string name="packs_title_spotlight">More spotlights</string>
     <string name="packs_title_dm">More messages</string>
+    <string name="packs_line_superlike">Show someone you really like them.</string>
+    <string name="packs_line_boost">More people see you for half an hour.</string>
+    <string name="packs_line_spotlight">You’re shown first for half an hour.</string>
+    <string name="packs_line_dm">Start talking without waiting for a match.</string>
+    <!-- What one of a pack comes to. %1$s: the price of one. -->
+    <string name="packs_each">%1$s each</string>
+    <!-- On the pack whose price for one is the lowest. -->
+    <string name="packs_best">Best value</string>
     <!-- %1$s: how many the account holds, in the reader's digits. -->
     <plurals name="packs_balance">
         <item quantity="one">You have %1$s</item>
@@ -122,6 +172,8 @@
     <string name="packs_none">Nothing to buy right now.</string>
     <!-- %1$s: what the pack holds ("15 super likes"). -->
     <string name="packs_done">%1$s added.</string>
+    <!-- The same where it is not known what was in it. -->
+    <string name="packs_done_any">Your purchase is in.</string>
     <!-- %1$s: what the pack holds ("5 super likes"); %2$s: the store's price. -->
     <string name="packs_buy_a11y">%1$s, %2$s</string>
     <plurals name="packs_quantity_superlike">
@@ -154,4 +206,16 @@
     <string name="update_available_action">Update</string>
     <string name="update_downloaded">The update is downloaded.</string>
     <string name="update_downloaded_action">Restart</string>
+
+    <!-- The boost's sheet. %1$s: the minutes it lasts (boost_line, boost_spotlight_line), the time of day it ends (boost_until), the time left as minutes and seconds (boost_left). -->
+    <string name="boost_kind_boost">Boost</string>
+    <string name="boost_kind_spotlight">Spotlight</string>
+    <string name="boost_title">Time to be seen</string>
+    <string name="boost_line">For %1$s minutes, more people nearby see you.</string>
+    <string name="boost_spotlight_line">For %1$s minutes, you’re the first one people nearby see.</string>
+    <string name="boost_start">Start it</string>
+    <string name="boost_running">You’re boosted</string>
+    <string name="boost_running_spotlight">You’re in the spotlight</string>
+    <string name="boost_until">More people see you until %1$s.</string>
+    <string name="boost_left">%1$s left</string>
 </resources>

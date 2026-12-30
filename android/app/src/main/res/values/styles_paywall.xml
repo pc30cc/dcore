@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- How the page of plans comes and goes (see DialogMotion). -->
+    <style name="Motion.Paywall" parent="">
+        <item name="android:windowEnterAnimation">@anim/paywall_in</item>
+        <item name="android:windowExitAnimation">@anim/paywall_out</item>
+    </style>
+</resources>

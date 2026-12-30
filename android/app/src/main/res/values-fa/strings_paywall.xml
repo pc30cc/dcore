@@ -2,15 +2,42 @@
 <resources>
     <string name="paywall_close">بستن</string>
     <string name="paywall_choose">یه اشتراک انتخاب کن</string>
+    <string name="paywall_choose_line">کمتر منتظر بمون، بیشتر آشنا شو.</string>
     <plurals name="paywall_likes">
         <item quantity="one">%1$s نفر لایکت کردن</item>
         <item quantity="other">%1$s نفر لایکت کردن</item>
     </plurals>
-    <plurals name="paywall_likes_who">
-        <item quantity="one">%1$s نفر</item>
-        <item quantity="other">%1$s نفر</item>
-    </plurals>
+    <string name="paywall_likes_line">هر کدوم رو لایک کنی، مچ می‌شین.</string>
+    <string name="paywall_who_likes">کی لایکت کرده؟</string>
+    <string name="paywall_who_likes_line">ببین کیا ازت خوششون اومده.</string>
     <string name="paywall_out_of_likes">لایک‌های امروزت تموم شد</string>
+    <string name="paywall_out_of_likes_line">با اشتراک، بیشتر لایک کن.</string>
+    <string name="paywall_out_of_superlikes">سوپرلایکی برات نمونده</string>
+    <string name="paywall_out_of_superlikes_line">با اشتراک، سوپرلایک بیشتری داری.</string>
+    <string name="paywall_rewind">اشتباهی رد کردی؟</string>
+    <string name="paywall_rewind_line">آخرین کارتی که رد کردی رو برگردون.</string>
+    <string name="paywall_boosts">بیشتر دیده شو</string>
+    <string name="paywall_boosts_line">با بوست، نیم ساعت آدم‌های بیشتری می‌بیننت.</string>
+    <string name="paywall_messages">منتظر مچ نمون</string>
+    <string name="paywall_messages_line">حرفت رو همین حالا بهش بزن.</string>
+    <string name="paywall_receipts">پیامت رو خوند؟</string>
+    <string name="paywall_receipts_line">دیگه لازم نیست حدس بزنی.</string>
+    <string name="paywall_incognito">ناشناس بگرد</string>
+    <string name="paywall_incognito_line">فقط کسایی که لایکشون کردی می‌بیننت.</string>
+    <string name="paywall_filters">دقیق‌تر بگرد</string>
+    <string name="paywall_filters_line">آدم‌های نزدیک‌تر به سلیقه‌ت رو پیدا کن.</string>
+    <string name="paywall_travel">یه شهر دیگه رو ببین</string>
+    <string name="paywall_travel_line">قبل از رسیدن، با آدم‌های اونجا آشنا شو.</string>
+    <string name="paywall_views">کی پروفایلت رو دیده؟</string>
+    <string name="paywall_views_line">شاید یکی‌شون همونیه که دنبالشی.</string>
+    <string name="paywall_second_look">یه فرصت دوباره</string>
+    <string name="paywall_second_look_line">شاید یکی رو زود رد کرده باشی.</string>
+    <string name="paywall_photos">یه عکس بفرست</string>
+    <string name="paywall_photos_line">یه عکس گاهی از کلی حرف بهتره.</string>
+    <string name="paywall_voice">بذار صدات رو بشنوه</string>
+    <string name="paywall_voice_line">چند ثانیه صدا از ده تا پیام گرم‌تره.</string>
+    <string name="paywall_gifs">با گیف جواب بده</string>
+    <string name="paywall_gifs_line">بعضی حرف‌ها رو گیف بهتر می‌زنه.</string>
     <plurals name="paywall_months">
         <item quantity="one">%1$s ماهه</item>
         <item quantity="other">%1$s ماهه</item>
@@ -21,6 +48,10 @@
     </plurals>
     <string name="paywall_save">%1$s کمتر</string>
     <string name="paywall_currency">تومان</string>
+    <string name="paywall_unit_month">%1$s در ماه</string>
+    <string name="paywall_month">در ماه</string>
+    <string name="paywall_total">جمعاً</string>
+    <string name="paywall_pick">پیشنهاد ما</string>
     <string name="paywall_cta">ادامه با %1$s</string>
     <string name="paywall_renew_week">هر هفته خودکار تمدید می‌شه؛ از %1$s لغوش کن.</string>
     <string name="paywall_renew_month">ماهی یه بار خودکار تمدید می‌شه؛ از %1$s لغوش کن.</string>
@@ -40,11 +71,17 @@
     <string name="paywall_restoring">داریم خریدهات رو بررسی می‌کنیم…</string>
     <string name="paywall_step_pending">پرداختت در انتظار تأییده.</string>
     <string name="paywall_step_queued">پرداختت انجام شد؛ وصل که شدی تأییدش می‌کنیم.</string>
-    <string name="paywall_done_plan">%1$s فعال شد.</string>
+    <string name="paywall_done_plan">%1$s فعال شد</string>
     <string name="paywall_done_action">ادامه</string>
+    <string name="paywall_use_discover">برگرد به کشف</string>
+    <string name="paywall_use_chat">برگرد به گفتگو</string>
+    <string name="paywall_use_switch">برگرد و روشنش کن</string>
+    <string name="paywall_use_second_look">یه نگاه دوباره بنداز</string>
+    <string name="paywall_use_start">بزن بریم</string>
+    <string name="paywall_later">بعداً</string>
     <string name="paywall_fail_store_missing">%1$s روی این گوشی نصب نیست.</string>
     <string name="paywall_fail_not_ready">وارد %1$s شو یا به‌روزش کن و دوباره امتحان کن.</string>
-    <string name="paywall_fail_not_supported">%1$s این‌جا نمی‌تونه اینو بفروشه.</string>
+    <string name="paywall_fail_not_supported">%1$s اینجا نمی‌تونه اینو بفروشه.</string>
     <string name="paywall_fail_unreachable">%1$s جواب نداد. دوباره امتحان کن.</string>
     <string name="paywall_fail_store_error">%1$s خرید رو تموم نکرد. دوباره امتحان کن.</string>
     <string name="paywall_fail_invalid">%1$s این خرید رو تأیید نکرد. اگه پولی کم شده، به پشتیبانی بگو.</string>
@@ -100,6 +137,12 @@
     <string name="packs_title_boost">بوست بیشتر</string>
     <string name="packs_title_spotlight">نمایش ویژه‌ی بیشتر</string>
     <string name="packs_title_dm">پیام بیشتر</string>
+    <string name="packs_line_superlike">نشونش بده خیلی ازش خوشت اومده.</string>
+    <string name="packs_line_boost">نیم ساعت آدم‌های بیشتری می‌بیننت.</string>
+    <string name="packs_line_spotlight">نیم ساعت، اول از همه نشون داده می‌شی.</string>
+    <string name="packs_line_dm">بدون مچ هم می‌تونی سر حرف رو باز کنی.</string>
+    <string name="packs_each">دونه‌ای %1$s</string>
+    <string name="packs_best">به‌صرفه‌ترین</string>
     <plurals name="packs_balance">
         <item quantity="one">%1$s تا داری</item>
         <item quantity="other">%1$s تا داری</item>
@@ -109,6 +152,7 @@
     <string name="packs_terms">یه بار پرداخت، بدون تمدید.</string>
     <string name="packs_none">فعلاً چیزی برای خرید نیست.</string>
     <string name="packs_done">%1$s اضافه شد.</string>
+    <string name="packs_done_any">خریدت اضافه شد.</string>
     <string name="packs_buy_a11y">%1$s، %2$s</string>
     <plurals name="packs_quantity_superlike">
         <item quantity="one">%1$s سوپرلایک</item>
@@ -138,4 +182,16 @@
     <string name="update_available_action">به‌روزرسانی</string>
     <string name="update_downloaded">به‌روزرسانی دانلود شد.</string>
     <string name="update_downloaded_action">راه‌اندازی دوباره</string>
+
+    <!-- The boost's sheet. %1$s: the minutes it lasts (boost_line, boost_spotlight_line), the time of day it ends (boost_until), the time left as minutes and seconds (boost_left). -->
+    <string name="boost_kind_boost">بوست</string>
+    <string name="boost_kind_spotlight">نمایش ویژه</string>
+    <string name="boost_title">وقتشه دیده بشی</string>
+    <string name="boost_line">%1$s دقیقه، آدم‌های بیشتری دور و برت می‌بیننت.</string>
+    <string name="boost_spotlight_line">%1$s دقیقه، اول از همه نشون داده می‌شی.</string>
+    <string name="boost_start">روشنش کن</string>
+    <string name="boost_running">بوستت روشنه</string>
+    <string name="boost_running_spotlight">نمایش ویژه‌ت روشنه</string>
+    <string name="boost_until">تا ساعت %1$s آدم‌های بیشتری می‌بیننت.</string>
+    <string name="boost_left">%1$s مونده</string>
 </resources>

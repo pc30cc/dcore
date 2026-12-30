@@ -1983,6 +1983,10 @@ class ScreenTourTest {
     @Test @Config(qualifiers = "+fa") fun paywallPersianLight() = paywall()
     @Test @Config(qualifiers = "+fa-night") fun paywallPersianDark() = paywall()
     @Test @Config(qualifiers = "+fa") fun paywallBoardsPersian() = paywallBoards()
+    @Test @Config(qualifiers = "+fa-night") fun paywallBoardsPersianDark() = paywallBoards()
+    @Test @Config(qualifiers = "fa-w360dp-h760dp-xhdpi") fun paywallBoardsSmallPersian() = paywallBoards(flow = "s")
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-night-xhdpi") fun paywallBoardsSmallestPersianDark() = paywallBoards(flow = "t")
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun paywallBoardsPersianLargestText() = paywallBoards()
     @Test @Config(qualifiers = "+en") fun paywallBoardsEnglish() = paywallBoards()
     @Test @Config(qualifiers = "+fa", fontScale = 1.3f) fun paywallBoardsPersianLargeText() = paywallBoards()
     @Test @Config(qualifiers = "fa-w360dp-h780dp-xhdpi", fontScale = 1.3f) fun paywallBoardsNarrowPersianLargeText() = paywallBoards(flow = "n")
@@ -2047,10 +2051,12 @@ class ScreenTourTest {
         capture("paywall-queued", compose.onNode(isDialog()))
         sample.purchasesUnreachable = false
         runBlocking { graph.purchases.flushNow() }
-        waitFor(hasText(str(R.string.paywall_done_action)) and hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        // The thanks page's one button uses the plan for what the paywall was opened for: the likes.
+        val use = hasText(str(R.string.paywall_benefit_see_likes)) and hasClickAction() and hasAnyAncestor(isDialog())
+        waitFor(use, timeoutMs = 20_000, unmerged = false)
         compose.waitForIdle()
         capture("paywall-done", compose.onNode(isDialog()))
-        compose.onNode(hasText(str(R.string.paywall_done_action)) and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(use).performClick()
         compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
 
         // The plan held: the paywall opens on the plan above it (on Cafe Bazaar, not sold until the plan ends: the store's page).

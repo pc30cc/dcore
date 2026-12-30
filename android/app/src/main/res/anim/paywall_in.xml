@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The plans come up from a little below, over the page that asked for them. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:shareInterpolator="false">
+    <alpha android:duration="160" android:fromAlpha="0" android:interpolator="@android:interpolator/linear" android:toAlpha="1" />
+    <translate android:duration="320" android:fromYDelta="9%" android:interpolator="@anim/paywall_settle" android:toYDelta="0" />
+</set>

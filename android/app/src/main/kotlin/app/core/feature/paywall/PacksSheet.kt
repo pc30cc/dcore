@@ -1,64 +1,97 @@
 package app.core.feature.paywall
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.billing.Catalogue
 import app.core.billing.PackOption
-import app.core.billing.PurchaseFailure
 import app.core.billing.PurchaseStep
 import app.core.feature.auth.brandPlural
 import app.core.feature.auth.screenLanguage
+import app.core.feature.boost.boostsLeft
+import app.core.feature.boost.messagesLeft
+import app.core.feature.boost.superlikesLeft
 import app.core.feature.card.isolate
 import app.core.i18n.AppLanguage
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
+import app.core.model.Entitlements
 import app.core.model.PurchaseKind
-import app.core.model.Wallet
 import app.core.model.WalletItem
+import app.core.ui.components.Celebration
+import app.core.ui.components.CelebrationKind
 import app.core.ui.components.EmptyState
-import app.core.ui.components.PackCard
+import app.core.ui.components.LocalSheetClose
 import app.core.ui.components.PackChoice
+import app.core.ui.components.PackChooser
 import app.core.ui.components.PrimaryButton
-import app.core.ui.components.SegmentedControl
-import app.core.ui.components.packPriceFit
+import app.core.ui.components.ToneTab
+import app.core.ui.components.ToneTabs
+import app.core.ui.components.aurora
 import app.core.ui.components.skeleton
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.LocalReducedMotion
+import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
+import app.core.ui.theme.Touch
+import app.core.ui.theme.rememberHaptics
+import kotlinx.coroutines.delay
 
 /** The packs sheet on the design's phone (dp). */
 internal object PacksLayout {
-    val bottom = 30.dp
-    val underTabs = 18.dp
-    val titleGap = 10.dp
-    val cardsTop = 16.dp
-    val cardGap = 8.dp
-    val aboveButton = 18.dp
-    val underButton = 12.dp
+    val bottom = 22.dp
+    val head = 128.dp
+    val headSide = 12.dp
+    val headPadding = 18.dp
+    val headMedal = 76.dp
+    val headGap = 14.dp
+    val leftTop = 10.dp
+    val underHead = 14.dp
+    val underTabs = 20.dp
+
+    /** Clears the tag that stands on a card's upper edge. */
+    val cardsTop = 22.dp
+    val aboveButton = 16.dp
+    val underButton = 10.dp
     val skeletonCard = 132.dp
+
+    val doneHead = 206.dp
+    val doneMedal = 92.dp
+    val doneTitle = 18.dp
 }
 
 /** Up to three packs share a row; more wrap to the next row. */
@@ -84,161 +117,214 @@ internal fun switchedItems(item: WalletItem, catalogue: Catalogue?): List<Wallet
 
 /**
  * The packs of one consumable (m15), in a bottom sheet over the screen that
- * ran out: «سوپرلایک / بوست» when both are on sale, the title with how many
- * the account holds beside it, the packs (the count and the store's price),
- * the button with the chosen pack's price, and one line of terms where the
- * purchase's steps are said.
+ * ran out: a small festive head with the thing's medal, what it does and how
+ * many the account has left; the switch between the things on sale, each in
+ * its own colour; the packs as cards; the button with the chosen pack's
+ * price, and one line of terms where the purchase's steps are said. Where a
+ * small phone with large text cannot hold all of it, what is over the button
+ * scrolls and the button stays.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PacksContent(state: StoreUiState, actions: StoreActions, modifier: Modifier = Modifier) {
-    val t = AppTheme.template
     val language = screenLanguage()
     val storeName = brandString(R.string.store_name)
     val item = state.item
     val step = state.step
-    Column(
-        modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(start = Space.gutter, end = Space.gutter, bottom = PacksLayout.bottom),
-    ) {
-        if (step is PurchaseStep.Done && step.kind == PurchaseKind.Consumable) {
-            val pack = state.catalogue?.pack(step.target)
-            val what = pack?.let { brandPlural(it.item.quantity(), it.quantity, Numerals.format(it.quantity, language)) }
-            Text(
-                if (what != null) brandString(R.string.packs_done, what) else brandString(R.string.paywall_done_action),
-                style = t.type.h2,
-                color = t.colors.text,
-                modifier = Modifier.semantics { heading() },
-            )
-            Spacer(Modifier.height(PacksLayout.aboveButton))
-            PrimaryButton(brandString(R.string.paywall_done_action), { actions.stepShown(); actions.close() })
-            return@Column
+    val catalogue = state.catalogue
+    val scroll = rememberScrollState()
+    if (step is PurchaseStep.Done && step.kind == PurchaseKind.Consumable) {
+        Column(modifier.fillMaxWidth().verticalScroll(scroll).padding(bottom = PacksLayout.bottom)) {
+            Added(catalogue?.pack(step.target), state.entitlements, language, actions)
         }
-        val catalogue = state.catalogue
-        val switched = switchedItems(item, catalogue)
-        if (switched.isNotEmpty()) {
-            SegmentedControl(
-                options = switched.map { brandString(it.packsTab()) },
-                selected = switched.indexOf(item),
-                onSelect = { actions.selectItem(switched[it]) },
-                enabled = !state.busy,
-            )
-            Spacer(Modifier.height(PacksLayout.underTabs))
-        }
-        // The balance moves under the title when both no longer fit one line (large text), instead of being squeezed.
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(PacksLayout.titleGap)) {
-            Text(brandString(item.packsTitle()), style = t.type.h2, color = t.colors.text, modifier = Modifier.alignByBaseline().semantics { heading() })
-            state.entitlements?.wallet?.count(item)?.takeIf { it > 0 }?.let { held ->
-                Text(
-                    brandPlural(R.plurals.packs_balance, held, Numerals.format(held, language)),
-                    style = t.type.bodySm,
-                    color = t.colors.text3,
-                    modifier = Modifier.alignByBaseline(),
-                )
-            }
-        }
-        Spacer(Modifier.height(PacksLayout.cardsTop))
-        when (val load = state.load) {
-            StoreLoad.Loading -> LoadingPacks()
-            is StoreLoad.Unavailable -> {
-                val message = brandString(load.reason.message(), storeName)
-                when (load.reason) {
-                    PurchaseFailure.STORE_MISSING -> EmptyState(message, action = brandString(R.string.paywall_store_missing_action, storeName), onAction = actions::installStore)
-                    PurchaseFailure.STORE_NOT_READY -> EmptyState(message, action = brandString(R.string.paywall_store_not_ready_action, storeName), onAction = actions::openStore)
-                    else -> EmptyState(message, action = brandString(R.string.action_try_again), onAction = actions::retry)
+        return
+    }
+    val packs = catalogue?.packsFor(item).orEmpty()
+    val chosen = packs.firstOrNull { it.key == state.selectedPack } ?: packs.startPack()
+    val stop = stopOf(state, chosen != null, R.string.packs_none, storeName, actions)
+    Column(modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
+            Head(item, state.entitlements?.left(item)?.takeIf { it > 0 })
+            val switched = switchedItems(item, catalogue)
+            Column(Modifier.padding(horizontal = Space.gutter)) {
+                if (switched.isNotEmpty()) {
+                    val tints = AppTheme.template.tints
+                    val tabs = switched.map { ToneTab(brandString(it.packsTab()), it.look.icon, it.look.tone(tints)) }
+                    Spacer(Modifier.height(PacksLayout.underHead))
+                    ToneTabs(tabs, switched.indexOf(item), { actions.selectItem(switched[it]) }, enabled = !state.busy)
                 }
-            }
-            StoreLoad.Offline -> EmptyState(brandString(R.string.error_offline), action = brandString(R.string.action_try_again), onAction = actions::retry)
-            StoreLoad.Failed -> EmptyState(brandString(R.string.error_generic), action = brandString(R.string.action_try_again), onAction = actions::retry)
-            is StoreLoad.Ready -> {
-                val packs = load.catalogue.packsFor(item)
-                if (packs.isEmpty()) {
-                    EmptyState(brandString(R.string.packs_none), action = brandString(R.string.action_try_again), onAction = actions::retry)
+                if (stop == null) {
+                    Reveal(chosen != null, shapes = { LoadingPacks() }) {
+                        if (chosen != null) Packs(packs, chosen, state, language, actions)
+                    }
                 } else {
-                    Packs(packs, state, language, actions)
+                    EmptyState(stop.message, action = stop.action, onAction = stop.onAction)
                 }
             }
+        }
+        if (stop == null) {
+            Column(Modifier.fadesOver(AppTheme.template.colors.surfaceSheet) { scroll.maxValue - scroll.value }.padding(horizontal = Space.gutter)) {
+                Buy(chosen, state, storeName, language, actions)
+            }
+        }
+        Spacer(Modifier.height(PacksLayout.bottom))
+    }
+}
+
+/** The sheet's festive head: what it is and does, how many are [left] (none and no limit say nothing), and its medal. */
+@Composable
+private fun Head(item: WalletItem, left: Int?) {
+    val t = AppTheme.template
+    Box(Modifier.padding(horizontal = PacksLayout.headSide).fillMaxWidth().clip(RoundedCornerShape(t.radii.xl)).aurora().wordsShade()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = PacksLayout.head).padding(PacksLayout.headPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PacksLayout.headGap),
+        ) {
+            Column(Modifier.weight(1f)) {
+                AuroraTitle(brandString(item.packsTitle()), t.type.h2, TextAlign.Start, Modifier.semantics { heading() })
+                AuroraLine(brandString(item.packsLine()), t.type.bodySm, TextAlign.Start)
+                if (left != null) LeftPill(left, Modifier.padding(top = PacksLayout.leftTop))
+            }
+            TurningMedal(item.look.metal, item.look.icon, PacksLayout.headMedal)
         }
     }
 }
 
+/** The packs as cards, the [chosen] one framed. */
 @Composable
-private fun Packs(packs: List<PackOption>, state: StoreUiState, language: AppLanguage, actions: StoreActions) {
+private fun Packs(packs: List<PackOption>, chosen: PackOption, state: StoreUiState, language: AppLanguage, actions: StoreActions) {
     val currency = brandString(R.string.paywall_currency)
-    val storeName = brandString(R.string.store_name)
-    val chosen = packs.firstOrNull { it.key == state.selectedPack } ?: packs.startPack()
-    val prices = packs.map { pack ->
+    val best = StorePrices.bestPack(packs)
+    val bestLabel = brandString(R.string.packs_best)
+    val look = packs.first().item.look
+    val choices = packs.map { pack ->
+        val what = brandPlural(pack.item.quantity(), pack.quantity, Numerals.format(pack.quantity, language))
         val price = StorePrices.display(pack.product, language, currency)
-        if (price.unit == null) isolate(price.full) else price.full
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // Every price of the sheet at one size: the largest at which the widest fits its card.
-        val priceFit = packPriceFit(prices, maxWidth, PACKS_PER_ROW, PacksLayout.cardGap)
-        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(PacksLayout.cardGap)) {
-            packs.zip(prices).chunked(PACKS_PER_ROW).forEach { row ->
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(PacksLayout.cardGap)) {
-                    row.forEach { (pack, price) ->
-                        val what = brandPlural(pack.item.quantity(), pack.quantity, Numerals.format(pack.quantity, language))
-                        PackCard(
-                            PackChoice(
-                                id = pack.key,
-                                count = Numerals.format(pack.quantity, language),
-                                price = price,
-                                description = brandString(R.string.packs_buy_a11y, what, StorePrices.display(pack.product, language, currency).full),
-                            ),
-                            selected = pack.key == chosen?.key,
-                            onClick = { actions.selectPack(pack.key) },
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            priceFit = priceFit,
-                            enabled = !state.busy,
-                        )
-                    }
-                    repeat(PACKS_PER_ROW - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-    }
-    Spacer(Modifier.height(PacksLayout.aboveButton))
-    if (chosen != null) {
-        val price = StorePrices.display(chosen.product, language, currency)
-        val step = state.step
-        // The purchase under way keeps its button in the accent, at work.
-        val working = state.busy && step.target == chosen.key
-        // «{price} Toman’a satın al» fits a toman price only; any other is said without a suffix.
-        val label = if (StorePrices.toman(chosen.price) != null) R.string.packs_buy else R.string.packs_buy_store_price
-        PrimaryButton(
-            brandString(label, if (price.unit == null) isolate(price.full) else price.full),
-            { actions.buy(chosen.key) },
-            enabled = working || (!state.busy && step !is PurchaseStep.Pending && step !is PurchaseStep.Queued),
-            loading = working,
+        val each = pack.quantity.takeIf { it > 1 }?.let { StorePrices.share(pack.product, it, language, currency) }
+        // Toman stands on the price right over it already.
+        val eachShort = each?.let { brandString(R.string.packs_each, if (it.unit == currency) it.amount else it.full) }
+        val spoken = listOfNotNull(price.full, each?.let { brandString(R.string.packs_each, it.full) }, bestLabel.takeIf { pack == best })
+            .fold(what) { said, next -> brandString(R.string.packs_buy_a11y, said, next) }
+        PackChoice(
+            id = pack.key,
+            count = Numerals.format(pack.quantity, language),
+            price = if (price.unit == null) isolate(price.full) else price.full,
+            description = spoken,
+            each = eachShort,
+            tag = bestLabel.takeIf { pack == best },
         )
     }
+    Spacer(Modifier.height(PacksLayout.cardsTop))
+    PackChooser(choices, chosen.key, actions::selectPack, look.icon, tint = look.tone(AppTheme.template.tints).tint, enabled = !state.busy)
+    Spacer(Modifier.height(PacksLayout.aboveButton))
+}
+
+/** The button that buys the [chosen] pack at its price (a shape while the packs are read), and the line under it. */
+@Composable
+private fun Buy(chosen: PackOption?, state: StoreUiState, storeName: String, language: AppLanguage, actions: StoreActions) {
+    val step = state.step
+    Reveal(chosen != null, shapes = { ButtonShape() }) {
+        if (chosen != null) {
+            val price = StorePrices.display(chosen.product, language, brandString(R.string.paywall_currency))
+            // The purchase under way keeps its button in the accent, at work.
+            val working = state.busy && step.target == chosen.key
+            // «{price} Toman’a satın al» fits a toman price only; any other is said without a suffix.
+            val label = if (StorePrices.toman(chosen.price) != null) R.string.packs_buy else R.string.packs_buy_store_price
+            PayButton(
+                label = brandString(label, if (price.unit == null) isolate(price.full) else price.full),
+                amount = price.amount,
+                onClick = { actions.buy(chosen.key) },
+                enabled = working || (!state.busy && step !is PurchaseStep.Pending && step !is PurchaseStep.Queued),
+                loading = working,
+                icon = chosen.item.look.icon,
+            )
+        }
+    }
     Spacer(Modifier.height(PacksLayout.underButton))
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        StatusLine(state, storeName, actions, fallback = brandString(R.string.packs_terms), plans = false)
+    StatusLine(state, storeName, actions, fallback = brandString(R.string.packs_terms), plans = false)
+}
+
+/**
+ * A pack paid for: the medal again with paper around it, and how many there
+ * are now, rolling up from what there was ([Entitlements.left]; nothing is
+ * counted where the plan has no limit), then what was added.
+ */
+@Composable
+private fun Added(pack: PackOption?, entitlements: Entitlements?, language: AppLanguage, actions: StoreActions) {
+    val t = AppTheme.template
+    val leave = LocalSheetClose.current
+    val haptics = rememberHaptics()
+    val look = (pack?.item ?: WalletItem.Superlike).look
+    val now = pack?.let { entitlements?.left(it.item) }?.takeIf { it > 0 }
+    var counted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (counted) return@LaunchedEffect
+        haptics(Touch.Success)
+        delay(COUNT_AFTER_MS)
+        counted = true
+    }
+    val landed by animateFloatAsState(if (counted || LocalReducedMotion.current) 1f else 0.94f, tween(Motion.MEDIUM_MS), label = "landed")
+    Box(Modifier.padding(horizontal = PacksLayout.headSide).fillMaxWidth().clip(RoundedCornerShape(t.radii.xl)).aurora().wordsShade()) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = PacksLayout.doneHead).padding(PacksLayout.headPadding),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(PacksLayout.doneTitle, Alignment.CenterVertically),
+        ) {
+            Medal(look.metal, look.icon, PacksLayout.doneMedal, Modifier.graphicsLayer { scaleX = landed; scaleY = landed })
+            if (now != null) {
+                val before = (now - pack.quantity).coerceAtLeast(0)
+                val shown = Numerals.format(if (counted || LocalReducedMotion.current) now else before, language)
+                val spoken = brandPlural(R.plurals.packs_balance, now, Numerals.format(now, language))
+                RollingSentence(
+                    brandPlural(R.plurals.packs_balance, now, shown),
+                    shown,
+                    t.type.h1,
+                    Color.White,
+                    Modifier.clearAndSetSemantics { text = AnnotatedString(spoken) },
+                )
+            }
+        }
+        Celebration(CelebrationKind.Burst(0.5f, 0.36f), Modifier.matchParentSize())
+    }
+    val what = pack?.let { brandPlural(it.item.quantity(), it.quantity, Numerals.format(it.quantity, language)) }
+    Column(Modifier.padding(horizontal = Space.gutter), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(PacksLayout.underTabs))
+        Text(
+            if (what != null) brandString(R.string.packs_done, what) else brandString(R.string.packs_done_any),
+            style = t.type.h2,
+            color = t.colors.text,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().semantics {
+                heading()
+                liveRegion = LiveRegionMode.Polite
+            },
+        )
+        Spacer(Modifier.height(PacksLayout.underTabs))
+        PrimaryButton(brandString(R.string.paywall_done_action), { leave { actions.stepShown(); actions.close() } })
     }
 }
 
 /** Three pack shapes while the catalogue is read. */
 @Composable
 private fun LoadingPacks() {
-    val t = AppTheme.template
+    val shape = RoundedCornerShape(AppTheme.template.radii.card)
     val loading = brandString(R.string.ui_loading)
     Row(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = loading },
-        horizontalArrangement = Arrangement.spacedBy(PacksLayout.cardGap),
+        Modifier.fillMaxWidth().padding(top = PacksLayout.cardsTop, bottom = PacksLayout.aboveButton).semantics(mergeDescendants = true) { contentDescription = loading },
+        horizontalArrangement = Arrangement.spacedBy(Space.sm),
     ) {
-        repeat(PACKS_PER_ROW) { Box(Modifier.weight(1f).height(PacksLayout.skeletonCard).skeleton(RoundedCornerShape(t.radii.card))) }
+        repeat(PACKS_PER_ROW) { Box(Modifier.weight(1f).height(PacksLayout.skeletonCard).skeleton(shape)) }
     }
 }
 
-/** How many of [item] the wallet holds. */
-fun Wallet.count(item: WalletItem): Int = when (item) {
-    WalletItem.Superlike -> superlike
-    WalletItem.Boost -> boost
-    WalletItem.Spotlight -> spotlight
-    WalletItem.Dm -> dm
+/** How many of [item] the account can use, its plan's and its packs' together; null where the plan has no limit. */
+internal fun Entitlements.left(item: WalletItem): Int? = when (item) {
+    WalletItem.Superlike -> superlikesLeft()
+    WalletItem.Boost -> boostsLeft()
+    WalletItem.Dm -> messagesLeft()
+    WalletItem.Spotlight -> wallet.spotlight
     WalletItem.Unknown -> 0
 }
+
+/** The count stands for a moment as it was before it rolls to what it is. */
+private const val COUNT_AFTER_MS = 520L
