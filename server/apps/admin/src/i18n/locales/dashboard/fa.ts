@@ -22,7 +22,7 @@ export const fa = {
   'today.waits.photos': 'عکس تازه',
   'today.waits.photos.hint': 'هنوز کسی آن‌ها را ندیده',
   'today.waits.photos.people': 'همه‌چیز هر نفر را یک‌جا ببینید',
-  'today.waits.photos.late': 'قدیمی‌ترینشان {time} منتظر مانده',
+  'today.waits.photos.late': 'یکی‌شان {time} منتظر مانده',
   'today.waits.videos': 'ویدیوی تازه',
   'today.waits.videos.hint': 'هنوز کسی آن‌ها را ندیده',
   'today.waits.faces': 'ویدیوی چهره',
