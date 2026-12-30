@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
@@ -78,6 +79,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
@@ -103,6 +105,7 @@ import app.core.feature.chat.GIF_TILE_PREFIX as CHAT_GIF_ITEM
 import app.core.feature.chat.VIEW_ONCE_BUBBLE_TAG as CHAT_VIEW_ONCE
 import app.core.feature.chat.VIEW_ONCE_VIEWER_TAG as CHAT_VIEW_ONCE_VIEWER
 import app.core.feature.deck.SOCIAL_TAG as DECK_SOCIAL
+import app.core.feature.likes.LikesSeen
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallRequest
 import app.core.feature.referral.LINK_TAG as INVITE_LINK
@@ -626,7 +629,7 @@ class ScreenTourTest {
         captureRest("m16-my-profile-end")
         scrollToTop()
 
-        compose.onNodeWithText(str(R.string.me_preview)).performClick()
+        compose.onNodeWithContentDescription(str(R.string.me_preview)).performClick()
         waitFor(isDialog(), timeoutMs = 10_000)
         compose.waitForIdle()
         capture("m16-preview", compose.onNode(isDialog()))
@@ -1143,8 +1146,7 @@ class ScreenTourTest {
 
         compose.onNodeWithText(str(R.string.tab_likes)).performClick()
         waitFor(hasText(str(R.string.likes_see_all)), timeoutMs = 20_000)
-        compose.waitForIdle()
-        capture("likes")
+        captureDrawn("likes")
     }
 
     // MARK: - The deck's screens, as the design draws them
@@ -1854,6 +1856,11 @@ class ScreenTourTest {
     @Test @Config(qualifiers = "+fa", fontScale = 1.3f) fun socialScreensPersianLargeText() = socialScreens()
     @Test @Config(qualifiers = "+fa") fun lockedLikesPersian() = lockedLikes()
     @Test @Config(qualifiers = "+en") fun lockedLikesEnglish() = lockedLikes()
+    @Test @Config(qualifiers = "+fa") fun peoplePersianLight() = people()
+    @Test @Config(qualifiers = "+fa-night") fun peoplePersianDark() = people()
+    @Test @Config(qualifiers = "+en") fun peopleEnglishLight() = people()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun peoplePersianLargeText() = people()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun peopleSmallPhonePersian() = people(flow = "x")
 
     /** The board people's photos ([SampleData.boardPeople]): the design's own, where `GALLERY_PHOTOS` has them. */
     /**
@@ -1907,6 +1914,124 @@ class ScreenTourTest {
         waitFor(hasText(str(R.string.likes_see_all)), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("m08-likes-locked")
+    }
+
+    /**
+     * Home, the likes, the views and Explore on the free plan; then the plan
+     * that opens them is bought while the likes are on screen: the tiles
+     * opening, a like sent from one, and Home again.
+     */
+    private fun people(flow: String = "l") {
+        this.flow = flow
+        TourPhotos.photoAliases = ownPhotos + boardPhotos + deckFaces
+        start(signedIn = true, chat = true) { sample ->
+            sample.blurhashOf = { id -> TourPhotos.blurhashFor(id) }
+            runBlocking {
+                sample.stageOwnProfile()
+                sample.stageSocialBoards(premium = false)
+            }
+        }
+        val sample = app.graph.api as SampleApi
+        // The likes were nine when the list was last looked at: three of them are new.
+        LikesSeen(app).looked(SampleData.ME, 9)
+        val page = scrollsDown and !hasAnyAncestor(isDialog())
+        fun scroll(by: Int) {
+            compose.onNode(page).performTouchInput { swipeUp(startY = centerY + by * density / 2, endY = centerY - by * density / 2, durationMillis = 1_000) }
+            compose.waitForIdle()
+        }
+        // Not by a finger: past the top a swipe would pull the page to read it again.
+        fun toTop() {
+            compose.onNode(page).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+            compose.waitForIdle()
+        }
+        // Pulled down: the heart fills on the way; let go, the page is read again.
+        fun pull(name: String) {
+            compose.onNode(page).performTouchInput {
+                down(topCenter + Offset(0f, height / 4f))
+                repeat(8) { moveBy(Offset(0f, 22.dp.toPx())) }
+            }
+            capture(name)
+            compose.onNode(page).performTouchInput { up() }
+            compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription(str(R.string.ui_loading))).fetchSemanticsNodes().isEmpty() }
+            compose.waitForIdle()
+        }
+        openDeck()
+        openProfile()
+        waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.home_likes)) and hasText(Digits.localize("12", ui())), timeoutMs = 20_000, unmerged = false)
+        capture("home")
+        pull("home-pulled")
+        scroll(260)
+        capture("home-scrolled")
+        captureRest("home-end")
+
+        tab(R.string.tab_likes)
+        waitFor(hasText(str(R.string.likes_see_all)), timeoutMs = 20_000)
+        captureDrawn("likes-locked")
+        scroll(420)
+        capture("likes-locked-scrolled")
+        // The views, from their chip; back to the likes.
+        val views = hasLabel(app.resources.getQuantityString(R.plurals.likes_views_strip, 4, Digits.localize("4", ui())))
+        waitFor(views and hasClickAction(), unmerged = false)
+        compose.onNode(views and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.likes_views_unlock)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("views-locked")
+        compose.onNodeWithContentDescription(str(R.string.ui_back)).performClick()
+        waitFor(hasText(str(R.string.likes_see_all)), timeoutMs = 20_000)
+
+        // Bought: each tile opens where it was.
+        runBlocking { sample.stageOwnProfile(subscription = true) }
+        val opened = hasLabel("ریحانه", substring = true)
+        compose.mainClock.autoAdvance = false
+        runBlocking { app.graph.entitlements.refresh() }
+        pump(10_000) { compose.mainClock.advanceTimeByFrame(); compose.onAllNodes(opened, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.mainClock.advanceTimeBy(420)
+        capture("likes-opening")
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        capture("likes-open")
+        pull("likes-pulled")
+        val like = hasContentDescription(str(R.string.deck_action_like)) and hasClickAction()
+        compose.mainClock.autoAdvance = false
+        compose.onAllNodes(like)[0].performSemanticsAction(SemanticsActions.OnClick)
+        compose.mainClock.advanceTimeBy(260)
+        capture("likes-heart")
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        if (compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText(str(R.string.match_later)).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        }
+        compose.onNode(views and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasContentDescription(str(R.string.ui_back)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("views-open")
+
+        openProfile()
+        waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
+        toTop()
+        captureDrawn("home-paid")
+        captureRest("home-paid-end")
+
+        openDeck()
+        compose.onNode(hasText(str(R.string.tab_explore)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasContentDescription(str(R.string.deck_filters)) and hasClickAction(), timeoutMs = 20_000)
+        captureDrawn("explore")
+        scroll(420)
+        capture("explore-scrolled")
+        toTop()
+        val travellers = when (language) { "fa" -> "اهل سفر"; "tr" -> "Gezginler"; else -> "Travellers" }
+        compose.onNode(hasText(travellers) and isSelectable()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(travellers) and !hasClickAction(), timeoutMs = 20_000, unmerged = false)
+        compose.waitForIdle()
+        capture("explore-collection")
+        // Only the people who are there now: a switch of the filters' menu.
+        compose.onNodeWithContentDescription(str(R.string.deck_filters)).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.explore_filter_online)))
+        compose.onNode(hasText(str(R.string.explore_filter_online)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        capture("explore-online-only")
     }
 
     /**
@@ -2019,7 +2144,7 @@ class ScreenTourTest {
         compose.onNodeWithText(str(R.string.tab_likes)).performClick()
         waitFor(hasText(str(R.string.likes_see_all)), timeoutMs = 20_000)
         // The lock's one button goes straight to the plans (no sheet between).
-        compose.onNode(hasText(str(R.string.likes_see_all))).performScrollTo().performClick()
+        compose.onNode(hasText(str(R.string.likes_see_all))).performClick()
 
         waitFor(payButton, timeoutMs = 20_000, unmerged = false)
         compose.waitForIdle()
@@ -2389,6 +2514,17 @@ class ScreenTourTest {
         if (outDir == null) return
         compose.waitForIdle()
         write(name, node.captureToImage().asAndroidBitmap())
+    }
+
+    /**
+     * [capture] of the second frame: the first one drawn over glass after a tab
+     * is chosen leaves out that tab's icon, which a phone has drawn by then.
+     */
+    private fun captureDrawn(name: String) {
+        if (outDir == null) return
+        compose.waitForIdle()
+        compose.onAllNodes(isRoot())[0].captureToImage()
+        capture(name)
     }
 
     /**
