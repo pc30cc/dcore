@@ -562,8 +562,8 @@ describe('a press on the capsule while something is typed', () => {
 
   it('finds the capsule there, not the bar of places, which steps aside for the keyboard', () => {
     const css = readFileSync(path.resolve(import.meta.dirname, '../src/index.css'), 'utf8');
-    // The bar's own `flex` is a utility: it wins over a plain `none` of the base layer.
-    expect(css).toMatch(/:focus\) \{\s*--shell-foot: 0px;\s*& \[data-slot='phone-bar'\] \{[^}]*display: none !important;/);
+    // Hidden, not `display: none`: the bar's own `flex` is a utility and wins over what the base layer displays.
+    expect(css).toMatch(/:focus\) \{\s*--shell-foot: 0px;\s*& [^{]*\[data-slot='phone-bar'\][^{]*\{\s*visibility: hidden;/);
   });
 });
 
