@@ -141,9 +141,10 @@ export const places: readonly Place[] = [
     'moderation/videos',
     'moderation/faces',
     'moderation/texts',
-    'moderation/profiles',
     'moderation/reports',
     'moderation/appeals',
+    // Seldom: a new profile is judged on its person's card.
+    'moderation/profiles',
     'moderation/terms',
     'moderation/device-bans',
     'moderation/holds',

@@ -11,7 +11,8 @@ import { detail, SARA } from './userFixtures';
  * open, and the user page's tabs that depend on the role.
  */
 
-const REVIEW = ['moderation/people', 'moderation/photos', 'moderation/videos', 'moderation/faces', 'moderation/texts', 'moderation/profiles', 'moderation/reports', 'moderation/appeals', 'moderation/terms', 'moderation/device-bans', 'moderation/holds'];
+/** What is judged every day first, a person whole before all; the seldom pages at the end. */
+const REVIEW = ['moderation/people', 'moderation/photos', 'moderation/videos', 'moderation/faces', 'moderation/texts', 'moderation/reports', 'moderation/appeals', 'moderation/profiles', 'moderation/terms', 'moderation/device-bans', 'moderation/holds'];
 const LOOK = ['content/pictures', 'content/i18n', 'app/appearance', 'app/brand'];
 const PROFILES = ['content/fields', 'content/prompts', 'content/explore', 'content/collections', 'growth/deck', 'growth/referrals', 'growth/social', 'app/config'];
 const SUPPORT = ['support', 'support/settings', 'content/help'];
