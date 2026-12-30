@@ -86,7 +86,8 @@ describe.skipIf(!hasInfrastructure)('admin: the storage pool', () => {
       'POST /v1/admin/storage/members/:id/remove',
       'POST /v1/admin/storage/members/:id/mark',
     ];
-    expect(h.app.routesRequiringOwner().sort()).toEqual([...routes].sort());
+    // The plans and the store's prices are the owner's too (adminFresh.test.ts).
+    expect(h.app.routesRequiringOwner().filter((route) => route.includes('/v1/admin/storage')).sort()).toEqual([...routes].sort());
     for (const route of routes) expect(h.app.routesRequiringMfa()).toContain(route);
   });
 

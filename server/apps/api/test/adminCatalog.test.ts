@@ -24,12 +24,14 @@ import { hasInfrastructure } from './support.js';
  * Plans and store products in the admin panel, end to end on PostgreSQL and
  * Valkey: every route with its audit row in the same transaction (a refused
  * audit row leaves the change undone), the permissions (analyst, support
- * and moderator refused; owner, admin and finance allowed), validation, the
- * free plan's rules, archiving (holders keep the plan, its products go
- * off, a plan is never deleted), the paywall wire with a plan made in the
- * panel (0 statements warm, an ETag that moves with every edit), the
- * entitlements of a new plan key, and a second API process that follows
- * the change through `cfg:changed` without a restart.
+ * and moderator refused; owner, admin and finance read; the owner alone
+ * writes), validation, the free plan's rules, archiving (holders keep the
+ * plan, its products go off, a plan is never deleted), the paywall wire with
+ * a plan made in the panel (0 statements warm, an ETag that moves with every
+ * edit), the entitlements of a new plan key, and a second API process that
+ * follows the change through `cfg:changed` without a restart. What is never
+ * taken from people who paid is in adminPlanPromises.test.ts, the password
+ * asked again in adminFresh.test.ts.
  */
 
 const DAY = 86_400_000;
@@ -115,7 +117,7 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     return product(res);
   }
 
-  it('refuses analysts, support and moderators; owner, admin and finance may read and write', async () => {
+  it('refuses analysts, support and moderators; owner, admin and finance may read, and the owner alone may write', async () => {
     for (const role of ['analyst', 'support', 'moderator']) {
       const list = await send('GET', '/v1/admin/plans', undefined, role);
       expect(list.statusCode, role).toBe(403);
@@ -126,10 +128,29 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
       expect((await send('POST', '/v1/admin/store-products/1/activate', undefined, role)).statusCode, role).toBe(403);
     }
     expect((await admin(h, '/v1/admin/plans')).statusCode).toBe(401);
-    for (const role of ['superadmin', 'admin', 'finance']) {
+    // The permission alone does not change what people pay for: that is the owner's.
+    const writes: ['POST' | 'PATCH' | 'PUT', string, unknown][] = [
+      ['PATCH', '/v1/admin/plans/plus', { sort: 1 }],
+      ['POST', '/v1/admin/plans', { key: 'nope', names: { en: 'Nope' } }],
+      ['POST', '/v1/admin/plans/plus/successor', {}],
+      ['POST', '/v1/admin/plans/plus/archive', undefined],
+      ['POST', '/v1/admin/plans/plus/unarchive', undefined],
+      ['PUT', '/v1/admin/plan-ranks', { order: ['premium', 'plus'] }],
+      ['POST', '/v1/admin/store-products', { store: 'bazaar', kind: 'consumable', productId: 'cons.nope.1', item: 'dm', quantity: 1 }],
+      ['PATCH', '/v1/admin/store-products/1', { sort: 1 }],
+      ['POST', '/v1/admin/store-products/1/activate', undefined],
+      ['POST', '/v1/admin/store-products/1/deactivate', undefined],
+    ];
+    for (const role of ['admin', 'finance']) {
       expect((await send('GET', '/v1/admin/plans', undefined, role)).statusCode, role).toBe(200);
-      expect((await send('PATCH', '/v1/admin/plans/plus', { sort: 1 }, role)).statusCode, role).toBe(200);
+      expect((await send('GET', '/v1/admin/store-products', undefined, role)).statusCode, role).toBe(200);
+      for (const [method, url, body] of writes) {
+        const res = await send(method, url, body, role);
+        expect(res.statusCode, `${role} ${method} ${url}`).toBe(403);
+        expect(res.json<{ reason?: string }>().reason, `${role} ${method} ${url}`).toBe('owner_only');
+      }
     }
+    expect((await send('PATCH', '/v1/admin/plans/plus', { sort: 1 })).statusCode).toBe(200);
     // Nothing changed for anyone: sort was already 1, so no audit row was due.
     expect(await auditCount('plan.update')).toBe(0);
   });
@@ -150,10 +171,10 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     expect(plus.quotas).toEqual({ daily_likes: 100, weekly_superlikes: 5, daily_dm: 10, weekly_dm_gift: 0, monthly_boosts: 1 });
     expect(body.catalog.flags.map((f) => f.key)).toContain('incognito');
     // The chat media switches are open unless a plan turns them off, as the calls are.
-    expect(body.catalog.flags.filter((f) => f.key.startsWith('chat_'))).toEqual([
-      { key: 'chat_photos', default: true },
-      { key: 'chat_voice', default: true },
-      { key: 'chat_gifs', default: true },
+    expect(body.catalog.flags.filter((f) => f.key.startsWith('chat_')).map(({ key, default: open }) => ({ key, open }))).toEqual([
+      { key: 'chat_photos', open: true },
+      { key: 'chat_voice', open: true },
+      { key: 'chat_gifs', open: true },
     ]);
     expect(body.catalog.quotas.map((q) => q.key)).toEqual(['daily_likes', 'weekly_superlikes', 'daily_dm', 'weekly_dm_gift', 'monthly_boosts']);
     const one = await send('GET', '/v1/admin/plans/premium');
@@ -207,7 +228,7 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     expect(created.statusCode, created.body).toBe(201);
     expect(statements(created)).toBeLessThanOrEqual(4);
     const gold = plan(created);
-    expect(gold).toMatchObject({ key: 'gold', rank: 3, sort: 3, active: true, onSale: true, archivedAt: null, badge: 'best_value', hasLiveSubscriptions: false });
+    expect(gold).toMatchObject({ key: 'gold', rank: 3, sort: 3, active: true, onSale: true, archivedAt: null, badge: 'best_value', holders: { people: 0, paid: 0, lastEndsAt: null }, replacedBy: null });
     expect(gold.features).toMatchObject({ travel_mode: true, priority_likes: false, see_likes: true, chat_photos: true, chat_voice: true, chat_gifs: true });
     expect(gold.quotas).toMatchObject({ daily_likes: -1, monthly_boosts: 10 });
     const audit = await lastAudit('plan.create');
@@ -301,17 +322,19 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     expect(statements(read)).toBe(0);
     expect(entitlementsSchema.parse(read.json()).plan).toBe('gold');
 
-    expect((await send('PATCH', '/v1/admin/plans/gold', { quotas: { daily_likes: 888 }, features: { incognito: false, chat_voice: false } })).statusCode).toBe(200);
+    expect((await send('PATCH', '/v1/admin/plans/gold', { quotas: { daily_likes: 888 }, features: { rewind: true, priority_likes: true } })).statusCode).toBe(200);
     await settled();
     const again = await call(h, '/v1/me/entitlements', { token: u.token, client: 'play/120', headers: { 'if-none-match': etag } });
     expect(again.statusCode).toBe(200);
     expect(statements(again)).toBe(0);
     const ent = entitlementsSchema.parse(again.json());
     expect(ent.quotas.likes?.limit).toBe(888);
-    expect(ent.features.incognito).toBe(false);
-    expect(ent.chatMedia).toEqual({ photos: true, voice: false, gifs: true });
-    // The admin list now says someone holds it.
-    expect(plan(await send('GET', '/v1/admin/plans/gold')).hasLiveSubscriptions).toBe(true);
+    expect(ent.features).toMatchObject({ rewind: true, priority_likes: true });
+    expect(ent.chatMedia).toEqual({ photos: true, voice: true, gifs: true });
+    // The admin list now says who holds it: one person, who paid, and until when.
+    const held = plan(await send('GET', '/v1/admin/plans/gold')).holders;
+    expect(held).toMatchObject({ people: 1, paid: 1 });
+    expect(Date.parse(held.lastEndsAt!)).toBeGreaterThan(Date.now() + 29 * DAY);
     // What the product grants is fixed now that a purchase names it.
     const row = adminProductListSchema.parse((await send('GET', '/v1/admin/store-products?store=play')).json()).items.find((p) => p.productId === 'sub.gold')!;
     expect(row.hasPurchases).toBe(true);
@@ -364,10 +387,10 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
   it('archives a plan: off sale, its products off, holders keep it; it comes back off sale', async () => {
     const archived = await send('POST', '/v1/admin/plans/gold/archive');
     expect(archived.statusCode, archived.body).toBe(200);
-    expect(plan(archived)).toMatchObject({ active: false, onSale: false, hasLiveSubscriptions: true });
+    expect(plan(archived)).toMatchObject({ active: false, onSale: false, holders: { people: 1, paid: 1 } });
     expect(plan(archived).archivedAt).not.toBeNull();
     const audit = await lastAudit('plan.archive');
-    expect(audit?.detail).toMatchObject({ key: 'gold', liveSubscriptions: true });
+    expect(audit?.detail).toMatchObject({ key: 'gold', holders: 1, paidHolders: 1 });
     const off = (audit?.detail['deactivatedProducts'] as number[]) ?? [];
     expect(off.length).toBe(2);
     expect(await row<{ n: number }>(db, `SELECT count(*)::integer AS n FROM store_products WHERE plan_id = (SELECT id FROM plans WHERE key = 'gold') AND is_active`)).toEqual({ n: 0 });
@@ -588,7 +611,8 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     const order = adminPlanListSchema.parse((await send('GET', '/v1/admin/plans')).json()).items.filter((p) => p.key !== 'free' && p.key !== 'premium' && p.key !== 'plus').map((p) => p.key);
     const reordered = await send('PUT', '/v1/admin/plan-ranks', { order: ['premium', 'plus', ...order] });
     expect(reordered.statusCode, reordered.body).toBe(200);
-    expect(statements(reordered)).toBeLessThanOrEqual(7);
+    // One of them asks whether somebody paid for the plan that is outranked (nobody did: these are gifts).
+    expect(statements(reordered)).toBeLessThanOrEqual(8);
     expect(await held()).toBe('plus');
     expect((await lastAudit('plan.reorder'))?.detail).toMatchObject({ subscriptionsRecomputed: 1 });
     await settled();
@@ -597,7 +621,7 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     // One rank by PATCH does the same.
     const patched = await send('PATCH', '/v1/admin/plans/premium', { rank: 60 });
     expect(patched.statusCode, patched.body).toBe(200);
-    expect(statements(patched)).toBeLessThanOrEqual(7);
+    expect(statements(patched)).toBeLessThanOrEqual(8);
     expect(await held()).toBe('premium');
     expect((await lastAudit('plan.update'))?.detail).toMatchObject({ key: 'premium', changed: ['rank'], subscriptionsRecomputed: 1 });
     await settled();

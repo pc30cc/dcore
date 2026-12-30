@@ -1,4 +1,4 @@
-import { purchaseByToken } from '@app/db';
+import { purchaseByToken, recordShownPrice } from '@app/db';
 import {
   purchaseState,
   storeEventSource,
@@ -6,6 +6,7 @@ import {
   wireTime,
   type AppStore,
   type Entitlements,
+  type ProductListPrice,
   type PurchasePending,
   type PurchaseResult,
   type RestorePurchase,
@@ -47,7 +48,10 @@ import type { AppSession } from '../session.js';
  * 5. one store call, then one statement (the purchase core), then the
  *    answer: 200 with the purchase and the session's entitlements, 202 while
  *    the store holds the payment (nothing granted), 409 when the purchase
- *    belongs to another of our accounts (it is recorded for its owner).
+ *    belongs to another of our accounts (it is recorded for its owner). The
+ *    price the store showed, when the app says it (`shownPrice`), is one
+ *    more statement and only a hint: it is kept for the panel's price list,
+ *    and a purchase is never refused, granted or reckoned by it.
  *
  * A known subscription whose record grants nothing now but could again (on
  * hold, paused, expired) or whose expiry has passed is asked at the store
@@ -72,6 +76,8 @@ const LOCK_POLL_MS = 100;
 export type PurchaseAnswer = { status: 200; body: PurchaseResult } | { status: 202; body: PurchasePending };
 /** An answer, and whether this call's write granted or credited the token for the first time (a restore says so). */
 type AppliedAnswer = PurchaseAnswer & { fresh: boolean };
+/** What the app sent: the store's own proof, and the price it had shown (none from a restore or an older app). */
+type Submitted = PurchaseSubmission & { shownPrice?: ProductListPrice | undefined };
 
 function storeProblem(error: StoreError): HttpProblem {
   if (error.kind === 'invalid') return new HttpProblem('purchase_invalid', { detail: 'The store does not confirm this purchase.' });
@@ -128,7 +134,7 @@ export class PurchaseService {
   }
 
   /** `POST /v1/store/<store>/purchases`. */
-  async submit(request: FastifyRequest, session: AppSession, submission: PurchaseSubmission): Promise<PurchaseAnswer> {
+  async submit(request: FastifyRequest, session: AppSession, submission: Submitted): Promise<PurchaseAnswer> {
     const store = this.storeOf(session);
     if (submission.store !== store) throw new HttpProblem('store_not_supported', { detail: 'This purchase belongs to the other store build.' });
     const hash = tokenHash(submission.purchaseToken);
@@ -147,7 +153,7 @@ export class PurchaseService {
     return this.verifyAndApply(request, session, submission, hash, storeEventSource.code('app'));
   }
 
-  private async verifyAndApply(request: FastifyRequest, session: AppSession, submission: PurchaseSubmission, hash: string, source: number): Promise<AppliedAnswer> {
+  private async verifyAndApply(request: FastifyRequest, session: AppSession, submission: Submitted, hash: string, source: number): Promise<AppliedAnswer> {
     const { app } = this;
     const store = submission.store;
     const code = storeCodes.code(store);
@@ -189,6 +195,12 @@ export class PurchaseService {
       const applied = await app.store.core.apply(verified, { store, token: submission.purchaseToken, callerId: session.userId, source, viewStore: session.storeCode ?? code });
       if (applied.outcome === 'foreign_account' || applied.outcome === 'unknown_product') throw new HttpProblem('purchase_invalid');
       if (applied.userId !== session.userId) throw new HttpProblem('purchase_other_account');
+      if (submission.shownPrice) {
+        budget(request, 1);
+        await recordShownPrice(app.pg, applied.purchaseId, submission.shownPrice).catch((error: unknown) =>
+          request.log.warn({ err: error, purchaseId: applied.purchaseId }, 'store: the price the store showed was not kept'),
+        );
+      }
       if (applied.state === purchaseState.code('pending')) return { status: 202, body: { purchase: { state: 'pending' } }, fresh: false };
       let entitlements: Entitlements | null = applied.entitlements;
       if (!entitlements || (session.storeCode ?? code) !== code) {

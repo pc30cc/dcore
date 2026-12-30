@@ -3,7 +3,7 @@ import { many, maybeOne, one, query, sql, type SqlFragment } from '../query.js';
 import { defineQuery } from './define.js';
 
 /**
- * The admin panel's plans and store products (0007, 0022, 0024). Rare
+ * The admin panel's plans and store products (0007, 0022, 0024, 0105). Rare
  * writes and the panel's own reads, never on an app request path: apps read
  * the catalogue from the configuration snapshot in memory, which every
  * process loads again after the panel's `cfg:changed`.
@@ -29,18 +29,50 @@ export const catalogPlanRowSchema = z.object({
   names: texts,
   descriptions: texts,
   features: z.record(z.string(), z.union([z.number(), z.boolean()])),
-  /** Someone holds it now (a live subscriptions row, store purchases and grants alike). */
-  live: z.boolean(),
+  holders: z.object({
+    /** People who have it now, each once: a purchase or a grant of theirs runs. */
+    people: z.number().int().nonnegative(),
+    /** Of them, the ones with a purchase that runs. */
+    paid: z.number().int().nonnegative(),
+    /** The latest end of those purchases. */
+    lastEndsAtMs: epochMs.nullable(),
+  }),
+  /** The key of the plan sold instead of this one. */
+  replacedBy: z.string().nullable(),
   updatedAtMs: epochMs,
 });
 export type CatalogPlanRow = z.infer<typeof catalogPlanRowSchema>;
+export type CatalogPlanHolders = CatalogPlanRow['holders'];
+
+/**
+ * A purchase `pu` that somebody paid for and that gives its plan now, or
+ * whose end the store has not told yet: a renewal is charged by the store
+ * before the server hears of it, so a purchase that should have renewed
+ * counts for three days past its end while its re-check is still due. One
+ * hidden behind a better plan of the same person counts too: they paid for
+ * it as it is. (`store_purchases_paid_idx`.)
+ */
+const paidNow = sql`pu.kind = 1 AND pu.state IN (2, 3, 4) AND pu.user_id IS NOT NULL AND pu.expires_at > now() - interval '3 days'
+      AND (pu.expires_at > now() OR (pu.state <> 3 AND pu.next_check_at IS NOT NULL))`;
+/** A grant `g` that gives its plan now. */
+const givenNow = sql`g.revoked_at IS NULL AND g.starts_at <= now() AND g.ends_at > now()`;
+
+const holdersOf = (plan: SqlFragment) => sql`(
+    SELECT jsonb_build_object('people', count(DISTINCT h.user_id), 'paid', count(DISTINCT h.user_id) FILTER (WHERE h.paid),
+                              'lastEndsAtMs', ${ms(sql`max(h.ends_at) FILTER (WHERE h.paid)`)})
+      FROM (SELECT pu.user_id, pu.expires_at AS ends_at, true AS paid
+              FROM store_products held JOIN store_purchases pu ON pu.product_ref = held.id
+             WHERE held.plan_id = ${plan} AND ${paidNow}
+             UNION ALL
+            SELECT g.user_id, g.ends_at, false FROM entitlement_grants g WHERE g.plan_id = ${plan} AND ${givenNow}) h)`;
 
 /** `p` is the plans row in the surrounding statement. */
 const planView = sql`jsonb_build_object(
     'id', p.id, 'key', p.key, 'rank', p.rank, 'sort', p.sort, 'active', p.is_active,
     'archivedAtMs', ${ms(sql`p.archived_at`)}, 'badge', p.badge, 'names', p.names, 'descriptions', p.descriptions,
     'features', (SELECT coalesce(jsonb_object_agg(f.feature, f.value), '{}'::jsonb) FROM plan_features f WHERE f.plan_id = p.id),
-    'live', EXISTS (SELECT 1 FROM subscriptions s WHERE s.plan_id = p.id AND s.expires_at > now()),
+    'holders', ${holdersOf(sql`p.id`)},
+    'replacedBy', (SELECT r.key FROM plans r WHERE r.id = p.replaced_by),
     'updatedAtMs', ${ms(sql`p.updated_at`)})`;
 
 /** Every plan, archived ones too, by rank. */
@@ -59,7 +91,7 @@ export const catalogPlan = defineQuery({ name: 'catalog.plan', statements: 1 }, 
  * The locking reads: the row lock in a statement of its own, then the view
  * in the next one. A view read in the locking statement itself would be
  * stale after a wait for the lock: READ COMMITTED fetches the locked row
- * again, but the subqueries of the view (features, live, hasPurchases) keep
+ * again, but the subqueries of the view (features, holders, hasPurchases) keep
  * the snapshot taken before the wait. The next statement takes a new one,
  * after the other transaction committed.
  *
@@ -67,7 +99,9 @@ export const catalogPlan = defineQuery({ name: 'catalog.plan', statements: 1 }, 
  * for each other, but a purchase or grant whose foreign key checks a plan
  * (FOR KEY SHARE) does not wait for an edit that changes no key. A product
  * is locked FOR UPDATE: it waits for a purchase that is writing the first
- * row naming it (FOR KEY SHARE), so its `hasPurchases` is read after it.
+ * row naming it (FOR KEY SHARE), so its `hasPurchases` is read after it. An
+ * edit that takes something away from a plan locks the plan's products the
+ * same way before it counts who paid ({@link catalogPlanHoldersForUpdate}).
  */
 
 /** One plan by key, its row locked FOR NO KEY UPDATE until the transaction ends; null when there is no such plan. */
@@ -77,6 +111,47 @@ export const catalogPlanForUpdate = defineQuery({ name: 'catalog.planForUpdate',
   const row = await maybeOne<{ plan: unknown }>(tx, sql`SELECT ${planView} AS plan FROM plans p WHERE p.id = ${locked.id}`);
   return row ? catalogPlanRowSchema.parse(row.plan) : null;
 });
+
+/**
+ * Who holds a plan, read with its products locked FOR UPDATE until the
+ * transaction ends: a purchase of one that is being written is waited for
+ * and counted, and no new one is written before the caller decided.
+ */
+export const catalogPlanHoldersForUpdate = defineQuery({ name: 'catalog.planHoldersForUpdate', statements: 2 }, async (tx, id: number): Promise<CatalogPlanHolders> => {
+  await many(tx, sql`SELECT sp.id FROM store_products sp WHERE sp.plan_id = ${id}::smallint ORDER BY sp.id FOR UPDATE`);
+  const row = await one<{ holders: unknown }>(tx, sql`SELECT ${holdersOf(sql`${id}::smallint`)} AS holders`);
+  return catalogPlanRowSchema.shape.holders.parse(row.holders);
+});
+
+/** Two plans of which the first is going to outrank the second. */
+export interface RankPair {
+  upper: number;
+  lower: number;
+}
+
+/**
+ * The people who paid for a pair's lower plan and also have its upper one
+ * (bought or given): the plan of the higher rank is the one that counts for
+ * them, so they would stop getting what they paid for. Each once, with the
+ * latest end of what they paid.
+ */
+export const catalogOutrankedHolders = defineQuery(
+  { name: 'catalog.outrankedHolders', statements: 1 },
+  async (tx, pairs: readonly RankPair[]): Promise<{ paid: number; lastEndsAtMs: number | null }> => {
+    const row = await one<{ paid: number; last_ends_ms: string | null }>(
+      tx,
+      sql`SELECT count(DISTINCT pu.user_id)::integer AS paid, ${ms(sql`max(pu.expires_at)`)}::text AS last_ends_ms
+            FROM jsonb_to_recordset(${JSON.stringify(pairs)}::jsonb) AS v(upper smallint, lower smallint)
+            JOIN store_products held ON held.plan_id = v.lower
+            JOIN store_purchases pu ON pu.product_ref = held.id
+           WHERE ${paidNow}
+             AND (EXISTS (SELECT 1 FROM entitlement_grants g WHERE g.user_id = pu.user_id AND g.plan_id = v.upper AND ${givenNow})
+               OR EXISTS (SELECT 1 FROM store_purchases o JOIN store_products os ON os.id = o.product_ref
+                           WHERE o.user_id = pu.user_id AND os.plan_id = v.upper AND o.kind = 1 AND o.state IN (2, 3, 4) AND o.expires_at > now()))`,
+    );
+    return { paid: Number(row.paid), lastEndsAtMs: row.last_ends_ms === null ? null : Number(row.last_ends_ms) };
+  },
+);
 
 /** Every plan by rank, every row locked FOR NO KEY UPDATE (in id order) until the transaction ends (a reorder). */
 export const catalogPlansForUpdate = defineQuery({ name: 'catalog.plansForUpdate', statements: 2 }, async (tx): Promise<CatalogPlanRow[]> => {
@@ -89,15 +164,19 @@ export interface CatalogPlanRef {
   id: number;
   key: string;
   archived: boolean;
+  /** It waits to be sold instead of another plan ({@link catalogPlanHandOver}). */
+  waiting: boolean;
 }
 
 /** A plan a product names, held FOR SHARE (an archive of it waits for this transaction, then also turns the product off). */
 export const catalogPlanRef = defineQuery({ name: 'catalog.planRef', statements: 1 }, async (db, key: string): Promise<CatalogPlanRef | null> => {
-  const row = await maybeOne<{ id: number; key: string; archived: boolean }>(
+  const row = await maybeOne<{ id: number; key: string; archived: boolean; waiting: boolean }>(
     db,
-    sql`SELECT p.id::integer AS id, p.key, p.archived_at IS NOT NULL AS archived FROM plans p WHERE p.key = ${key} FOR SHARE`,
+    sql`SELECT p.id::integer AS id, p.key, p.archived_at IS NOT NULL AS archived,
+               EXISTS (SELECT 1 FROM plans o WHERE o.replaced_by = p.id AND o.archived_at IS NULL) AS waiting
+          FROM plans p WHERE p.key = ${key} FOR SHARE OF p`,
   );
-  return row ? { id: Number(row.id), key: row.key, archived: row.archived } : null;
+  return row ? { id: Number(row.id), key: row.key, archived: row.archived, waiting: row.waiting } : null;
 });
 
 export interface CatalogPlanInsert {
@@ -170,11 +249,86 @@ export const catalogPlanUpdate = defineQuery({ name: 'catalog.planUpdate', state
   return rows.length === 1;
 });
 
+export interface CatalogPlanSuccessor {
+  /** The plan it is sold instead of. */
+  of: number;
+  /** That plan's rank: the new one takes it, and that plan and every one above move one up. */
+  rank: number;
+  key: string;
+  sort: number;
+  badge: number;
+  names: Record<string, string>;
+  descriptions: Record<string, string>;
+  features: Record<string, number | boolean>;
+}
+
+/**
+ * A new plan sold instead of another one, just below it, in one statement:
+ * the plan (off sale), its feature rows, the other plan's `replaced_by`, and
+ * the ranks from the other plan's up moved by one. The order of the plans
+ * that were there stays what it was, so nobody's best plan changes. Null
+ * when the key is taken.
+ */
+export const catalogPlanSuccessorCreate = defineQuery(
+  { name: 'catalog.planSuccessorCreate', statements: 1 },
+  async (tx, input: CatalogPlanSuccessor): Promise<number | null> => {
+    const row = await maybeOne<{ id: number }>(
+      tx,
+      sql`WITH p AS (
+            INSERT INTO plans (rank, sort, is_active, key, names, descriptions, badge)
+            VALUES (${input.rank}::smallint, ${input.sort}::smallint, false, ${input.key}::text, ${JSON.stringify(input.names)}::jsonb,
+                    ${JSON.stringify(input.descriptions)}::jsonb, ${input.badge}::smallint)
+            ON CONFLICT (key) DO NOTHING
+            RETURNING id),
+          f AS (
+            INSERT INTO plan_features (plan_id, feature, value)
+            SELECT p.id, e.key, e.value FROM p, jsonb_each(${JSON.stringify(input.features)}::jsonb) e),
+          moved AS (
+            UPDATE plans o
+               SET rank = o.rank + 1, replaced_by = CASE WHEN o.id = ${input.of}::smallint THEN p.id ELSE o.replaced_by END, updated_at = now()
+              FROM p
+             WHERE o.rank >= ${input.rank}::smallint)
+          SELECT id::integer AS id FROM p`,
+    );
+    return row ? Number(row.id) : null;
+  },
+);
+
+/**
+ * The moment a waiting plan starts to sell (its first product was turned
+ * on): the plans it is sold instead of are archived with their products off,
+ * and it goes on sale itself. Nothing when no plan waits for it. Answers
+ * what it archived and which products it turned off.
+ */
+export const catalogPlanHandOver = defineQuery(
+  { name: 'catalog.planHandOver', statements: 1 },
+  async (tx, id: number): Promise<{ archived: { id: number; key: string }[]; deactivated: { id: number; plan: string }[] }> => {
+    const row = await one<{ archived: { id: number; key: string }[]; deactivated: { id: number; plan: string }[] }>(
+      tx,
+      sql`WITH o AS (
+            UPDATE plans SET archived_at = now(), is_active = false, updated_at = now()
+             WHERE replaced_by = ${id}::smallint AND archived_at IS NULL
+             RETURNING id, key),
+          s AS (
+            UPDATE plans SET is_active = true, updated_at = now()
+             WHERE id = ${id}::smallint AND NOT is_active AND archived_at IS NULL AND EXISTS (SELECT 1 FROM o)),
+          d AS (
+            UPDATE store_products sp SET is_active = false, updated_at = now()
+              FROM o WHERE sp.plan_id = o.id AND sp.is_active
+            RETURNING sp.id, o.key)
+          SELECT coalesce((SELECT jsonb_agg(jsonb_build_object('id', o.id, 'key', o.key) ORDER BY o.id) FROM o), '[]'::jsonb) AS archived,
+                 coalesce((SELECT jsonb_agg(jsonb_build_object('id', d.id, 'plan', d.key) ORDER BY d.id) FROM d), '[]'::jsonb) AS deactivated`,
+    );
+    return row;
+  },
+);
+
 /**
  * Archives a plan (off sale for good: is_active false, archived_at now, and
- * every active product of it turned off) or brings it back (archived_at
- * cleared, still inactive). The free plan is never archived (CHECK
- * plans_archived). Answers the products it turned off.
+ * every active product of it turned off; a plan it was going to be sold
+ * instead of no longer waits for it) or brings it back (archived_at cleared,
+ * still inactive, and no longer replaced by another). The free plan is never
+ * archived (CHECK plans_archived). Answers the products it turned off.
  */
 export const catalogPlanArchive = defineQuery(
   { name: 'catalog.planArchive', statements: 1 },
@@ -183,9 +337,14 @@ export const catalogPlanArchive = defineQuery(
       tx,
       sql`WITH p AS (
             UPDATE plans
-               SET archived_at = CASE WHEN ${archive}::boolean THEN now() END, is_active = false, updated_at = now()
+               SET archived_at = CASE WHEN ${archive}::boolean THEN now() END, is_active = false,
+                   replaced_by = CASE WHEN ${archive}::boolean THEN replaced_by END, updated_at = now()
              WHERE id = ${id}
              RETURNING id),
+          w AS (
+            UPDATE plans o SET replaced_by = NULL, updated_at = now()
+              FROM p
+             WHERE ${archive}::boolean AND o.replaced_by = p.id AND o.archived_at IS NULL),
           d AS (
             UPDATE store_products sp SET is_active = false, updated_at = now()
               FROM p
@@ -278,6 +437,9 @@ export const catalogProductRowSchema = z.object({
   kind: z.number().int(),
   planId: z.number().int().nullable(),
   planKey: z.string().nullable(),
+  /** The plan's own state (null for a consumable): a row of a plan that is not on sale is not listed. */
+  planActive: z.boolean().nullable(),
+  planArchivedAtMs: epochMs.nullable(),
   period: z.string().nullable(),
   item: z.number().int().nullable(),
   quantity: z.number().int().nullable(),
@@ -288,6 +450,8 @@ export const catalogProductRowSchema = z.object({
   active: z.boolean(),
   listPriceMinor: z.number().int().nonnegative().nullable(),
   listCurrency: z.string().nullable(),
+  /** The price the store showed at the newest purchase, when it was made after the list price was last changed. */
+  shownPrice: z.object({ amountMinor: z.number().int().positive(), currency: z.string() }).nullable(),
   /** A purchase names the row (store_purchases_product_idx). */
   hasPurchases: z.boolean(),
   updatedAtMs: epochMs,
@@ -298,8 +462,15 @@ export type CatalogProductRow = z.infer<typeof catalogProductRowSchema>;
 const productView = sql`jsonb_build_object(
     'id', sp.id, 'store', sp.store, 'kind', sp.kind, 'planId', sp.plan_id,
     'planKey', (SELECT p.key FROM plans p WHERE p.id = sp.plan_id),
+    'planActive', (SELECT p.is_active FROM plans p WHERE p.id = sp.plan_id),
+    'planArchivedAtMs', (SELECT ${ms(sql`p.archived_at`)} FROM plans p WHERE p.id = sp.plan_id),
     'period', sp.period, 'item', sp.grant_item, 'quantity', sp.grant_qty, 'productId', sp.product_id, 'basePlanId', sp.base_plan_id,
     'badge', sp.badge, 'sort', sp.sort, 'active', sp.is_active, 'listPriceMinor', sp.list_price_minor, 'listCurrency', sp.list_currency,
+    'shownPrice', (SELECT CASE WHEN x.purchased_at >= coalesce(sp.list_price_at, '-infinity')
+                               THEN jsonb_build_object('amountMinor', x.shown_price_minor, 'currency', x.shown_currency) END
+                     FROM (SELECT pu.purchased_at, pu.shown_price_minor, pu.shown_currency FROM store_purchases pu
+                            WHERE pu.product_ref = sp.id AND pu.shown_price_minor IS NOT NULL
+                            ORDER BY pu.id DESC LIMIT 1) x),
     'hasPurchases', EXISTS (SELECT 1 FROM store_purchases pu WHERE pu.product_ref = sp.id),
     'updatedAtMs', ${ms(sql`sp.updated_at`)})`;
 
@@ -376,6 +547,26 @@ export const catalogProductCreate = defineQuery({ name: 'catalog.productCreate',
   return row ? Number(row.id) : null;
 });
 
+/**
+ * New product rows in one statement (the copies a plan's successor is sold
+ * as), in the order given. A (store, product id, base plan) that exists
+ * fails (store_products_key).
+ */
+export const catalogProductsCreate = defineQuery({ name: 'catalog.productsCreate', statements: 1 }, async (tx, rows: readonly CatalogProductInsert[]): Promise<number[]> => {
+  const created = await many<{ id: number }>(
+    tx,
+    sql`INSERT INTO store_products (list_price_minor, store, kind, plan_id, grant_item, grant_qty, sort, badge, is_active, list_currency, product_id, base_plan_id, period)
+        SELECT v."listPriceMinor", v.store, v.kind, v."planId", v.item, v.quantity, v.sort, v.badge, v.active, v."listCurrency", v."productId", v."basePlanId", v.period
+          FROM ROWS FROM (jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
+                 AS ("listPriceMinor" bigint, store smallint, kind smallint, "planId" smallint, item smallint, quantity smallint, sort smallint, badge smallint,
+                     active boolean, "listCurrency" char(3), "productId" text, "basePlanId" text, period text)) WITH ORDINALITY
+               AS v("listPriceMinor", store, kind, "planId", item, quantity, sort, badge, active, "listCurrency", "productId", "basePlanId", period, n)
+         ORDER BY v.n
+        RETURNING id::integer AS id`,
+  );
+  return created.map((row) => Number(row.id));
+});
+
 export interface CatalogProductPatch {
   productId?: string | undefined;
   /** null clears it. */
@@ -409,6 +600,7 @@ export const catalogProductUpdate = defineQuery({ name: 'catalog.productUpdate',
                is_active = coalesce(${orNull(patch.active)}::boolean, is_active),
                list_price_minor = CASE WHEN ${setPrice}::boolean THEN ${patch.listPrice?.amountMinor ?? null}::bigint ELSE list_price_minor END,
                list_currency = CASE WHEN ${setPrice}::boolean THEN ${patch.listPrice?.currency ?? null}::char(3) ELSE list_currency END,
+               list_price_at = CASE WHEN ${setPrice}::boolean THEN now() ELSE list_price_at END,
                updated_at = now()
          WHERE id = ${id}`,
   );

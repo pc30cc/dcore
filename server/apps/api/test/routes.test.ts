@@ -193,6 +193,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['GET', '/v1/admin/plans/{key}', '200', true],
   ['POST', '/v1/admin/plans', '201', true],
   ['PATCH', '/v1/admin/plans/{key}', '200', true],
+  ['POST', '/v1/admin/plans/{key}/successor', '201', true],
   ['POST', '/v1/admin/plans/{key}/archive', '200', true],
   ['POST', '/v1/admin/plans/{key}/unarchive', '200', true],
   ['PUT', '/v1/admin/plan-ranks', '200', true],

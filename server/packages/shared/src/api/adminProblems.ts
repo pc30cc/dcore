@@ -111,6 +111,8 @@ export const adminConflictReasons = [
   'grant_ended',
   /** The `requestId` of a grant or wallet write was used before: that write was done. */
   'duplicate_request',
+  /** The change takes something away from people who paid for the plan (`holders`, `lastEndsAt`, `takesAway`): it is for a new plan, sold from now on. */
+  'paid_holders',
 
   // growth
   /** The campaign is not a draft (only a draft changes), or it ended (nothing to cancel). */

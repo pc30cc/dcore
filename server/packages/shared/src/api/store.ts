@@ -98,11 +98,19 @@ export const storeProductsSchema = z.object({
 });
 export type StoreProducts = z.infer<typeof storeProductsSchema>;
 
+/**
+ * The price the store showed for the product before the purchase, as the app
+ * read it (ISO 4217 minor units). A hint for the panel's price list only: an
+ * unreadable one is left out, and a purchase is never refused or reckoned by it.
+ */
+const shownPriceSchema = productListPriceSchema.optional().catch(undefined);
+
 /** `POST /v1/store/play/purchases`. */
 export const playPurchaseRequestSchema = z.object({
   productId: productIdSchema,
   purchaseToken: purchaseTokenSchema,
   kind: purchaseKindSchema,
+  shownPrice: shownPriceSchema,
 });
 export type PlayPurchaseRequest = z.infer<typeof playPurchaseRequestSchema>;
 
@@ -113,6 +121,7 @@ export const bazaarPurchaseRequestSchema = z.object({
   originalJson: z.string().min(2).max(8_192),
   signature: z.string().min(16).max(2_048).regex(/^[A-Za-z0-9+/=_-]+$/, 'must be base64'),
   kind: purchaseKindSchema,
+  shownPrice: shownPriceSchema,
 });
 export type BazaarPurchaseRequest = z.infer<typeof bazaarPurchaseRequestSchema>;
 

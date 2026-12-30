@@ -24,6 +24,12 @@ import { billingPeriodSchema, productBadgeSchema, purchaseKindSchema } from './s
  *
  * Bodies are strict: a key the schema does not know (a feature the code has
  * no switch for, a locale the product does not ship) is refused.
+ *
+ * Every write needs the owner role, `billing.catalog` and a password (or
+ * passkey) given within the last ten minutes (403 `fresh_required`).
+ * Nothing is taken away from people who paid: a change that would is 409
+ * `paid_holders` with {@link planPaidHoldersSchema}'s members, and
+ * `POST /v1/admin/plans/:key/successor` makes the plan that is sold instead.
  */
 
 /** A text people read: trimmed, no control characters. */
@@ -67,6 +73,26 @@ export const badgeInputSchema = productBadgeSchema.nullable();
 export const adminPlanKeyParamsSchema = z.object({ key: planKeySchema });
 
 const localizedOut = z.object({ fa: z.string().optional(), en: z.string().optional(), tr: z.string().optional() });
+const people = z.number().int().nonnegative();
+
+/** Who has a plan now. The free plan is everybody else's: nobody holds it. */
+export const planHoldersSchema = z.object({
+  /** People who have it, each once: they paid for it, or it was given to them. */
+  people,
+  /** Of them, the ones who paid and whose time runs: nothing the plan gives is taken away from under them. */
+  paid: people,
+  /** The latest end of a paid time as it stands now (a renewal moves it); null while nobody paid. */
+  lastEndsAt: timeSchema.nullable(),
+});
+export type PlanHolders = z.infer<typeof planHoldersSchema>;
+
+/** What a 409 `paid_holders` carries beside its reason. */
+export const planPaidHoldersSchema = z.object({
+  holders: z.number().int().positive(),
+  lastEndsAt: timeSchema.nullable(),
+  /** The switches and quotas the change would have taken from. */
+  takesAway: z.array(z.enum([...planFlagKeys, ...planQuotaKeys])),
+});
 
 export const adminPlanSchema = z.object({
   id: idSchema,
@@ -85,21 +111,27 @@ export const adminPlanSchema = z.object({
   features: planFlagsSchema,
   /** Every quota the code knows; -1 is unlimited. */
   quotas: planQuotasSchema,
-  /** Someone holds the plan now (a store subscription or a grant): it is never deleted, and archiving it keeps them on it. */
-  hasLiveSubscriptions: z.boolean(),
+  /** The plan is never deleted, and archiving it keeps them on it, renewals included. */
+  holders: planHoldersSchema,
+  /**
+   * The plan sold instead of this one. While this one is not archived it
+   * waits: the first of its products that is turned on archives this one.
+   */
+  replacedBy: planKeySchema.nullable(),
   updatedAt: timeSchema,
 });
 export type AdminPlan = z.infer<typeof adminPlanSchema>;
 
 export const planFeatureCatalogSchema = z.object({
-  flags: z.array(z.object({ key: z.enum(planFlagKeys), default: z.boolean() })),
+  /** `off`: the whole app has it turned off (calls, GIFs), so a plan's switch does nothing until it is on there. */
+  flags: z.array(z.object({ key: z.enum(planFlagKeys), default: z.boolean(), off: z.boolean() })),
   quotas: z.array(z.object({ key: z.enum(planQuotaKeys), default: z.number().int() })),
 });
 
-/** What the panel's plan editor offers, from the code. */
-export function planFeatureCatalog(): z.infer<typeof planFeatureCatalogSchema> {
+/** What the panel's plan editor offers, from the code; `off`: the switches the whole app has turned off now. */
+export function planFeatureCatalog(off: ReadonlySet<PlanFlag> = new Set()): z.infer<typeof planFeatureCatalogSchema> {
   return {
-    flags: planFlagKeys.map((key) => ({ key, default: planFlagDefaults[key] })),
+    flags: planFlagKeys.map((key) => ({ key, default: planFlagDefaults[key], off: off.has(key) })),
     quotas: planQuotaKeys.map((key) => ({ key, default: 0 })),
   };
 }
@@ -137,6 +169,18 @@ export const adminPlanUpdateSchema = z.strictObject({
 });
 export type AdminPlanUpdate = z.infer<typeof adminPlanUpdateSchema>;
 
+/**
+ * `POST /v1/admin/plans/:key/successor` ("from now on"): a new plan with this
+ * one's names, texts and products, giving what is asked here instead. It
+ * waits off sale until its first product is turned on. Asked again while one
+ * waits, that one changes.
+ */
+export const adminPlanSuccessorSchema = z.strictObject({
+  features: planFlagsInputSchema.optional(),
+  quotas: planQuotasInputSchema.optional(),
+});
+export type AdminPlanSuccessor = z.infer<typeof adminPlanSuccessorSchema>;
+
 /** `PUT /v1/admin/plan-ranks`: every plan but free, best last; they get ranks 1..n in this order. */
 export const adminPlanRanksSchema = z.strictObject({ order: z.array(planKeySchema).min(1).max(200) });
 
@@ -172,6 +216,12 @@ export const adminProductSchema = z.object({
   /** Listed to apps (with its plan on sale). */
   active: z.boolean(),
   listPrice: z.object({ amountMinor: z.number().int().nonnegative(), currency: z.string() }).nullable(),
+  /**
+   * The price the store itself showed at the newest purchase since
+   * `listPrice` was last changed, as the app said it; null while none did.
+   * Another amount than `listPrice` means the store's console has another price.
+   */
+  shownPrice: z.object({ amountMinor: z.number().int().positive(), currency: z.string() }).nullable(),
   /** A purchase names it: what it grants (product id, base plan, plan, period, item, quantity) is fixed. */
   hasPurchases: z.boolean(),
   updatedAt: timeSchema,
@@ -179,7 +229,25 @@ export const adminProductSchema = z.object({
 export type AdminProduct = z.infer<typeof adminProductSchema>;
 
 export const adminProductListQuerySchema = z.object({ store: adminStoreSchema.optional() });
-export const adminProductListSchema = z.object({ items: z.array(adminProductSchema) });
+
+/** What the app shows of a product now: it can be bought, its price is shown only, or nothing is. */
+export const productInAppSchema = z.enum(['sale', 'preview', 'hidden']);
+export type ProductInApp = z.infer<typeof productInAppSchema>;
+export const adminProductItemSchema = adminProductSchema.extend({ inApp: productInAppSchema });
+export type AdminProductItem = z.infer<typeof adminProductItemSchema>;
+
+/** What the app's shop is in one store now. */
+export const adminShopSchema = z.object({
+  store: adminStoreSchema,
+  /** This server can check the store's purchases; without it nothing is sold, whatever is on. */
+  connected: z.boolean(),
+  /** `sale`: what is on can be bought. `preview`: the prices are shown and nothing can be bought. `empty`: nothing is shown. */
+  state: z.enum(['sale', 'preview', 'empty']),
+});
+export type AdminShop = z.infer<typeof adminShopSchema>;
+
+export const adminProductListSchema = z.object({ items: z.array(adminProductItemSchema), shops: z.array(adminShopSchema) });
+export type AdminProductList = z.infer<typeof adminProductListSchema>;
 export const adminProductIdParamsSchema = z.object({
   id: z
     .string()
