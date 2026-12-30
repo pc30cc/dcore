@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AdminCampaign } from '@app/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { audienceOf, campaignOf, drafter, growthReader, MARKETING, marketer, MINA, resultsOf, settingsOf, summaryOf, TESTER, VERSION, VERSION2 } from './growthFixtures';
+import { audienceOf, campaignOf, daysFromNow, drafter, growthReader, MARKETING, marketer, MINA, resultsOf, settingsOf, summaryOf, TESTER, VERSION, VERSION2 } from './growthFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Handler } from './panel';
 import { zoneName } from '../src/lib/campaigns';
 import { live } from './statsFixtures';
@@ -850,6 +850,20 @@ describe('a scheduled or sent campaign', () => {
     expect(await screen.findByText('The campaign goes on.')).toBeTruthy();
     expect(await screen.findByText('Sending')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Let it go on' })).toBeNull();
+  });
+
+  it('says when a stopped one was to start; one that waits its turn starts by itself', async () => {
+    const startsAt = daysFromNow(-1);
+    const due = campaignOf('6', { status: 'scheduled', timing: { mode: 'at', at: startsAt }, startsAt });
+    const view = renderPanel('/growth/campaigns/6', api({ 'GET /v1/admin/campaigns/6': () => ({ campaign: { ...due, hold: 'paused' as const } }) }));
+    expect(await screen.findByText('Was to start')).toBeTruthy();
+    expect(screen.queryByText('Starts')).toBeNull();
+    view.unmount();
+    resetPanel();
+    signInAs(marketer);
+    renderPanel('/growth/campaigns/6', api({ 'GET /v1/admin/campaigns/6': () => ({ campaign: { ...due, hold: 'busy' as const } }) }));
+    expect(await screen.findByText('Starts')).toBeTruthy();
+    expect(screen.queryByText('Was to start')).toBeNull();
   });
 
   it('waits for the brake while that is closed: no way on, and the way there for who may read it', async () => {

@@ -206,6 +206,7 @@ export const en = {
   'campaign.failedLine': 'This campaign stopped; nobody gets it twice.',
   'campaign.timeline.created': 'Created',
   'campaign.timeline.starts': 'Starts',
+  'campaign.timeline.stopped': 'Was to start',
   'campaign.timeline.started': 'Started',
   'campaign.timeline.finished': 'Finished',
   'campaign.timeline.cancelled': 'Cancelled',

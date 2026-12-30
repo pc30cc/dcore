@@ -203,6 +203,7 @@ export const fa = {
   'campaign.failedLine': 'این کمپین متوقف شد؛ به هیچ‌کس دو بار نمی‌رسد.',
   'campaign.timeline.created': 'ساخته شد',
   'campaign.timeline.starts': 'شروع می‌شود',
+  'campaign.timeline.stopped': 'قرار بود شروع شود',
   'campaign.timeline.started': 'شروع شد',
   'campaign.timeline.finished': 'تمام شد',
   'campaign.timeline.cancelled': 'لغو شد',

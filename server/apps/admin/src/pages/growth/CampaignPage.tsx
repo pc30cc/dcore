@@ -817,16 +817,18 @@ function Timeline({ campaign }: { campaign: AdminCampaign }) {
   ];
   if (campaign.startsAt && !campaign.startedAt && campaign.status === 'scheduled') {
     const timing = campaign.timing;
+    // What a brake stopped does not start at its time: only somebody's word lets it.
+    const label = t(campaign.hold === 'paused' ? 'campaign.timeline.stopped' : 'campaign.timeline.starts');
     // A local-time campaign starts at its own day and hour in each person's zone: never shown as an instant of the admin's zone.
     rows.push(
       timing.mode === 'local'
         ? {
             key: 'starts',
-            label: t('campaign.timeline.starts'),
+            label,
             at: t('campaign.when.localValue', { date: localDayText(timing.date, locale), time: wallTimeText(timing.time, locale) }),
             note: t('campaignSendMode.local'),
           }
-        : { key: 'starts', label: t('campaign.timeline.starts'), at: at(campaign.startsAt) },
+        : { key: 'starts', label, at: at(campaign.startsAt) },
     );
   }
   if (campaign.startedAt) rows.push({ key: 'started', label: t('campaign.timeline.started'), at: at(campaign.startedAt) });

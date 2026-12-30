@@ -203,6 +203,7 @@ export const tr = {
   'campaign.failedLine': 'Bu kampanya durdu; kimse onu iki kez almaz.',
   'campaign.timeline.created': 'Oluşturuldu',
   'campaign.timeline.starts': 'Başlıyor',
+  'campaign.timeline.stopped': 'Başlayacaktı',
   'campaign.timeline.started': 'Başladı',
   'campaign.timeline.finished': 'Bitti',
   'campaign.timeline.cancelled': 'İptal edildi',
