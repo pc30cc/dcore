@@ -1,48 +1,59 @@
 package app.core.ui.components
 
-import app.core.i18n.brandString
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.semantics.heading
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.i18n.Numerals
+import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
+import app.core.ui.theme.Tint
+import app.core.ui.theme.Touch
+import app.core.ui.theme.rememberHaptics
 
 /** What ends a settings row. */
 sealed interface RowEnd {
@@ -55,14 +66,38 @@ sealed interface RowEnd {
     data object None : RowEnd
 }
 
+/** How far a row's press reaches past its words at both sides: to the edges of the card or the sheet the row is in. */
+internal val LocalRowReach = compositionLocalOf { 0.dp }
+
+/** Laid out [by] wider at both sides than the room it takes, for a press that reaches the edges of what the row is in. */
+internal fun Modifier.reaching(by: Dp): Modifier = if (by == 0.dp) {
+    this
+} else {
+    layout { measurable, constraints ->
+        val more = by.roundToPx()
+        val wide = if (constraints.hasBoundedWidth) constraints.copy(minWidth = constraints.minWidth + more * 2, maxWidth = constraints.maxWidth + more * 2) else constraints
+        val placeable = measurable.measure(wide)
+        layout((placeable.width - more * 2).coerceAtLeast(0), placeable.height) { placeable.place(-more, 0) }
+    }
+}
+
+/** The hairline between two rows (`--line`): over this one, from [start] on (where its words begin) to the end of the row. */
+internal fun Modifier.rowLine(color: Color, start: Dp): Modifier = drawBehind {
+    val from = start.toPx()
+    drawRect(color, topLeft = Offset(if (layoutDirection == LayoutDirection.Rtl) 0f else from, 0f), size = Size(size.width - from, 1.dp.toPx()))
+}
+
 /**
  * A group of rows (settings, own profile): a card in `--surface-1` with
- * `--card-shadow`, 16 dp inside; rows inside are split by `--line`.
+ * `--card-shadow`, 16 dp inside. A press on a row of it reaches the card's
+ * edges.
  */
 @Composable
 fun SettingsGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(AppTheme.template.radii.card)
-    Column(modifier.fillMaxWidth().templateCard(shape).padding(horizontal = 16.dp), content = content)
+    Column(modifier.fillMaxWidth().templateCard(shape).clip(shape).padding(horizontal = GROUP_SIDE)) {
+        CompositionLocalProvider(LocalRowReach provides GROUP_SIDE) { content() }
+    }
 }
 
 /** A plain section label above a group (`--type-section`, `--text-3`), with an optional [end] text. */
@@ -79,11 +114,13 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier, end: String? = nul
  * A row in a group (56 dp at least): the title (`--type-body-strong`, up to
  * [titleLines] lines) with an optional small [overline] above it and
  * subtitle (`--type-body-sm`, `--text-3`) or [below] content under it, a
- * value (`--text-2`) and a chevron or a switch at the end; [danger] draws the
+ * value (`--text-3`) and a chevron or a switch at the end; [danger] draws the
  * title in `--error`. [dot] puts a 9 dp `--like` dot before the end (news
- * not seen yet, as on the Chats tab), saying [dot] to TalkBack. [divider] draws the `--line` hairline above it
- * (between rows, never above the first). [icon] stands before the title in
- * the accent (`--error` on a [danger] row).
+ * not seen yet, as on the Chats tab), saying [dot] to TalkBack. [divider]
+ * draws the `--line` hairline above it, from where its words begin (between
+ * rows, never above the first). [icon] stands before the title on a small
+ * tile of its own [tint] (the accent's when none is given, `--error`'s on a
+ * [danger] row).
  *
  * The title keeps its own width: a long value (a job, several choices, an
  * address) gives way and ends in an ellipsis, so the title and the chevron
@@ -107,46 +144,56 @@ fun SettingsRow(
     ownWords: Boolean = false,
     dot: String? = null,
     icon: ImageVector? = null,
+    tint: Tint? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val t = AppTheme.template
+    val haptics = rememberHaptics()
+    val reach = LocalRowReach.current
     val words = if (ownWords) TextDirection.Content else TextDirection.Unspecified
     val click = when {
-        end is RowEnd.Switch -> Modifier.toggleable(value = end.checked, enabled = enabled, role = Role.Switch, onValueChange = end.onChange)
+        end is RowEnd.Switch -> Modifier.toggleable(value = end.checked, enabled = enabled, role = Role.Switch) {
+            haptics(Touch.Select)
+            end.onChange(it)
+        }
         onClick != null -> Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        else -> Modifier
+        // Nothing to press: its title and value are still read as one.
+        else -> Modifier.semantics(mergeDescendants = true) {}
     }
-    Column(modifier.fillMaxWidth()) {
-        if (divider) HorizontalDivider(thickness = 1.dp, color = t.colors.line)
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = minHeight).then(click).padding(vertical = ROW_PAD),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
-        ) {
-            if (icon != null) Icon(icon, contentDescription = null, tint = if (danger) t.colors.error else t.colors.primary, modifier = Modifier.size(ROW_ICON))
-            TitleAndValue(Modifier.weight(1f), value, words) {
-                Column {
-                    if (overline != null) Text(overline, style = t.type.bodySm, color = t.colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        title,
-                        style = t.type.bodyStrong.copy(textDirection = words),
-                        color = if (danger) t.colors.error else t.colors.text,
-                        maxLines = titleLines,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = if (overline != null) Modifier.padding(top = OVERLINE_GAP) else Modifier,
-                    )
-                    if (subtitle != null) Text(subtitle, style = t.type.bodySm, color = t.colors.text3)
-                    below?.invoke()
-                }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (divider) Modifier.rowLine(t.colors.line, if (icon != null) ROW_TILE + ROW_GAP else 0.dp) else Modifier)
+            .reaching(reach)
+            .heightIn(min = minHeight)
+            .then(click)
+            .padding(horizontal = reach, vertical = ROW_PAD),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
+    ) {
+        if (icon != null) IconTile(icon, tint ?: if (danger) Tint(t.colors.errorTint, t.colors.error) else t.tints.violet, size = ROW_TILE)
+        TitleAndValue(Modifier.weight(1f), value, words) {
+            Column {
+                if (overline != null) Text(overline, style = t.type.bodySm, color = t.colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    title,
+                    style = t.type.bodyStrong.copy(textDirection = words),
+                    color = if (danger) t.colors.error else t.colors.text,
+                    maxLines = titleLines,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (overline != null) Modifier.padding(top = OVERLINE_GAP) else Modifier,
+                )
+                if (subtitle != null) Text(subtitle, style = t.type.bodySm, color = t.colors.text3)
+                below?.invoke()
             }
-            if (dot != null) {
-                Box(Modifier.size(ROW_DOT).background(t.colors.like, CircleShape).semantics { contentDescription = dot })
-            }
-            when (end) {
-                RowEnd.Chevron -> Icon(AppIcons.ChevronEnd, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(CHEVRON))
-                is RowEnd.Switch -> AppSwitch(end.checked, onCheckedChange = null, enabled = enabled)
-                RowEnd.None -> Unit
-            }
+        }
+        if (dot != null) {
+            Box(Modifier.size(ROW_DOT).background(t.colors.like, CircleShape).semantics { contentDescription = dot })
+        }
+        when (end) {
+            RowEnd.Chevron -> Icon(AppIcons.ChevronEnd, contentDescription = null, tint = t.colors.text3.copy(alpha = 0.72f), modifier = Modifier.size(CHEVRON))
+            is RowEnd.Switch -> AppSwitch(end.checked, onCheckedChange = null, enabled = enabled)
+            RowEnd.None -> Unit
         }
     }
 }
@@ -165,7 +212,7 @@ private fun TitleAndValue(modifier: Modifier, value: String?, direction: TextDir
         modifier = modifier,
         content = {
             title()
-            if (value != null) Text(value, style = t.type.bodySm.copy(textDirection = direction), color = t.colors.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (value != null) Text(value, style = t.type.bodySm.copy(textDirection = direction), color = t.colors.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
     ) { measurables, constraints ->
         val width = constraints.maxWidth
@@ -199,9 +246,10 @@ private val VALUE_FLOOR = 56.dp
 private val ROW_PAD = 8.dp
 private val ROW_GAP = 12.dp
 private val OVERLINE_GAP = 1.dp
-private val CHEVRON = 20.dp
-private val ROW_ICON = 22.dp
+private val CHEVRON = 18.dp
+private val ROW_TILE = 32.dp
 private val ROW_DOT = 9.dp
+private val GROUP_SIDE = 16.dp
 
 /** How far the account's own last message got: sent, delivered (two checks), read (two in the accent). */
 enum class RowTicks { Sent, Delivered, Read }
@@ -245,13 +293,7 @@ fun ConversationRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = Space.conversationRow)
-            .drawBehind {
-                if (divider) {
-                    val start = (inset + CONVERSATION_AVATAR + CONVERSATION_GAP).toPx()
-                    val x0 = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) 0f else start
-                    drawRect(t.colors.line, topLeft = androidx.compose.ui.geometry.Offset(x0, 0f), size = androidx.compose.ui.geometry.Size(size.width - start, 1.dp.toPx()))
-                }
-            }
+            .then(if (divider) Modifier.rowLine(t.colors.line, inset + CONVERSATION_AVATAR + CONVERSATION_GAP) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
             .then(
                 if (description != null) {
@@ -305,7 +347,7 @@ fun ConversationRow(
                     unread > 0 && muted -> CountBadge(
                         unreadText ?: Numerals.format(unread, language),
                         Modifier.semantics { this.contentDescription = unreadLabel.orEmpty() },
-                        fill = androidx.compose.ui.graphics.SolidColor(t.colors.surface3),
+                        fill = SolidColor(t.colors.surface3),
                         contentColor = t.colors.text2,
                     )
                     unread > 0 -> UnreadCount(unreadText ?: Numerals.format(unread, language), Modifier.semantics { this.contentDescription = unreadLabel.orEmpty() })

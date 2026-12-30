@@ -96,11 +96,11 @@ class TemplateDrawingTest {
     @Test
     fun `the swatch's like disc is the whole like gradient`() {
         val t = Templates.Neon
-        val px = draw(t) { TemplateSwatch(Templates.NEON, Modifier.size(100.dp, 58.dp)) }
-        // The disc: centre (18, 40) dp, radius 6 dp. 250deg: violet on the right, pink on the left.
+        val px = draw(t) { TemplateSwatch(Templates.NEON, Modifier.size(100.dp, 135.dp)) }
+        // The disc: centre (27, 100.5) dp, radius 7 dp. 250deg: violet on the right, pink on the left.
         val like = mapOf("violet" to t.paints.likeFill.stop(0), "pink" to t.paints.likeFill.stop(2))
-        assertEquals("disc's right side", "violet", nearest(px[36 + 9, 80], like))
-        assertEquals("disc's left side", "pink", nearest(px[36 - 9, 80], like))
+        assertEquals("disc's right side", "violet", nearest(px[54 + 10, 201], like))
+        assertEquals("disc's left side", "pink", nearest(px[54 - 10, 201], like))
     }
 
     @Test
