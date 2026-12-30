@@ -24,6 +24,7 @@ import { GrantsLoading, More } from '@/pages/revenue/GrantsLoading';
 import { PurchaseStateDot, StatePill, WalletItemChip, type StateTone } from '@/pages/revenue/parts';
 import { WalletAdjustDialog } from '@/pages/revenue/WalletAdjustDialog';
 import { Bought } from '../Bought';
+import { PageError } from '../chats/parts';
 import { Fold, Folds } from '../Fold';
 import { SectionCard } from '../SectionCard';
 
@@ -58,11 +59,12 @@ export function MoneyTab({ user }: { user: AdminUserDetail }) {
     <div className="grid grid-cols-1 gap-5">
       <div className="grid items-stretch gap-5 lg:grid-cols-2">
         <PlanCard user={user} read={purchases} />
-        <WalletCard user={user} balances={wallet.data?.pages[0]?.balances} error={wallet.isError ? wallet.error : null} onRetry={() => void wallet.refetch()} />
+        {/* An older page of the ledger that did not come says nothing of what is left. */}
+        <WalletCard user={user} balances={wallet.data?.pages[0]?.balances} error={wallet.isError && !wallet.isFetchNextPageError ? wallet.error : null} onRetry={() => void wallet.refetch()} />
       </div>
       {purchases.data && <Purchases read={purchases.data} />}
       {can(me, 'billing.read') && <GivenDays user={user} />}
-      {ledger.length > 0 && <Ledger rows={ledger} more={wallet.hasNextPage} busy={wallet.isFetchingNextPage} onMore={() => void wallet.fetchNextPage()} />}
+      {ledger.length > 0 && <Ledger rows={ledger} more={wallet.hasNextPage} busy={wallet.isFetchingNextPage} error={wallet.isFetchNextPageError ? wallet.error : null} onMore={() => void wallet.fetchNextPage()} />}
     </div>
   );
 }
@@ -246,20 +248,21 @@ function GivenDays({ user }: { user: AdminUserDetail }) {
     <SectionCard icon={Gift} title={t('user.purchases.grants')} flush>
       {grants.isPending ? (
         <GrantsLoading rows={1} />
-      ) : grants.isError ? (
+      ) : grants.isError && !grants.isFetchNextPageError ? (
         <div className="p-4">
           <LoadError error={grants.error} onRetry={() => void grants.refetch()} />
         </div>
       ) : (
         <GrantRows rows={rows} showPerson={false} canEnd={mayCorrect(me)} />
       )}
+      {grants.isFetchNextPageError && <PageError error={grants.error} />}
       <More show={grants.hasNextPage} busy={grants.isFetchingNextPage} onMore={() => void grants.fetchNextPage()} />
     </SectionCard>
   );
 }
 
 /** All that went into a wallet and out of it, the newest first. */
-function Ledger({ rows, more, busy, onMore }: { rows: readonly AdminLedgerEntry[]; more: boolean; busy: boolean; onMore: () => void }) {
+function Ledger({ rows, more, busy, error, onMore }: { rows: readonly AdminLedgerEntry[]; more: boolean; busy: boolean; error: unknown; onMore: () => void }) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
   return (
@@ -287,6 +290,7 @@ function Ledger({ rows, more, busy, onMore }: { rows: readonly AdminLedgerEntry[
             </li>
           ))}
         </ul>
+        {error !== null && <PageError error={error} />}
         <More show={more} busy={busy} onMore={onMore} />
       </Fold>
     </Folds>

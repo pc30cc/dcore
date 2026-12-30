@@ -5,6 +5,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useI18n } from '@/i18n/useI18n';
 import { More } from '@/pages/revenue/GrantsLoading';
+import { PageError } from '../chats/parts';
 
 /** A row of a part of the record: tall enough for a thumb, its words at the start and its state at the end. */
 export const ROW = 'flex min-h-16 items-center gap-3.5 px-4 py-3 sm:px-5';
@@ -22,7 +23,7 @@ interface Pages extends Read {
   fetchNextPage: () => unknown;
 }
 
-/** A part of the record as a list: while it is read, when that failed, when there is nothing in it, else its rows and the next page. */
+/** A part of the record as a list: while it is read, when that failed, when there is nothing in it, else its rows and the next page (or that it did not come). */
 export function RecordList({ read, icon, empty, count, children }: { read: Read | Pages; icon: LucideIcon; empty: string; count: number; children: ReactNode }) {
   const { t } = useI18n();
   if (read.isPending)
@@ -50,6 +51,7 @@ export function RecordList({ read, icon, empty, count, children }: { read: Read 
   return (
     <>
       <ul className="divide-y">{children}</ul>
+      {read.isError && <PageError error={read.error} />}
       {'hasNextPage' in read && <More show={read.hasNextPage} busy={read.isFetchingNextPage} onMore={() => void read.fetchNextPage()} />}
     </>
   );

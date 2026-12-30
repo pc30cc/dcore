@@ -402,6 +402,23 @@ describe('the user page: what stands on record', () => {
     expect(row.textContent).toContain('By Leo Brandt · Yesterday');
   });
 
+  it('keeps what is there when the next page does not come, and says that it did not', async () => {
+    signInAs(fullAdmin);
+    const user = userEvent.setup();
+    const entry = { id: '90', at: '2026-11-22T09:00:00.000Z', admin: { id: '5', displayName: 'Mina' }, action: 'user.warn', target: 'user', targetId: SARA, detail: null, ip: null };
+    renderPanel(
+      `/users/${SARA}?tab=record`,
+      pageApi({ [`${PERSON}/audit`]: ({ query }) => (query['cursor'] ? problem(429, 'rate_limited') : { items: [entry], nextCursor: 'c2' }) }),
+    );
+    const head = await openPart(user, /^What the team did/);
+    const part = head.closest('section')!;
+    await user.click(await within(part).findByRole('button', { name: 'Load more' }));
+    expect(await within(part).findByRole('alert')).toBeTruthy();
+    expect(within(part).getByText(/Mina/)).toBeTruthy();
+    // And it can be asked for again.
+    expect(within(part).getByRole<HTMLButtonElement>('button', { name: 'Load more' }).disabled).toBe(false);
+  });
+
   it('isolates each string of an audit detail, so a Persian value keeps its direction', async () => {
     signInAs(fullAdmin);
     const api = pageApi({
@@ -603,6 +620,33 @@ describe('the user page’s money', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Give a gift' }));
     const dialog = await screen.findByRole('dialog', { name: 'A gift for Sara Ahmadi' });
     expect(within(dialog).queryByRole('textbox', { name: /Search|Name/ })).toBeNull();
+  });
+
+  it('keeps the balances and the days given when an older page of either does not come', async () => {
+    signInAs(adminWith([...FINANCE]));
+    const user = userEvent.setup();
+    const late = (first: () => object): Handler => ({ query }) => (query['cursor'] ? problem(429, 'rate_limited') : first());
+    renderPanel(
+      `/users/${SARA}?tab=money`,
+      moneyApi({
+        [`${PERSON}/wallet`]: late(() => ({ ...wallet(), ledger: { ...wallet().ledger, nextCursor: 'c2' } })),
+        'GET /v1/admin/grants': late(() => ({ ...grants(), nextCursor: 'c2' })),
+      }),
+    );
+    const given = (await screen.findByRole('heading', { name: 'Subscription days given to them' })).closest('section')!;
+    await user.click(await within(given).findByRole('button', { name: 'Load more' }));
+    expect(await within(given).findByRole('alert')).toBeTruthy();
+    expect(within(given).getAllByText(/Outage/).length).toBeGreaterThan(0);
+    const head = await screen.findByRole('button', { name: /^What came in and went out/ });
+    await user.click(head);
+    const ledger = head.closest('section')!;
+    await user.click(within(ledger).getByRole('button', { name: 'Load more' }));
+    expect(await within(ledger).findByRole('alert')).toBeTruthy();
+    expect(within(ledger).getByText('Bug report thanks')).toBeTruthy();
+    // What is left was read: it does not go because an older line could not be.
+    const left = screen.getByRole('heading', { name: 'What is left' }).closest('section')!;
+    expect(within(left).getByText('Super likes').closest('li')!.textContent).toMatch(/^Super likes8/);
+    expect(within(left).queryByRole('alert')).toBeNull();
   });
 
   it('shows what was bought, but no link, no plan days and no buttons to a role without billing', async () => {
