@@ -26,7 +26,7 @@ export function LastChangesCard() {
         tone="violet"
         title={t('today.changes')}
         actions={
-          <Link to="/control/changes" className="inline-flex items-center gap-1 rounded-md py-1 text-[0.8125rem] font-semibold text-primary underline-offset-4 hover:underline">
+          <Link to="/control/changes" className="inline-flex items-center gap-1 rounded-md py-1 text-[0.8125rem] font-semibold text-primary underline-offset-4 hover:underline max-lg:-my-1.5 max-lg:min-h-10">
             {t('changes.all')}
             <ChevronRight aria-hidden="true" className="size-3.5 rtl:-scale-x-100" />
           </Link>

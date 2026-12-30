@@ -373,7 +373,7 @@ function CampaignEditor({ campaign }: { campaign: AdminCampaign | null }) {
               <AlertTitle className="line-clamp-none">{t(paused && braked ? 'campaign.hold.paused.closed' : `campaign.hold.${campaign.hold}`)}</AlertTitle>
               {paused && braked && can(me, 'config.read') && (
                 <AlertDescription>
-                  <Link to="/control/brakes" className="font-semibold underline underline-offset-4">
+                  <Link to="/control/brakes" className="inline-flex items-center font-semibold underline underline-offset-4 max-lg:min-h-10">
                     {t('strip.look')}
                   </Link>
                 </AlertDescription>

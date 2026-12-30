@@ -133,7 +133,7 @@ export function BrakeDialog({
               <p>{t('brakes.codes')}</p>
               <p>{t('brakes.codes.caps', { phone: formatNumber(list.codes.numberDaily, locale), hour: formatNumber(list.codes.iranHourly, locale) })}</p>
               {can(me, 'config.providers') && (
-                <Link to="/app/providers" className="w-fit font-semibold underline underline-offset-4 max-sm:py-1.5">
+                <Link to="/app/providers" className="inline-flex w-fit items-center font-semibold underline underline-offset-4 max-lg:min-h-10">
                   {t('brakes.codes.link')}
                 </Link>
               )}

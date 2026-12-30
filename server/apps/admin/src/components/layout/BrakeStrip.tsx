@@ -55,7 +55,7 @@ export function BrakeStrip() {
       <OctagonPause className="size-[18px] shrink-0" strokeWidth={1.9} aria-hidden="true" />
       <p className="flex min-w-0 flex-1 items-baseline gap-x-3 text-sm leading-6">
         {reads ? (
-          <Link to={one || pathname === BRAKES ? `${BRAKES}#${first.id}` : BRAKES} className="min-w-0 truncate rounded-sm font-semibold underline-offset-4 hover:underline">
+          <Link to={one || pathname === BRAKES ? `${BRAKES}#${first.id}` : BRAKES} className="min-w-0 truncate rounded-sm font-semibold underline-offset-4 hover:underline max-lg:py-2.5">
             {said}
           </Link>
         ) : (
