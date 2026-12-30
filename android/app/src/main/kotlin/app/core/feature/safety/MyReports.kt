@@ -105,7 +105,7 @@ class MyReportsModel(private val api: ServerApi) : ViewModel() {
     }
 }
 
-/** Settings → Help → «گزارش‌هایم», or a decided report's notification. */
+/** Settings → Help → «گزارش‌هام», or a decided report's notification. */
 @Composable
 fun MyReportsRoute(onBack: () -> Unit) {
     val graph = LocalAppGraph.current

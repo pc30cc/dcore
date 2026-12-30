@@ -158,7 +158,7 @@ fun AnnouncementBanner(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
             Text(
                 item.title,
-                style = t.type.bodyStrong,
+                style = t.type.bodyStrong.evenLines(),
                 color = words,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

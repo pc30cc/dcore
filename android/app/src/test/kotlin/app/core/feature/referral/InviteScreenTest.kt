@@ -66,7 +66,7 @@ class InviteScreenTest {
     @Test
     fun oneTouchCopiesTheTicketsCodeAndSaysSo() {
         show(InviteState(loading = false, info = info))
-        compose.onAllNodes(hasText("You both get 1 boost")).assertCountEquals(1)
+        compose.onAllNodes(hasText("You both get a boost")).assertCountEquals(1)
         compose.mainClock.autoAdvance = false
         compose.onNode(hasClickAction() and hasAnyDescendant(hasTestTag(CODE_TAG)), useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
@@ -77,6 +77,13 @@ class InviteScreenTest {
         compose.mainClock.advanceTimeBy(3_000)
         compose.onAllNodes(hasText("Copied")).assertCountEquals(0)
         compose.onAllNodes(hasText("Your code")).assertCountEquals(1)
+    }
+
+    @Test
+    fun theTicketCountsARewardOfMoreThanOne() {
+        val rewards = ReferralRewards(inviter = ReferralReward(WalletItem.Boost, 3), invitee = boost)
+        show(InviteState(loading = false, info = info.copy(rewards = rewards)))
+        compose.onAllNodes(hasText("You get 3 boosts, your friend gets a boost")).assertCountEquals(1)
     }
 
     @Test
@@ -111,7 +118,7 @@ class InviteScreenTest {
     @Test
     fun aClosedInvitationSaysSo() {
         show(InviteState(loading = false, info = info.copy(enabled = false)))
-        compose.onAllNodes(hasText("Invites aren’t open right now.")).assertCountEquals(1)
+        compose.onAllNodes(hasText("Invites aren’t open right now")).assertCountEquals(1)
         compose.onAllNodes(hasText("K7M2Q9TX")).assertCountEquals(0)
     }
 

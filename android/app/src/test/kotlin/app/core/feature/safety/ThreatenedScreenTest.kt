@@ -56,7 +56,7 @@ class ThreatenedScreenTest {
             compose.onNode(hasText(title, substring = true)).fetchSemanticsNode().positionInRoot.y
         }
         assertEquals(tops.sorted(), tops)
-        compose.onAllNodes(hasText("هیچ‌وقت با خونواده‌ات تماس نمی‌گیریم", substring = true)).assertCountEquals(1)
+        compose.onAllNodes(hasText("هیچ‌وقت با خونواده‌ت تماس نمی‌گیریم", substring = true)).assertCountEquals(1)
     }
 
     @Test

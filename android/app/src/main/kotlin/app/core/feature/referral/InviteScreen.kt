@@ -296,7 +296,7 @@ private fun Ticket(info: ReferralInfo, copied: Boolean, onCopy: () -> Unit) {
                 color = Color.White,
                 modifier = Modifier.padding(top = InviteLayout.rewardTop).semantics { heading() },
             )
-            Text(brandString(R.string.invite_when), style = t.type.bodySm, color = SOFT_WHITE, modifier = Modifier.padding(top = Space.xs))
+            Text(brandString(R.string.invite_when), style = t.type.bodySm.evenLines(), color = SOFT_WHITE, modifier = Modifier.padding(top = Space.xs))
         }
         val action = brandString(R.string.invite_copy_code)
         Row(
@@ -366,7 +366,7 @@ private fun Friends(info: ReferralInfo) {
     val places = ((info.invited + PLACES - 1) / PLACES * PLACES).coerceIn(PLACES, PLACES * ROWS_MOST)
     SettingsGroup {
         Row(Modifier.fillMaxWidth().padding(top = InviteLayout.friendsPad).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-            Text(brandString(R.string.invite_joined), style = t.type.h3, color = t.colors.text, modifier = Modifier.weight(1f))
+            Text(brandString(R.string.invite_joined), style = t.type.h3.evenLines(), color = t.colors.text, modifier = Modifier.weight(1f))
             Text(Numerals.format(info.invited, language), style = t.type.number, color = t.colors.text)
         }
         for (row in (0 until places).chunked(PLACES)) {
@@ -468,7 +468,7 @@ private fun ClaimCard(until: Instant, state: InviteState, onClaim: (String) -> U
     }
 }
 
-/** «هر دوتون ۱ بوست می‌گیرید», or each side's when they differ. */
+/** «هر دوتون یه بوست می‌گیرید», or each side's when they differ. */
 @Composable
 private fun rewardLine(info: ReferralInfo): String {
     val inviter = info.rewards.inviter?.let { rewardText(it) }
@@ -485,7 +485,7 @@ private fun rewardLine(info: ReferralInfo): String {
 private fun rewardText(reward: ReferralReward): String? {
     val language = screenLanguage()
     val quantity = reward.quantity.takeIf { it > 0 } ?: return null
-    val count = Numerals.format(quantity, language)
+    val count = if (quantity == 1) brandString(R.string.invite_reward_single) else Numerals.format(quantity, language)
     val plural = when (reward.item) {
         WalletItem.Superlike -> R.plurals.packs_quantity_superlike
         WalletItem.Boost -> R.plurals.packs_quantity_boost

@@ -193,6 +193,8 @@
     <string name="invite_reward_both">You both get %1$s</string>
     <string name="invite_reward_each">You get %1$s, your friend gets %2$s</string>
     <string name="invite_reward_you">You get %1$s for each friend who joins</string>
+    <!-- In place of the number when the reward is a single one: "a boost". -->
+    <string name="invite_reward_single">a</string>
     <string name="invite_share">Send your invitation</string>
     <string name="invite_copy">Copy link</string>
     <string name="invite_copied">Copied</string>
@@ -206,7 +208,7 @@
     <string name="invite_code_unknown">This code isn’t valid.</string>
     <string name="invite_code_self">That’s your own code.</string>
     <string name="invite_claimed">Code saved. Your reward comes once your profile is approved.</string>
-    <string name="invite_closed">Invites aren’t open right now.</string>
+    <string name="invite_closed">Invites aren’t open right now</string>
     <!-- Profile video (Edit profile) -->
     <string name="edit_video">Video</string>
     <string name="edit_video_add">Add a short video</string>

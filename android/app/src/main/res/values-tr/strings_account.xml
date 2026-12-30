@@ -179,6 +179,8 @@
     <string name="invite_reward_both">İkiniz de %1$s kazanırsınız</string>
     <string name="invite_reward_each">Sen %1$s, arkadaşın %2$s kazanır</string>
     <string name="invite_reward_you">Katılan her arkadaşın için %1$s kazanırsın</string>
+    <!-- In place of the number when the reward is a single one: "bir boost". -->
+    <string name="invite_reward_single">bir</string>
     <string name="invite_share">Davetini gönder</string>
     <string name="invite_copy">Bağlantıyı kopyala</string>
     <string name="invite_copied">Kopyalandı</string>
@@ -192,7 +194,7 @@
     <string name="invite_code_unknown">Bu kod geçerli değil.</string>
     <string name="invite_code_self">Bu senin kendi kodun.</string>
     <string name="invite_claimed">Kod kaydedildi. Ödülün, profilin onaylanınca gelir.</string>
-    <string name="invite_closed">Davetler şu anda kapalı.</string>
+    <string name="invite_closed">Davetler şu anda kapalı</string>
     <!-- Profile video (Edit profile) -->
     <string name="edit_video">Video</string>
     <string name="edit_video_add">Kısa video ekle</string>

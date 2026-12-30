@@ -44,7 +44,7 @@
     <string name="support_category_other">یه موضوع دیگه</string>
 
     <!-- The reports this account filed (Settings → Help): they name nobody. -->
-    <string name="my_reports_title">گزارش‌هایم</string>
+    <string name="my_reports_title">گزارش‌هام</string>
     <string name="my_reports_state_open">در حال بررسی</string>
     <string name="my_reports_state_actioned">اقدام شد</string>
     <string name="my_reports_state_reviewed">بررسی شد</string>
@@ -148,5 +148,5 @@
     <string name="threat_police_call">زنگ به %1$s</string>
     <string name="threat_police_site">سایت پلیس فتا</string>
     <string name="threat_promise">قول ما</string>
-    <string name="threat_promise_line">هیچ‌وقت با خونواده‌ات تماس نمی‌گیریم و به کسی که تهدیدت کرده نمی‌گیم به ما نوشتی.</string>
+    <string name="threat_promise_line">هیچ‌وقت با خونواده‌ت تماس نمی‌گیریم و به کسی که تهدیدت کرده نمی‌گیم به ما نوشتی.</string>
 </resources>

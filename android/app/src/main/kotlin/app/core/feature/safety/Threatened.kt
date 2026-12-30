@@ -135,7 +135,7 @@ fun ThreatenedScreen(
             SpotArt(AppIcons.Shield, t.tints.mint, near = AppIcons.Heart, far = AppIcons.Lock, height = ThreatLayout.art)
             Text(
                 brandString(R.string.threat_hero),
-                style = t.type.h1,
+                style = t.type.h1.evenLines(),
                 color = t.colors.text,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = ThreatLayout.underArt).semantics { heading() },
@@ -204,7 +204,7 @@ private fun Step(number: Int, title: Int, line: Int, last: Boolean = false, act:
             Text(Numerals.format(number, screenLanguage()), style = t.type.label, color = t.tints.violet.ink)
         }
         Column(Modifier.weight(1f)) {
-            Text(brandString(title), style = t.type.h3, color = t.colors.text, modifier = Modifier.padding(top = ThreatLayout.stepTitleTop))
+            Text(brandString(title), style = t.type.h3.evenLines(), color = t.colors.text, modifier = Modifier.padding(top = ThreatLayout.stepTitleTop))
             Text(brandString(line), style = t.type.body.evenLines(), color = t.colors.text2, modifier = Modifier.padding(top = ThreatLayout.stepLineTop))
             if (act != null) Column(Modifier.padding(top = ThreatLayout.stepActTop), verticalArrangement = Arrangement.spacedBy(Space.xs)) { act() }
         }
@@ -227,7 +227,7 @@ private fun HideButton(profile: HideProfile, onHide: (Boolean) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(ThreatLayout.doneGap),
             ) {
                 Icon(AppIcons.CheckBold, contentDescription = null, tint = t.tints.mint.ink, modifier = Modifier.size(ThreatLayout.done))
-                Text(brandString(R.string.threat_hidden), style = t.type.bodyStrong, color = t.tints.mint.ink)
+                Text(brandString(R.string.threat_hidden), style = t.type.bodyStrong.evenLines(), color = t.tints.mint.ink)
             }
             TextAction(brandString(R.string.threat_show_again), { onHide(false) }, style = t.type.label, enabled = !profile.saving)
         }

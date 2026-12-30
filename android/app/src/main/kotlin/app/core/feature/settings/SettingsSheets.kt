@@ -445,7 +445,7 @@ internal fun AccountSheet(
 
 /**
  * «کمک و پشتیبانی»: «سؤال‌های رایج», «پیام به پشتیبانی» (the requests, with the dot while an
- * answer is unseen), «گزارش‌هایم» (the reports this account filed), the
+ * answer is unseen), «گزارش‌هام» (the reports this account filed), the
  * safety page, write to us (the support address, when there is one), rate
  * us, look for an update.
  */

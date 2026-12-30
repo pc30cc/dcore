@@ -23,7 +23,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 /**
- * «گزارش‌هایم»: one card per report with what it was about, the reason (the
+ * «گزارش‌هام»: one card per report with what it was about, the reason (the
  * panel's words first) and where it stands; that the person reported is
  * never told who reported them; what «بررسی شد» means only when one reads
  * so; an empty page and a failed read with its retry. Help opens it.
@@ -132,7 +132,7 @@ class MyReportsScreenTest {
             }
         }
         compose.waitForIdle()
-        compose.onNode(hasText("گزارش‌هایم")).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(hasText("گزارش‌هام")).performSemanticsAction(SemanticsActions.OnClick)
         // The sheet slides away first, then the page opens.
         compose.waitForIdle()
         assertEquals(listOf("reports"), opened)

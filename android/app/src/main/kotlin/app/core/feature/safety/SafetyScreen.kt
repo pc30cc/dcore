@@ -293,7 +293,7 @@ private fun ThreatCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         IconTile(AppIcons.ShieldAlert, t.tints.rose, size = SafetyLayout.disc)
         Column(Modifier.weight(1f)) {
-            Text(brandString(R.string.threat_title), style = t.type.h3, color = t.colors.text)
+            Text(brandString(R.string.threat_title), style = t.type.h3.evenLines(), color = t.colors.text)
             Text(brandString(R.string.threat_teaser), style = t.type.bodySm.evenLines(), color = t.colors.text2)
         }
         Icon(AppIcons.ChevronEnd, contentDescription = null, tint = t.colors.text3, modifier = Modifier.size(SafetyLayout.chevron))
@@ -322,7 +322,7 @@ private fun CheckInsCard(checkIns: List<CheckIn>, onCancel: (Id) -> Unit) {
             ) {
                 IconTile(AppIcons.Clock, t.tints.sand, size = SafetyLayout.tile)
                 Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-                    Text(title, style = t.type.bodyStrong.copy(textDirection = TextDirection.Content), color = t.colors.text)
+                    Text(title, style = t.type.bodyStrong.copy(textDirection = TextDirection.Content).evenLines(), color = t.colors.text)
                     Text(brandString(R.string.safety_checkin_at, dayWord(clock, clock.date(at), today), clock.time(at)), style = t.type.bodySm, color = t.colors.text3)
                 }
                 SecondaryButton(cancel, { onCancel(checkIn.conversationId) }, small = true, fullWidth = false, enabled = !going, modifier = Modifier.semantics { contentDescription = "$cancel، $title" })
