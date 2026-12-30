@@ -356,9 +356,9 @@ private fun WaitingInvitation() {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(InviteLayout.gap), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().height(InviteLayout.waitTicket).skeleton(shape))
         Box(Modifier.fillMaxWidth().height(t.sizes.buttonH).skeleton(RoundedCornerShape(t.radii.button)))
-        SkeletonLine(InviteLayout.waitLink, InviteLayout.waitLinkHeight, Modifier.padding(vertical = InviteLayout.waitLinkPad))
+        SkeletonLine(InviteLayout.waitLink, Modifier.padding(vertical = InviteLayout.waitLinkPad), height = InviteLayout.waitLinkHeight)
         SettingsGroup {
-            SkeletonLine(InviteLayout.waitJoined, modifier = Modifier.padding(top = InviteLayout.friendsPad + InviteLayout.waitLinkPad))
+            SkeletonLine(InviteLayout.waitJoined, Modifier.padding(top = InviteLayout.friendsPad + InviteLayout.waitLinkPad))
             Row(Modifier.fillMaxWidth().padding(vertical = InviteLayout.friendsPad), horizontalArrangement = Arrangement.SpaceBetween) {
                 repeat(PLACES) { SkeletonDisc(InviteLayout.friend) }
             }

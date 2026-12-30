@@ -300,9 +300,9 @@ private fun WaitingPeople() {
                 SkeletonDisc(BlockedLayout.face)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     SkeletonLine(BlockedLayout.waitName)
-                    SkeletonLine(BlockedLayout.waitSince, BlockedLayout.waitSmall)
+                    SkeletonLine(BlockedLayout.waitSince, height = BlockedLayout.waitSmall)
                 }
-                SkeletonLine(BlockedLayout.waitAct, BlockedLayout.waitActHeight)
+                SkeletonLine(BlockedLayout.waitAct, height = BlockedLayout.waitActHeight)
             }
         }
     }

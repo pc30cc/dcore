@@ -18,7 +18,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -114,7 +115,10 @@ fun FailedArt(modifier: Modifier = Modifier) {
 
 /** The picture's height: about a fifth of the phone's, so its words and the button under them fit a short one too. */
 @Composable
-fun spotHeight(): Dp = (LocalConfiguration.current.screenHeightDp.dp * SpotLayout.share).coerceIn(SpotLayout.least, SpotLayout.most)
+fun spotHeight(): Dp {
+    val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    return (window * SpotLayout.share).coerceIn(SpotLayout.least, SpotLayout.most)
+}
 
 /** The parts of the picture as shares of its height. */
 private object SpotLayout {

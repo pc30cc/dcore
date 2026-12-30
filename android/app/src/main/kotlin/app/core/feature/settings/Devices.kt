@@ -211,7 +211,7 @@ private fun WaitingDevices() {
                 SkeletonTile(DevicesLayout.tile)
                 Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     SkeletonLine(140.dp)
-                    SkeletonLine(96.dp, 12.dp)
+                    SkeletonLine(96.dp, height = 12.dp)
                 }
             }
         }

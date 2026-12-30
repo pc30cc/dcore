@@ -338,14 +338,16 @@ private fun RingBadge(icon: ImageVector, tint: Tint, middle: Dp) {
 
 /**
  * How many [days] are left of [of], as a ring that has run out as far as
- * they have, the number in its middle over [label] («روز مونده») and a heart
- * on its edge: everything is still there. TalkBack hears the two as one.
+ * they have, the number in its middle over the words that go with it («روز
+ * مونده») and a heart on its edge: everything is still there. TalkBack hears
+ * the two as one.
  */
 @Composable
-internal fun DaysRing(days: Int, of: Int, label: String, modifier: Modifier = Modifier, size: Dp = spotHeight()) {
+internal fun DaysRing(days: Int, of: Int, modifier: Modifier = Modifier, size: Dp = spotHeight()) {
     val t = AppTheme.template
     val language = screenLanguage()
     val number = Numerals.format(days, language)
+    val words = brandPlural(R.plurals.restore_days_left, days, number)
     val share = (days.toFloat() / of.coerceAtLeast(1)).coerceIn(0f, 1f)
     val still = LocalReducedMotion.current
     val shown = remember { Animatable(if (still) share else 0f) }
@@ -354,7 +356,7 @@ internal fun DaysRing(days: Int, of: Int, label: String, modifier: Modifier = Mo
     Box(
         modifier
             .size(size)
-            .clearAndSetSemantics { contentDescription = "$number $label" }
+            .clearAndSetSemantics { contentDescription = words }
             .ringLight(t.colors.primary, t.colors.bg)
             .drawBehind {
                 val stroke = StatePageLayout.days.toPx()
@@ -368,7 +370,7 @@ internal fun DaysRing(days: Int, of: Int, label: String, modifier: Modifier = Mo
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(number, style = t.type.display, color = t.colors.text, maxLines = 1)
-            Text(label, style = t.type.labelSm, color = t.colors.text2, maxLines = 1)
+            Text(words.replace(number, "").trim(), style = t.type.labelSm, color = t.colors.text2, maxLines = 1)
         }
         RingBadge(AppIcons.Heart, t.tints.rose, middle = (size - StatePageLayout.days) / 2)
     }
@@ -432,7 +434,7 @@ internal fun WaitingFacts(modifier: Modifier = Modifier) {
 private fun WaitingWords(first: Dp, second: Dp) {
     Column(verticalArrangement = Arrangement.spacedBy(StatePageLayout.wordsGapWait)) {
         SkeletonLine(first)
-        SkeletonLine(second, StatePageLayout.smallWait)
+        SkeletonLine(second, height = StatePageLayout.smallWait)
     }
 }
 

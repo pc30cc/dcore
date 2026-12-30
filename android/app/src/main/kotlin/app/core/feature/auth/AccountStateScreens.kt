@@ -639,7 +639,7 @@ fun RestorePage(until: String?, daysLeft: Int?, busy: Boolean, error: String?, o
         middle = true,
         picture = {
             if (daysLeft != null) {
-                DaysRing(daysLeft, of = DeleteAccountModel.GRACE_DAYS.toInt(), label = brandPlural(R.plurals.restore_days_left, daysLeft))
+                DaysRing(daysLeft, of = DeleteAccountModel.GRACE_DAYS.toInt())
             } else {
                 SpotArt(AppIcons.Rotate, tints.violet, near = AppIcons.Heart, nearTint = tints.rose, far = AppIcons.Clock, farTint = tints.sand)
             }

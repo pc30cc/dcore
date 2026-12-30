@@ -261,10 +261,10 @@
     <string name="state_step_done">انجام شد</string>
     <string name="state_step_now">الان</string>
     <string name="state_step_next">بعدش</string>
-    <!-- Under the number in the ring of days left before a deleted account is gone. -->
+    <!-- In the ring of days left before a deleted account is gone: the number large, the rest under it. -->
     <plurals name="restore_days_left">
-        <item quantity="one">روز مونده</item>
-        <item quantity="other">روز مونده</item>
+        <item quantity="one">%1$s روز مونده</item>
+        <item quantity="other">%1$s روز مونده</item>
     </plurals>
     <string name="invite_when">وقتی یه دوست با دعوت تو بیاد و پروفایلش تأیید بشه.</string>
     <string name="invite_your_code">کد تو</string>

@@ -107,8 +107,8 @@ internal fun WaitingCards() {
             SkeletonTile(SupportLayout.tile)
             Column(Modifier.padding(top = SupportLayout.waitTop), verticalArrangement = Arrangement.spacedBy(SupportLayout.waitGap)) {
                 SkeletonLine(SupportLayout.waitTitle)
-                SkeletonLine(SupportLayout.waitLine, SupportLayout.waitSmall)
-                SkeletonLine(SupportLayout.waitStatus, SupportLayout.waitPill)
+                SkeletonLine(SupportLayout.waitLine, height = SupportLayout.waitSmall)
+                SkeletonLine(SupportLayout.waitStatus, height = SupportLayout.waitPill)
             }
         }
     }

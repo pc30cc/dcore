@@ -304,11 +304,11 @@ private fun WaitingAction() {
             SkeletonTile(SupportLayout.tile)
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 SkeletonLine(StandingLayout.waitKind)
-                SkeletonLine(StandingLayout.waitDates, SupportLayout.waitSmall)
+                SkeletonLine(StandingLayout.waitDates, height = SupportLayout.waitSmall)
             }
         }
         Box(Modifier.fillMaxWidth().height(StandingLayout.waitReason).skeleton(RoundedCornerShape(t.radii.tile)))
-        SkeletonLine(StandingLayout.waitNews, SupportLayout.waitSmall)
+        SkeletonLine(StandingLayout.waitNews, height = SupportLayout.waitSmall)
     }
 }
 

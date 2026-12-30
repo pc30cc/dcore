@@ -430,9 +430,9 @@ private fun SkeletonHelp() {
     val card = RoundedCornerShape(t.radii.card)
     Column(Modifier.fillMaxSize().padding(top = HelpLayout.top).clearAndSetSemantics { contentDescription = title }) {
         Column(Modifier.padding(horizontal = Space.gutter)) {
-            SkeletonLine(HelpLayout.askWait, HelpLayout.askHeight, Modifier.padding(vertical = HelpLayout.lineGapWait))
+            SkeletonLine(HelpLayout.askWait, Modifier.padding(vertical = HelpLayout.lineGapWait), height = HelpLayout.askHeight)
             Box(Modifier.padding(top = HelpLayout.askBottom).fillMaxWidth().height(HelpLayout.searchWait).skeleton(RoundedCornerShape(t.radii.field)))
-            SkeletonLine(HelpLayout.startLabelWait, HelpLayout.smallWait, Modifier.padding(top = HelpLayout.sectionTop + HelpLayout.labelEdgeWait, bottom = HelpLayout.labelBottom + HelpLayout.labelEdgeWait))
+            SkeletonLine(HelpLayout.startLabelWait, Modifier.padding(top = HelpLayout.sectionTop + HelpLayout.labelEdgeWait, bottom = HelpLayout.labelBottom + HelpLayout.labelEdgeWait), height = HelpLayout.smallWait)
         }
         // As wide as the cards themselves, so the next one looks in at the edge here too.
         Row(

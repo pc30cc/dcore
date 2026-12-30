@@ -286,7 +286,7 @@ fun Modifier.skeleton(shape: Shape = RoundedCornerShape(AppTheme.template.radii.
 
 /** A line of words that is not here yet, where it will be. */
 @Composable
-fun SkeletonLine(width: Dp, height: Dp = 14.dp, modifier: Modifier = Modifier) {
+fun SkeletonLine(width: Dp, modifier: Modifier = Modifier, height: Dp = 14.dp) {
     Box(modifier.size(width, height).skeleton(CircleShape))
 }
 

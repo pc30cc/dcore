@@ -261,10 +261,10 @@
     <string name="state_step_done">Bitti</string>
     <string name="state_step_now">Şimdi</string>
     <string name="state_step_next">Sırada</string>
-    <!-- Under the number in the ring of days left before a deleted account is gone. -->
+    <!-- In the ring of days left before a deleted account is gone: the number large, the rest under it. -->
     <plurals name="restore_days_left">
-        <item quantity="one">gün kaldı</item>
-        <item quantity="other">gün kaldı</item>
+        <item quantity="one">%1$s gün kaldı</item>
+        <item quantity="other">%1$s gün kaldı</item>
     </plurals>
     <string name="invite_when">Bir arkadaşın davetinle katılıp profili onaylandığında.</string>
     <string name="invite_your_code">Kodun</string>
