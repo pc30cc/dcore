@@ -28,6 +28,7 @@ import { adminConflict } from '../admin/problems.js';
 import { adminRefOf, noSuchUser, openerOf, photoUrls, promptOf, readUserParam, userRefOf } from '../admin/refs.js';
 import type { ConfigSnapshot } from '../services/cfg.js';
 import { queueReferralCheck } from '../services/referrals.js';
+import { modFlagNames } from './adminPhotos.js';
 
 /**
  * New profiles waiting for review (the waitlist: app_config
@@ -71,10 +72,13 @@ function itemOf(app: FastifyInstance, cfg: ConfigSnapshot, row: ProfileReviewIte
     job: row.job,
     prompts: row.prompts.map((p) => promptOf(app, cfg, row.user.id, p)),
     ...(opener ? { opener } : {}),
-    photos: row.photos.map((photo) => {
-      const thumbUrl = photo.status === photoStatus.code('processing') ? undefined : photoUrls(app, photo.id, photo.blobVer).thumbUrl;
-      return { id: photo.id, position: photo.position, status: photoStatus.name(photo.status), ...(thumbUrl ? { thumbUrl } : {}) };
-    }),
+    photos: row.photos.map((photo) => ({
+      id: photo.id,
+      position: photo.position,
+      status: photoStatus.name(photo.status),
+      ...(photo.modFlags === 0 ? {} : { modFlags: modFlagNames(photo.modFlags) }),
+      ...(photo.status === photoStatus.code('processing') ? {} : photoUrls(app, photo.id, photo.blobVer)),
+    })),
     decision: row.decision
       ? {
           kind: row.decision.kind === profileReviewState.code('rejected') ? 'rejected' : 'needs_changes',

@@ -564,7 +564,8 @@ export const adminProfileReviewItemSchema = z.object({
   prompts: z.array(adminProfilePromptSchema),
   /** Absent: none. */
   opener: adminProfileOpenerSchema.optional(),
-  photos: z.array(z.object({ id: idSchema, position: z.number().int(), status: photoStatus.schema, thumbUrl: httpUrl.optional() })),
+  /** `url` is the large one; `modFlags`: what the checks said of one (it is shown veiled when that is about its content). */
+  photos: z.array(z.object({ id: idSchema, position: z.number().int(), status: photoStatus.schema, url: httpUrl.optional(), thumbUrl: httpUrl.optional(), modFlags: z.array(z.string()).optional() })),
   /** The last decision (needs changes or rejected); null while it waits the first time. Kept after the person sends it again. */
   decision: z
     .object({
