@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -36,6 +37,7 @@ import app.core.R
 import app.core.appGraph
 import app.core.brand.AppBrand
 import app.core.feature.onboarding.OnboardingRoute
+import app.core.feature.onboarding.OnboardingStep
 import app.core.feature.onboarding.SignUpGuest
 import app.core.feature.settings.SettingsLinks
 import app.core.feature.settings.SettingsRoute
@@ -129,6 +131,12 @@ class InviteRouteTest {
 
     private fun waitFor(@StringRes id: Int) = compose.waitUntil(20_000) { there(id) }
 
+    /** For what no node on the page tells: only looking for one lets the main thread go on by itself. */
+    private fun waitUntil(condition: () -> Boolean) = compose.waitUntil(20_000) {
+        compose.waitForIdle()
+        condition()
+    }
+
     private fun press(@StringRes id: Int) {
         compose.onNode(hasText(str(id)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
@@ -161,10 +169,10 @@ class InviteRouteTest {
         sample.updateProfile(ProfilePatch(displayName = "آرش", intention = Intention.Serious, onboardingStep = OnboardingCodes.GUIDELINES))
     }
 
-    /** Sign-up itself, with the question where the app has it: after the last page, while invites are open. */
+    /** Sign-up itself, with the question just ahead of the rules, which call themselves the last step, while invites are open. */
     @Composable
     private fun SignUp(config: AppConfig) = OnboardingRoute(
-        guests = if (config.referral.enabled) listOf(SignUpGuest("invite", before = null) { done -> InviteCodeStep(done) }) else emptyList(),
+        guests = if (config.referral.enabled) listOf(SignUpGuest("invite", before = OnboardingStep.Guidelines) { done -> InviteCodeStep(done) }) else emptyList(),
     )
 
     private fun status() = runBlocking { sample.me().value.status }
@@ -184,7 +192,7 @@ class InviteRouteTest {
         assertFalse("a picture was made before it was asked for", before)
         press(R.string.invite_share)
         var chooser: Intent? = null
-        compose.waitUntil(20_000) { chooser = chooser ?: shadowOf(app).nextStartedActivity; chooser != null }
+        waitUntil { chooser = chooser ?: shadowOf(app).nextStartedActivity; chooser != null }
         assertEquals(Intent.ACTION_CHOOSER, chooser!!.action)
         @Suppress("DEPRECATION") val sent = chooser!!.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
         assertEquals("image/jpeg", sent.type)
@@ -238,7 +246,7 @@ class InviteRouteTest {
 
         // The Super Admin opens them: the row is there, and the code that waited is given.
         set(open = true)
-        compose.waitUntil(20_000) { sample.referralClaimed == "H4WJ8NRB" }
+        waitUntil { sample.referralClaimed == "H4WJ8NRB" }
         assertNull(runBlocking { app.appGraph.referrals.pending() })
     }
 
@@ -278,14 +286,15 @@ class InviteRouteTest {
     @Test
     fun inSignUpItselfTheQuestionComesLastAndHoldsNobodyUp() {
         open(before = { newcomer() }) { SignUp(it) }
-        waitFor(R.string.onboarding_rules_agree)
-        assertFalse(there(R.string.invite_code_label))
-        press(R.string.onboarding_rules_agree)
         waitFor(R.string.invite_code_label)
-        assertEquals("sign-up waits for the answer", AccountStatus.Onboarding, status())
+        assertFalse(there(R.string.onboarding_rules_agree))
         press(R.string.invite_code_skip)
-        waitFor(R.string.onboarding_done_go)
-        assertEquals(AccountStatus.Active, status())
+        waitFor(R.string.onboarding_rules_agree)
+        // Asked once: back from the rules leads past it.
+        back()
+        compose.waitUntil(20_000) { !there(R.string.onboarding_rules_agree) }
+        assertFalse(there(R.string.invite_code_label))
+        assertEquals(AccountStatus.Onboarding, status())
         assertNull(sample.referralClaimed)
     }
 
@@ -295,12 +304,12 @@ class InviteRouteTest {
             referrals.keep("P3VZ6CEA")
             newcomer()
         }) { SignUp(it) }
-        waitFor(R.string.onboarding_rules_agree)
-        assertEquals("not before it is asked for", emptyList<String>(), asked())
-        press(R.string.onboarding_rules_agree)
         waitFor(R.string.invite_claimed)
         assertEquals("P3VZ6CEA", sample.referralClaimed)
+        compose.onNodeWithText(app.resources.getString(R.string.invite_claimed_photo, "یه بوست")).assertExists("what the code brings is not said")
         press(R.string.onboarding_continue)
+        waitFor(R.string.onboarding_rules_agree)
+        press(R.string.onboarding_rules_agree)
         waitFor(R.string.onboarding_done_go)
         assertEquals(AccountStatus.Active, status())
         assertNull(runBlocking { app.appGraph.referrals.pending() })
@@ -309,10 +318,11 @@ class InviteRouteTest {
     @Test
     fun closedWhileTheQuestionIsInFrontSignUpGoesOn() {
         open(before = { newcomer() }) { SignUp(it) }
-        waitFor(R.string.onboarding_rules_agree)
-        press(R.string.onboarding_rules_agree)
         waitFor(R.string.invite_code_label)
         set(open = false)
+        waitFor(R.string.onboarding_rules_agree)
+        assertFalse(there(R.string.invite_code_label))
+        press(R.string.onboarding_rules_agree)
         waitFor(R.string.onboarding_done_go)
         assertEquals(AccountStatus.Active, status())
     }
@@ -321,7 +331,7 @@ class InviteRouteTest {
     fun whileInvitesAreClosedSignUpAsksForNoCode() {
         var left = 0
         open(before = { sample.setInvites(false) }) { InviteCodeStep(onDone = { left++ }) }
-        compose.waitUntil(20_000) { left == 1 }
+        waitUntil { left == 1 }
         assertEquals(emptyList<String>(), asked())
     }
 }

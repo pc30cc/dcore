@@ -37,11 +37,12 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
 
 /**
- * «کد دعوت داری؟», the last question of sign-up, for whoever a friend sent
- * here. A code that came with a link is in the field already and saved by
- * itself. Nobody is held up: without a code it is one touch on, a code that
- * does not get through is kept and sent later, and where invites are closed,
- * or no code can be given, [onDone] is called at once.
+ * «کد دعوت داری؟», the last question of sign-up, just ahead of its rules
+ * («آخرین قدم»), for whoever a friend sent here. A code that came with a link
+ * is in the field already and saved by itself. Nobody is held up: without a
+ * code it is one touch on, a code that does not get through is kept and sent
+ * later, and where invites are closed, or no code can be given, [onDone] is
+ * called at once.
  */
 @Composable
 fun InviteCodeStep(onDone: () -> Unit) {
