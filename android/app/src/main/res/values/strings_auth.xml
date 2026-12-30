@@ -6,6 +6,7 @@
     <string name="auth_closed_body">This is for adults 18 and over only, so this account was closed.</string>
     <string name="auth_legal_notice_links">By continuing, you accept the %1$s and %2$s.</string>
     <string name="welcome_sign_in">Sign in</string>
+    <string name="welcome_adults">Only for people over 18</string>
     <string name="welcome_sign_up">Sign up</string>
     <string name="auth_google_no_account">There’s no Google account on this phone.</string>
     <string name="auth_google_unavailable">Google sign-in isn’t available right now.</string>

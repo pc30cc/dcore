@@ -44,8 +44,11 @@ internal data class MosaicGrid(private val width: Float, private val gap: Float,
         private const val MAIN_SPAN = 2
         private const val BESIDE = 3
 
-        /** How many slots there are for [filled] tiles: six until those are full, then a row more at a time, up to [max]. */
-        fun slots(filled: Int, max: Int): Int = minOf(max, maxOf(2 * COLUMNS, (filled + COLUMNS) / COLUMNS * COLUMNS)).coerceAtLeast(filled)
+        /** The slots a page of photos starts with. */
+        const val LEAST = 2 * COLUMNS
+
+        /** How many slots there are for [filled] tiles: [least] until those are full, then a row more at a time, up to [max]. */
+        fun slots(filled: Int, max: Int, least: Int = LEAST): Int = minOf(max, maxOf(least, (filled + COLUMNS) / COLUMNS * COLUMNS)).coerceAtLeast(filled)
     }
 }
 

@@ -212,6 +212,12 @@ export const controls = {
   // ─── Signing up ──────────────────────────────────────────────────────────
   /** New people wait in a line instead of coming in at once. */
   'signup.waitlist': { kind: 'switch', screen: 'signup', takes: 'now', own: false, ask: true, setting: { key: 'onboarding.waitlist', at: 'enabled' } },
+  /** The pages the app opens with on a phone's first run, over the two buttons. */
+  'signup.welcome': { kind: 'order', screen: 'signup', takes: 'later', parts: ['near', 'intentions', 'safe'], min: 1 },
+  /** Whether the questions of the profile can be passed over on the way in. */
+  'signup.answers_skip': { kind: 'switch', screen: 'signup', takes: 'now', own: true },
+  /** How many of them stand ready before one is taken; the rest is a tap away. */
+  'signup.answers_ready': { kind: 'number', screen: 'signup', takes: 'later', own: 3, min: 1, max: 5 },
 
   // ─── Home ────────────────────────────────────────────────────────────────
   /** The festivals and the quiet days of the Persian year. */

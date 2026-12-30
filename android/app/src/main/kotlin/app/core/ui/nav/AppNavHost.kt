@@ -3,6 +3,7 @@ package app.core.ui.nav
 import androidx.activity.compose.ReportDrawn
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -296,13 +297,13 @@ fun AppNavHost(config: Config?) {
                         rememberSaveableStateHolderNavEntryDecorator(),
                         rememberViewModelStoreNavEntryDecorator(),
                     ),
-                    transitionSpec = { forward(rtl, reducedMotion) },
+                    transitionSpec = { throughTheDoor(reducedMotion) ?: forward(rtl, reducedMotion) },
                     popTransitionSpec = { backward(rtl, reducedMotion) },
                     predictivePopTransitionSpec = { backward(rtl, reducedMotion) },
                     entryProvider = entryProvider {
                         entry<SplashKey> { SplashRoute() }
-                        entry<AuthKey> { AuthRoute() }
-                        entry<OnboardingKey> { OnboardingRoute() }
+                        entry<AuthKey>(metadata = mapOf(DOOR to true)) { AuthRoute() }
+                        entry<OnboardingKey>(metadata = mapOf(DOOR to true)) { OnboardingRoute() }
                         entry<ReviewKey> {
                             ReviewRoute(
                                 onEdit = { backStack.push(EditProfileKey) },
@@ -319,6 +320,7 @@ fun AppNavHost(config: Config?) {
                                 onOpenChat = { id -> backStack.push(ChatKey(id)) },
                                 onOpenFirst = { peer -> backStack.push(FirstChatKey(peerId = peer)) },
                                 tabRequests = tabRequests,
+                                firstTab = { tabs.tryReceive().getOrNull() },
                                 onOpenEdit = { backStack.push(EditProfileKey) },
                                 onOpenInvite = { backStack.push(InviteKey) },
                                 onOpenPoem = { backStack.push(PoemKey) },
@@ -475,6 +477,18 @@ private fun AnimatedContentTransitionScope<Scene<NavKey>>.forward(rtl: Boolean, 
         slideInHorizontally(Motion.screen) { width -> sign * width } togetherWith
             slideOutHorizontally(Motion.screen) { width -> -sign * width / 4 } + fadeOut(tween(Motion.MEDIUM_MS))
     }
+
+/**
+ * Out of sign-in and out of sign-up: what comes next comes up over the page
+ * that stands there, which stays whole behind it. They are places, not pages
+ * in a row, and nothing pale shows between them. Null from anywhere else.
+ */
+private fun AnimatedContentTransitionScope<Scene<NavKey>>.throughTheDoor(reduced: Boolean): ContentTransform? {
+    if (DOOR !in initialState.metadata) return null
+    return fadeIn(tween(if (reduced) Motion.SHORT_MS else Motion.EMPHASIZED_MS)) togetherWith ExitTransition.KeepUntilTransitionsFinished
+}
+
+private const val DOOR = "door"
 
 private fun AnimatedContentTransitionScope<Scene<NavKey>>.backward(rtl: Boolean, reduced: Boolean): ContentTransform =
     if (reduced) {

@@ -127,20 +127,20 @@ class WelcomeTourTest {
         capture(name)
         // Everything on one screen, also with large text: the title, both buttons and the terms within the window.
         val root = compose.onAllNodes(isRoot())[0].fetchSemanticsNode().boundsInRoot
-        for (label in listOf(str(R.string.welcome_title), str(R.string.welcome_sign_in), signUp)) {
+        for (label in listOf(str(R.string.welcome_title), str(R.string.welcome_sign_in), signUp, str(R.string.welcome_adults))) {
             val bounds = compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot
             assertTrue("$label is off screen: $bounds in $root", bounds.top >= root.top && bounds.bottom <= root.bottom)
         }
         val terms = compose.onAllNodes(hasText(str(R.string.legal_terms), substring = true)).fetchSemanticsNodes().single().boundsInRoot
         assertTrue("the terms line is off screen: $terms in $root", terms.bottom <= root.bottom)
-        // One title, two buttons, the terms and the mark (read as the app's name): the pictures say nothing to a screen reader.
+        // One title, two buttons, the terms, who the app is for and the mark (read as the app's name): the pictures say nothing to a screen reader.
         assertEquals(1, compose.onAllNodes(hasContentDescription(AppBrand.appName)).fetchSemanticsNodes().size)
         val texts = compose.onAllNodes(SemanticsMatcher("has text") { it.config.contains(androidx.compose.ui.semantics.SemanticsProperties.Text) })
             .fetchSemanticsNodes().size
         // Over the app's own photograph (white's frame, no pictures from the brand) one more line under the title.
         val body = compose.onAllNodes(hasText(str(R.string.welcome_body))).fetchSemanticsNodes()
         for (line in body) assertTrue("the line is off screen: ${line.boundsInRoot}", line.boundsInRoot.top >= root.top && line.boundsInRoot.bottom <= root.bottom)
-        assertEquals("title, its line, two buttons, terms line", 4 + minOf(body.size, 1), texts)
+        assertEquals("title, its line, two buttons, terms line, adults only", 5 + minOf(body.size, 1), texts)
     }
 
     /**
@@ -165,10 +165,11 @@ class WelcomeTourTest {
             val button = compose.onNode(hasClickAction() and hasText(label)).fetchSemanticsNode().boundsInRoot
             assertTrue("$label is squeezed: $button", button.height >= minButton)
         }
-        val terms = hasText(str(R.string.legal_terms), substring = true)
-        compose.onNode(terms).performScrollTo()
-        val line = compose.onNode(terms).fetchSemanticsNode().boundsInRoot
-        assertTrue("the terms line is cut: $line in $root", line.top >= root.top && line.bottom <= root.bottom)
+        for (small in listOf(hasText(str(R.string.legal_terms), substring = true), hasText(str(R.string.welcome_adults)))) {
+            compose.onNode(small).performScrollTo()
+            val line = compose.onNode(small).fetchSemanticsNode().boundsInRoot
+            assertTrue("the small print is cut: $line in $root", line.top >= root.top && line.bottom <= root.bottom)
+        }
     }
 
     // MARK: - The first-run pages
@@ -194,6 +195,8 @@ class WelcomeTourTest {
             compose.waitForIdle()
             capture("$name-${index + 1}")
             for (other in pages - title) assertEquals("$other is read with $title", 0, compose.onAllNodes(hasText(other)).fetchSemanticsNodes().size)
+            // The store asks for it on the first page anybody sees.
+            compose.onNodeWithText(str(R.string.welcome_adults)).assertExists()
             assertEquals(0, compose.onAllNodes(hasText(str(R.string.intro_sample_distance))).fetchSemanticsNodes().size)
             places += compose.onNodeWithText(signUp).fetchSemanticsNode().positionInRoot.y
             if (index < pages.lastIndex) {

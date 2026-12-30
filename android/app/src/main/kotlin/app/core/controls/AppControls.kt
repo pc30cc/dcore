@@ -1,5 +1,6 @@
 package app.core.controls
 
+import app.core.feature.auth.welcome.IntroPage
 import app.core.feature.card.MiddleChoice
 import app.core.feature.card.NamePart
 import app.core.feature.card.PhotoWords
@@ -72,6 +73,13 @@ object AppControls {
     /** What a plan's lines say, first to last; one the plan does not give is never written. */
     val PaidBenefits = OrderControl("paid.benefits", Benefit.entries, later = true)
 
+    /** The pages a phone's first run opens with. */
+    val WelcomePages = OrderControl("signup.welcome", IntroPage.entries, later = true)
+
+    /** Whether the questions of sign-up can be passed over, and how many stand ready before one is taken. */
+    val AnswersSkip = SwitchControl("signup.answers_skip", own = true)
+    val AnswersReady = NumberControl("signup.answers_ready", own = 3, range = 1..5, later = true)
+
     /** Home under its greeting. A part that is on and has nothing to show is not drawn. */
     val HomeParts = OrderControl("home.parts", HomePart.entries, later = true)
 
@@ -87,6 +95,7 @@ object AppControls {
         DiscoverButtons, DiscoverBigMiddle, DiscoverRewind, DiscoverBoost, CardLine, CardFacts, CardChips,
         Hints, HintsCount, HintsAgainHours, HintSentences,
         PaidBenefits,
+        WelcomePages, AnswersSkip, AnswersReady,
         HomeParts, FaceSeconds, FaceHome, FaceHomeDays,
     )
 }

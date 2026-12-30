@@ -351,7 +351,7 @@ describe('the phone beside the page', () => {
 
   /** What a control changes shows in the scene as a whole, or only while it is looked at. */
   const NO_SPOT: readonly ControlId[] = ['tabs.first'];
-  const LOOKED_AT: readonly ControlId[] = ['chat.nudge', 'chat.hints', 'profile.face_check_gift', 'rating.ask'];
+  const LOOKED_AT: readonly ControlId[] = ['chat.nudge', 'chat.hints', 'profile.face_check_gift', 'rating.ask', 'signup.answers_skip'];
 
   function phone(shown: ControlScreen, values: Partial<Record<ControlId, ControlValue>>, looked: Looked | null) {
     return render(

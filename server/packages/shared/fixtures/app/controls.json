@@ -160,6 +160,29 @@
     "off": [],
     "keep": []
   },
+  "signup.welcome": {
+    "kind": "order",
+    "takes": "later",
+    "parts": [
+      "near",
+      "intentions",
+      "safe"
+    ],
+    "off": [],
+    "keep": []
+  },
+  "signup.answers_skip": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  },
+  "signup.answers_ready": {
+    "kind": "number",
+    "takes": "later",
+    "own": 3,
+    "min": 1,
+    "max": 5
+  },
   "home.parts": {
     "kind": "order",
     "takes": "later",

@@ -1,5 +1,8 @@
 package app.core.feature.onboarding
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.SnapPosition
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,7 +37,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -51,25 +57,31 @@ import app.core.i18n.JalaliDate
 import app.core.i18n.JalaliDates
 import app.core.i18n.brandString
 import app.core.ui.theme.AppTheme
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
+import app.core.ui.theme.Motion
+import app.core.ui.theme.Touch
+import app.core.ui.theme.rememberHaptics
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sign
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 /**
  * The birth date as three wheels (day, month, year), the Solar Hijri
- * calendar in Persian and the Gregorian one otherwise, under one continuous
- * selection band (50 dp, `--surface-2`, `--r-sm`) across all three. Every
- * year of the last hundred is on the wheel (none hinted at or left out).
- * Nothing is chosen until the person moves a wheel ([date] stays null), so
- * a date nobody looked at is never kept, and until then the rows in the band
- * are drawn like any other row. TalkBack reads each wheel as an adjustable
- * value («روز، ۱۴»).
+ * calendar in Persian and the Gregorian one otherwise, over one continuous
+ * band across all three. Every year of the last hundred is on the wheel (none
+ * hinted at or left out). Nothing is chosen until the person moves a wheel
+ * ([date] stays null), so a date nobody looked at is never kept: until then
+ * the band is grey and its rows are pale like the others, then both take
+ * their colour. TalkBack reads each wheel as an adjustable value («روز، ۱۴»).
  */
 @Composable
 fun BirthdayWheels(date: LocalDate?, today: LocalDate, language: AppLanguage, onChange: (LocalDate?) -> Unit, modifier: Modifier = Modifier) {
@@ -103,6 +115,7 @@ fun BirthdayWheels(date: LocalDate?, today: LocalDate, language: AppLanguage, on
     )
     val weights = listOf(DAY_WEIGHT, MONTH_WEIGHT, YEAR_WEIGHT)
     val chosen = touched && date != null
+    val band by animateColorAsState(if (chosen) t.colors.primaryTint else t.colors.surface2, tween(Motion.MEDIUM_MS), label = "band")
 
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(WheelSizes.gap)) {
@@ -124,7 +137,7 @@ fun BirthdayWheels(date: LocalDate?, today: LocalDate, language: AppLanguage, on
                     .fillMaxWidth()
                     .offset(y = WheelSizes.item * (VISIBLE / 2))
                     .height(WheelSizes.item)
-                    .background(t.colors.surface2, RoundedCornerShape(t.radii.sm)),
+                    .background(band, RoundedCornerShape(SignUpLook.tileRadius)),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(WheelSizes.gap)) {
                 Wheel(labels[0], days, shownDay - 1, chosen, Modifier.weight(DAY_WEIGHT), cyclic = true) { move(parts.copy(day = it + 1)) }
@@ -165,17 +178,18 @@ internal data class WheelDate(val jalali: Boolean, val year: Int, val month: Int
 }
 
 /**
- * One wheel: [items] 50 dp apart, five in sight, the one in the band
- * `--type-h3` in `--text` once [chosen] (before, `--type-body` in
- * `--text-2`, like a row nobody picked), its neighbours `--text-2` at 75 %,
- * the outer ones `--text-3` at 45 %. A fling settles on a row; a tap on a
- * row turns it into the band. A [cyclic] wheel (days, months) runs on past
- * its end into its start, as a calendar does («اسفند» above «فروردین»).
- * [onSelect] hears the row a person settled on.
+ * One wheel: [items] 50 dp apart, five in sight, seen as on a drum: the one
+ * in the band largest and, once something was [chosen], in `--text`; the
+ * others smaller, paler and turned away the further they are from it. A fling
+ * settles on a row; a tap on a row turns it into the band. The hand feels a
+ * tick for every row that passes the band. A [cyclic] wheel (days, months)
+ * runs on past its end into its start, as a calendar does («اسفند» above
+ * «فروردین»). [onSelect] hears the row a person settled on.
  */
 @Composable
 private fun Wheel(label: String, items: List<String>, selected: Int, chosen: Boolean, modifier: Modifier, cyclic: Boolean = false, onSelect: (Int) -> Unit) {
     val t = AppTheme.template
+    val haptics = rememberHaptics()
     val size = items.size.coerceAtLeast(1)
     // A cyclic wheel is the list many times over, started in the middle; a row's value is its index modulo the list.
     val rows = if (cyclic) size * LOOPS else size
@@ -185,9 +199,9 @@ private fun Wheel(label: String, items: List<String>, selected: Int, chosen: Boo
     val scope = rememberCoroutineScope()
     val itemPx = with(LocalDensity.current) { WheelSizes.item.toPx() }
     val select by rememberUpdatedState(onSelect)
-    val centredRow by remember(rows) {
-        derivedStateOf { (state.firstVisibleItemIndex + (state.firstVisibleItemScrollOffset / itemPx).roundToInt()).coerceIn(0, rows - 1) }
-    }
+    // Where the wheel stands, in rows (12.4: between the twelfth and the thirteenth).
+    fun place(): Float = state.firstVisibleItemIndex + state.firstVisibleItemScrollOffset / itemPx
+    val centredRow by remember(rows) { derivedStateOf { place().roundToInt().coerceIn(0, rows - 1) } }
     val centred = centredRow % size
     // The row showing [index] nearest to the one in the band.
     fun rowOf(index: Int): Int = if (!cyclic) index else centredRow - centred + index
@@ -210,11 +224,21 @@ private fun Wheel(label: String, items: List<String>, selected: Int, chosen: Boo
             }
         }
     }
+    LaunchedEffect(state, rows) {
+        snapshotFlow { centredRow }.drop(1).conflate().collect {
+            if (!dragged) return@collect
+            haptics(Touch.Select)
+            // Flung through forty years, the ticks stay ticks instead of a buzz.
+            delay(TICK_APART_MS)
+        }
+    }
     // The value moved from outside (a day past a shorter month's end): the wheel follows.
     LaunchedEffect(selected, size) {
         if (!state.isScrollInProgress && centred != selected && selected in 0 until size) state.scrollToItem(rowOf(selected))
     }
     val value = items.getOrNull(centred).orEmpty()
+    val picked = animateFloatAsState(if (chosen) 1f else 0f, tween(Motion.MEDIUM_MS), label = "picked")
+    val style = t.type.h3.copy(textAlign = TextAlign.Center)
     LazyColumn(
         state = state,
         flingBehavior = fling,
@@ -236,39 +260,40 @@ private fun Wheel(label: String, items: List<String>, selected: Int, chosen: Boo
     ) {
         items(rows) { row ->
             val index = row % size
-            val distance = abs(row - centredRow)
             Box(
                 Modifier
                     .fillMaxWidth()
                     .height(WheelSizes.item)
-                    .clickable {
+                    .clickable(interactionSource = null, indication = null) {
+                        haptics(Touch.Select)
                         scope.launch { state.animateScrollToItem(row) }
                         select(index)
-                    },
+                    }
+                    .graphicsLayer { onDrum(row - place(), picked.value) },
                 contentAlignment = Alignment.Center,
             ) {
-                val inBand = distance == 0 && chosen
-                Text(
+                BasicText(
                     items.getOrElse(index) { "" },
-                    style = if (inBand) t.type.h3 else t.type.body,
-                    color = when {
-                        inBand -> t.colors.text
-                        distance <= 1 -> t.colors.text2
-                        else -> t.colors.text3
-                    },
+                    style = style,
+                    color = { lerp(t.colors.text2, t.colors.text, (1f - abs(row - place())).coerceIn(0f, 1f) * picked.value) },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.alpha(
-                        when (distance) {
-                            0 -> 1f
-                            1 -> NEAR_ALPHA
-                            else -> FAR_ALPHA
-                        },
-                    ),
                 )
             }
         }
     }
+}
+
+/** A row [away] rows from the band, on the drum: smaller, paler, turned back and nearer to its neighbour. The band's own row grows once something is [picked]. */
+private fun GraphicsLayerScope.onDrum(away: Float, picked: Float) {
+    val far = abs(away).coerceAtMost(VISIBLE / 2f)
+    val near = (1f - far).coerceAtLeast(0f)
+    val scale = 1f - far * Drum.SMALLER + near * Drum.LARGER * picked
+    scaleX = scale
+    scaleY = scale
+    alpha = 1f - far * Drum.PALER
+    rotationX = -away.coerceIn(-VISIBLE / 2f, VISIBLE / 2f) * Drum.TURN
+    translationY = -away.sign * far * far * Drum.closer.toPx()
 }
 
 private fun monthName(month: Int, jalali: Boolean, locale: Locale): String =
@@ -291,8 +316,16 @@ private const val START_AGE = 25
 private const val DAY_WEIGHT = 1f
 private const val MONTH_WEIGHT = 1.5f
 private const val YEAR_WEIGHT = 1.2f
-private const val NEAR_ALPHA = 0.75f
-private const val FAR_ALPHA = 0.45f
+private const val TICK_APART_MS = 34L
+
+/** What a row's distance from the band does to it, per row. */
+private object Drum {
+    const val SMALLER = 0.07f
+    const val LARGER = 0.12f
+    const val PALER = 0.27f
+    const val TURN = 17f
+    val closer = 1.6.dp
+}
 
 private object WheelSizes {
     val item = 50.dp

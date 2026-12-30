@@ -22,7 +22,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.core.app.ActivityOptionsCompat
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.common.Clock
@@ -79,7 +78,7 @@ class PhotoCropFlowTest {
         val gate = AuthGate(api, ExternalSignIn.None, SmsCodeReceiver.None, CoroutineScope(SupervisorJob() + Dispatchers.Main), Diag.Silent)
         return OnboardingViewModel(
             api = api, gate = gate, legal = legal, clock = Clock.System, diag = Diag.Silent,
-            saved = SavedStateHandle(),
+            drafts = SignUpDrafts(MemorySecretStore()),
             config = { SampleData.config("bazaar", "en", 1) },
             uploader = PhotoUploader(api, api, Clock.System, Diag.Silent),
             photoCache = LocalPhotoCache(folder.newFolder()),

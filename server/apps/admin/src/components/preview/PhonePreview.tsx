@@ -15,6 +15,7 @@ import { LikesScene } from './screens/LikesScene';
 import { MoneyScene } from './screens/MoneyScene';
 import { ProfileScene } from './screens/ProfileScene';
 import { RatePrompt, SettingsScene } from './screens/SettingsScene';
+import { signupPage } from './screens/signupPage';
 import { SignupScene } from './screens/SignupScene';
 
 /** The app's own measure of a screen; how much of it there is room for is `--phone`, less in a low window. */
@@ -81,7 +82,7 @@ export function PhonePreview({ screen, values, looked, look, onLook, onPick, cla
                   <Scene screen={screen} values={values} look={look} amount={(id) => amountOf(t, id, numberOf(values, id))} />
                 </BadgesContext>
               </LookedContext>
-              <StatusBar light={screen === 'discover' || screen === 'profile' || screen === 'money' || (screen === 'everywhere' && looked?.id !== 'brand.links' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
+              <StatusBar light={screen === 'discover' || screen === 'profile' || screen === 'money' || (screen === 'signup' && signupPage(values, looked) === 'ready') || (screen === 'everywhere' && looked?.id !== 'brand.links' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
             </div>
           </div>
         </div>
@@ -112,7 +113,7 @@ function Scene({ screen, values, look, amount }: { screen: ControlScreen; values
     case 'profile':
       return <ProfileScene values={values} look={look} />;
     case 'signup':
-      return <SignupScene values={values} />;
+      return <SignupScene values={values} look={look} />;
     case 'money':
       return <MoneyScene values={values} look={look} />;
     case 'everywhere':
