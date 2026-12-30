@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
+import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useI18n } from '@/i18n/useI18n';
 import { askPassAgain, useChatPass } from '@/lib/chatPass';
@@ -55,9 +56,12 @@ export function ChatsPage() {
             ? {}
             : {
                 meta: (
-                  <span className="inline-flex items-center gap-2">
-                    <LockKeyholeOpen className="size-4 shrink-0" aria-hidden="true" />
-                    {t('chats.pass.open', { time: formatTime(until, locale) })}
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <span className="inline-flex items-center gap-2">
+                      <LockKeyholeOpen className="size-4 shrink-0" aria-hidden="true" />
+                      {t('chats.pass.open', { time: formatTime(until, locale) })}
+                    </span>
+                    {user.data?.heldNow && <Badge variant="destructive">{t('user.badge.held')}</Badge>}
                   </span>
                 ),
               })}
@@ -113,7 +117,7 @@ function Chats({ user }: { user: AdminUserDetail }) {
   return (
     <div className={cn('grid grid-cols-1 gap-5', !none && 'lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-start')}>
       <div ref={list} className={cn('grid min-w-0 gap-5', pane && 'max-lg:hidden')}>
-        <ChatList chats={chats} items={items} open={open} onOpen={(id) => setFocusOn(window.matchMedia?.(WIDE).matches ? null : id)} />
+        <ChatList chats={chats} items={items} open={open} allHeld={user.heldNow} onOpen={(id) => setFocusOn(window.matchMedia?.(WIDE).matches ? null : id)} />
         <RequestList requests={requests} />
       </div>
       {!none &&

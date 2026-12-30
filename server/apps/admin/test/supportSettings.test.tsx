@@ -190,6 +190,8 @@ describe('the ready answers', () => {
     renderPanel('/support/settings', fake);
     await user.click(await main().findByRole('button', { name: 'New answer' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'New answer' }));
+    // Nothing is written yet: nothing to save.
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
     await user.type(dialog.getByRole('textbox', { name: 'Name of this answer' }), 'Photo review');
     await user.click(dialog.getByRole('button', { name: 'Save' }));
     expect(await dialog.findByText('Write the text in at least one language.')).toBeTruthy();

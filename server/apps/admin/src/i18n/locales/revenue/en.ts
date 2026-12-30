@@ -2,7 +2,7 @@
 export const en = {
   // Navigation
   'nav.purchases': 'Purchases',
-  'nav.grants': 'Gifts and corrections',
+  'nav.grants': 'Gifts',
 
   // Purchases list and search
   'purchases.title': 'Purchases',
@@ -105,7 +105,7 @@ export const en = {
   'storeEventSource.bazaar': 'Cafe Bazaar check',
 
   // Plan days given
-  'grants.title': 'Gifts and corrections',
+  'grants.title': 'Gifts',
   'grants.intro': 'Everything you gave: to whom, why and until when.',
   'grants.tab.plans': 'Plan days',
   'grants.tab.wallet': 'Super likes and boosts',

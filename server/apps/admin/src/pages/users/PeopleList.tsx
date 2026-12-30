@@ -107,7 +107,8 @@ function RowBody({ person, now, box }: { person: PeopleRow; now: number; box?: R
             {person.verified && <BadgeCheck role="img" aria-label={t('user.badge.verified')} className="size-4 shrink-0 text-primary" />}
             {person.test && <FlaskConical role="img" aria-label={t('user.badge.test')} className="size-3.5 shrink-0 text-muted-foreground" />}
           </span>
-          <span className="truncate text-[0.8125rem] leading-[1.6] text-muted-foreground">
+          {/* On a phone a second line, where a long state beside it leaves no room for the city. */}
+          <span className="text-[0.8125rem] leading-[1.6] text-muted-foreground max-md:line-clamp-2 md:truncate">
             {joinFacts(facts, locale)}
             {place && (
               <span className="md:hidden">

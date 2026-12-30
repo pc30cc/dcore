@@ -87,7 +87,7 @@ function GroupRow({ gift, onStop }: { gift: AdminGroupGift; onStop: (() => void)
         )}
         {gift.leftOut > 0 && <span className="text-muted-foreground">{t('gift.group.leftOut', { count: gift.leftOut })}</span>}
         {gift.note && (
-          <span dir="auto" title={gift.note} className="line-clamp-2 break-words text-secondary-foreground">
+          <span dir="auto" title={gift.note} className="line-clamp-2 w-fit max-w-full break-words text-secondary-foreground">
             {gift.note}
           </span>
         )}

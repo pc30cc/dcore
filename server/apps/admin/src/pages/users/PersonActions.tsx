@@ -32,6 +32,9 @@ interface Changed {
   sideEffects: SideEffects;
 }
 
+/** Closer inside on a phone: the three of them share one row there in every language. */
+const HEAD_BUTTON = 'max-sm:has-[>svg]:px-2.5';
+
 /**
  * What is done with a person, at the end of their head: the two things of
  * every day, a gift and a message, then «more», behind which stand the rare
@@ -136,19 +139,19 @@ export function PersonActions({ user }: { user: AdminUserDetail }) {
   return (
     <>
       {mayGift(me) && (
-        <Button gradient size="lg" onClick={() => setOpen('gift')}>
+        <Button gradient size="lg" className={HEAD_BUTTON} onClick={() => setOpen('gift')}>
           <Gift aria-hidden="true" />
           {t('gift.give')}
         </Button>
       )}
       {can(me, 'support.read') && can(me, 'support.write') && (
-        <Button variant="outline" size="lg" disabled={looking} onClick={() => void write()}>
+        <Button variant="outline" size="lg" className={HEAD_BUTTON} disabled={looking} onClick={() => void write()}>
           <Send className="rtl:-scale-x-100" aria-hidden="true" />
           {t('user.write')}
         </Button>
       )}
       {allowed.size > 0 && (
-        <Button ref={more} variant="outline" size="lg" aria-haspopup="dialog" onClick={() => setOpen('more')}>
+        <Button ref={more} variant="outline" size="lg" className={HEAD_BUTTON} aria-haspopup="dialog" onClick={() => setOpen('more')}>
           <MoreHorizontal aria-hidden="true" />
           {t('user.more')}
         </Button>

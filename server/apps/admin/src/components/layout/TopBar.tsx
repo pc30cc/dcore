@@ -68,7 +68,7 @@ export function TopBar({ here, deeper, onSearch }: { here: { place: Place; secti
                     <Separator className="size-3.5 text-border-strong" />
                   </li>
                   <li aria-current="page" className="min-w-0 truncate font-semibold text-foreground">
-                    <bdi>{crumb}</bdi>
+                    <bdi className="block w-fit max-w-full truncate">{crumb}</bdi>
                   </li>
                 </>
               )}

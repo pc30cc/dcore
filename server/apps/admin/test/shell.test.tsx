@@ -24,12 +24,12 @@ describe('the search over the panel', () => {
   it('opens with Ctrl+K, lists the pages the admin may open, filters as they type and opens one with Enter', async () => {
     agent();
     const { router } = renderPanel('/users', fakeApi(users));
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
 
     await userEvent.keyboard('{Control>}k{/Control}');
     const dialog = await screen.findByRole('dialog', { name: 'Search the panel' });
     const options = () => within(dialog).getAllByRole('option').map((option) => option.textContent);
-    expect(options().some((text) => text?.startsWith('Users'))).toBe(true);
+    expect(options().some((text) => text?.startsWith('People'))).toBe(true);
     expect(options().some((text) => text?.startsWith('Support'))).toBe(true);
     // A page the role does not reach is not offered.
     expect(options().some((text) => text?.startsWith('Plans'))).toBe(false);
@@ -51,14 +51,14 @@ describe('the search over the panel', () => {
   it('moves with the arrow keys, says when nothing matches and closes with Escape', async () => {
     agent();
     const { router } = renderPanel('/users', fakeApi(users));
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     await userEvent.click(screen.getAllByRole('button', { name: /^Search a control/ })[0]!);
     const dialog = await screen.findByRole('dialog', { name: 'Search the panel' });
     const selected = () => within(dialog).getAllByRole('option').find((option) => option.getAttribute('aria-selected') === 'true')?.textContent;
     expect(selected()).toMatch(/^Dashboard/);
     expect(within(dialog).getByRole('combobox').getAttribute('aria-expanded')).toBe('true');
     await userEvent.keyboard('{ArrowDown}');
-    expect(selected()).toMatch(/^Users/);
+    expect(selected()).toMatch(/^People/);
     await userEvent.keyboard('{ArrowUp}{ArrowUp}');
     // Up from the first wraps to the last (the agent's last place is the statistics).
     expect(selected()).toMatch(/^Right now/);
@@ -100,7 +100,7 @@ describe('the search over the panel', () => {
   it('opens from a Persian layout, and stands down while another dialog is open', async () => {
     agent();
     renderPanel('/users', fakeApi(users));
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     // A dialog with typed text in it (a ban's reason): Ctrl+K must not lead away from it.
     const other = document.createElement('div');
     other.setAttribute('role', 'dialog');
@@ -149,7 +149,7 @@ describe('the search over the panel', () => {
     agent();
     const api = fakeApi({ ...users, 'POST /v1/admin/users/search': () => ({ items: [summary('aaaaaaaaaaaaa', { name: 'Sara Ahmadi' })] }) });
     const { router } = renderPanel('/users', api);
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     await userEvent.keyboard('{Control>}k{/Control}');
     const dialog = await screen.findByRole('dialog', { name: 'Search the panel' });
     await userEvent.type(within(dialog).getByRole('combobox'), 'sar');
@@ -164,7 +164,7 @@ describe('the search over the panel', () => {
     agent();
     const api = fakeApi({ ...users, 'GET /v1/admin/tickets': () => ({ items: [], nextCursor: null }), 'POST /v1/admin/users/search': () => ({ items: [summary('aaaaaaaaaaaaa', { name: 'Sara Ahmadi' })] }) });
     const { router } = renderPanel('/support', api);
-    await screen.findByRole('heading', { level: 1, name: 'Support' });
+    await screen.findByRole('heading', { level: 1, name: 'Requests' });
     await userEvent.keyboard('{Control>}k{/Control}');
     const dialog = await screen.findByRole('dialog', { name: 'Search the panel' });
     await userEvent.type(within(dialog).getByRole('combobox'), '09121112233');
@@ -189,13 +189,13 @@ describe('the top bar', () => {
   it('names the place and the page, the page alone where the place has no other, and links back from a deeper page', async () => {
     agent();
     const view = renderPanel('/users', fakeApi(users));
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     const trail = () => screen.getByRole('navigation', { name: 'Where you are' });
-    expect(within(trail()).getByText('Users').getAttribute('aria-current')).toBe('page');
-    expect(within(trail()).queryByText('People')).toBeNull();
+    // The place and its only page go by one name: it stands there once.
+    expect(within(trail()).getAllByText('People').map((it) => it.getAttribute('aria-current'))).toEqual(['page']);
     view.unmount();
     const two = renderPanel('/support/settings', fakeApi({ 'GET /v1/admin/support/settings': () => settingsOf(), 'GET /v1/admin/support/tags': () => ({ items: [] }), 'GET /v1/admin/support/replies': () => ({ items: [] }) }));
-    await screen.findByRole('heading', { level: 1, name: 'Support settings' });
+    await screen.findByRole('heading', { level: 1, name: 'Ready answers and times' });
     expect(within(trail()).getByText('Support')).toBeTruthy();
     expect(within(trail()).getByText('Ready answers and times').getAttribute('aria-current')).toBe('page');
     two.unmount();
@@ -212,7 +212,7 @@ describe('the top bar', () => {
   it('leads with the place only from 1280 wide, so the page’s own name keeps its room; a phone reads the place, its pages stand under it', async () => {
     agent();
     renderPanel('/support', fakeApi({ 'GET /v1/admin/tickets': () => ({ items: [], nextCursor: null }) }));
-    await screen.findByRole('heading', { level: 1, name: 'Support' });
+    await screen.findByRole('heading', { level: 1, name: 'Requests' });
     const trail = screen.getByRole('navigation', { name: 'Where you are' });
     // Under its place's name a page goes by its short one, never «Support › Support».
     const [place, page] = ['Support', 'Requests'].map((name) => within(trail).getByText(name).closest('li')!);
@@ -240,13 +240,13 @@ describe('the top bar', () => {
     agent();
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     const { router } = renderPanel('/users', fakeApi({ ...users, 'GET /v1/admin/support/requests': () => ({ items: [], nextCursor: null }) }));
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     expect(scrollTo).not.toHaveBeenCalled();
     // The router commits a page in a transition: the next page is drawn once its code has loaded.
     await act(async () => {
       await router.navigate('/support');
     });
-    await screen.findByRole('heading', { level: 1, name: 'Support' });
+    await screen.findByRole('heading', { level: 1, name: 'Requests' });
     expect(scrollTo).toHaveBeenCalledTimes(1);
     expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
     await act(async () => {
@@ -260,7 +260,7 @@ describe('the top bar', () => {
     await act(async () => {
       await router.navigate(-1);
     });
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     expect(router.state.location.pathname).toBe('/users');
     expect(scrollTo).toHaveBeenCalledTimes(1);
     scrollTo.mockRestore();
@@ -269,7 +269,7 @@ describe('the top bar', () => {
   it('keeps the places in the menu, each with its icon, and the search with its shortcut', async () => {
     agent();
     renderPanel('/users', fakeApi(users));
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     for (const link of within(nav).getAllByRole('link')) expect(link.querySelector('svg'), link.textContent ?? '').not.toBeNull();
     const jump = screen.getAllByRole('button', { name: /^Search a control/ })[0]!;
@@ -416,7 +416,7 @@ describe('the bar of a phone', () => {
   it('holds the four places used most that the admin may open, marks the open one, and keeps the rest behind «More»', async () => {
     signInAs(adminWith(expandGrants(['*']), ['superadmin']));
     renderPanel('/users', fakeApi(users));
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     expect(names(bar())).toEqual([
       ['Today', '/'],
       ['Review', '/moderation/photos'],
@@ -430,7 +430,7 @@ describe('the bar of a phone', () => {
   it('gives the room of a place the admin may not open to the next', async () => {
     agent();
     renderPanel('/users', fakeApi(users));
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     expect(names(bar())).toEqual([
       ['Today', '/'],
       ['People', '/users'],
@@ -442,7 +442,7 @@ describe('the bar of a phone', () => {
   it('opens every place in a sheet: focus goes in, Escape closes it and focus comes back; it holds the pickers and the account', async () => {
     agent();
     renderPanel('/users', fakeApi(users));
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     const more = within(bar()).getByRole('button', { name: 'More' });
     expect(more.getAttribute('aria-expanded')).toBe('false');
     await userEvent.click(more);
@@ -465,7 +465,7 @@ describe('the bar of a phone', () => {
   it('closes the sheet with the place chosen in it', async () => {
     agent();
     const { router } = renderPanel('/users', fakeApi({ ...users, 'GET /v1/admin/tickets': () => ({ items: [], nextCursor: null }) }));
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     await userEvent.click(within(bar()).getByRole('button', { name: 'More' }));
     const sheet = await screen.findByRole('dialog', { name: 'All places' });
     await userEvent.click(within(sheet).getByRole('link', { name: 'Support' }));
@@ -480,7 +480,7 @@ describe('what waits, in the menu', () => {
   it('stands beside its place, red when something is urgent, and beside each page once the place is open', async () => {
     signInAs(adminWith(expandGrants(['*']), ['superadmin']));
     const view = renderPanel('/users', asked());
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     const nav = () => within(screen.getByRole('navigation', { name: 'Sections' }));
     // Photos 37, videos 6, face checks 9, texts 12, reports 23 and appeals 4; some reports are urgent.
     const review = await nav().findByRole('link', { name: /^Review/ });
@@ -507,7 +507,7 @@ describe('what waits, in the menu', () => {
     signInAs(adminWith(['users.read'], ['custom']));
     const api = asked();
     renderPanel('/users', api);
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     expect(api.of('GET /v1/admin/stats/live')).toHaveLength(0);
     expect(screen.queryByText('Everything is working')).toBeNull();
   });
@@ -531,7 +531,7 @@ describe('the account menu', () => {
   it('keeps the account menu to the account (no pickers inside a menu) and names its button by what it shows', async () => {
     agent();
     renderPanel('/users', fakeApi(users));
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     const account = screen.getByRole('button', { name: /Your account/ });
     await userEvent.click(account);
     const menu = await screen.findByRole('menu');
@@ -542,7 +542,7 @@ describe('the account menu', () => {
   it('turns the single-key shortcuts off and on from the account menu, keeps the choice, and hides the list keys hint', async () => {
     agent();
     renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: [summary('aaaaaaaaaaaaa', { name: 'Sara Ahmadi' })], nextCursor: null }) }));
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     expect(await screen.findByText('J and K move through the list, Enter opens')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: /Your account/ }));
     const item = await screen.findByRole('menuitemcheckbox', { name: 'Single-key shortcuts' });
@@ -567,7 +567,7 @@ describe('the theme picker', () => {
   it('is one radio group with one tab stop, moved by the arrow keys', async () => {
     agent();
     renderPanel('/users', fakeApi(users));
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     const group = screen.getAllByRole('radiogroup', { name: 'Theme' })[0]!;
     const radios = within(group).getAllByRole('radio');
     expect(radios.map((radio) => radio.getAttribute('tabindex'))).toEqual(radios.map((radio) => (radio.getAttribute('aria-checked') === 'true' ? '0' : '-1')));

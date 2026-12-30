@@ -77,7 +77,8 @@ export function PersonHead({ user, actions }: { user: AdminUserDetail; actions?:
             <CopyTheirId id={user.id} />
           </p>
         </div>
-        {actions && <div className="flex shrink-0 gap-2 empty:hidden max-lg:w-full max-lg:*:flex-1">{actions}</div>}
+        {/* On a phone they share one row; where the words of a language are too long for it, the last takes a row of its own. */}
+        {actions && <div className="flex shrink-0 gap-2 empty:hidden max-lg:w-full max-lg:flex-wrap max-lg:*:flex-1">{actions}</div>}
       </div>
       <dl className={STRIP}>
         <HeadFact label={t('users.col.city')}>{cityName(user.city, locale) ?? t('common.none')}</HeadFact>

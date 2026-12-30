@@ -272,7 +272,7 @@ function Ledger({ rows, more, busy, onMore }: { rows: readonly AdminLedgerEntry[
                 <span className="text-sm leading-6 font-medium">{joinFacts([t(`walletItem.${row.item}` as MessageKey), t(`ledgerReason.${row.reason}` as MessageKey)], locale)}</span>
                 <span className="text-[0.8125rem] leading-[1.6] text-muted-foreground">{joinFacts([formatDate(row.at, locale), ...(row.admin ? [row.admin.displayName] : [])], locale)}</span>
                 {row.note && (
-                  <span dir="auto" className="text-[0.8125rem] leading-[1.6] break-words text-secondary-foreground">
+                  <span dir="auto" className="w-fit max-w-full text-[0.8125rem] leading-[1.6] break-words text-secondary-foreground">
                     {row.note}
                   </span>
                 )}

@@ -53,7 +53,7 @@ describe('what stands behind «More»', () => {
     const head = within((await screen.findByRole('heading', { level: 1, name: /Sara Ahmadi/ })).closest('header')!);
     expect(head.getByRole('button', { name: 'Give a gift' })).toBeTruthy();
     expect(head.queryByRole('button', { name: 'More' })).toBeNull();
-    expect(head.queryByRole('button', { name: 'Write to them' })).toBeNull();
+    expect(head.queryByRole('button', { name: 'Message' })).toBeNull();
   });
 
   it('gives the focus back to «More» once what was chosen there is closed', async () => {
@@ -287,7 +287,7 @@ describe('action dialogs: review fixes', () => {
     await screen.findByRole('heading', { name: /Sara Ahmadi/ });
     expect(screen.getByText(/^Restorable until /)).toBeTruthy();
     expect(screen.queryByText(/Deleted · /)).toBeNull();
-    for (const name of ['More', 'Give a gift', 'Write to them', 'Take the warning back']) expect(within(screen.getByRole('main')).queryByRole('button', { name }), name).toBeNull();
+    for (const name of ['More', 'Give a gift', 'Message', 'Take the warning back']) expect(within(screen.getByRole('main')).queryByRole('button', { name }), name).toBeNull();
   });
 });
 
@@ -371,7 +371,7 @@ describe('writing to them first', () => {
     });
     const { router } = renderPanel(`/users/${SARA}`, fake);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Write to them' }));
+    await user.click(await screen.findByRole('button', { name: 'Message' }));
     const dialog = await screen.findByRole('dialog', { name: 'Message to Sara Ahmadi' });
     const send = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Send' });
     expect(send.disabled).toBe(true);
@@ -396,7 +396,7 @@ describe('writing to them first', () => {
   it('opens the talk that is going on instead of a second one', async () => {
     const fake = talkApi({ [`GET ${PERSON}/tickets`]: () => ({ items: [summaryOf('88', { status: 'answered', user: { id: SARA, name: 'Sara Ahmadi', status: 'active' } })] }) });
     const { router } = renderPanel(`/users/${SARA}`, fake);
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Write to them' }));
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Message' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/support/88'));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(fake.of(START)).toHaveLength(0);
@@ -406,14 +406,14 @@ describe('writing to them first', () => {
     signInAs(adminWith(['users.read', 'support.read']));
     renderPanel(`/users/${SARA}`, talkApi());
     await screen.findByRole('heading', { level: 1, name: /Sara Ahmadi/ });
-    expect(screen.queryByRole('button', { name: 'Write to them' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Message' })).toBeNull();
   });
 
   it('stands between the gift and «More» for the owner, the gift first', async () => {
     signInAs({ ...owner, permissions: [...ADMIN, 'users.gift', 'support.read', 'support.write'] });
     renderPanel(`/users/${SARA}`, talkApi());
     const head = within((await screen.findByRole('heading', { level: 1, name: /Sara Ahmadi/ })).closest('header')!);
-    expect(head.getAllByRole('button').map((button) => button.textContent).slice(-3)).toEqual(['Give a gift', 'Write to them', 'More']);
+    expect(head.getAllByRole('button').map((button) => button.textContent).slice(-3)).toEqual(['Give a gift', 'Message', 'More']);
   });
 });
 

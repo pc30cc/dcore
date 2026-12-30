@@ -282,7 +282,7 @@ describe('the users page', () => {
 
   it('speaks Turkish', async () => {
     renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: people, nextCursor: null }) }), { locale: 'tr' });
-    expect(await screen.findByRole('heading', { name: 'Kullanıcılar' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Kişiler' })).toBeTruthy();
     const row = (await screen.findByText('Sara Ahmadi')).closest('li')!;
     expect(within(row).getByText('Gizli')).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Test hesabı' })).toBeTruthy();

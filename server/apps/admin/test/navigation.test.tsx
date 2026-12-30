@@ -112,7 +112,7 @@ describe('the menu', () => {
   it('marks a place of a single page itself', async () => {
     signInRole('moderator');
     renderPanel('/users', emptyApi());
-    await screen.findByRole('heading', { level: 1, name: 'Users' });
+    await screen.findByRole('heading', { level: 1, name: 'People' });
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'People' }).getAttribute('aria-current')).toBe('page');
     expect(await pagesOfOpenPlace()).toEqual([]);

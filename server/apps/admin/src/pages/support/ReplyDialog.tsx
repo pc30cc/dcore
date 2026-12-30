@@ -141,7 +141,7 @@ export function ReplyDialog({ reply, place, manager, onClose }: { reply: AdminSu
   }
 
   const sample = t('supportReplies.sample');
-  const changed = reply === null || Object.keys(changes(reply, form)).length > 0;
+  const changed = reply === null ? form.title.trim() !== '' || Object.keys(bodyOf(form)).length > 0 : Object.keys(changes(reply, form)).length > 0;
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       {/* One that is opened to be read does not bring a phone's keyboard with it. */}

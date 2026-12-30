@@ -21,7 +21,19 @@ import { ChatBadges, messageCount, otherName, PageError } from './parts';
 const CARD = 'overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-card';
 
 /** Somebody's conversations, the newest begun first: with whom, when it last moved, how many messages, and what is not usual about it. */
-export function ChatList({ chats, items, open, onOpen }: { chats: ReturnType<typeof useUserChats>; items: readonly AdminChatSummary[]; open: string | null; onOpen: (id: string) => void }) {
+export function ChatList({
+  chats,
+  items,
+  open,
+  allHeld,
+  onOpen,
+}: {
+  chats: ReturnType<typeof useUserChats>;
+  items: readonly AdminChatSummary[];
+  open: string | null;
+  allHeld: boolean;
+  onOpen: (id: string) => void;
+}) {
   const { t } = useI18n();
   const state: unknown = useLocation().state;
   const partial = chats.data?.pages.some((page) => !page.streamComplete) ?? false;
@@ -46,7 +58,7 @@ export function ChatList({ chats, items, open, onOpen }: { chats: ReturnType<typ
         <ul className="grid gap-0.5 p-1.5" aria-label={t('chats.title')}>
           {items.map((chat) => (
             <li key={chat.id} className="grid">
-              <ChatRow chat={chat} open={chat.id === open} state={state} onOpen={onOpen} />
+              <ChatRow chat={chat} open={chat.id === open} allHeld={allHeld} state={state} onOpen={onOpen} />
             </li>
           ))}
         </ul>
@@ -57,7 +69,7 @@ export function ChatList({ chats, items, open, onOpen }: { chats: ReturnType<typ
   );
 }
 
-function ChatRow({ chat, open, state, onOpen }: { chat: AdminChatSummary; open: boolean; state: unknown; onOpen: (id: string) => void }) {
+function ChatRow({ chat, open, allHeld, state, onOpen }: { chat: AdminChatSummary; open: boolean; allHeld: boolean; state: unknown; onOpen: (id: string) => void }) {
   const { t, locale } = useI18n();
   const now = useNow();
   const name = otherName(chat.other, t);
@@ -78,7 +90,7 @@ function ChatRow({ chat, open, state, onOpen }: { chat: AdminChatSummary; open: 
         <span className="text-[0.8125rem] leading-[1.6] text-muted-foreground">
           {chat.lastActivityAt && chat.messages.count > 0 ? joinFacts([since(chat.lastActivityAt, now, t), messageCount(chat, t)], locale) : t('chats.noneYet')}
         </span>
-        <ChatBadges chat={chat} />
+        <ChatBadges chat={chat} allHeld={allHeld} />
       </span>
     </Link>
   );

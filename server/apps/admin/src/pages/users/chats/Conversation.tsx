@@ -121,7 +121,7 @@ export function Conversation({
       <header className="grid gap-2 border-b px-4 py-3.5 sm:px-5">
         <BackToList />
         {chat ? (
-          <ConversationHeader chat={chat} fetching={query.isFetching && !query.isFetchingNextPage} onRefresh={() => void queryClient.resetQueries({ queryKey: queryKeys.userChat(user.id, conversationId) })} />
+          <ConversationHeader chat={chat} allHeld={user.heldNow} fetching={query.isFetching && !query.isFetchingNextPage} onRefresh={() => void queryClient.resetQueries({ queryKey: queryKeys.userChat(user.id, conversationId) })} />
         ) : missing ? null : (
           <span className="flex items-center gap-3" aria-hidden="true">
             <Skeleton className="size-10 rounded-full" />
@@ -213,7 +213,7 @@ function BackToList() {
 }
 
 /** Who the other person is (their own page is a press away), how many messages and since when, how it ended, and a fresh read of its newest page. */
-function ConversationHeader({ chat, fetching, onRefresh }: { chat: AdminChatSummary; fetching: boolean; onRefresh: () => void }) {
+function ConversationHeader({ chat, allHeld, fetching, onRefresh }: { chat: AdminChatSummary; allHeld: boolean; fetching: boolean; onRefresh: () => void }) {
   const { t, locale } = useI18n();
   const name = otherName(chat.other, t);
   const title = (
@@ -238,7 +238,7 @@ function ConversationHeader({ chat, fetching, onRefresh }: { chat: AdminChatSumm
           {joinFacts([t('chats.started', { date: formatDate(chat.startedAt, locale) }), ...(chat.messages.count > 0 ? [messageCount(chat, t)] : [])], locale)}
           {chat.endedAt && <span className="block">{t(chat.endedBy ? (`chats.endedBy.${chat.endedBy}` as MessageKey) : 'chats.ended', { date: formatDateTime(chat.endedAt, locale) })}</span>}
         </p>
-        <ChatBadges chat={chat} />
+        <ChatBadges chat={chat} allHeld={allHeld} />
       </div>
       <Button variant="outline" size="icon" className="self-start" onClick={onRefresh} disabled={fetching} aria-label={t('chats.refresh')} title={t('chats.refresh')}>
         <RefreshCw className={cn(fetching && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />

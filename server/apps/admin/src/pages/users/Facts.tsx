@@ -22,12 +22,12 @@ export function FactGrid({ className, children }: { className?: string; children
   return <dl className={cn('grid grid-cols-2 gap-x-4 gap-y-4 sm:gap-x-8', className)}>{children}</dl>;
 }
 
-/** One of them. `dir="auto"` for what somebody wrote: it keeps its own direction and lines. */
+/** One of them. `dir="auto"` for what somebody wrote: it keeps its own direction and lines, and stands where the others stand. */
 export function FactCell({ label, dir, children }: { label: ReactNode; dir?: 'auto'; children: ReactNode }) {
   return (
     <div className="grid min-w-0 content-start gap-0.5">
       <dt className="flex flex-wrap items-center gap-2 text-[0.8125rem] leading-6 text-muted-foreground">{label}</dt>
-      <dd dir={dir} className={cn('min-w-0 text-sm leading-6 font-medium break-words', dir && 'whitespace-pre-wrap')}>
+      <dd dir={dir} className={cn('min-w-0 text-sm leading-6 font-medium break-words', dir && 'w-fit max-w-full whitespace-pre-wrap')}>
         {children}
       </dd>
     </div>

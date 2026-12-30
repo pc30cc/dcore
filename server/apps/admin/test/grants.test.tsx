@@ -56,7 +56,7 @@ const rowWith = async (text: string) => (await rowsOf()).find((row) => row.textC
 describe('plan days given', () => {
   it('says of each gift to whom, what, for which days, why, by whom and how it stands; "End now" only on running and coming ones', async () => {
     renderPanel('/revenue/grants', api());
-    expect(await screen.findByRole('heading', { level: 1, name: 'Gifts and corrections' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Gifts' })).toBeTruthy();
     const rows = await rowsOf();
     expect(rows).toHaveLength(3);
     const coming = rows[0]!;

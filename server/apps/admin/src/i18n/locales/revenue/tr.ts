@@ -3,7 +3,7 @@ import type { en } from './en';
 /** The revenue area's Turkish strings (the same keys and placeholders as English). */
 export const tr = {
   'nav.purchases': 'Satın almalar',
-  'nav.grants': 'Hediyeler ve düzeltmeler',
+  'nav.grants': 'Hediyeler',
 
   'purchases.title': 'Satın almalar',
   'purchases.intro': 'Her mağazanın satın almaları, en yeniler en üstte.',
@@ -101,7 +101,7 @@ export const tr = {
   'storeEventSource.restore': 'Geri yükleme',
   'storeEventSource.bazaar': 'Cafe Bazaar kontrolü',
 
-  'grants.title': 'Hediyeler ve düzeltmeler',
+  'grants.title': 'Hediyeler',
   'grants.intro': 'Verdiğiniz her şey: kime, neden ve ne zamana kadar.',
   'grants.tab.plans': 'Abonelik günleri',
   'grants.tab.wallet': 'Süper beğeni ve boost',

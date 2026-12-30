@@ -169,7 +169,7 @@ describe('the user page', () => {
     const user = userEvent.setup();
     renderPanel(`/users/${SARA}`, api);
     await screen.findByRole('heading', { name: /Sara Ahmadi/ });
-    for (const name of ['Give a gift', 'Write to them', 'More', 'Approve texts', 'Take the warning back', 'Correct the birth date']) expect(button(name), name).toBeNull();
+    for (const name of ['Give a gift', 'Message', 'More', 'Approve texts', 'Take the warning back', 'Correct the birth date']) expect(button(name), name).toBeNull();
     // Not even that there are complaints.
     await user.click(screen.getByRole('tab', { name: 'Record' }));
     await screen.findByRole('button', { name: /^Warnings and decisions/ });
@@ -277,13 +277,13 @@ describe('the user page: the way back, and somebody who is not there', () => {
     let answer: (value: unknown) => void = () => undefined;
     const slow = personApi({ [PERSON]: () => new Promise((resolve) => (answer = resolve)) });
     const { unmount } = renderPanel(`/users/${SARA}`, slow);
-    expect(await within(screen.getByRole('main')).findByRole('link', { name: 'Users' })).toBeTruthy();
+    expect(await within(screen.getByRole('main')).findByRole('link', { name: 'People' })).toBeTruthy();
     await act(async () => answer(detail()));
     expect(await screen.findByRole('heading', { name: /Sara Ahmadi/ })).toBeTruthy();
     unmount();
     renderPanel('/users/zzzzzzzzzzzzz', personApi({ 'GET /v1/admin/users/zzzzzzzzzzzzz': () => problem(404, 'not_found') }));
     expect(await screen.findByRole('heading', { name: 'No such person' })).toBeTruthy();
-    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Users' }).getAttribute('href')).toBe('/users');
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'People' }).getAttribute('href')).toBe('/users');
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 

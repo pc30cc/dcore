@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { owner, problem, renderPanel, resetPanel, signInAs, wholeText, type Handler } from './panel';
-import { chatList, chatMessage, chatPage, chatPass, chatsAdmin, chatSummary, CHATS_ADMIN, fullAdmin, LEO, moderatorAdmin, personApi, readOnlyAdmin, SARA } from './userFixtures';
+import { chatList, chatMessage, chatPage, chatPass, chatsAdmin, chatSummary, CHATS_ADMIN, detail, fullAdmin, LEO, moderatorAdmin, personApi, readOnlyAdmin, SARA } from './userFixtures';
 
 /**
  * `/users/:id/chats`: the door that asks why, before anything is read; then
@@ -142,7 +142,7 @@ describe('the private chats: who may come here', () => {
     const api = personApi({ 'GET /v1/admin/users/zzzzzzzzzzzzz': () => problem(404, 'not_found') });
     renderPanel('/users/zzzzzzzzzzzzz/chats', api);
     expect(await screen.findByRole('heading', { name: 'No such person' })).toBeTruthy();
-    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Users' }).getAttribute('href')).toBe('/users');
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'People' }).getAttribute('href')).toBe('/users');
     expect(api.calls.filter((call) => call.path.includes('/chat'))).toHaveLength(0);
   });
 });
@@ -297,6 +297,18 @@ describe('the private chats: the list', () => {
     // Nothing is open yet.
     expect(screen.getByText('Choose a conversation')).toBeTruthy();
     expect(rows.every((row) => row.getAttribute('aria-current') === null)).toBe(true);
+  });
+
+  it('says once, at its head, that all of them are kept for the law when the person themself is under a hold', async () => {
+    const all = [chatSummary('9001', { held: true }), chatSummary('9006', { other: { id: 'ninaaaaaaaaaa', name: 'Nina', status: 'active' }, held: true })];
+    renderPanel(
+      `${PAGE}?c=9001`,
+      chatsApi({ [`GET /v1/admin/users/${SARA}`]: () => detail({ heldNow: true }), [LIST]: () => chatList(all), [chatPath('9001')]: () => chatPage(all[0]!, []) }),
+    );
+    expect(within(await screen.findByRole('list', { name: 'Private chats' })).getAllByRole('link')).toHaveLength(2);
+    await screen.findByRole('region', { name: /^Conversation with/ });
+    expect(screen.getAllByText('Legal hold')).toHaveLength(1);
+    expect(within(screen.getByRole('list', { name: 'Private chats' })).queryByText('Legal hold')).toBeNull();
   });
 
   it('loads the next page with the cursor and marks a conversation hidden either way while it is open', async () => {

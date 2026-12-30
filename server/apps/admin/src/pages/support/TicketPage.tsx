@@ -240,7 +240,7 @@ function Head({
       <div className="grid min-w-0 flex-1 gap-1.5 max-lg:sr-only">
         {/* What the person wrote over it, up to 120 letters: two lines of it, never a wider page. */}
         <h1 className="text-card-title font-bold">
-          <bdi className="line-clamp-2 break-words" title={title}>
+          <bdi className="line-clamp-2 w-fit max-w-full break-words" title={title}>
             {title}
           </bdi>
         </h1>

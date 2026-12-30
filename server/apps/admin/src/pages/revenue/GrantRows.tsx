@@ -76,7 +76,7 @@ export function GivenRow({ user, icon, what, under, why, by, mark, action, acts 
       </span>
       <span className="grid min-w-0 text-[0.8125rem] leading-[1.6] max-md:col-start-2 max-md:col-end-4 max-md:mt-1">
         {why && (
-          <span dir="auto" title={why} className="line-clamp-2 break-words text-secondary-foreground">
+          <span dir="auto" title={why} className="line-clamp-2 w-fit max-w-full break-words text-secondary-foreground">
             {why}
           </span>
         )}
