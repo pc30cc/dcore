@@ -14,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -54,7 +56,9 @@ import app.core.common.Diag
 import app.core.controls.ControlsHere
 import app.core.controls.LocalControls
 import app.core.feature.auth.AuthGate
+import app.core.feature.card.CardLayout
 import app.core.feature.legal.LegalAcceptance
+import app.core.feature.profile.EditorLayout
 import app.core.i18n.AppLanguage
 import app.core.i18n.Digits
 import app.core.i18n.JalaliDates
@@ -542,6 +546,21 @@ class OnboardingStepsScreenTest {
         // Past the limit nothing more goes in.
         model.promptAnswered(1, "ک".repeat(160))
         assertEquals(150, model.state.value.prompts.single().answer.length)
+    }
+
+    /** On an answer of one line too, nothing of the quote mark is under the pencil. */
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theQuoteMarkStandsClearOfThePencilOnAShortAnswer() {
+        val model = answers()
+        model.promptAdded(1)
+        model.promptAnswered(1, "ماسوله")
+        compose.waitForIdle()
+        val card = compose.onNodeWithText("ماسوله").captureToImage().toPixelMap()
+        val (pad, disc) = with(compose.density) { CardLayout.pad.roundToPx() to EditorLayout.mark.roundToPx() }
+        for (y in pad + disc + 1..pad + disc + 4) {
+            val ground = card[pad / 2, y]
+            for (x in pad until pad + disc) assertEquals("at $x, $y", ground.green, card[x, y].green, 0.02f)
+        }
     }
 
     @Test
