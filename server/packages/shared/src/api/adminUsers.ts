@@ -132,16 +132,29 @@ export type AdminPeopleFilter = z.infer<typeof adminPeopleFilterSchema>;
 
 /** A part of a filter in an address: `1`, or left out. */
 const asked = z.literal('1').optional();
-/** The parts of {@link adminPeopleFilterSchema} in the address, with a state of the account (`filter`). */
-export const adminUserListQuerySchema = pageQuerySchema.extend({
-  filter: adminUserFilterSchema.optional(),
+/** The parts of {@link adminPeopleFilterSchema} as an address carries them. */
+export const adminPeopleQuery = {
   city: z.coerce.number().int().min(1).max(CITY_ID_MAX).optional(),
   gender: gender.schema.optional(),
   new: asked,
   plan: asked,
   unliked: asked,
   complaint: asked,
-});
+};
+/** The filter an address asks for: what is left out is not there. */
+export function adminPeopleFilterOf(query: { [K in keyof typeof adminPeopleQuery]?: z.infer<(typeof adminPeopleQuery)[K]> }): AdminPeopleFilter {
+  return {
+    ...(query.city === undefined ? {} : { city: query.city }),
+    ...(query.gender === undefined ? {} : { gender: query.gender }),
+    ...(query.new === undefined ? {} : { new: true as const }),
+    ...(query.plan === undefined ? {} : { plan: true as const }),
+    ...(query.unliked === undefined ? {} : { unliked: true as const }),
+    ...(query.complaint === undefined ? {} : { complaint: true as const }),
+  };
+}
+
+/** The list's address: the filter, and with it one state of the account (`filter`). */
+export const adminUserListQuerySchema = pageQuerySchema.extend({ filter: adminUserFilterSchema.optional(), ...adminPeopleQuery });
 export type AdminUserListQuery = z.infer<typeof adminUserListQuerySchema>;
 export const adminUserListSchema = pageSchema(adminPersonSchema);
 export type AdminUserList = z.infer<typeof adminUserListSchema>;
@@ -689,6 +702,10 @@ export const adminBasicsRequestSchema = z
   })
   .refine((body) => body.birthDate !== undefined || body.gender !== undefined, 'a birth date or a gender is required');
 export type AdminBasicsRequest = z.infer<typeof adminBasicsRequestSchema>;
+
+/** `POST /v1/admin/users/{id}/verified/revoke`: the verified mark taken back, with the reason the record keeps (the person reads it nowhere, and may prove their face again). 409 `not_verified` without one. */
+export const adminVerifiedRevokeSchema = z.strictObject({ reason: z.string().trim().min(3).max(500) });
+export type AdminVerifiedRevoke = z.infer<typeof adminVerifiedRevokeSchema>;
 
 // ─── Details ──────────────────────────────────────────────────────────────
 

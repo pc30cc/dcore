@@ -1,4 +1,5 @@
 import {
+  adminPeopleCities,
   adminUserActions,
   adminUserAudit,
   adminUserConsents,
@@ -15,6 +16,7 @@ import {
   adminUserStats,
   adminUserView,
   adminUserWallet,
+  type AdminCityCount,
   type AdminUserHit,
   type AdminUserStatsRow,
 } from '@app/db';
@@ -23,6 +25,7 @@ import {
   ADMIN_USER_STATS_MATCHES,
   PUBLIC_UID_PATTERN,
   adminActionPageSchema,
+  adminPeopleCitiesSchema,
   adminReasonsSchema,
   adminReportPageSchema,
   adminUserConsentsSchema,
@@ -41,6 +44,7 @@ import {
   adminUserWalletSchema,
   auditPageSchema,
   consentKind,
+  gender as genderCodes,
   idSchema,
   integrity,
   ledgerReason,
@@ -68,6 +72,7 @@ import { z } from 'zod';
 import { adminWrite } from '../admin/audit.js';
 import { pageOf, readCursorKey } from '../admin/cursors.js';
 import { takeAdminLimit } from '../admin/limits.js';
+import { peopleOf, personFactsOf, seenOf } from '../admin/people.js';
 import { reasonsOf } from '../admin/reasons.js';
 import {
   actionOf,
@@ -81,18 +86,19 @@ import {
   userDetailOf,
   userReadScope,
   userRefOf,
-  userSummaryOf,
 } from '../admin/refs.js';
 import { normalizePhone } from '../auth/otp.js';
 import { scrubbed } from '../lib/dbErrors.js';
 import { adminForbidden, fieldInvalid } from '../admin/problems.js';
-import { userDetailsOf } from '../admin/userDetails.js';
+import { cityLabelsOf, userDetailsOf } from '../admin/userDetails.js';
 import { PHONE_LOOKUP_LIMIT, PHONE_LOOKUPS_PER_HOUR } from './adminDeviceBans.js';
 
 /**
  * The admin panel's reads of people:
  *
- *   GET  /v1/admin/users                  newest first; ?filter= from its partial index
+ *   GET  /v1/admin/users                  newest first: by city, woman or man, new this week, with a plan, not liked yet,
+ *                                         with an open complaint (any of them together), or one state (?filter=)
+ *   GET  /v1/admin/users/cities           the cities people live in, the fullest first
  *   POST /v1/admin/users/search           public id, phone, order id, purchase token or name (the text in the body, never a URL);
  *                                         a phone, order or token lookup is audited and metered (30/h per admin, with the
  *                                         device-ban lookup); `by: "device"`: a device id (moderation.read), audited and
@@ -117,6 +123,10 @@ const userParams = z.object({ id: publicUidSchema });
 const idCursor = z.object({ id: idSchema });
 const readCursor = (cursor: string | undefined): string | null => readCursorKey(idCursor, cursor)?.id ?? null;
 const paged = <R extends { id: string }, T>(rows: readonly R[], limit: number, map: (row: R) => T) => pageOf(rows, limit, map, (row) => ({ id: row.id }));
+
+/** The cities to choose from: so many of the fullest, counted again after so long. */
+const CITIES_MAX = 500;
+const CITIES_KEPT_MS = 5 * 60_000;
 
 const storeName = (code: number) => (code === 0 ? null : storeCodes.name(code));
 const ms = (value: number | null) => (value === null ? null : wireTime(value));
@@ -169,14 +179,45 @@ export const adminUserRoutes: FastifyPluginAsyncZod = async (app) => {
     {
       preHandler: read,
       config: { pgBudget: 1 },
-      schema: { tags, summary: 'People, newest first (filters from their indexes)', querystring: adminUserListQuerySchema, response: { 200: adminUserListSchema } },
+      schema: { tags, summary: 'People, newest first (each filter from its index)', querystring: adminUserListQuerySchema, response: { 200: adminUserListSchema } },
     },
     async (request) => {
-      const { filter, limit, cursor } = request.query;
+      const { filter, limit, cursor, ...asked } = request.query;
       const scope = userReadScope(app, request);
       if (filter === 'shadowbanned' && !scope.shadow) throw adminForbidden('shadow_hidden', 'Shadowbans are not shown to this role.');
-      const rows = await adminUserList(app.pg, { filter, beforeId: readCursor(cursor), limit: limit + 1 });
-      return paged(rows, limit, (row) => userSummaryOf(app, row, scope));
+      const rows = await adminUserList(app.pg, {
+        filter,
+        cityId: asked.city,
+        gender: asked.gender === undefined ? undefined : genderCodes.code(asked.gender),
+        newcomers: asked.new !== undefined,
+        withPlan: asked.plan !== undefined,
+        unliked: asked.unliked !== undefined,
+        complaint: asked.complaint !== undefined,
+        beforeId: readCursor(cursor),
+        limit: limit + 1,
+      });
+      const page = paged(rows, limit, (row) => row);
+      return { ...page, items: await peopleOf(app, request, page.items, scope) };
+    },
+  );
+
+  // A list to choose from, not a figure: counted at most once in five minutes.
+  let cities: { at: number; rows: AdminCityCount[] } | null = null;
+  app.get(
+    '/v1/admin/users/cities',
+    {
+      preHandler: read,
+      config: { pgBudget: 1 },
+      schema: { tags, summary: 'The cities people live in, the fullest first', response: { 200: adminPeopleCitiesSchema } },
+    },
+    async () => {
+      if (!cities || Date.now() - cities.at > CITIES_KEPT_MS) cities = { at: Date.now(), rows: await adminPeopleCities(app.pg, CITIES_MAX) };
+      return {
+        items: cities.rows.flatMap((row) => {
+          const name = cityLabelsOf(app.cities, row.cityId);
+          return name ? [{ id: row.cityId, name, people: row.people }] : [];
+        }),
+      };
     },
   );
 
@@ -209,9 +250,10 @@ export const adminUserRoutes: FastifyPluginAsyncZod = async (app) => {
             trail.record({ action: 'user.search', target: 'none', detail: { by: 'device', hits: rows.length } });
             return rows;
           });
+          const people = await peopleOf(app, request, found.map((hit) => hit.summary), scope);
           return {
-            items: found.map((hit) => ({
-              ...userSummaryOf(app, hit.summary, scope),
+            items: found.map((hit, i) => ({
+              ...people[i]!,
               matchedBy: hit.matchedBy,
               device: { id: hit.device.id, lastUsedAt: wireTime(hit.device.lastUsedAtMs) },
             })),
@@ -250,7 +292,8 @@ export const adminUserRoutes: FastifyPluginAsyncZod = async (app) => {
           });
         }
       }
-      return { items: hits.map((hit) => ({ ...userSummaryOf(app, hit.summary, scope), matchedBy: hit.matchedBy })) };
+      const people = await peopleOf(app, request, hits.map((hit) => hit.summary), scope);
+      return { items: hits.map((hit, i) => ({ ...people[i]!, matchedBy: hit.matchedBy })) };
     },
   );
 
@@ -265,7 +308,7 @@ export const adminUserRoutes: FastifyPluginAsyncZod = async (app) => {
       const userId = readUserParam(app, request.params.id);
       const row = await adminUserView(app.pg, userId);
       if (!row) throw noSuchUser();
-      return userDetailOf(app, app.cfg.get(), row, userReadScope(app, request));
+      return { ...userDetailOf(app, app.cfg.get(), row, userReadScope(app, request)), ...personFactsOf(app, row, await seenOf(app, request, [userId])) };
     },
   );
 

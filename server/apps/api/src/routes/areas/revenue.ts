@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { adminGiftRoutes } from '../adminGifts.js';
 import { adminGrantRoutes } from '../adminGrants.js';
 import { adminPurchaseRoutes } from '../adminPurchases.js';
 
@@ -11,4 +12,5 @@ export const revenueAreaRoutes: FastifyPluginAsync = async (app) => {
   // revenue
   await app.register(adminPurchaseRoutes);
   await app.register(adminGrantRoutes);
+  await app.register(adminGiftRoutes);
 };

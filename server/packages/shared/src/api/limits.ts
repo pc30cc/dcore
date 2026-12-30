@@ -33,6 +33,8 @@ export const GIFT_MAX = {
 /** A group gift reaches at most this many people, each at most once in so many days. */
 export const GROUP_GIFT_PEOPLE_MAX = 5_000;
 export const GROUP_GIFT_EVERY_DAYS = 30;
+/** Nobody is given anything in its first seconds: a wrong tap can still be stopped. */
+export const GROUP_GIFT_WAIT_SECONDS = 15;
 
 /** How long an admin may read a person's private chats once they are opened. */
 export const CHAT_PASS_MINUTES = 30;

@@ -218,7 +218,7 @@ export const finishGroupGift = defineQuery({ name: 'gifts.finish', statements: 1
   return ended === 1;
 });
 
-export type GroupGiftStop = { outcome: 'missing' | 'ended' } | { outcome: 'stopped'; given: number; total: number };
+export type GroupGiftStop = { outcome: 'missing' } | { outcome: 'ended' } | { outcome: 'stopped'; given: number; total: number };
 
 /** Stops a running gift: whoever has it keeps it, whoever waited is not in it any more (one statement). */
 export const stopGroupGift = defineQuery({ name: 'gifts.stop', statements: 1 }, async (tx, giftId: string, adminId: number | null): Promise<GroupGiftStop> => {

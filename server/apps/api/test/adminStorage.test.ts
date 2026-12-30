@@ -86,7 +86,7 @@ describe.skipIf(!hasInfrastructure)('admin: the storage pool', () => {
       'POST /v1/admin/storage/members/:id/remove',
       'POST /v1/admin/storage/members/:id/mark',
     ];
-    expect(h.app.routesRequiringOwner().sort()).toEqual([...routes].sort());
+    expect(h.app.routesRequiringOwner().filter((route) => route.includes('/storage')).sort()).toEqual([...routes].sort());
     for (const route of routes) expect(h.app.routesRequiringMfa()).toContain(route);
   });
 

@@ -34,8 +34,9 @@ import { grantPastRules } from './systemSupport.js';
  * seeded role, and users.* alone is not enough), their shapes, budgets and
  * pages, the messages not stored yet (read from the stream, once), unsends,
  * shadowbans, purged and deleted accounts, the unmatch purge, every kind,
- * the per-admin limits, and the rule the whole feature rests on: reading
- * changes nothing anyone sees and records nothing (no row in any table, no
+ * the per-admin limits, and the rule the whole feature rests on: once an
+ * admin has opened them (adminChatPass.test.ts), reading changes nothing
+ * anyone sees and writes nothing (no row in any table, no
  * Valkey key the app reads, no event, no job, no message text in a log).
  */
 
@@ -78,7 +79,23 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
     return (await signIn(h, await seedAdmin(h, { roles: [role] }), `10.77.${Math.floor(signIns / 200)}.${(signIns % 200) + 1}`)).accessToken;
   }
 
+  const passes = new Set<string>();
+  /**
+   * The chats of the person in `url` opened to the admin of `token`, once: the
+   * audit row that is the pass, as POST /chats/pass leaves it (its own rules
+   * are adminChatPass.test.ts's).
+   */
+  async function opened(url: string, token: string): Promise<void> {
+    const uid = /^\/v1\/admin\/users\/([^/]+)\/chat/.exec(url)?.[1];
+    const userId = uid === undefined ? null : h.app.publicIds.user.decodeId(uid);
+    const { sub } = JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString()) as { sub: string };
+    if (userId === null || passes.has(`${sub} ${userId}`)) return;
+    passes.add(`${sub} ${userId}`);
+    await db.sql.query(`INSERT INTO audit_log (id, admin_id, target_type, target_id, action, detail) VALUES ($1, $2, 1, $3, 'user.view_chats', '{"why": "reason"}')`, [h.app.ids.nextId(), sub, userId]);
+  }
+
   async function get(url: string, token: string): Promise<LightMyRequestResponse> {
+    await opened(url, token);
     const res = await admin(h, url, undefined, { token });
     bodies.push(res.body);
     return res;
@@ -201,7 +218,7 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
   });
 
   describe('shapes, budgets and pages', () => {
-    it('answers its schemas in one statement each, never stored, naming people by public id only', async () => {
+    it('answers its schemas in one statement each after the pass, never stored, naming people by public id only', async () => {
       const token = await reader();
       const subject = await person('Shape Subject');
       const other = await person('Shape Other');
@@ -214,7 +231,7 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
       const p = await get(`/v1/admin/users/${subject.publicUid}/chats/${m}`, token);
       for (const res of [l, p]) {
         expect(res.statusCode, res.body).toBe(200);
-        expect(statements(res)).toBe(1);
+        expect(statements(res)).toBe(2);
         expect(res.headers['cache-control']).toBe('no-store');
       }
       const listed = adminChatListSchema.parse(l.json());
@@ -226,14 +243,14 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
       expect(read.items.map((i) => i.from)).toEqual(['subject', 'other']);
       expect(read.stream).toBe('complete');
       for (const body of [l.body, p.body]) for (const id of [subject.id, other.id]) expect(body).not.toContain(id);
-      // An unknown person and someone else's conversation: one statement each, 404.
+      // An unknown person and someone else's conversation: one statement each after the pass, 404.
       const nobody = h.app.publicIds.user.encode('123456789012');
       const unknownUser = await get(`/v1/admin/users/${nobody}/chats`, token);
-      expect([unknownUser.statusCode, statements(unknownUser)]).toEqual([404, 1]);
+      expect([unknownUser.statusCode, statements(unknownUser)]).toEqual([404, 2]);
       const unknownUserPage = await get(`/v1/admin/users/${nobody}/chats/${m}`, token);
-      expect([unknownUserPage.statusCode, statements(unknownUserPage)]).toEqual([404, 1]);
+      expect([unknownUserPage.statusCode, statements(unknownUserPage)]).toEqual([404, 2]);
       const notTheirs = await get(`/v1/admin/users/${subject.publicUid}/chats/${theirs}`, token);
-      expect([notTheirs.statusCode, statements(notTheirs)]).toEqual([404, 1]);
+      expect([notTheirs.statusCode, statements(notTheirs)]).toEqual([404, 2]);
       expect(notTheirs.json<{ detail: string }>().detail).toBe('No such conversation.');
       const unknown = await get(`/v1/admin/users/${subject.publicUid}/chats/${h.app.ids.nextId()}`, token);
       expect(unknown.statusCode).toBe(404);
@@ -264,7 +281,7 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
       // Someone else's request is not the subject's.
       await db.sql.query(`INSERT INTO message_requests (id, from_id, to_id, body) VALUES ($1, $2, $3, $4)`, [h.app.ids.nextId(), p1.id, p2.id, marked('not theirs')]);
       const first = await get(`/v1/admin/users/${subject.publicUid}/chat-requests?limit=3`, token);
-      expect([first.statusCode, statements(first), first.headers['cache-control']]).toEqual([200, 1, 'no-store']);
+      expect([first.statusCode, statements(first), first.headers['cache-control']]).toEqual([200, 2, 'no-store']);
       const page1 = adminChatRequestListSchema.parse(first.json());
       expect(page1.items.map((r) => r.id)).toEqual([ids[3], ids[2], ids[1]]);
       expect(page1.items[0]).toMatchObject({ direction: 'received', other: { id: p4.publicUid }, status: 'accepted', conversationId: accepted });
@@ -276,10 +293,10 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
       expect(page2.items.map((r) => [r.id, r.direction, r.status])).toEqual([[ids[0], 'sent', 'declined']]);
       expect(page2.nextCursor).toBeNull();
       for (const body of [first.body]) for (const raw of [subject.id, p1.id, p2.id, p3.id, p4.id]) expect(body).not.toContain(`"${raw}"`);
-      // A conversation cursor is not a request cursor; an unknown person is a 404 in one statement.
+      // A conversation cursor is not a request cursor; an unknown person is a 404.
       expect((await get(`/v1/admin/users/${subject.publicUid}/chat-requests?cursor=${encodeCursor({ c: accepted })}`, token)).statusCode).toBe(400);
       const nobody = await get(`/v1/admin/users/${h.app.publicIds.user.encode('123456789012')}/chat-requests`, token);
-      expect([nobody.statusCode, statements(nobody)]).toEqual([404, 1]);
+      expect([nobody.statusCode, statements(nobody)]).toEqual([404, 2]);
     });
 
     it('pages a long conversation newest first, oldest first inside a page, with no gap and no repeat', async () => {
@@ -888,6 +905,8 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
         const before = { a: await views(a), b: await views(b) };
         // The admins sign in first: a sign-in writes its own keys.
         const readers = [await reader('superadmin'), await reader('admin')];
+        // And open both people's chats: that is the one thing the audit keeps, and it is not the reading.
+        for (const token of readers) for (const user of [a, b]) await opened(`/v1/admin/users/${user.publicUid}/chats`, token);
 
         const tables = await tableDigest(db);
         const keys = await keyStates();
@@ -1025,6 +1044,7 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
       const two = await reader('admin');
       const listUrl = `/v1/admin/users/${subject.publicUid}/chats`;
       const pageUrl = `${listUrl}/${m}`;
+      for (const token of [one, two]) await opened(listUrl, token);
       for (let i = 0; i < CHATS_LIST_PER_MINUTE; i += 1) expect((await admin(h, listUrl, undefined, { token: one })).statusCode).toBe(200);
       const refused = await admin(h, listUrl, undefined, { token: one });
       expect(refused.statusCode).toBe(429);

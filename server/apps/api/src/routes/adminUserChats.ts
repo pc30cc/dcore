@@ -1,56 +1,80 @@
-import { adminUserChatPage, adminUserChatRequests, adminUserChats } from '@app/db';
+import { adminChatPassSourceFits, adminChatPassSources, adminChatPassUntil, adminUserChatPage, adminUserChatRequests, adminUserChats } from '@app/db';
 import {
+  CHAT_PASS_CLOSED_DAYS,
+  CHAT_PASS_MINUTES,
   adminChatListQuerySchema,
   adminChatListSchema,
+  adminChatPassRequestSchema,
+  adminChatPassSchema,
   adminChatPageQuerySchema,
   adminChatPageSchema,
   adminChatRequestListQuerySchema,
   adminChatRequestListSchema,
   encodeCursor,
   idTime,
+  reportReason,
   requestStatus,
+  supportCategory,
   wireTime,
   idSchema,
   publicUidSchema,
   type AdminChatList,
   type AdminChatPage,
+  type AdminChatPass,
   type AdminChatRequestList,
 } from '@app/shared';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { adminWrite } from '../admin/audit.js';
 import { adminMessageOf, chatSummaryOf, heldEntries, lowestId, mergeMessagePage, pendingMessagesOf, type PendingMessages, type StreamReadLimits } from '../admin/chats.js';
 import { pageOf, readCursorKey } from '../admin/cursors.js';
-import { noSuchUser, readUserParam, userReadScope, userRefOf } from '../admin/refs.js';
+import { takeAdminLimit } from '../admin/limits.js';
+import { adminForbidden, fieldInvalid } from '../admin/problems.js';
+import { callerMay, noSuchUser, readUserParam, userReadScope, userRefOf } from '../admin/refs.js';
 import { HttpProblem } from '../lib/problem.js';
+import { isOwnerSession } from '../plugins/adminAuth.js';
+import { adminIdOf } from './adminAuth.js';
 
 /**
- * A person's conversations in the admin panel (users.chats):
+ * A person's conversations in the admin panel (users.chats). They are closed
+ * until the admin opens them, and opening them leaves a trace:
  *
- *   GET /v1/admin/users/{id}/chats                     newest conversation first; cursor { c: conversation id }
- *   GET /v1/admin/users/{id}/chats/{conversationId}    a page of messages, newest page first, oldest first in
- *                                                      the page; cursor { m: oldest message id shown, w: the
- *                                                      stream's place }
- *   GET /v1/admin/users/{id}/chat-requests             the message requests the person sent or received,
- *                                                      newest first; cursor { q: request id }
+ *   GET  /v1/admin/users/{id}/chats/pass                until when the caller may read them, and what would open them
+ *   POST /v1/admin/users/{id}/chats/pass                opens them for CHAT_PASS_MINUTES: from a complaint about the
+ *                                                       person or a support request of theirs, or (the owner's role
+ *                                                       alone) with a written reason
+ *   GET  /v1/admin/users/{id}/chats                     newest conversation first; cursor { c: conversation id }
+ *   GET  /v1/admin/users/{id}/chats/{conversationId}    a page of messages, newest page first, oldest first in
+ *                                                       the page; cursor { m: oldest message id shown, w: the
+ *                                                       stream's place }
+ *   GET  /v1/admin/users/{id}/chat-requests             the message requests the person sent or received,
+ *                                                       newest first; cursor { q: request id }
  *
- * Pure reads: one statement each, plus read-only Valkey commands (GET of the
+ * The pass is the audit row `user.view_chats` itself (which complaint or
+ * request, or the reason written), so nobody reads without having left one:
+ * every read looks for the caller's own row about this person and is 403
+ * `chat_pass_needed` without one of the last CHAT_PASS_MINUTES.
+ *
+ * The reads themselves write nothing: one statement each besides the
+ * pass's, plus read-only Valkey commands (GET of the
  * flush watermark, XREVRANGE of wb:msg above it) for the messages not in
  * PostgreSQL yet, read before the statement: a message the writer stores
  * in between is then in the statement's answer (and counted once, by id),
- * never in neither. No audit row and no other record of the read is written
- * (decided 2026-11-27); no read or delivered pointer, unread count, list
- * state, cache entry, realtime event or job comes from it. Nothing here goes
- * through ChatService or ConversationService, whose reads write state. Not
- * even the request log keeps a read: these routes log at `warn` only, so no
- * line says who opened whose conversation when (a failure logs its error,
- * never the URL); no message text reaches a log line either.
+ * never in neither. No read or delivered pointer, unread count, list
+ * state, cache entry, realtime event or job comes from them. Nothing here goes
+ * through ChatService or ConversationService, whose reads write state. The
+ * request log keeps no read: these routes log at `warn` only (a failure logs
+ * its error, never the URL); no message text reaches a log line either.
  *
- * Each admin reads at most CHATS_LIST_PER_MINUTE list pages and
+ * Each admin opens at most CHAT_PASSES_PER_HOUR people's chats an hour, and
+ * reads at most CHATS_LIST_PER_MINUTE list pages and
  * CHAT_PAGES_PER_MINUTE message pages a minute (the route's own counter,
  * named by the route pattern and the admin only). No HEAD route is exposed:
  * it would run the same reads on a counter of its own.
  */
 
+export const CHAT_PASSES_PER_HOUR = 30;
 export const CHATS_LIST_PER_MINUTE = 60;
 export const CHAT_REQUESTS_PER_MINUTE = 60;
 export const CHAT_PAGES_PER_MINUTE = 120;
@@ -81,6 +105,30 @@ function nextPageCursor(next: string, pending: PendingMessages, conversation: Pa
 
 const noSuchConversation = () => new HttpProblem('not_found', { detail: 'No such conversation.' });
 
+/** How many complaints and requests the door shows. */
+const PASS_SOURCES = 5;
+
+/** 403 `chat_pass_needed` unless the caller opened this person's chats within the last minutes. */
+async function requireChatPass(app: FastifyInstance, request: FastifyRequest, userId: string): Promise<void> {
+  if ((await adminChatPassUntil(app.pg, adminIdOf(request), userId, CHAT_PASS_MINUTES)) !== null) return;
+  throw adminForbidden('chat_pass_needed', 'Open this person’s chats first: from a complaint about them, a support request of theirs, or with a reason.');
+}
+
+/** Until when the caller may read them, and what would open them: only what their role may see. */
+async function chatPassOf(app: FastifyInstance, request: FastifyRequest, userId: string): Promise<AdminChatPass> {
+  const { found, value } = await adminChatPassSources(app.pg, userId, { closedDays: CHAT_PASS_CLOSED_DAYS, limit: PASS_SOURCES });
+  if (!found) throw noSuchUser();
+  const until = await adminChatPassUntil(app.pg, adminIdOf(request), userId, CHAT_PASS_MINUTES);
+  const reports = callerMay(app, request, 'reports.read') ? value.reports : [];
+  const tickets = callerMay(app, request, 'support.read') ? value.tickets : [];
+  return {
+    until: until === null ? null : wireTime(until),
+    reports: reports.map((r) => ({ id: r.id, reason: reportReason.nameOrUndefined(r.code) ?? 'other', at: wireTime(r.atMs), open: r.open })),
+    tickets: tickets.map((t) => ({ id: t.id, category: supportCategory.nameOrUndefined(t.code) ?? 'other', at: wireTime(t.atMs), open: t.open })),
+    mayWrite: isOwnerSession(request.principal?.kind === 'admin' ? request.principal.roles : []),
+  };
+}
+
 export interface AdminUserChatRoutesOptions {
   /** The stream read's limits (tests; read on every request). */
   stream?: Partial<StreamReadLimits> | undefined;
@@ -93,12 +141,65 @@ export const adminUserChatRoutes: FastifyPluginAsyncZod<AdminUserChatRoutesOptio
   const limits = () => routeOptions.stream ?? {};
 
   app.get(
+    '/v1/admin/users/:id/chats/pass',
+    {
+      preHandler: chats,
+      exposeHeadRoute: false,
+      logLevel: 'warn',
+      config: { pgBudget: 2 },
+      schema: { tags, summary: "Until when the caller may read a person's chats, and what would open them", params: userParams, response: { 200: adminChatPassSchema } },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'no-store');
+      return chatPassOf(app, request, readUserParam(app, request.params.id));
+    },
+  );
+
+  app.post(
+    '/v1/admin/users/:id/chats/pass',
+    {
+      preHandler: chats,
+      logLevel: 'warn',
+      // What opens them (1), the audit row that is the pass (1), and the door read again (2).
+      config: { pgBudget: 4 },
+      schema: { tags, summary: "Open a person's chats to the caller for a while (audited)", params: userParams, body: adminChatPassRequestSchema, response: { 201: adminChatPassSchema } },
+    },
+    async (request, reply) => {
+      const userId = readUserParam(app, request.params.id);
+      const body = request.body;
+      if (body.why === 'reason' && !isOwnerSession(request.principal?.kind === 'admin' ? request.principal.roles : [])) {
+        throw adminForbidden('owner_only', 'Only the owner may open chats with a written reason.');
+      }
+      const ticket = await takeAdminLimit(app, request, 'chat-pass', CHAT_PASSES_PER_HOUR);
+      try {
+        await adminWrite(app, request, async (tx, trail) => {
+          if (body.why === 'reason') {
+            if (!(await adminChatPassSources(tx, userId, { closedDays: 0, limit: 1 })).found) throw noSuchUser();
+            trail.record({ action: 'user.view_chats', target: 'user', targetId: userId, detail: { why: 'reason', note: body.note } });
+            return;
+          }
+          const fits = await adminChatPassSourceFits(tx, userId, { kind: body.why, id: body.ref }, CHAT_PASS_CLOSED_DAYS);
+          if (fits === 'missing') throw fieldInvalid('/ref', 'not_their_report', 'No complaint about this person or request of theirs has this id.');
+          if (fits === 'closed') throw fieldInvalid('/ref', 'closed_long_ago', 'It was closed too long ago to open chats.');
+          trail.record({ action: 'user.view_chats', target: 'user', targetId: userId, detail: { why: body.why, [body.why === 'report' ? 'reportId' : 'ticketId']: body.ref } });
+        });
+      } catch (error) {
+        await ticket.refund();
+        throw error;
+      }
+      reply.code(201);
+      reply.header('cache-control', 'no-store');
+      return chatPassOf(app, request, userId);
+    },
+  );
+
+  app.get(
     '/v1/admin/users/:id/chats',
     {
       preHandler: chats,
       exposeHeadRoute: false,
       logLevel: 'warn',
-      config: { pgBudget: 1, rateLimit: { max: CHATS_LIST_PER_MINUTE, timeWindow: 60_000 } },
+      config: { pgBudget: 2, rateLimit: { max: CHATS_LIST_PER_MINUTE, timeWindow: 60_000 } },
       schema: {
         tags,
         summary: 'Every conversation of a person, newest first (read only)',
@@ -109,6 +210,7 @@ export const adminUserChatRoutes: FastifyPluginAsyncZod<AdminUserChatRoutesOptio
     },
     async (request, reply): Promise<AdminChatList> => {
       const userId = readUserParam(app, request.params.id);
+      await requireChatPass(app, request, userId);
       const { limit, cursor } = request.query;
       const beforeId = readCursorKey(listCursor, cursor)?.c ?? null;
       // The person's conversations are known only after the statement: every conversation's entries (ids and kinds).
@@ -137,7 +239,7 @@ export const adminUserChatRoutes: FastifyPluginAsyncZod<AdminUserChatRoutesOptio
       preHandler: chats,
       exposeHeadRoute: false,
       logLevel: 'warn',
-      config: { pgBudget: 1, rateLimit: { max: CHAT_PAGES_PER_MINUTE, timeWindow: 60_000 } },
+      config: { pgBudget: 2, rateLimit: { max: CHAT_PAGES_PER_MINUTE, timeWindow: 60_000 } },
       schema: {
         tags,
         summary: "A page of one of a person's conversations, newest page first (read only)",
@@ -149,6 +251,7 @@ export const adminUserChatRoutes: FastifyPluginAsyncZod<AdminUserChatRoutesOptio
     async (request, reply): Promise<AdminChatPage> => {
       const userId = readUserParam(app, request.params.id);
       const conversationId = request.params.conversationId;
+      await requireChatPass(app, request, userId);
       const { limit, cursor } = request.query;
       const key = readCursorKey(pageCursor, cursor);
       const beforeId = key?.m ?? null;
@@ -176,7 +279,7 @@ export const adminUserChatRoutes: FastifyPluginAsyncZod<AdminUserChatRoutesOptio
       preHandler: chats,
       exposeHeadRoute: false,
       logLevel: 'warn',
-      config: { pgBudget: 1, rateLimit: { max: CHAT_REQUESTS_PER_MINUTE, timeWindow: 60_000 } },
+      config: { pgBudget: 2, rateLimit: { max: CHAT_REQUESTS_PER_MINUTE, timeWindow: 60_000 } },
       schema: {
         tags,
         summary: 'Every message request a person sent or received, newest first (read only)',
@@ -187,6 +290,7 @@ export const adminUserChatRoutes: FastifyPluginAsyncZod<AdminUserChatRoutesOptio
     },
     async (request, reply): Promise<AdminChatRequestList> => {
       const userId = readUserParam(app, request.params.id);
+      await requireChatPass(app, request, userId);
       const { limit, cursor } = request.query;
       const beforeId = readCursorKey(requestCursor, cursor)?.q ?? null;
       const { found, value } = await adminUserChatRequests(app.pg, userId, { beforeId, limit: limit + 1 });

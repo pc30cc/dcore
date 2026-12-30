@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   adminActionPageSchema,
+  adminPeopleCitiesSchema,
   adminReasonsSchema,
   adminReportPageSchema,
   adminUserConsentsSchema,
@@ -16,7 +17,7 @@ import {
   problemSchemaFor,
   type AdminUserSearchResult,
 } from '@app/shared';
-import { CdnUrlSigner, FakeObjectStorage, FakeRealtimePublisher, type MediaStore } from '@app/shared/server';
+import { CdnUrlSigner, FakeObjectStorage, FakeRealtimePublisher, chatKeys, noteSeen, type MediaStore } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
@@ -214,6 +215,101 @@ describe.skipIf(!hasInfrastructure)('admin: people (reads)', () => {
         expect(problemSchemaFor('validation_failed').parse(res.json()).errors).toEqual([expect.objectContaining({ in: 'query', pointer: '/cursor', code: 'invalid' })]);
       }
       expect((await get('/v1/admin/users?filter=everyone')).statusCode).toBe(400);
+    });
+  });
+
+  describe('who somebody is at a glance, and the parts of the filter', () => {
+    const TEHRAN = 112_931;
+    const list = async (query: string, role = 'superadmin') => {
+      const res = await get(`/v1/admin/users${query}`, role);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(statements(res)).toBe(1);
+      return adminUserListSchema.parse(res.json()).items;
+    };
+    const ids = async (query: string) => (await list(query)).map((u) => u.id);
+
+    beforeAll(async () => {
+      for (const user of [sara, ali]) {
+        await db.sql.query(
+          `INSERT INTO user_locations (user_id, home_h3, home_city_id, source, country, home_geo) VALUES ($1, $2, $3, 1, 'IR', ST_SetSRID(ST_MakePoint(51.42, 35.69), 4326)::geography)`,
+          [user.id, '608534340466900991', TEHRAN],
+        );
+      }
+      await db.sql.query(`UPDATE users SET gender = 1, birth_date = '1994-05-17' WHERE id = ANY($1::bigint[])`, [[sara.id, other.id]]);
+      // Ali has been liked; nobody has liked the others.
+      await db.sql.query(`INSERT INTO likes (target_id, actor_id, id, kind) VALUES ($1, $2, $3, 1)`, [ali.id, sara.id, h.app.ids.nextId()]);
+    });
+
+    afterAll(async () => {
+      await db.sql.query(`UPDATE users SET gender = 2 WHERE gender = 1`);
+      await db.sql.query(`DELETE FROM user_locations`);
+      await db.sql.query(`DELETE FROM likes`);
+    });
+
+    it('says the age, the city, woman or man, the plan and the last visit in the list, in the search and on their page', async () => {
+      await noteSeen(h.app.cache, h.app.keys, sara.id);
+      const age = new Date().getUTCFullYear() - 1994 - (new Date().toISOString().slice(5, 10) < '05-17' ? 1 : 0);
+      const glance = {
+        gender: 'woman',
+        age,
+        city: { en: 'Tehran', fa: 'تهران' },
+        plan: { key: 'plus', renews: true, until: expect.stringMatching(/^\d{4}-/) as string },
+        lastSeenAt: expect.stringMatching(/^\d{4}-.*Z$/) as string,
+      };
+      expect((await list('?limit=100')).find((u) => u.id === sara.publicUid)).toMatchObject(glance);
+      expect((await search('ahmad')).result.items.find((u) => u.id === sara.publicUid)).toMatchObject(glance);
+      expect(adminUserDetailSchema.parse((await get(`/v1/admin/users/${sara.publicUid}`)).json())).toMatchObject(glance);
+      // Nothing is made up for who has none of it.
+      expect((await list('?limit=100')).find((u) => u.id === tester.publicUid)).toMatchObject({ city: null, plan: null, lastSeenAt: null });
+    });
+
+    it('shows the list when the last visits cannot be read', async () => {
+      const seen = chatKeys(h.app.keys).lastSeen(sara.id);
+      const mget = h.app.cache.mget.bind(h.app.cache) as (...keys: string[]) => Promise<(string | null)[]>;
+      const spy = vi.spyOn(h.app.cache, 'mget').mockImplementation(((...keys: string[]) => (keys.includes(seen) ? Promise.reject(new Error('valkey down')) : mget(...keys))) as never);
+      try {
+        expect((await list('?limit=100')).find((u) => u.id === sara.publicUid)).toMatchObject({ lastSeenAt: null, city: { en: 'Tehran' } });
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('asks for each part alone and for any of them together', async () => {
+      expect(await ids(`?city=${TEHRAN}`)).toEqual([ali.publicUid, sara.publicUid]);
+      expect(await ids('?gender=woman')).toEqual([sara.publicUid, other.publicUid]);
+      expect(await ids('?plan=1')).toEqual([sara.publicUid]);
+      // Two open complaints are about Sara and Zeynep; the third is closed.
+      expect(await ids('?complaint=1')).toEqual([sara.publicUid, other.publicUid]);
+      // Active accounts nobody has liked: not Ali, not who waits for a review, is suspended or banned.
+      expect(await ids('?unliked=1')).toEqual([tester.publicUid, shadow.publicUid, sara.publicUid, other.publicUid]);
+      expect(await ids('?new=1')).toHaveLength(8);
+      expect(await ids(`?gender=woman&plan=1&complaint=1&city=${TEHRAN}`)).toEqual([sara.publicUid]);
+      expect(await ids('?gender=man&complaint=1')).toEqual([]);
+      expect(await ids('?filter=banned&gender=woman')).toEqual([]);
+      expect(await ids('?filter=banned&gender=man')).toEqual([banned.publicUid]);
+    });
+
+    it('pages a filter by its cursor, with no gap and no repeat', async () => {
+      const first = adminUserListSchema.parse((await get('/v1/admin/users?new=1&limit=5')).json());
+      expect(first.items).toHaveLength(5);
+      const rest = adminUserListSchema.parse((await get(`/v1/admin/users?new=1&limit=5&cursor=${first.nextCursor}`)).json());
+      expect(rest.items).toHaveLength(3);
+      expect(rest.nextCursor).toBeNull();
+      expect(new Set([...first.items, ...rest.items].map((u) => u.id)).size).toBe(8);
+    });
+
+    it('refuses a part it does not know', async () => {
+      for (const query of ['?gender=both', '?city=0', '?city=tehran', '?new=true', '?unliked=0']) expect((await get(`/v1/admin/users${query}`)).statusCode, query).toBe(400);
+    });
+
+    it('names the cities people live in, the fullest first, and does not count again at once', async () => {
+      const first = await get('/v1/admin/users/cities');
+      expect(first.statusCode, first.body).toBe(200);
+      expect(statements(first)).toBe(1);
+      expect(adminPeopleCitiesSchema.parse(first.json()).items).toEqual([{ id: TEHRAN, name: expect.objectContaining({ en: 'Tehran', fa: 'تهران' }) as unknown, people: 2 }]);
+      const again = await get('/v1/admin/users/cities', 'support');
+      expect(again.json()).toEqual(first.json());
+      expect(statements(again)).toBe(0);
     });
   });
 

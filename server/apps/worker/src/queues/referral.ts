@@ -154,7 +154,7 @@ async function decide(context: JobContext, inviteeId: string, settings: Settings
  * before the move removes it) hears `entitlement`. Best effort: the credit is
  * durable and the next read shows it.
  */
-async function walletCredited(context: JobContext, userId: string, publish: boolean): Promise<boolean> {
+export async function walletCredited(context: JobContext, userId: string, publish: boolean, what = 'referral'): Promise<boolean> {
   const { services, redis, log } = context;
   try {
     let view = 0;
@@ -171,7 +171,7 @@ async function walletCredited(context: JobContext, userId: string, publish: bool
     await services.realtime.publish(userChannel(services.publicIds.user.encode(userId)), entitlementEnvelope(services.ids.nextId(), Date.now(), entitlements, view));
     return true;
   } catch (error) {
-    log.warn({ err: error }, 'referral: entitlements not moved or not announced; cached ones run out within the hour');
+    log.warn({ err: error }, `${what}: entitlements not moved or not announced; cached ones run out within the hour`);
     return false;
   }
 }

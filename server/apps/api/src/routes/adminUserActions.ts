@@ -5,6 +5,7 @@ import {
   adminRevokeModeration,
   adminSealedPhone,
   adminSetTestAccount,
+  adminTakeVerifiedMark,
   adminUserBasics,
   adminUserView,
   deleteAccount,
@@ -27,6 +28,7 @@ import {
   adminRevokeSessionsResultSchema,
   adminTestAccountRequestSchema,
   adminUserChangeSchema,
+  adminVerifiedRevokeSchema,
   gender as genderCodes,
   idTime,
   moderationKind,
@@ -68,6 +70,7 @@ import { adminIdOf } from './adminAuth.js';
  *   PATCH /v1/admin/users/{id}/profile           a new display name, with the reason
  *   PATCH /v1/admin/users/{id}/basics            a birth date or gender corrected, with the reason (20/h per admin)
  *   POST  /v1/admin/users/{id}/links/clear       both profile links removed, with the reason
+ *   POST  /v1/admin/users/{id}/verified/revoke   the verified mark taken back, with the reason (users.verify)
  *
  * What the person sees: a warning, suspension or ban carries the message the
  * admin wrote (in the person's language, pre-filled by the panel) and can be
@@ -504,6 +507,37 @@ export const adminUserActionRoutes: FastifyPluginAsyncZod = async (app) => {
       // which repairs a bump that failed before.
       const sideEffects = await afterCommit(request, 'profile links', async () => accountChanged(app, userId, false), { userId: request.params.id });
       return { user: userDetailOf(app, cfg, view, userReadScope(app, request)), sideEffects };
+    },
+  );
+
+  app.post(
+    '/v1/admin/users/:id/verified/revoke',
+    {
+      preHandler: app.requirePermission('users.verify'),
+      config: { pgBudget: 2 },
+      schema: { tags, summary: 'Take a person’s verified mark back (they may prove their face again)', params: userParams, body: adminVerifiedRevokeSchema, response: { 200: adminUserChangeSchema } },
+    },
+    async (request) => {
+      const userId = readUserParam(app, request.params.id);
+      const { reason } = request.body;
+      const actionId = await withIdLease(() => app.ids.nextId());
+      const view = await adminWrite(app, request, async (tx, trail) => {
+        const out = await adminTakeVerifiedMark(tx, { userId, actionId, adminId: adminIdOf(request), reasonText: reason });
+        if (out.outcome === 'missing') throw noSuchUser();
+        if (out.outcome === 'not_verified') throw adminConflict('not_verified', 'This person has no verified mark.');
+        trail.record({ action: 'verification.revoke', target: 'user', targetId: userId, detail: { actionId, reason, before: { verified: true }, after: { verified: false } } });
+        return out.view;
+      });
+      const sideEffects = await afterCommit(
+        request,
+        'verified mark',
+        async () => {
+          await accountChanged(app, userId);
+          await publishToUser(app, userId, 'profile', { verification: 'none' });
+        },
+        { userId: request.params.id },
+      );
+      return { user: userDetailOf(app, app.cfg.get(), view, userReadScope(app, request)), sideEffects };
     },
   );
 };

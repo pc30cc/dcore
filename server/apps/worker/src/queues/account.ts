@@ -35,6 +35,7 @@ import { supportSweepJob, type SupportSweepResult } from './supportSweep.js';
 import { unmatchPurgeJob, type UnmatchPurgeResult } from './unmatch.js';
 import { purgeVoicePrompts } from './voicePrompts.js';
 import { purgeFaceChecks } from './faceChecks.js';
+import { GIFT_SWEEP_EVERY_MS, giftGroupJob, giftSweepJob, type GiftGroupResult, type GiftSweepResult } from './gifts.js';
 import { purgeProfileVideos } from './video.js';
 import type { JobContext, QueueDefinition } from './types.js';
 
@@ -69,6 +70,9 @@ import type { JobContext, QueueDefinition } from './types.js';
  * - `referral` (queued when something may qualify an invited account) and
  *   `referral-sweep` (daily, 03:17 UTC, under a lease): invite claims
  *   decided, expired or checked again (`referral.ts`).
+ * - `gift-group` (queued when the owner begins a gift to a group) and
+ *   `gift-sweep` (every ten minutes): each person of it given theirs once
+ *   (`gifts.ts`).
  * - `realtime-end` (queued by the API when its own kick failed): expires
  *   every Centrifugo connection of the person; a failure throws, so BullMQ
  *   retries it. No statement.
@@ -379,6 +383,8 @@ export function accountQueue(
   | SupportSweepResult
   | ReferralCheckResult
   | ReferralSweepResult
+  | GiftGroupResult
+  | GiftSweepResult
 > {
   const now = options.now ?? Date.now;
   return {
@@ -400,6 +406,8 @@ export function accountQueue(
         repeat: { pattern: '17 3 * * *', tz: 'UTC' },
         opts: { attempts: 3, backoff: { type: 'exponential', delay: 600_000 } },
       },
+      // A gift to a group whose job was lost.
+      { id: accountJobNames.giftSweep, name: accountJobNames.giftSweep, repeat: { every: GIFT_SWEEP_EVERY_MS } },
     ],
     async process(job, context) {
       if (job.name === accountJobNames.fanout) return deletionFanoutJob(job as Job<DeletionFanoutData>, context);
@@ -411,6 +419,8 @@ export function accountQueue(
       if (job.name === accountJobNames.supportSweep) return supportSweepJob(context);
       if (job.name === accountJobNames.referral) return referralCheckJob(job as Job<ReferralCheckData>, context, now);
       if (job.name === accountJobNames.referralSweep) return referralSweepJob(context, { now });
+      if (job.name === accountJobNames.giftGroup) return giftGroupJob(job, context);
+      if (job.name === accountJobNames.giftSweep) return giftSweepJob(context);
       throw new Error(`the account queue has no job named "${job.name}"`);
     },
   };

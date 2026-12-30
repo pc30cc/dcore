@@ -45,7 +45,7 @@ export const queueJobs = {
   deck: ['refill', 'explore', 'preview', 'social'],
   photo: ['process', 'delete', 'voice-prompt-sweep'],
   video: ['process', 'video-sweep', 'face-process', 'face-sweep'],
-  account: ['deletion-fanout', 'purge', 'deletion-sweep', 'unmatch-purge', 'export', 'realtime-end', 'support-sweep', 'referral', 'referral-sweep'],
+  account: ['deletion-fanout', 'purge', 'deletion-sweep', 'unmatch-purge', 'export', 'realtime-end', 'support-sweep', 'referral', 'referral-sweep', 'gift-group', 'gift-sweep'],
   safety: ['moderation-end', 'moderation-sweep', 'block-deck', 'hidden-lists', 'report-evidence', 'report-file', 'requests-sweep', 'evidence-sweep'],
   push: ['send'],
   calls: ['ring', 'room', 'finalize', 'ring-push', 'ring-stop'],

@@ -105,6 +105,7 @@ describe('the queues the worker runs', () => {
       'maint/fields-resync',
 
       // revenue
+      'account/gift-sweep',
 
       // growth
       'account/referral-sweep',

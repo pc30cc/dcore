@@ -168,7 +168,7 @@ export function userReadScope(app: FastifyInstance, request: FastifyRequest): Us
 
 const SHADOWBAN_KIND = 4;
 /** Records whose reasonText is written by an admin for the team, not for the person: internal notes. */
-const INTERNAL_TEXT_KINDS: ReadonlySet<number> = new Set([moderationKind.code('lift'), moderationKind.code('device_ban')]);
+const INTERNAL_TEXT_KINDS: ReadonlySet<number> = new Set([moderationKind.code('lift'), moderationKind.code('device_ban'), moderationKind.code('verification_revoked')]);
 
 export function userSummaryOf(app: FastifyInstance, row: AdminUserSummaryRow, scope: UserReadScope = FULL_USER_SCOPE): AdminUserSummary {
   return {

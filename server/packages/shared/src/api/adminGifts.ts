@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { groupGiftKind, groupGiftState, walletItem } from '../codes.js';
 import { pageSchema } from '../pagination.js';
-import { adminBulkBase, adminLabelsSchema, adminPeopleFilterSchema, adminRefSchema, sideEffectsSchema } from './adminUsers.js';
+import { adminBulkBase, adminLabelsSchema, adminPeopleFilterSchema, adminPeopleQuery, adminRefSchema, sideEffectsSchema } from './adminUsers.js';
 import { idSchema, planKeySchema, timeSchema } from './common.js';
 import { GIFT_MAX, GROUP_GIFT_PEOPLE_MAX } from './limits.js';
 
@@ -16,7 +16,7 @@ import { GIFT_MAX, GROUP_GIFT_PEOPLE_MAX } from './limits.js';
  * for the team: the person never reads it.
  */
 
-export { GIFT_MAX, GROUP_GIFT_EVERY_DAYS, GROUP_GIFT_PEOPLE_MAX } from './limits.js';
+export { GIFT_MAX, GROUP_GIFT_EVERY_DAYS, GROUP_GIFT_PEOPLE_MAX, GROUP_GIFT_WAIT_SECONDS } from './limits.js';
 
 export const giftKinds = [...walletItem.names, 'plan_days'] as const;
 export const giftKindSchema = z.enum(giftKinds);
@@ -64,8 +64,12 @@ export type AdminGiftResult = z.infer<typeof adminGiftResultSchema>;
 export const adminGiftFilterSchema = adminPeopleFilterSchema.omit({ complaint: true });
 export type AdminGiftFilter = z.infer<typeof adminGiftFilterSchema>;
 
-/** How many people a gift by this filter would reach: active people, none who had a group's gift lately (`lately`: how many of those were left out). */
-export const adminGroupGiftPreviewRequestSchema = z.strictObject({ filter: adminGiftFilterSchema });
+/**
+ * `GET /v1/admin/gifts/preview`: how many people a gift by this filter would
+ * reach: active people, none who had a group's gift lately (`lately`: how
+ * many of those are left out).
+ */
+export const adminGroupGiftPreviewQuerySchema = z.object({ city: adminPeopleQuery.city, gender: adminPeopleQuery.gender, new: adminPeopleQuery.new, plan: adminPeopleQuery.plan, unliked: adminPeopleQuery.unliked });
 export const adminGroupGiftPreviewSchema = z.object({
   /** At most one more than a gift may reach: then `tooMany`. */
   people: z.number().int().min(0),
@@ -116,3 +120,6 @@ export const adminGroupGiftSchema = z.object({
 export type AdminGroupGift = z.infer<typeof adminGroupGiftSchema>;
 export const adminGroupGiftListSchema = pageSchema(adminGroupGiftSchema);
 export type AdminGroupGiftList = z.infer<typeof adminGroupGiftListSchema>;
+/** The gift as it stands after it was begun or stopped. */
+export const adminGroupGiftResultSchema = z.object({ gift: adminGroupGiftSchema, sideEffects: sideEffectsSchema });
+export type AdminGroupGiftResult = z.infer<typeof adminGroupGiftResultSchema>;
