@@ -691,4 +691,55 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     expect(plan(await send('POST', `/v1/admin/plans/${first}/unarchive`)).badge).toBeNull();
     expect(await opensOn()).toEqual(['first_c']);
   });
+
+  it('has one product chosen first among those the app puts beside it: the mark leaves whichever had it, each with a row of its own', async () => {
+    const pack = (quantity: number, more: Record<string, unknown> = {}) => createProduct({ store: 'bazaar', kind: 'consumable', productId: `cons.first.${quantity}`, item: 'spotlight', quantity, ...more });
+    const change = (id: string, body: Record<string, unknown>) => send('PATCH', `/v1/admin/store-products/${id}`, body);
+    const marked = async () => {
+      const { rows } = await db.sql.query<{ product_id: string; badge: number }>(`SELECT product_id, badge FROM store_products WHERE product_id LIKE 'cons.first%' AND badge <> 0 ORDER BY id`);
+      return Object.fromEntries(rows.map((r) => [r.product_id, r.badge]));
+    };
+    const [a, b] = [await pack(11), await pack(12)];
+    // The same in another store and another thing in the same one: not beside them.
+    await createProduct({ store: 'play', kind: 'consumable', productId: 'cons.first.play', item: 'spotlight', quantity: 11, badge: 'popular' });
+    await createProduct({ store: 'bazaar', kind: 'consumable', productId: 'cons.first.boost', item: 'boost', quantity: 11, badge: 'popular' });
+    const others = { 'cons.first.play': 1, 'cons.first.boost': 1 };
+
+    expect((await change(a.id, { badge: 'best_value' })).statusCode).toBe(200);
+    expect(await marked()).toEqual({ 'cons.first.11': 2, ...others });
+    // Its price and the mark in one request.
+    const moved = await change(b.id, { badge: 'popular', listPrice: { amountMinor: 90_000_000, currency: 'IRR' } });
+    expect(product(moved)).toMatchObject({ badge: 'popular', listPrice: { amountMinor: 90_000_000 } });
+    expect(await marked()).toEqual({ 'cons.first.12': 1, ...others });
+    const { rows } = await db.sql.query<{ target_id: string; detail: { changed: string[]; before: { badge: string | null }; after: { badge: string | null } } }>(`SELECT target_id::text, detail FROM audit_log WHERE action = 'product.update' ORDER BY id DESC LIMIT 2`);
+    expect(Object.fromEntries(rows.map((r) => [r.target_id, [r.detail.changed, r.detail.before.badge, r.detail.after.badge]]))).toEqual({ [a.id]: [['badge'], 'best_value', null], [b.id]: [['badge', 'listPrice'], null, 'popular'] });
+    // The products beside it, locked and read (2), the update, the mark taken from the other, the reread, the audit rows.
+    expect(statements(moved)).toBeLessThanOrEqual(6);
+
+    // Made with the mark: the same. A badge that chooses nothing leaves it where it is.
+    const c = await pack(13, { badge: 'popular' });
+    expect(await marked()).toEqual({ 'cons.first.13': 1, ...others });
+    expect((await change(a.id, { badge: 'new' })).statusCode).toBe(200);
+    expect(await marked()).toEqual({ 'cons.first.11': 3, 'cons.first.13': 1, ...others });
+    expect((await change(a.id, { badge: null })).statusCode).toBe(200);
+
+    // Moved to another thing with the mark: it is that one's others that let it go.
+    const d = await pack(14);
+    const elsewhere = await change(d.id, { item: 'boost', badge: 'popular' });
+    expect(elsewhere.statusCode, elsewhere.body).toBe(200);
+    expect(await marked()).toEqual({ 'cons.first.13': 1, 'cons.first.14': 1, 'cons.first.play': 1 });
+    expect((await change(d.id, { badge: null })).statusCode).toBe(200);
+
+    // Without a row nothing moves.
+    await refuseAudit(db, 'product.update');
+    expect((await change(a.id, { badge: 'popular' })).statusCode).toBe(500);
+    await refuseAudit(db);
+    expect(await marked()).toEqual({ 'cons.first.13': 1, 'cons.first.play': 1 });
+
+    // Two owners at the same moment: one of the two, never both.
+    expect((await change(c.id, { badge: null })).statusCode).toBe(200);
+    const both = await Promise.all([change(a.id, { badge: 'popular' }), change(b.id, { badge: 'popular' })]);
+    expect(both.map((res) => res.statusCode)).toEqual([200, 200]);
+    expect(Object.keys(await marked())).toHaveLength(2);
+  });
 });

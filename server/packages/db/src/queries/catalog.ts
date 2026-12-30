@@ -501,6 +501,24 @@ export const catalogProductForUpdate = defineQuery({ name: 'catalog.productForUp
   return row ? catalogProductRowSchema.parse(row.product) : null;
 });
 
+/**
+ * A product with the ones the app puts beside it to choose from (the periods
+ * of its plan, the packs of its thing, in its store), every row locked FOR
+ * UPDATE (in id order) until the transaction ends.
+ */
+export const catalogProductsBesideForUpdate = defineQuery({ name: 'catalog.productsBesideForUpdate', statements: 2 }, async (tx, id: number): Promise<CatalogProductRow[]> => {
+  const beside = sql`JOIN store_products me ON me.id = ${id} AND sp.store = me.store AND sp.kind = me.kind
+                      AND sp.plan_id IS NOT DISTINCT FROM me.plan_id AND sp.grant_item IS NOT DISTINCT FROM me.grant_item`;
+  await many(tx, sql`SELECT sp.id FROM store_products sp ${beside} ORDER BY sp.id FOR UPDATE OF sp`);
+  const rows = await many<{ product: unknown }>(tx, sql`SELECT ${productView} AS product FROM store_products sp ${beside} ORDER BY sp.id`);
+  return rows.map((row) => catalogProductRowSchema.parse(row.product));
+});
+
+/** Takes the badge from these products. */
+export const catalogProductsUnmark = defineQuery({ name: 'catalog.productsUnmark', statements: 1 }, async (tx, ids: readonly number[]): Promise<void> => {
+  await query(tx, sql`UPDATE store_products SET badge = 0, updated_at = now() WHERE id = ANY(${[...ids]}::smallint[])`);
+});
+
 export interface CatalogProductSibling {
   id: number;
   kind: number;

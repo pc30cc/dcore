@@ -17,6 +17,8 @@ import {
   catalogProductForUpdate,
   catalogProductSiblings,
   catalogProductUpdate,
+  catalogProductsBesideForUpdate,
+  catalogProductsUnmark,
   catalogProducts,
   catalogProductsCreate,
   catalogRankDependents,
@@ -128,6 +130,9 @@ import { HttpProblem } from '../lib/problem.js';
  *   it in the same transaction, and an archived plan has none. A plan that
  *   waits shares it with the one it is sold instead of, and its name and
  *   texts until it has its own;
+ * - of the products the app puts beside each other (the periods of a plan,
+ *   the packs of a thing) one is chosen before anybody touches them: the
+ *   badges `popular` and `best_value` leave whichever had one the same way;
  * - what a product grants (product id, base plan, plan, period, item,
  *   quantity) is fixed once a purchase names it; store and kind never
  *   change; rows of one product id in a store are of one kind and, for a
@@ -778,6 +783,24 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
     return row;
   }
 
+  /** A badge by which the app chooses one of the products beside each other before anybody touches them. */
+  const choosesFirst = (badge: number): boolean => badge === badgeCode('popular') || badge === badgeCode('best_value');
+
+  /** Of the products beside each other this one is chosen first now: whichever was before is not any more, each with an audit row of its own (0 or 1 statement). */
+  async function chooseFirst(tx: PoolClient, trail: AuditTrail, beside: readonly CatalogProductRow[], id: number): Promise<void> {
+    const before = beside.filter((product) => product.id !== id && choosesFirst(product.badge));
+    if (before.length === 0) return;
+    await catalogProductsUnmark(tx, before.map((product) => product.id));
+    for (const product of before) {
+      trail.record({
+        action: 'product.update',
+        target: 'product',
+        targetId: product.id,
+        detail: { changed: ['badge'], follows: id, before: productAudit(product), after: productAudit({ ...product, badge: badgeCode(null) }) },
+      });
+    }
+  }
+
   /** The plan a subscription row names: it exists, is not free, and is not archived (`pointer` for the error). */
   async function salePlan(tx: PoolClient, key: string, pointer: string): Promise<CatalogPlanRef> {
     const plan = await catalogPlanRef(tx, key);
@@ -826,7 +849,8 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/store-products',
     {
       preHandler: write,
-      config: { pgBudget: 6 },
+      // The plan, the rows of the same id, the product, the plan it takes over from, the ones beside it (2) and the mark one of them had, or the reread, the audit rows.
+      config: { pgBudget: 8 },
       schema: { tags, summary: 'Create a store product', body: adminProductCreateSchema, response: { 201: adminProductSchema } },
     },
     async (request, reply) => {
@@ -861,7 +885,9 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
         );
         if (id === null) throw adminConflict('product_exists', 'This store already has a row for this product id and base plan.');
         if (plan?.waiting && body.active === true) await handOver(tx, trail, plan);
-        const created = await rereadProduct(tx, id);
+        const beside = body.badge !== undefined && choosesFirst(badgeCode(body.badge)) ? await catalogProductsBesideForUpdate(tx, id) : null;
+        if (beside) await chooseFirst(tx, trail, beside, id);
+        const created = beside?.find((product) => product.id === id) ?? (await rereadProduct(tx, id));
         trail.record({ action: 'product.create', target: 'product', targetId: id, detail: { after: productAudit(created) } });
         return created;
       }, RANK_WRITE);
@@ -875,14 +901,18 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/store-products/:id',
     {
       preHandler: write,
-      config: { pgBudget: 8 },
+      // The locking read, with the ones beside it when it is chosen first (2, and 2 more when it moves to others), the plan, the rows of the
+      // same id, the update, the mark another one had, the plan it takes over from, the reread, the audit rows.
+      config: { pgBudget: 11 },
       schema: { tags, summary: 'Change a store product', params: adminProductIdParamsSchema, body: adminProductUpdateSchema, response: { 200: adminProductSchema } },
     },
     async (request) => {
       const id = Number(request.params.id);
       const body = request.body;
       const { row, changed } = await adminWrite(app, request, async (tx, trail) => {
-        const before = await lockProduct(tx, id);
+        // For a badge that chooses it first the ones beside it are locked too: of two chosen at once the later one takes it from the earlier.
+        const beside = body.badge !== undefined && choosesFirst(badgeCode(body.badge)) ? await catalogProductsBesideForUpdate(tx, id) : null;
+        const before = beside?.find((product) => product.id === id) ?? (await lockProduct(tx, id));
         const view = productView(before);
         const subscription = before.kind === productKind.code('subscription');
         if (subscription && (body.item !== undefined || body.quantity !== undefined)) {
@@ -956,6 +986,8 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
           await checkSiblings(tx, before.store, patch.productId ?? before.productId, before.kind, patch.planId ?? before.planId, before.id);
         }
         await guarded(() => catalogProductUpdate(tx, id, patch));
+        // Moved to another plan or thing by the same request, it stands beside others now.
+        if (patch.badge !== undefined && beside) await chooseFirst(tx, trail, patch.planId === undefined && patch.item === undefined ? beside : await catalogProductsBesideForUpdate(tx, id), id);
         if (plan?.waiting && (patch.active ?? before.active)) await handOver(tx, trail, plan);
         const after = await rereadProduct(tx, id);
         trail.record({ action: 'product.update', target: 'product', targetId: id, detail: { changed: fields, before: productAudit(before), after: productAudit(after) } });
