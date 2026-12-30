@@ -6,12 +6,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,20 +22,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -55,12 +54,10 @@ import app.core.i18n.brandString
 import app.core.push.OpenTarget
 import app.core.ui.components.AppDialog
 import app.core.ui.components.PrimaryButton
-import app.core.ui.components.StepsHeader
 import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
 import app.core.ui.components.skeleton
 import app.core.ui.theme.AppTheme
-import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
 
@@ -106,16 +103,26 @@ fun OnboardingRoute() {
     val back: () -> Unit = { if (state.canGoBack) model.back() else leaving = true }
     BackHandler(enabled = state.done == null && !state.loading) { back() }
 
-    val done = state.done
-    when {
-        done != null -> SignUpTheme {
-            DoneStep(state, model, onLeave = { profile ->
-                model.leave(profile) { graph.push.links.open(OpenTarget.Profile) }
-            })
+    val phase = when {
+        state.done != null -> SignUpPhase.Done
+        state.loadError != null && !state.loading -> SignUpPhase.Failed
+        else -> SignUpPhase.Steps
+    }
+    SignUpTheme {
+        AnimatedContent(
+            targetState = phase,
+            // The next one covers the last, which stays whole behind it: no pale moment between them.
+            transitionSpec = { fadeIn(tween(Motion.EMPHASIZED_MS)) togetherWith ExitTransition.KeepUntilTransitionsFinished using null },
+            label = "signUp",
+        ) { now ->
+            when (now) {
+                SignUpPhase.Steps -> OnboardingSteps(state, model, back)
+                SignUpPhase.Failed -> OnboardingLoadFailed(state.loadError, onRetry = model::load, onSignOut = { leaving = true })
+                SignUpPhase.Done -> DoneStep(state, model, onLeave = { profile ->
+                    model.leave(profile) { graph.push.links.open(OpenTarget.Profile) }
+                })
+            }
         }
-        state.loading || (state.finishing && state.step == null) -> OnboardingLoading()
-        state.loadError != null -> OnboardingLoadFailed(state.loadError, onRetry = model::load, onSignOut = { leaving = true })
-        else -> SignUpTheme { OnboardingSteps(state, model, back) }
     }
     if (leaving) {
         AppDialog(
@@ -138,39 +145,31 @@ internal fun notificationsAskable(context: Context): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
 
+/** Sign-up as a whole: its steps (reading the account first), the account that could not be read, or the end of it. */
+private enum class SignUpPhase { Steps, Failed, Done }
+
+/** The steps, one after another in one frame; while the account is read, the frame with a step's shape in it. */
 @Composable
 private fun OnboardingSteps(state: OnboardingUiState, model: OnboardingViewModel, back: () -> Unit) {
-    val step = state.step ?: return
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val reduced = LocalReducedMotion.current
-    AnimatedContent(
-        targetState = step,
-        transitionSpec = {
-            if (reduced) {
-                fadeIn(tween(Motion.SHORT_MS)) togetherWith fadeOut(tween(Motion.SHORT_MS))
-            } else {
-                val forward = targetState.ordinal > initialState.ordinal
-                val sign = (if (rtl) -1 else 1) * (if (forward) 1 else -1)
-                (slideInHorizontally(Motion.screen) { it * sign / 3 } + fadeIn(tween(Motion.MEDIUM_MS))) togetherWith
-                    (slideOutHorizontally(Motion.screen) { -it * sign / 3 } + fadeOut(tween(Motion.SHORT_MS)))
+    val step = state.step.takeUnless { state.loading }
+    val chrome = StepChrome(position = state.position, count = state.count, onBack = back)
+    SignUpPages(step, place = if (step == null) 0 else state.position) { current ->
+        CompositionLocalProvider(LocalStepChrome provides chrome) {
+            when (current) {
+                null -> OnboardingLoading()
+                OnboardingStep.Privacy -> PrivacyNoticeScreen(onBack = back, onAccept = model::acceptPrivacy, busy = state.busy)
+                OnboardingStep.Name -> NameStep(state, model, chrome)
+                OnboardingStep.BirthDate -> BirthDateStep(state, model, chrome)
+                OnboardingStep.Gender -> GenderStep(state, model, chrome)
+                OnboardingStep.InterestedIn -> InterestedInStep(state, model, chrome)
+                OnboardingStep.Intention -> IntentionStep(state, model, chrome)
+                OnboardingStep.Photos -> PhotosStep(state, model, chrome)
+                OnboardingStep.Prompts -> PromptsStep(state, model, chrome)
+                OnboardingStep.Fields -> FieldsStep(state, model, chrome)
+                OnboardingStep.Location -> LocationStep(state, model, chrome)
+                OnboardingStep.Notifications -> NotificationsStep(state, model, chrome)
+                OnboardingStep.Guidelines -> GuidelinesStep(state, model, chrome)
             }
-        },
-        label = "onboardingStep",
-    ) { current ->
-        val chrome = StepChrome(position = state.position, count = state.count, onBack = back)
-        when (current) {
-            OnboardingStep.Privacy -> PrivacyNoticeScreen(onBack = back, onAccept = model::acceptPrivacy, busy = state.busy)
-            OnboardingStep.Name -> NameStep(state, model, chrome)
-            OnboardingStep.BirthDate -> BirthDateStep(state, model, chrome)
-            OnboardingStep.Gender -> GenderStep(state, model, chrome)
-            OnboardingStep.InterestedIn -> InterestedInStep(state, model, chrome)
-            OnboardingStep.Intention -> IntentionStep(state, model, chrome)
-            OnboardingStep.Photos -> PhotosStep(state, model, chrome)
-            OnboardingStep.Prompts -> PromptsStep(state, model, chrome)
-            OnboardingStep.Fields -> FieldsStep(state, model, chrome)
-            OnboardingStep.Location -> LocationStep(state, model, chrome)
-            OnboardingStep.Notifications -> NotificationsStep(state, model, chrome)
-            OnboardingStep.Guidelines -> GuidelinesStep(state, model, chrome)
         }
     }
 }
@@ -182,23 +181,26 @@ data class StepChrome(
     val onBack: () -> Unit,
 )
 
-/** While the account is read: the shape of a step (the bar, the title, two rows), not a spinner. */
+/** While the account is read: the shape of a step (an empty line, the title, two rows), not a spinner. */
 @Composable
 private fun OnboardingLoading() {
-    val t = AppTheme.template
     val label = brandString(R.string.ui_loading)
-    // One node for TalkBack («در حال بارگذاری»): the bar and shapes inside say nothing of their own.
-    Box(Modifier.fillMaxSize().background(t.colors.bg).clearAndSetSemantics { contentDescription = label }) {
-        Column(Modifier.fillMaxSize().authTopInsets().authSideInsets()) {
-            StepsHeader(step = 0, total = 0, onBack = null)
-            Column(
-                Modifier.padding(horizontal = Space.gutter).padding(top = OnboardingLayout.titleTop),
-                verticalArrangement = Arrangement.spacedBy(OnboardingLayout.optionGap),
-            ) {
-                Box(Modifier.fillMaxWidth(LOADING_TITLE).height(LoadingShapes.title).skeleton())
-                Gap(OnboardingLayout.optionsTop - OnboardingLayout.optionGap)
-                repeat(LOADING_ROWS) { Box(Modifier.fillMaxWidth().height(LoadingShapes.row).skeleton()) }
-            }
+    FramedPage(PageTop(StepChrome(0, 0, onBack = {}), onBack = null, room = remember { PhotoRoom(ScrollState(0)) })) {
+        // One node for TalkBack («در حال بارگذاری»): the shapes inside say nothing of their own.
+        Column(
+            Modifier
+                .fillMaxSize()
+                .clearAndSetSemantics { contentDescription = label }
+                .authTopInsets()
+                .authSideInsets()
+                .padding(horizontal = Space.gutter)
+                .padding(top = SignUpLook.header + OnboardingLayout.titleTop)
+                .staysInPlace(),
+            verticalArrangement = Arrangement.spacedBy(OnboardingLayout.optionGap),
+        ) {
+            Box(Modifier.fillMaxWidth(LOADING_TITLE).height(LoadingShapes.title).skeleton())
+            Gap(OnboardingLayout.optionsTop - OnboardingLayout.optionGap)
+            repeat(LOADING_ROWS) { Box(Modifier.fillMaxWidth().height(LoadingShapes.row).skeleton()) }
         }
     }
 }

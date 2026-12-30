@@ -8,13 +8,6 @@ import android.os.Build
 import android.telephony.TelephonyManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -46,7 +38,6 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,6 +54,7 @@ import app.core.feature.auth.welcome.WelcomeContent
 import app.core.feature.auth.welcome.WelcomeFaces
 import app.core.feature.auth.welcome.WelcomeScreen
 import app.core.feature.legal.PrivacyNoticeScreen
+import app.core.feature.onboarding.SignUpPages
 import app.core.feature.onboarding.SignUpTheme
 import app.core.feature.support.HelpRoute
 import app.core.i18n.AppLanguage
@@ -78,8 +70,6 @@ import app.core.store.Store
 import app.core.ui.components.AppDialog
 import app.core.ui.components.AppSnackbar
 import app.core.ui.theme.AppTheme
-import app.core.ui.theme.LocalReducedMotion
-import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -147,8 +137,6 @@ fun AuthRoute() {
     var intro by rememberSaveable { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) { if (intro == null) intro = !graph.preferences.introSeen() }
     LaunchedEffect(state.stage) { if (state.stage != AuthStage.Welcome) graph.preferences.setIntroSeen() }
-    val reduced = LocalReducedMotion.current
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     Box(Modifier.fillMaxSize()) {
         if (help) {
@@ -158,36 +146,24 @@ fun AuthRoute() {
                 email = config?.legal?.supportEmail?.takeIf { it.isNotBlank() } ?: AppBrand.Legal.supportEmail,
                 onBack = { help = false },
             )
-        } else AnimatedContent(
-            targetState = state.stage,
-            transitionSpec = {
-                if (reduced) {
-                    fadeIn(tween(Motion.REDUCED_MS)) togetherWith fadeOut(tween(Motion.REDUCED_MS))
-                } else {
-                    // Forward pages come in from the end side, as a pushed screen does.
-                    val forward = targetState.ordinal > initialState.ordinal
-                    val sign = (if (rtl) -1 else 1) * (if (forward) 1 else -1)
-                    (slideInHorizontally(Motion.screen) { it * sign / 4 } + fadeIn(tween(Motion.MEDIUM_MS))) togetherWith
-                        (slideOutHorizontally(Motion.screen) { -it * sign / 4 } + fadeOut(tween(Motion.SHORT_MS)))
-                }
-            },
-            label = "authStage",
-        ) { stage ->
-            when (stage) {
-                AuthStage.Welcome -> SignUpTheme {
-                    WelcomeScreen(
-                        pictures = pictures,
-                        onSignUp = model::continueWithPhone,
-                        onSignIn = model::continueWithPhone,
-                        enabled = !state.googleBusy,
-                        intro = intro,
-                    ) {
-                        LegalLine()
+        } else {
+            SignUpTheme {
+                SignUpPages(state.stage, place = state.stage.ordinal, framed = { it != AuthStage.Welcome }) { stage ->
+                    when (stage) {
+                        AuthStage.Welcome -> WelcomeScreen(
+                            pictures = pictures,
+                            onSignUp = model::continueWithPhone,
+                            onSignIn = model::continueWithPhone,
+                            enabled = !state.googleBusy,
+                            intro = intro,
+                        ) {
+                            LegalLine()
+                        }
+                        AuthStage.Privacy -> PrivacyNoticeScreen(onBack = { model.back() }, onAccept = model::acceptPrivacy)
+                        AuthStage.Phone -> PhoneStep(state, model, language, support)
+                        AuthStage.Code -> CodeStep(state, model, language, onHelp = { help = true }, support = support)
                     }
                 }
-                AuthStage.Privacy -> SignUpTheme { PrivacyNoticeScreen(onBack = { model.back() }, onAccept = model::acceptPrivacy) }
-                AuthStage.Phone -> SignUpTheme { PhoneStep(state, model, language, support) }
-                AuthStage.Code -> SignUpTheme { CodeStep(state, model, language, onHelp = { help = true }, support = support) }
             }
         }
         Notices()

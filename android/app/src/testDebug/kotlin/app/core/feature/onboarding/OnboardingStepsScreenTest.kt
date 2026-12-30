@@ -144,8 +144,10 @@ class OnboardingStepsScreenTest {
         compose.onNode(hasSetTextAction() and hasContentDescription("What’s your name?")).performTextInput("Sara 2")
         compose.onNodeWithText("Letters only, no numbers or links.").assertExists()
         compose.onNodeWithText("Continue").assertIsNotEnabled()
-        // The count reads the name as typed («6/20»), against the 20 a first name may have.
-        compose.onNodeWithText("6/20").assertExists()
+        // How much room there is, against the 20 a first name may have, is said once little of it is left.
+        compose.onNodeWithText("6/20").assertDoesNotExist()
+        model.nameChanged("Sara Maria Elena")
+        compose.onNodeWithText("16/20").assertExists()
         model.nameChanged("Sara")
         compose.onNodeWithText("Continue").assertIsEnabled().performClick()
         compose.waitUntil(5_000) { model.state.value.step == OnboardingStep.BirthDate }
