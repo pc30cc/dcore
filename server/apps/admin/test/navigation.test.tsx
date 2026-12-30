@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { placesOf } from '../src/lib/sections';
 import { adminWith, fakeApi, menuLinks, pagesOfOpenPlace, renderPanel, resetPanel, signInAs } from './panel';
 import { adminOf, SEEDED_ROLES, signInRole } from './roles';
-import { detail, SARA } from './userFixtures';
+import { chatPass, detail, SARA } from './userFixtures';
 
 /**
  * The panel's menu for each seeded role: the places it finds and the pages
  * in them, `/moderation`, which opens the first review page the role may
- * open, and the user page's tabs that depend on the role.
+ * open, and a person's private chats, which only two roles may open.
  */
 
 const REVIEW = ['moderation/photos', 'moderation/videos', 'moderation/faces', 'moderation/texts', 'moderation/profiles', 'moderation/reports', 'moderation/appeals', 'moderation/terms', 'moderation/device-bans', 'moderation/holds'];
@@ -55,7 +55,7 @@ const EXPECTED: Readonly<Record<string, Readonly<Record<string, readonly string[
   analyst: { today: [''], stats: STATS },
 };
 
-/** The roles whose user page has the Chats tab. */
+/** The roles that may open a person's private chats. */
 const CHATS: ReadonlySet<string> = new Set(['superadmin', 'admin']);
 /** The roles that read people. */
 const PEOPLE: ReadonlySet<string> = new Set(['superadmin', 'admin', 'moderator', 'support', 'finance']);
@@ -134,17 +134,24 @@ describe('the pages of a role', () => {
     else expect(await screen.findByText('No access')).toBeTruthy();
   });
 
-  it.each(SEEDED_ROLES)('gives a %s the user page’s Chats tab only with users.chats (superadmin and admin)', async (role) => {
+  it.each(SEEDED_ROLES)('lets a %s to a person’s private chats only with users.chats (superadmin and admin)', async (role) => {
+    const api = fakeApi({
+      [`GET /v1/admin/users/${SARA}`]: () => detail(),
+      [`GET /v1/admin/users/${SARA}/photos`]: () => ({ items: [] }),
+      [`GET /v1/admin/users/${SARA}/chats/pass`]: () => chatPass(),
+    });
     signInRole(role);
-    const api = fakeApi({ [`GET /v1/admin/users/${SARA}`]: () => detail(), [`GET /v1/admin/users/${SARA}/photos`]: () => ({ items: [] }) });
-    renderPanel(`/users/${SARA}?tab=chats`, api);
-    if (!PEOPLE.has(role)) {
-      expect(await screen.findByText('No access')).toBeTruthy();
-    } else {
-      expect(await screen.findByRole('tab', { name: 'Profile' })).toBeTruthy();
-      expect(screen.queryByRole('tab', { name: 'Chats' }) !== null).toBe(CHATS.has(role));
-    }
-    if (!CHATS.has(role)) expect(api.calls.filter((call) => call.path.includes('/chats'))).toHaveLength(0);
+    const { unmount } = renderPanel(`/users/${SARA}/chats`, api);
+    if (CHATS.has(role)) expect(await screen.findByRole('heading', { level: 1, name: 'Private chats' })).toBeTruthy();
+    else expect(await screen.findByText('No access')).toBeTruthy();
+    unmount();
+    resetPanel();
+    // The address of the tab they were before: theirs still, or the person's page for the others who read people.
+    signInRole(role);
+    const { router } = renderPanel(`/users/${SARA}?tab=chats`, api);
+    if (CHATS.has(role)) await waitFor(() => expect(router.state.location.pathname).toBe(`/users/${SARA}/chats`));
+    else expect(await (PEOPLE.has(role) ? screen.findByRole('tab', { name: 'Profile' }) : screen.findByText('No access'))).toBeTruthy();
+    if (!CHATS.has(role)) expect(api.calls.filter((call) => call.path.includes('/chat'))).toHaveLength(0);
   });
 
   it('opens the reports first for a role that reads reports only', async () => {

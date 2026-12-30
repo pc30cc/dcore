@@ -11,8 +11,8 @@ import { detail, SARA } from './userFixtures';
  * The support area in the menu: a place of its own, the requests first and
  * their settings after them, for the roles holding `support.read` (the owner,
  * admin, support); its three addresses refuse the other roles without
- * asking the API. The person's page gains a Support tab, and the audit log
- * links a request's rows to it.
+ * asking the API. The person's record lists their requests, and the audit
+ * log links a request's rows to it.
  */
 
 const api = () =>
@@ -71,32 +71,39 @@ describe('the support area in the navigation', () => {
   });
 });
 
-describe('the person’s Support tab', () => {
-  it('lists their requests for a reader of support, each opening its page', async () => {
+describe('a person’s support requests', () => {
+  it('are in their record for a reader of support, each opening its page', async () => {
     as('support');
     const fake = api();
     const user = userEvent.setup();
-    const { router } = renderPanel(`/users/${SARA}`, fake);
-    await user.click(await screen.findByRole('tab', { name: 'Support' }));
-    expect(router.state.location.search).toBe('?tab=support');
-    const link = await screen.findByRole('link', { name: 'Charged twice' });
+    renderPanel(`/users/${SARA}`, fake);
+    await user.click(await screen.findByRole('tab', { name: 'Record' }));
+    // Nothing of them is read until they are asked for.
+    expect(fake.of(`GET /v1/admin/users/${SARA}/tickets`)).toHaveLength(0);
+    await user.click(await screen.findByRole('button', { name: /^Support requests/ }));
+    const link = await screen.findByRole('link', { name: /^Charged twice/ });
     expect(link.getAttribute('href')).toBe('/support/12');
-    expect(screen.getAllByText('Safety').length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: /^Safety/ }).getAttribute('href')).toBe('/support/13');
     expect(fake.of(`GET /v1/admin/users/${SARA}/tickets`)[0]!.query).toMatchObject({ limit: '20' });
   });
 
   it('says when there are none', async () => {
     as('support');
     const fake = fakeApi({ [`GET /v1/admin/users/${SARA}`]: () => detail(), [`GET /v1/admin/users/${SARA}/tickets`]: () => page([]) });
+    // The address of the tab they were before opens that part.
     renderPanel(`/users/${SARA}?tab=support`, fake);
     expect(await screen.findByText('No support requests.')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Record' }).getAttribute('aria-selected')).toBe('true');
   });
 
-  it('is not offered without support.read', async () => {
+  it('are not offered without support.read', async () => {
     as('moderator');
-    renderPanel(`/users/${SARA}?tab=support`, api());
-    expect(await screen.findByRole('tab', { name: 'Profile' })).toBeTruthy();
-    expect(screen.queryByRole('tab', { name: 'Support' })).toBeNull();
+    const fake = api();
+    renderPanel(`/users/${SARA}?tab=support`, fake);
+    expect(await screen.findByRole('tab', { name: /^Record/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Warnings and decisions/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Support requests/ })).toBeNull();
+    expect(fake.of(`GET /v1/admin/users/${SARA}/tickets`)).toHaveLength(0);
   });
 });
 
