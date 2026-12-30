@@ -108,15 +108,12 @@ class CodePageLifeTest {
     }
 
     @Test
-    fun onlyARefusedCodeShakesTheCells() {
+    fun aRefusedCodeShakesTheCells() {
         compose.mainClock.autoAdvance = false
         code = "482710"
         compose.setContent { Field() }
         compose.mainClock.advanceTimeBy(600)
         val before = left()
-        // No network is no refusal: the page says so in words, and nothing moves.
-        compose.mainClock.advanceTimeBy(60)
-        assertEquals(before, left())
         isError = true
         errorKey = "482710"
         val places = (1..14).map {

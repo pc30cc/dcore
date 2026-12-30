@@ -1,11 +1,16 @@
 package app.core.feature.auth
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
@@ -26,6 +31,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -33,6 +39,7 @@ import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.core.LocalAppGraph
 import app.core.R
@@ -51,6 +58,7 @@ import app.core.ui.components.SecondaryButton
 import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
 import app.core.ui.theme.Touch
 import app.core.ui.theme.rememberHaptics
@@ -336,41 +344,44 @@ internal fun CodePage(
         val problem = codeError?.let { codeErrorText(it) } ?: otp.sendError?.let { sendErrorText(it) }
         // A text that cannot be delivered: the call is the way forward.
         val callInstead = challenge.channel != OtpChannel.Call && (otp.sendError == SendError.SmsUnavailable || (problem == null && challenge.resent))
-        when {
-            // The cells say it themselves; what was under them leaves its room, so nothing moves on the way out.
-            success -> Gap(CodeLayout.lineTop + CodeLayout.spinner)
-            otp.verifying -> Box(Modifier.fillMaxWidth().padding(top = CodeLayout.lineTop), contentAlignment = Alignment.Center) {
-                val checking = brandString(R.string.ui_loading)
-                CircularProgressIndicator(
-                    Modifier.size(CodeLayout.spinner).semantics {
-                        contentDescription = checking
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                    strokeWidth = CodeLayout.spinnerStroke,
-                    color = AppTheme.template.colors.text3,
-                )
-            }
-            problem != null -> {
-                CenteredLine(problem, Modifier.padding(top = CodeLayout.errorTop), error = true)
-                Gap(CodeLayout.actionTop)
-                if (taken) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        TextAction(brandString(R.string.phone_change_other), { steps.back() })
-                    }
-                } else if (otp.banned && support != null) {
-                    ContactSupport(support)
-                } else if (codeError == CodeError.Offline || codeError == CodeError.Failed) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        TextAction(brandString(R.string.action_try_again), steps::retryVerify)
-                    }
-                } else {
-                    NextCode(otp, steps, call = callInstead, modifier = Modifier.padding(top = CodeLayout.buttonLift))
+        // What went wrong and its button make their room smoothly; the wait, the check and a right code take the same.
+        Column(Modifier.fillMaxWidth().animateContentSize(if (LocalReducedMotion.current) snap() else spring(dampingRatio = 0.9f, stiffness = 700f))) {
+            when {
+                // The cells say it themselves; what was under them leaves its room, so nothing moves on the way out.
+                success -> Gap(CodeLayout.lineTop + lineHeight())
+                otp.verifying -> Box(Modifier.fillMaxWidth().padding(top = CodeLayout.lineTop).height(lineHeight()), contentAlignment = Alignment.Center) {
+                    val checking = brandString(R.string.ui_loading)
+                    CircularProgressIndicator(
+                        Modifier.size(CodeLayout.spinner).semantics {
+                            contentDescription = checking
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                        strokeWidth = CodeLayout.spinnerStroke,
+                        color = AppTheme.template.colors.text3,
+                    )
                 }
-            }
-            otp.resendInSeconds > 0 -> CenteredLine(resendIn(otp.resendInSeconds, language), Modifier.padding(top = CodeLayout.lineTop))
-            else -> {
-                Gap(CodeLayout.lineTop - CodeLayout.buttonLift)
-                NextCode(otp, steps, call = callInstead)
+                problem != null -> {
+                    CenteredLine(problem, Modifier.padding(top = CodeLayout.errorTop), error = true)
+                    Gap(CodeLayout.actionTop)
+                    if (taken) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                            TextAction(brandString(R.string.phone_change_other), { steps.back() })
+                        }
+                    } else if (otp.banned && support != null) {
+                        ContactSupport(support)
+                    } else if (codeError == CodeError.Offline || codeError == CodeError.Failed) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                            TextAction(brandString(R.string.action_try_again), steps::retryVerify)
+                        }
+                    } else {
+                        NextCode(otp, steps, call = callInstead, modifier = Modifier.padding(top = CodeLayout.buttonLift))
+                    }
+                }
+                otp.resendInSeconds > 0 -> CenteredLine(resendIn(otp.resendInSeconds, language), Modifier.padding(top = CodeLayout.lineTop))
+                else -> {
+                    Gap(CodeLayout.lineTop - CodeLayout.buttonLift)
+                    NextCode(otp, steps, call = callInstead)
+                }
             }
         }
         // «مشکل در ورود؟»: the common questions (signing in among them), before the code has come.
@@ -416,6 +427,10 @@ private fun CenteredLine(text: String, modifier: Modifier = Modifier, error: Boo
         modifier = modifier.fillMaxWidth().then(if (error) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
     )
 }
+
+/** How high one [CenteredLine] is, at the phone's own text size. */
+@Composable
+private fun lineHeight(): Dp = with(LocalDensity.current) { AppTheme.template.type.bodySm.lineHeight.toDp() }
 
 private object CodeLayout {
     val subTop = 6.dp

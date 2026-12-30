@@ -164,13 +164,14 @@ class DoorTourTest : PictureTour() {
         val sent = ActiveChallenge("c", "+989123456789", 6, OtpChannel.Sms, sentAtMillis = 0, expiresAtMillis = 300_000, resendAtMillis = 60_000)
         var otp by mutableStateOf(OtpState(country = PhoneNumbers.country("IR")!!, phoneInput = "9123456789", challenge = sent, nowMillis = 4_000))
         var success by mutableStateOf(false)
-        page { SignUpTheme { CodePage(otp, NoOtpSteps, AppLanguage.FA, success = success, opening = opening()) } }
+        page { SignUpTheme { CodePage(otp, NoOtpSteps, AppLanguage.FA, success = success, opening = opening(), onHelp = {}) } }
         write("empty")
         frames(300) { otp = otp.copy(code = "482") }
         frames(500) { otp = otp.copy(code = "") }
         // From the text message, all at once.
         frames(48, 112, 176, 240, 400) { otp = otp.copy(code = "482710", verifying = true) }
         frames(48, 96, 160, 480) { otp = otp.copy(code = "", verifying = false, codeError = CodeError.Wrong(4), lastVerified = "482710") }
+        frames(480) { otp = otp.copy(code = "482710", codeError = CodeError.Offline, lastVerified = null) }
         frames(400) { otp = otp.copy(code = "000000", codeError = null, verifying = true) }
         frames(96, 160, 224, 288, 352, 432) {
             otp = otp.copy(verifying = false)
