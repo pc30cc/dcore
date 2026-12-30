@@ -7,7 +7,8 @@ import { defineQuery } from './define.js';
  * their account, profile, photos, voice prompts and profile video (the rows; the files come
  * from the media bucket), their social profile, the warnings, suspensions
  * and bans they were shown (never a shadowban) with their appeals, whom they
- * blocked, the reports they filed (never whom they named, never the
+ * blocked, when they hid from a phone number (never the number, nor its
+ * hash), the reports they filed (never whom they named, never the
  * evidence), their conversations without the other person, their own
  * messages and their purchases. No other person's id, and no other person's
  * name but the display name of someone they blocked; an ended conversation
@@ -44,8 +45,10 @@ export interface ExportAccountRow {
    * bits, line, map switch), `socialPurposes` (the catalogue's purposes, for
    * their labels), `viewOnceDays` (`chat.view_once_days`, for which view-once
    * photos are still kept), `moderation` (kinds 1-3 with the reason shown and each
-   * appeal), `blocks` (`name` null for an account deleted or purged) and
-   * `reports` (codes, the person's own note, times).
+   * appeal), `blocks` (`name` null for an account deleted or purged, or one that
+   * has hidden the person's number: the two read alike), `hiddenContacts` (the
+   * time of each number the person hides from) and `reports` (codes, the
+   * person's own note, times).
    */
   data: Record<string, unknown>;
   photos: ExportPhotoRow[];
@@ -121,12 +124,15 @@ export const exportAccount = defineQuery({ name: 'dataExport.account', statement
                                    ORDER BY ma.id), '[]'::jsonb)
                                   FROM moderation_actions ma WHERE ma.user_id = u.id AND ma.kind IN (1, 2, 3)),
                  'blocks', (SELECT coalesce(jsonb_agg(jsonb_build_object(
-                               'name', CASE WHEN o.status IN (7, 8) THEN NULL ELSE op.display_name END, 'at', x.at) ORDER BY x.at, x.other), '[]'::jsonb)
+                               'name', CASE WHEN o.status NOT IN (7, 8)
+                                             AND NOT EXISTS (SELECT 1 FROM hidden_contacts hc WHERE hc.viewer_id = u.id AND hc.owner_id = x.other)
+                                            THEN op.display_name END, 'at', x.at) ORDER BY x.at, x.other), '[]'::jsonb)
                               FROM (SELECT b.user_hi AS other, b.lo_at AS at FROM blocks b WHERE b.user_lo = u.id AND (b.blocked_by & 1) <> 0
                                     UNION ALL
                                     SELECT b.user_lo, b.hi_at FROM blocks b WHERE b.user_hi = u.id AND (b.blocked_by & 2) <> 0) x
                               JOIN users o ON o.id = x.other
                               LEFT JOIN profiles op ON op.user_id = x.other),
+                 'hiddenContacts', (SELECT coalesce(jsonb_agg(hc.created_at ORDER BY hc.id), '[]'::jsonb) FROM hidden_contacts hc WHERE hc.owner_id = u.id),
                  'reports', (SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
                                 'filedAt', id_time(r.id), 'context', r.context, 'reason', r.reason, 'note', r.details, 'status', r.status,
                                 'decidedAt', r.resolved_at)) ORDER BY r.id), '[]'::jsonb)

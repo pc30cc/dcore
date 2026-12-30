@@ -46,7 +46,7 @@ export const queueJobs = {
   photo: ['process', 'delete', 'voice-prompt-sweep'],
   video: ['process', 'video-sweep'],
   account: ['deletion-fanout', 'purge', 'deletion-sweep', 'unmatch-purge', 'export', 'realtime-end', 'support-sweep', 'referral', 'referral-sweep'],
-  safety: ['moderation-end', 'moderation-sweep', 'block-deck', 'report-evidence', 'report-file', 'requests-sweep', 'evidence-sweep'],
+  safety: ['moderation-end', 'moderation-sweep', 'block-deck', 'hidden-lists', 'report-evidence', 'report-file', 'requests-sweep', 'evidence-sweep'],
   push: ['send'],
   calls: ['ring', 'room', 'finalize', 'ring-push', 'ring-stop'],
   chat: ['like-notes', 'unsend-clear', 'read-flush', 'media-orphan', 'media-purge', 'evidence-media-purge', 'view-once', 'view-once-clear', 'view-once-sweep', 'nudge-sweep'],

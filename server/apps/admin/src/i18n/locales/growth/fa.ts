@@ -467,6 +467,7 @@ export const fa = {
   'referrals.refused.inviter_inactive': 'دعوت‌کننده غیرفعال',
   'referrals.refused.cap_reached': 'سقف پر شده',
   'referrals.refused.invitee_left': 'حساب دعوت‌شده رفته',
+  'referrals.refused.inviter_hidden': 'پنهان از دعوت‌کننده',
   'referrals.top': 'بیشترین دعوت‌ها',
   'referrals.top.hint': 'کسانی که کدشان در این روزها بیشتر از همه ثبت شده.',
   'referrals.top.empty': 'در این روزها هیچ کدی ثبت نشده.',

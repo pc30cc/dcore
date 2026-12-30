@@ -1,10 +1,11 @@
+import { randomBytes } from 'node:crypto';
 import { accountStatus, canSee, canSeeCases, checkedContexts, listableCases, userListable, visibilityChange, visibleSubset, visibilityContext } from '@app/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hasDatabase, migratedDatabase, type TestDatabase } from './db.js';
 
 /**
  * The visibility rule has two homes: SQL (`user_listable`, `can_see`,
- * `visible_subset` of migration 0006, which every SQL list goes through)
+ * `visible_subset` of migrations 0006 and 0083, which every SQL list goes through)
  * and its TypeScript mirror (`@app/shared` visibility.ts, which the
  * zero-statement paths decide with). Both are checked here against the one
  * table of cases, and against each other over random pairs, on the real
@@ -35,8 +36,9 @@ describe('the visibility case table (TypeScript)', () => {
         status: accountStatus.code(c.target.status),
         shadowbanned: c.target.shadowbanned === true,
       };
-      expect(canSee(viewer, target, c.block !== undefined, 1), `${c.name} discovery`).toBe(c.discovery);
-      expect(canSee(viewer, target, c.block !== undefined, 2), `${c.name} relationship`).toBe(c.relationship);
+      const hides = c.hides === 'target' || c.hides === 'both';
+      expect(canSee(viewer, target, c.block !== undefined, 1, hides), `${c.name} discovery`).toBe(c.discovery);
+      expect(canSee(viewer, target, c.block !== undefined, 2, hides), `${c.name} relationship`).toBe(c.relationship);
     }
   });
 
@@ -95,6 +97,11 @@ describe.skipIf(!hasDatabase)('the visibility rule: SQL and its TypeScript mirro
     );
   }
 
+  /** `owner` hides from the number `viewer` signs in with. */
+  async function hide(owner: string, viewer: string): Promise<void> {
+    await db.admin.query(`INSERT INTO hidden_contacts (id, owner_id, viewer_id, hash_kid, subject_hash) VALUES ($1, $2, $3, 1, $4)`, [newId(), owner, viewer, randomBytes(32)]);
+  }
+
   it('user_listable answers the case table for every status, shadowban and context', async () => {
     const rows = (
       await db.admin.query<{ s: number; b: boolean; c: number; v: boolean }>(
@@ -121,6 +128,8 @@ describe.skipIf(!hasDatabase)('the visibility rule: SQL and its TypeScript mirro
         : await account(accountStatus.code(c.target.status), c.target.shadowbanned === true, c.target.test === true);
       if (c.block === 'viewer' || c.block === 'both') await block(viewer, target);
       if (c.block === 'target' || c.block === 'both') await block(target, viewer);
+      if (c.hides === 'viewer' || c.hides === 'both') await hide(viewer, target);
+      if (c.hides === 'target' || c.hides === 'both') await hide(target, viewer);
       for (const [ctx, want] of [
         [1, c.discovery],
         [2, c.relationship],
@@ -135,7 +144,7 @@ describe.skipIf(!hasDatabase)('the visibility rule: SQL and its TypeScript mirro
     }
   });
 
-  it('agrees with the mirror on 400 random pairs, blocks either way included', async () => {
+  it('agrees with the mirror on 400 random pairs, blocks and hidden numbers either way included', async () => {
     const viewers: { id: string; flags: number }[] = [];
     for (let i = 0; i < 20; i += 1) {
       const test = Math.random() < 0.2;
@@ -158,6 +167,17 @@ describe.skipIf(!hasDatabase)('the visibility rule: SQL and its TypeScript mirro
         blocked.add(`${v.id}:${t.id}`);
       }
     }
+    // Who the target hides from; the other way round changes nothing for the viewer.
+    const hides = new Set<string>();
+    for (const v of viewers) {
+      for (const t of targets) {
+        if (Math.random() < 0.2) {
+          await hide(t.id, v.id);
+          hides.add(`${v.id}:${t.id}`);
+        }
+        if (Math.random() < 0.1) await hide(v.id, t.id);
+      }
+    }
     for (const ctx of [1, 2]) {
       const { rows } = await db.admin.query<{ v: string; ids: string[] }>(
         `SELECT v::text, ARRAY(SELECT x::text FROM visible_subset(v, $2::bigint[], $3) AS x) AS ids FROM unnest($1::bigint[]) AS v`,
@@ -165,7 +185,11 @@ describe.skipIf(!hasDatabase)('the visibility rule: SQL and its TypeScript mirro
       );
       for (const row of rows) {
         const viewer = viewers.find((v) => v.id === row.v)!;
-        const mirror = visibleSubset(viewer, targets.map((t) => ({ ...t, blocked: blocked.has(`${viewer.id}:${t.id}`) })), ctx);
+        const mirror = visibleSubset(
+          viewer,
+          targets.map((t) => ({ ...t, blocked: blocked.has(`${viewer.id}:${t.id}`), hides: hides.has(`${viewer.id}:${t.id}`) })),
+          ctx,
+        );
         expect([...row.ids].sort(), `viewer ${viewer.id} ctx ${ctx}`).toEqual([...mirror].sort());
       }
       const points = await db.admin.query<{ v: string; t: string; ok: boolean }>(
@@ -176,7 +200,7 @@ describe.skipIf(!hasDatabase)('the visibility rule: SQL and its TypeScript mirro
       for (const p of points.rows) {
         const viewer = viewers.find((v) => v.id === p.v)!;
         const target = targets.find((t) => t.id === p.t)!;
-        expect(canSee(viewer, target, blocked.has(`${p.v}:${p.t}`), ctx), `${p.v} → ${p.t} ctx ${ctx}`).toBe(p.ok);
+        expect(canSee(viewer, target, blocked.has(`${p.v}:${p.t}`), ctx, hides.has(`${p.v}:${p.t}`)), `${p.v} → ${p.t} ctx ${ctx}`).toBe(p.ok);
       }
     }
   });

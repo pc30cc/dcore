@@ -199,6 +199,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       ['admin_users', 'password_hash'], ['admin_users', 'totp_secret_enc'], ['admin_users', 'totp_last_step'],
       ['admin_users', 'passkey_handle'], ['admin_passkeys', 'credential_id'], ['admin_passkeys', 'public_key'],
       ['legal_holds', 'released_reason'],
+      ['hidden_contacts', 'owner_id'], ['hidden_contacts', 'viewer_id'], ['hidden_contacts', 'subject_hash'],
 
       // dashboard
       ['stats_moderation_daily', 'admin_id'], ['stats_moderation_daily', 'decisions'],
@@ -233,6 +234,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       ['messages', 'kind'], ['message_requests', 'flags'], ['users', 'status'], ['user_locations', 'country'], ['discovery', 'gender'],
       ['field_values_ro', 'opt'], ['user_consents', 'kind'],
       ['profiles', 'text_reject_reason'], ['profile_prompts', 'reject_reason'], ['sessions', 'integrity'],
+      ['hidden_contacts', 'created_at'],
 
       // dashboard
       ['stats_daily', 'value'], ['stats_revenue_daily', 'gross_micros'],

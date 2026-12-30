@@ -223,6 +223,7 @@ export const en = {
   'jobs.task.account.realtime-end': 'Live connection close',
   'jobs.task.safety.moderation-end': 'Restriction end',
   'jobs.task.safety.block-deck': 'Block in Discover',
+  'jobs.task.safety.hidden-lists': 'Hidden number in Discover',
   'jobs.task.safety.report-evidence': 'Report evidence',
   'jobs.task.safety.report-file': 'Late report filing',
   'jobs.task.push.send': 'Notification send',

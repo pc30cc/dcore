@@ -225,6 +225,7 @@ export const tr = {
   'jobs.task.account.realtime-end': 'Canlı bağlantının kapatılması',
   'jobs.task.safety.moderation-end': 'Kısıtlama bitişi',
   'jobs.task.safety.block-deck': 'Engelin Keşfet’e uygulanması',
+  'jobs.task.safety.hidden-lists': 'Gizlenen numaranın Keşfet’e uygulanması',
   'jobs.task.safety.report-evidence': 'Şikâyet kanıtları',
   'jobs.task.safety.report-file': 'Gecikmiş şikâyet kaydı',
   'jobs.task.push.send': 'Bildirim gönderimi',

@@ -225,6 +225,7 @@ export const fa = {
   'jobs.task.account.realtime-end': 'بستن اتصال زنده',
   'jobs.task.safety.moderation-end': 'پایان محدودیت',
   'jobs.task.safety.block-deck': 'اعمال بلاک در کشف',
+  'jobs.task.safety.hidden-lists': 'اعمال شماره‌ی پنهان‌شده در کشف',
   'jobs.task.safety.report-evidence': 'شواهد گزارش',
   'jobs.task.safety.report-file': 'ثبت گزارش با تأخیر',
   'jobs.task.push.send': 'ارسال اعلان',

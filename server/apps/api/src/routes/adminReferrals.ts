@@ -207,7 +207,8 @@ export const adminReferralRoutes: FastifyPluginAsyncZod = async (app) => {
           ? {
               user: userRefOf(app, by.user),
               status: referralStatus.name(by.status),
-              refuseReason: by.reason === null ? null : referralRefuseReason.name(by.reason),
+              // From whom somebody hides is not told here either: such a claim reads as refused, without a reason.
+              refuseReason: by.reason === null || by.reason === referralRefuseReason.code('inviter_hidden') ? null : referralRefuseReason.name(by.reason),
               claimedAt: wireTime(by.claimedAtMs),
               decidedAt: by.decidedAtMs === null ? null : wireTime(by.decidedAtMs),
             }

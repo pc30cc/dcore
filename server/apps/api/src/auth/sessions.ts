@@ -174,7 +174,8 @@ export type AfterSignUp = (userId: string, fingerprints: readonly Buffer[]) => P
 /**
  * Signs in to the subject's account, or makes one: 1 read (identity,
  * account state, bans), then one transaction (3 statements for an existing
- * account, 4 for a new one); a new account then runs `afterSignUp` (the
+ * account, 4 for a new one, 5 while the server's hash key is being
+ * changed); a new account then runs `afterSignUp` (the
  * shared-device check: 1 read, and 1 insert when it files a report). A ban
  * of the subject or of this build's device key refuses it, except for a
  * suspended or banned account, which gets its `restricted` session whatever
@@ -242,6 +243,7 @@ export async function signIn(
           identityId: nextId(app),
           provider: subject.provider,
           subject: subjectHash,
+          otherHashes: subject.hashes.slice(1).map((h) => h.hash),
           subjectSealed: subject.sealed,
           tombstoneIdentityId: found.tombstoneIdentityId,
           flags: subject.testAccount ? 1 : 0,

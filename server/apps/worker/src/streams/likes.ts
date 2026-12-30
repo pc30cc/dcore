@@ -34,9 +34,11 @@ import { withPartitionRepair } from './partitions.js';
  *   push per person, collapsed over half a minute by its job id. Nobody is
  *   told about a like that made a match (the match is announced instead),
  *   about a like within a blocked pair, from a hidden or shadowbanned
- *   account or across the test-account line, between people who matched
- *   before, or about a like sent again. Telling is best effort: the likes
- *   are durable, and a failure is logged, not retried.
+ *   account or across the test-account line, from somebody who has hidden
+ *   the target's number, between people who matched before, or about a like
+ *   sent again. The number told leaves out the people who have hidden the
+ *   target's number: their likes wait in the buckets unseen. Telling is best
+ *   effort: the likes are durable, and a failure is logged, not retried.
  */
 
 /** A like push waits this long, so the likes of a burst become one push (the job id is per person). */
@@ -99,7 +101,7 @@ export function likeBatchHandler(context: JobContext, stats?: LikeBatchStats) {
     if (flagged.length > 0) {
       const mutual = await mutualLikesAmong(
         services.pg,
-        flagged.map((l) => ({ actorId: l.actorId, targetId: l.targetId })),
+        flagged.map((l) => ({ id: l.id, actorId: l.actorId, targetId: l.targetId })),
         settings.likesWindowDays,
       );
       for (const pair of mutual) {
@@ -122,7 +124,7 @@ export function likeBatchHandler(context: JobContext, stats?: LikeBatchStats) {
     }
 
     const byId = new Map(likes.map(({ like }) => [like.id, like]));
-    const tell: { like: LikeEntry; actorCard: unknown }[] = [];
+    const tell: ToldLike[] = [];
     const pairsTold = new Set<string>();
     for (const row of written) {
       const like = byId.get(row.id);
@@ -131,7 +133,7 @@ export function likeBatchHandler(context: JobContext, stats?: LikeBatchStats) {
       // A like that turned out mutual is announced as a match; the same pair twice in one batch is told once.
       if (mutualPairs.has(pair) || pairsTold.has(pair)) continue;
       pairsTold.add(pair);
-      tell.push({ like, actorCard: row.actorCard });
+      tell.push({ like, actorCard: row.actorCard, targetHiders: row.targetHiders });
     }
     const told = await tellTargets(context, tell);
 
@@ -147,17 +149,25 @@ export function likeBatchHandler(context: JobContext, stats?: LikeBatchStats) {
   };
 }
 
+interface ToldLike {
+  like: LikeEntry;
+  actorCard: unknown;
+  /** The people who have hidden the target's number: not counted to them. */
+  targetHiders: readonly string[];
+}
+
 /** The `like` events and pushes of a batch; returns how many likes were told. */
-async function tellTargets(context: JobContext, likes: readonly { like: LikeEntry; actorCard: unknown }[]): Promise<number> {
+async function tellTargets(context: JobContext, likes: readonly ToldLike[]): Promise<number> {
   const { services, log } = context;
   if (likes.length === 0) return 0;
-  const targets = [...new Set(likes.map(({ like }) => like.targetId))];
+  const hiders = new Map(likes.map(({ like, targetHiders }) => [like.targetId, targetHiders]));
+  const targets = [...hiders.keys()];
   // How many wait for each target, counted once per target (read after the batch: these likes are in the buckets).
   const totals = new Map<string, number>();
   await Promise.all(
     targets.map(async (targetId) => {
       try {
-        totals.set(targetId, (await countPendingLikes(context.redis, services.keys, targetId)).total);
+        totals.set(targetId, (await countPendingLikes(context.redis, services.keys, targetId, Date.now(), hiders.get(targetId))).total);
       } catch (error) {
         log.warn({ err: error }, 'like: pending likes not counted');
       }

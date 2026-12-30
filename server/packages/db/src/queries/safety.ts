@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { execute, many, one, sql, type SqlFragment } from '../query.js';
 import { defineQuery } from './define.js';
+import { notHiddenFrom } from './hiddenContacts.js';
 
 /**
  * Blocks, reports and the moderation actions the server applies, one
@@ -95,9 +96,11 @@ export interface BlockedPerson {
 /**
  * The people `viewerId` blocked, newest block first, after the keyset
  * cursor (`atUs`, `userId`) when given; `limit + 1` rows so the caller knows
- * whether there is more. Deleted and purged accounts are left out; every
- * other state is listed as it is (leaving out a shadowbanned or banned
- * person would tell the viewer about it).
+ * whether there is more. Deleted and purged accounts are left out, and so
+ * is someone who has hidden the viewer's number (they are nowhere to the
+ * viewer; the block itself stands); every other state is listed as it is
+ * (leaving out a shadowbanned or banned person would tell the viewer about
+ * it). Whom the viewer hides from is no block and is never listed here.
  */
 export const blockedPeople = defineQuery(
   { name: 'safety.blockedPeople', statements: 1 },
@@ -130,8 +133,9 @@ export const blockedPeople = defineQuery(
               SELECT f.id, f.width, f.height, f.blurhash, f.blob_ver FROM photos f
                WHERE f.user_id = x.peer AND f.status = 3 ORDER BY f.position LIMIT 1
             ) ph ON true
-           WHERE ${after?.atUs ?? null}::bigint IS NULL
-              OR (x.at_us, x.peer) < (${after?.atUs ?? null}::bigint, ${after?.userId ?? null}::bigint)
+           WHERE (${after?.atUs ?? null}::bigint IS NULL
+                  OR (x.at_us, x.peer) < (${after?.atUs ?? null}::bigint, ${after?.userId ?? null}::bigint))
+             AND ${notHiddenFrom(sql`${viewerId}::bigint`, sql`x.peer`)}
            ORDER BY x.at_us DESC, x.peer DESC
            LIMIT ${limit + 1}`,
     );

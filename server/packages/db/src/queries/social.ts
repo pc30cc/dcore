@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { execute, many, maybeOne, sql } from '../query.js';
 import { defineQuery } from './define.js';
+import { notHiddenFrom } from './hiddenContacts.js';
 import { conversationHeld, reportAwaitsEvidence } from './retention.js';
 
 /**
@@ -73,7 +74,9 @@ export interface CreateMatch {
  * INSERT with the pre-minted id unless the pair already has a match (`ON
  * CONFLICT (user_lo, user_hi) DO NOTHING`), only while each may see the
  * other in discovery (no block, both active, neither shadowbanned, the same
- * test-account side). It runs under the pair's advisory lock (the one
+ * test-account side) and the first one has not hidden the second's number (a
+ * number the second one hides is no bar: this like is their own wish). It
+ * runs under the pair's advisory lock (the one
  * `block_apply()` takes) and share locks on both accounts' rows, so a block,
  * a ban or a deletion committing at the same moment is never passed: either
  * it commits first and no match is made, or it waits and then ends the
@@ -178,18 +181,24 @@ export const mutualLikeExists = defineQuery(
   },
 );
 
-/** Of the given likes (actor liked target), those whose target liked the actor back within the window, and whose pair has no match and no block. */
+/**
+ * Of the given likes (actor liked target), those whose target liked the actor
+ * within the window, and whose pair has no match and no block. A like that
+ * came after the given one, from somebody whose number the actor hides, is no
+ * answer to it: such a pair matches by the actor's own later like only.
+ */
 export const mutualLikesAmong = defineQuery(
   { name: 'social.mutualLikesAmong', statements: 1 },
-  async (db, likes: readonly { actorId: string; targetId: string }[], windowDays: number): Promise<{ actorId: string; targetId: string }[]> => {
+  async (db, likes: readonly { id: string; actorId: string; targetId: string }[], windowDays: number): Promise<{ actorId: string; targetId: string }[]> => {
     if (likes.length === 0) return [];
     const rows = await many<{ actor: string; target: string }>(
       db,
       sql`SELECT DISTINCT p.a::text AS actor, p.t::text AS target
-            FROM unnest(${likes.map((l) => l.actorId)}::bigint[], ${likes.map((l) => l.targetId)}::bigint[]) AS p(a, t)
+            FROM unnest(${likes.map((l) => l.actorId)}::bigint[], ${likes.map((l) => l.targetId)}::bigint[], ${likes.map((l) => l.id)}::bigint[]) AS p(a, t, id)
            WHERE EXISTS (SELECT 1 FROM likes l
                           WHERE l.target_id = p.a AND l.actor_id = p.t
-                            AND l.id >= id_floor(now() - make_interval(days => ${windowDays}::integer)))
+                            AND l.id >= id_floor(now() - make_interval(days => ${windowDays}::integer))
+                            AND (l.id < p.id OR ${notHiddenFrom(sql`p.t`, sql`p.a`)}))
              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.user_lo = least(p.a, p.t) AND b.user_hi = greatest(p.a, p.t))
              AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.user_lo = least(p.a, p.t) AND m.user_hi = greatest(p.a, p.t))`,
     );
@@ -227,6 +236,8 @@ export interface WrittenLike {
   tell: boolean;
   /** The actor's `profile_card()`, only for a super like that is told and not from a test account (the event's `from`). */
   actorCard: unknown;
+  /** Everyone who has hidden the target's number, for a like that is told: the count it is told with leaves them out. */
+  targetHiders: string[];
 }
 
 /**
@@ -243,7 +254,7 @@ export const insertLikes = defineQuery(
   { name: 'social.insertLikes', statements: 1 },
   async (db, likes: readonly BatchLike[], windowDays: number): Promise<WrittenLike[]> => {
     if (likes.length === 0) return [];
-    const rows = await many<{ id: string; inserted: boolean; tell: boolean; card: unknown }>(
+    const rows = await many<{ id: string; inserted: boolean; tell: boolean; card: unknown; hiders: string[] | null }>(
       db,
       sql`WITH batch AS (
             SELECT * FROM unnest(${likes.map((l) => l.targetId)}::bigint[], ${likes.map((l) => l.actorId)}::bigint[],
@@ -261,7 +272,7 @@ export const insertLikes = defineQuery(
               FROM batch b LEFT JOIN ins i ON i.target_id = b.target_id AND i.actor_id = b.actor_id AND i.id = b.id
              WHERE i.id IS NOT NULL OR b.prepaid
           ), told AS (
-            SELECT w.id, w.inserted, w.kind, w.actor_id,
+            SELECT w.id, w.inserted, w.kind, w.actor_id, w.target_id,
                    (can_see(w.target_id, w.actor_id, 1)
                     AND NOT EXISTS (SELECT 1 FROM matches m
                                      WHERE m.user_lo = least(w.target_id, w.actor_id) AND m.user_hi = greatest(w.target_id, w.actor_id))
@@ -272,10 +283,11 @@ export const insertLikes = defineQuery(
           )
           SELECT t.id::text AS id, t.inserted, t.tell,
                  CASE WHEN t.tell AND t.kind = 2 AND EXISTS (SELECT 1 FROM users u WHERE u.id = t.actor_id AND (u.flags & 1) = 0)
-                      THEN profile_card(t.actor_id) END AS card
+                      THEN profile_card(t.actor_id) END AS card,
+                 CASE WHEN t.tell THEN ARRAY(SELECT h.id::text FROM contact_hiders(t.target_id) AS h(id)) END AS hiders
             FROM told t`,
     );
-    return rows.map((r) => ({ id: r.id, inserted: r.inserted === true, tell: r.tell === true, actorCard: r.card ?? null }));
+    return rows.map((r) => ({ id: r.id, inserted: r.inserted === true, tell: r.tell === true, actorCard: r.card ?? null, targetHiders: r.hiders ?? [] }));
   },
 );
 
@@ -371,47 +383,82 @@ export interface VisibleLiker {
   card: unknown;
 }
 
+/** A page of a list kept in Valkey, as its one statement answers it. */
+export interface PeopleRead {
+  /** Of the page's people, those the viewer may see, with their cards. */
+  people: VisibleLiker[];
+  /** Everyone who has hidden the viewer's number: the caller leaves them out of its count, its page and its cursor. */
+  hiders: string[];
+}
+
 /**
- * Of the given pending likers, those the viewer may see in a discovery list
- * (`visible_subset`, context 1) and has not matched, with their cards: the
- * one statement of a likes page.
+ * The page itself: the first `limit` of `ids` (in the list's order) after
+ * the people who have hidden the viewer's number are left out, so a page is
+ * never one short because of them.
+ */
+const pageWithoutHiders = (viewerId: string, ids: readonly string[], limit: number) =>
+  sql`hiding AS MATERIALIZED (
+            SELECT h.id FROM contact_hiders(${viewerId}::bigint) AS h(id)
+          ), page AS (
+            SELECT x.id FROM unnest(${ids}::bigint[]) WITH ORDINALITY AS x(id, n)
+             WHERE NOT EXISTS (SELECT 1 FROM hiding h WHERE h.id = x.id)
+             ORDER BY x.n
+             LIMIT ${limit}::integer
+          )`;
+
+const peopleRead = (rows: readonly { id: string; card: unknown; hides: boolean }[]): PeopleRead => ({
+  people: rows.filter((r) => r.hides !== true).map((r) => ({ id: r.id, card: r.card ?? null })),
+  hiders: rows.filter((r) => r.hides === true).map((r) => r.id),
+});
+
+/**
+ * Of the given pending likers (the first `limit` in their order, without the
+ * people who have hidden the viewer's number), those the viewer may see in a
+ * discovery list (`visible_subset`, context 1) and has not matched, with
+ * their cards: the one statement of a likes page.
  */
 export const visibleLikers = defineQuery(
   { name: 'social.visibleLikers', statements: 1 },
-  async (db, viewerId: string, likerIds: readonly string[]): Promise<VisibleLiker[]> => {
-    if (likerIds.length === 0) return [];
-    const rows = await many<{ id: string; card: unknown }>(
-      db,
-      sql`SELECT v.id::text AS id, profile_card(v.id) AS card
-            FROM visible_subset(${viewerId}::bigint, ${likerIds}::bigint[], 1) AS v(id)
+  async (db, viewerId: string, likerIds: readonly string[], limit: number = likerIds.length): Promise<PeopleRead> =>
+    peopleRead(
+      await many(
+        db,
+        sql`WITH ${pageWithoutHiders(viewerId, likerIds, limit)}
+          SELECT v.id::text AS id, profile_card(v.id) AS card, false AS hides
+            FROM visible_subset(${viewerId}::bigint, ARRAY(SELECT p.id FROM page p), 1) AS v(id)
            WHERE NOT EXISTS (SELECT 1 FROM matches m
-                              WHERE m.user_lo = least(${viewerId}::bigint, v.id) AND m.user_hi = greatest(${viewerId}::bigint, v.id))`,
-    );
-    return rows.map((r) => ({ id: r.id, card: r.card ?? null }));
-  },
+                              WHERE m.user_lo = least(${viewerId}::bigint, v.id) AND m.user_hi = greatest(${viewerId}::bigint, v.id))
+          UNION ALL
+          SELECT h.id::text, NULL, true FROM hiding h`,
+      ),
+    ),
 );
 
 /**
- * Of the people who viewed `viewedId`, those the viewed person may see in a
- * list (`visible_subset`, context 1), with their cards; a viewer in
- * incognito only when they liked the viewed person within the window (a
- * primary-key probe of `likes`). The one statement of a views page.
+ * Of the people who viewed `viewedId` (the first `limit` in their order,
+ * without the people who have hidden the viewed person's number), those the
+ * viewed person may see in a list (`visible_subset`, context 1), with their
+ * cards; a viewer in incognito only when they liked the viewed person within
+ * the window (a primary-key probe of `likes`). The one statement of a views
+ * page.
  */
 export const visibleViewers = defineQuery(
   { name: 'social.visibleViewers', statements: 1 },
-  async (db, viewedId: string, viewerIds: readonly string[], windowDays: number): Promise<VisibleLiker[]> => {
-    if (viewerIds.length === 0) return [];
-    const rows = await many<{ id: string; card: unknown }>(
-      db,
-      sql`SELECT v.id::text AS id, profile_card(v.id) AS card
-            FROM visible_subset(${viewedId}::bigint, ${viewerIds}::bigint[], 1) AS v(id)
+  async (db, viewedId: string, viewerIds: readonly string[], windowDays: number, limit: number = viewerIds.length): Promise<PeopleRead> =>
+    peopleRead(
+      await many(
+        db,
+        sql`WITH ${pageWithoutHiders(viewedId, viewerIds, limit)}
+          SELECT v.id::text AS id, profile_card(v.id) AS card, false AS hides
+            FROM visible_subset(${viewedId}::bigint, ARRAY(SELECT p.id FROM page p), 1) AS v(id)
            WHERE NOT coalesce((SELECT p.incognito FROM profiles p WHERE p.user_id = v.id), false)
               OR EXISTS (SELECT 1 FROM likes l
                           WHERE l.target_id = ${viewedId}::bigint AND l.actor_id = v.id
-                            AND l.id >= id_floor(now() - make_interval(days => ${windowDays}::integer)))`,
-    );
-    return rows.map((r) => ({ id: r.id, card: r.card ?? null }));
-  },
+                            AND l.id >= id_floor(now() - make_interval(days => ${windowDays}::integer)))
+          UNION ALL
+          SELECT h.id::text, NULL, true FROM hiding h`,
+      ),
+    ),
 );
 
 export interface LikeDetail {
@@ -675,6 +722,8 @@ export interface PushTarget {
   notifyFlags: number;
   locale: string;
   devices: { id: string; token: string; locale: string | null }[];
+  /** Everyone who has hidden the person's number, when asked for (the like push: its count leaves them out); else empty. */
+  hiders: string[];
 }
 
 /**
@@ -683,8 +732,8 @@ export interface PushTarget {
  * that device). One statement; null for an account that cannot get pushes
  * (not active or snoozed).
  */
-export const pushTargetsOf = defineQuery({ name: 'social.pushTargetsOf', statements: 1 }, async (db, userId: string): Promise<PushTarget | null> => {
-  const row = await maybeOne<{ notify_flags: number; locale: string; devices: { id: string; token: string; locale: string | null }[] | null }>(
+export const pushTargetsOf = defineQuery({ name: 'social.pushTargetsOf', statements: 1 }, async (db, userId: string, withHiders = false): Promise<PushTarget | null> => {
+  const row = await maybeOne<{ notify_flags: number; locale: string; devices: { id: string; token: string; locale: string | null }[] | null; hiders: string[] | null }>(
     db,
     sql`SELECT u.notify_flags, u.locale,
                (SELECT jsonb_agg(jsonb_build_object('id', d.id::text, 'token', d.push_token, 'locale', d.locale) ORDER BY d.id)
@@ -692,12 +741,13 @@ export const pushTargetsOf = defineQuery({ name: 'social.pushTargetsOf', stateme
                  WHERE d.user_id = u.id AND d.push_token IS NOT NULL AND d.disabled_at IS NULL
                    -- The account's sessions (sessions_user_idx), never a scan of all of them.
                    AND EXISTS (SELECT 1 FROM sessions s
-                                WHERE s.user_id = u.id AND s.device_id = d.id AND s.revoked_at IS NULL AND s.expires_at > now())) AS devices
+                                WHERE s.user_id = u.id AND s.device_id = d.id AND s.revoked_at IS NULL AND s.expires_at > now())) AS devices,
+               CASE WHEN ${withHiders}::boolean THEN ARRAY(SELECT h.id::text FROM contact_hiders(u.id) AS h(id)) END AS hiders
           FROM users u
          WHERE u.id = ${userId}::bigint AND u.status IN (3, 4)`,
   );
   if (!row) return null;
-  return { notifyFlags: Number(row.notify_flags), locale: row.locale, devices: row.devices ?? [] };
+  return { notifyFlags: Number(row.notify_flags), locale: row.locale, devices: row.devices ?? [], hiders: row.hiders ?? [] };
 });
 
 /** A device whose push token FCM no longer knows: its token cleared (one statement). */

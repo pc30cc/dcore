@@ -80,6 +80,7 @@ export const adminUserReferralSchema = z.object({
     .object({
       user: adminUserRefSchema,
       status: referralStatus.schema,
+      /** Null as well for `inviter_hidden`, which only the counts have: the panel names nobody somebody hides from. */
       refuseReason: referralRefuseReason.schema.nullable(),
       claimedAt: timeSchema,
       decidedAt: timeSchema.nullable(),

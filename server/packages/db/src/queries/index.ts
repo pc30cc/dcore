@@ -17,6 +17,7 @@ export * from './deck.js';
 export * from './define.js';
 export * from './deletion.js';
 export * from './devices.js';
+export * from './hiddenContacts.js';
 export * from './location.js';
 export * from './maint.js';
 export * from './me.js';

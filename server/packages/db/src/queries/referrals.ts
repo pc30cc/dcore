@@ -8,7 +8,7 @@ import { defineQuery } from './define.js';
  * Invites (0050): an account's code and counts, a claim, the decision of a
  * pending claim, the daily sweep and the panel's reads. Codes stay codes
  * (referrals.status 1 pending, 2 rewarded, 3 refused, 4 expired;
- * refuse_reason 1-5 as the table comment lists them); ids are decimal text,
+ * refuse_reason 1-6 as the table comment lists them); ids are decimal text,
  * times epoch ms.
  */
 
@@ -27,7 +27,13 @@ export interface ReferralView {
   claimed: boolean;
 }
 
-/** The account's code, its counts (referrals_inviter_idx) and whether it was invited itself: one statement. */
+/**
+ * The account's code, its counts (referrals_inviter_idx) and whether it was
+ * invited itself: one statement. A claim by someone who had hidden the
+ * account's number before they made it is counted nowhere (the account is
+ * not told that they joined); a number hidden after the claim changes no
+ * count (a count that falls would tell).
+ */
 export const referralView = defineQuery({ name: 'referrals.view', statements: 1 }, async (db, userId: string): Promise<ReferralView> => {
   const row = await one<{ code: string | null; invited: number; rewarded: number; claimed: boolean }>(
     db,
@@ -35,7 +41,10 @@ export const referralView = defineQuery({ name: 'referrals.view', statements: 1 
                n.invited, n.rewarded,
                EXISTS (SELECT 1 FROM referrals r WHERE r.invitee_id = ${userId}::bigint) AS claimed
           FROM (SELECT count(r.invitee_id)::int AS invited, (count(r.invitee_id) FILTER (WHERE r.status = 2))::int AS rewarded
-                  FROM referrals r WHERE r.inviter_id = ${userId}::bigint) n`,
+                  FROM referrals r
+                 WHERE r.inviter_id = ${userId}::bigint
+                   AND NOT EXISTS (SELECT 1 FROM hidden_contacts h
+                                    WHERE h.viewer_id = r.inviter_id AND h.owner_id = r.invitee_id AND h.created_at <= r.created_at)) n`,
   );
   return { code: row.code, invited: Number(row.invited), rewarded: Number(row.rewarded), claimed: row.claimed };
 });
@@ -144,6 +153,8 @@ export interface PendingReferral {
   inviteeApprovedPhoto: boolean;
   inviterStatus: number;
   inviterShadowbanned: boolean;
+  /** The invitee has hidden the inviter's number: the inviter gets nothing and hears nothing. */
+  inviterHidden: boolean;
 }
 
 const pendingRow = z.object({
@@ -156,6 +167,7 @@ const pendingRow = z.object({
   invitee_photo: z.boolean(),
   inviter_status: z.number().int(),
   inviter_shadow: z.boolean(),
+  inviter_hidden: z.boolean(),
 });
 
 /**
@@ -170,7 +182,8 @@ export const referralPendingLock = defineQuery({ name: 'referrals.pendingLock', 
     sql`SELECT r.invitee_id::text, r.inviter_id::text, ${msOf(sql`r.created_at`)} AS created_ms,
                iu.status AS invitee_status, iu.is_shadowbanned AS invitee_shadow, iu.is_verified AS invitee_verified,
                EXISTS (SELECT 1 FROM photos p WHERE p.user_id = r.invitee_id AND p.status = 3) AS invitee_photo,
-               vu.status AS inviter_status, vu.is_shadowbanned AS inviter_shadow
+               vu.status AS inviter_status, vu.is_shadowbanned AS inviter_shadow,
+               EXISTS (SELECT 1 FROM hidden_contacts h WHERE h.viewer_id = r.inviter_id AND h.owner_id = r.invitee_id) AS inviter_hidden
           FROM referrals r
           JOIN referral_codes c ON c.user_id = r.inviter_id
           JOIN users iu ON iu.id = r.invitee_id
@@ -190,6 +203,7 @@ export const referralPendingLock = defineQuery({ name: 'referrals.pendingLock', 
     inviteeApprovedPhoto: r.invitee_photo,
     inviterStatus: r.inviter_status,
     inviterShadowbanned: r.inviter_shadow,
+    inviterHidden: r.inviter_hidden,
   };
 });
 

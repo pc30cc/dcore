@@ -271,6 +271,14 @@ describe.skipIf(!hasDatabase)('account deletion (migration 0012)', () => {
     await client.query(`INSERT INTO message_requests (id, from_id, to_id, body) VALUES (id_next(), $1, $2, 'hey'), (id_next(), $2, $1, 'yo')`, [a.id, e]);
     const [lo, hi] = BigInt(a.id) < BigInt(e) ? [a.id, e] : [e, a.id];
     await client.query(`INSERT INTO blocks (user_lo, user_hi, blocked_by) VALUES ($1, $2, 1)`, [lo, hi]);
+    // The numbers the person hides from, and somebody who hides from theirs (0083).
+    await client.query(`INSERT INTO hidden_contacts (id, owner_id, viewer_id, subject_hash) VALUES (id_next(), $1, NULL, $3), (id_next(), $1, $2, $4), (id_next(), $2, $1, $5)`, [
+      a.id,
+      b,
+      randomBytes(32),
+      randomBytes(32),
+      a.hash,
+    ]);
     const { id: product, product_id: productId } = await one<{ id: number; product_id: string }>(
       `SELECT id, product_id FROM store_products WHERE store = 1 AND kind = 1 ORDER BY id LIMIT 1`,
     );
@@ -361,9 +369,12 @@ describe.skipIf(!hasDatabase)('account deletion (migration 0012)', () => {
       ['likes', 'target_id = $1'],
       ['message_requests', 'from_id = $1 OR to_id = $1'],
       ['blocks', 'user_lo = $1 OR user_hi = $1'],
+      ['hidden_contacts', 'owner_id = $1 OR viewer_id = $1'],
     ] as const) {
       expect(await count(table, where), table).toBe('0');
     }
+    // Whoever hides from the number still does: the row waits for its next owner.
+    expect(await value<string>(`SELECT count(*)::text FROM hidden_contacts WHERE owner_id = $1 AND viewer_id IS NULL AND subject_hash = $2`, [b, a.hash])).toBe('1');
     expect(await value<string>(`SELECT count(*)::text FROM matches WHERE id = $1`, [ab])).toBe('0');
     expect(await value<string>(`SELECT count(*)::text FROM messages WHERE match_id = $1`, [ab])).toBe('0');
     expect(await value<string>(`SELECT count(*)::text FROM calls WHERE match_id = $1`, [ab])).toBe('0');

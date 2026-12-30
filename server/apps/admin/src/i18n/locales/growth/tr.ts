@@ -467,6 +467,7 @@ export const tr = {
   'referrals.refused.inviter_inactive': 'Davet eden etkin değil',
   'referrals.refused.cap_reached': 'Sınıra ulaşıldı',
   'referrals.refused.invitee_left': 'Davet edilen hesap ayrıldı',
+  'referrals.refused.inviter_hidden': 'Davet edenden gizleniyor',
   'referrals.top': 'En çok davet edenler',
   'referrals.top.hint': 'Bu günlerde kodu en çok kullanılanlar.',
   'referrals.top.empty': 'Bu günlerde hiç kod kullanılmadı.',
