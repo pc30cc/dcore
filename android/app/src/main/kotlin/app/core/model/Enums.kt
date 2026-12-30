@@ -321,6 +321,14 @@ enum class WalletItem(override val wire: String) : WireEnum {
     internal object Serializer : WireEnumSerializer<WalletItem>("WalletItem", WalletItem.entries.toTypedArray(), WalletItem.Unknown)
 }
 
+/** What an invited person needs before the invitation's gifts are given: a photo approved, or the face check's badge as well. */
+@Serializable(with = ReferralQualify.Serializer::class)
+enum class ReferralQualify(override val wire: String) : WireEnum {
+    Approved("approved"), Verified("verified"), Unknown("");
+
+    internal object Serializer : WireEnumSerializer<ReferralQualify>("ReferralQualify", ReferralQualify.entries.toTypedArray(), ReferralQualify.Unknown)
+}
+
 @Serializable(with = PurchaseKind.Serializer::class)
 enum class PurchaseKind(override val wire: String) : WireEnum {
     Subscription("subscription"), Consumable("consumable"), Unknown("");
