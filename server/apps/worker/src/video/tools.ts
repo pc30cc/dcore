@@ -1,4 +1,7 @@
 import { spawn } from 'node:child_process';
+import { chmod, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /**
  * ffprobe and ffmpeg as child processes: started without a shell (the
@@ -39,6 +42,17 @@ export class ToolTimeoutError extends ToolFailedError {
   constructor(tool: string, timeoutMs: number, stderr: string) {
     super(tool, null, 'SIGKILL', stderr, `${tool} killed after ${timeoutMs} ms`);
     this.name = 'ToolTimeoutError';
+  }
+}
+
+/** Runs `fn` with a fresh private directory for the tools' files, removed afterwards whatever happens. */
+export async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), 'pv-'));
+  try {
+    await chmod(dir, 0o700);
+    return await fn(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 }
 

@@ -134,6 +134,11 @@ describe.skipIf(!hasDatabase || !hasRedis)(`the deck refill on ${PEOPLE} generat
     return (await db.admin.query(text, values)).rows as T[];
   }
 
+  /** The panel's switch of the face check. */
+  async function faceCheck(enabled: boolean): Promise<void> {
+    await db.admin.query(`UPDATE public.app_config SET value = jsonb_build_object('enabled', $1::boolean, 'keep_days', 7, 'super_like', true) WHERE key = 'profile.face_check'`, [enabled]);
+  }
+
   /** Forgets every cached card (the next refill builds them). */
   async function clearCards(): Promise<void> {
     let cursor = '0';
@@ -246,6 +251,8 @@ describe.skipIf(!hasDatabase || !hasRedis)(`the deck refill on ${PEOPLE} generat
     );
     choiceField = choice!.id;
     heightField = height!.id;
+    // "Verified only" narrows a deck only while the face check is offered.
+    await faceCheck(true);
     await generateDataset(db.admin, { count: PEOPLE, fields: { choiceFieldId: choiceField, heightFieldId: heightField } });
     pg = timeStatements(
       instrumentPool(createPool({ connectionString: db.urlFor(role.name, role.password), applicationName: 'deck-test', max: 4 }), statementCounter),
@@ -425,6 +432,29 @@ describe.skipIf(!hasDatabase || !hasRedis)(`the deck refill on ${PEOPLE} generat
     );
     expect(rows.filter((r) => r.opt !== 2 || r.num === null || r.num < 170 || r.num > 185)).toEqual([]);
     expect(await cardViolations(db.admin, viewer, queued)).toEqual([]);
+  });
+
+  it('keeps to verified people for who asked for them, and to nobody in particular while the face check is off', async () => {
+    // Far from the generated cities and from the other tests' people.
+    const HOME = homeCell({ lat: 37.312, lng: 44.571 });
+    const near = homeCell({ lat: 37.32, lng: 44.58 });
+    const viewer = await person({ cell: HOME, gender: 2, interestedIn: 2, radiusKm: 30, prefFlags: 2 });
+    const verified = [await person({ cell: near, verified: true }), await person({ cell: near, verified: true })];
+    const plain = await person({ cell: near });
+    // Somebody who likes the viewer keeps the same rule.
+    const liker = await person({ cell: near });
+    await like(liker, viewer);
+    await refill(viewer);
+    expect((await queueOf(viewer)).ids.sort()).toEqual([...verified].sort());
+
+    await faceCheck(false);
+    try {
+      await clearDeck(viewer);
+      await refill(viewer);
+      expect((await queueOf(viewer)).ids.sort()).toEqual([...verified, plain, liker].sort());
+    } finally {
+      await faceCheck(true);
+    }
   });
 
   it('puts super likers first, then priority likers, injects likers and boosted people whatever their place, and marks the cards', async () => {

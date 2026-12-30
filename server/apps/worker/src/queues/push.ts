@@ -5,7 +5,20 @@ import { DelayedError, type Job } from 'bullmq';
 import { z } from 'zod';
 import { deliverPush, type PushDevice } from '../push/deliver.js';
 import { deckSettingsOf } from '../deck/settings.js';
-import { likeText, matchText, messageText, nudgeText, pushLocale, pushOverridesOf, referralRewardText, reportOutcomeText, requestText, socialText, supportText } from '../push/texts.js';
+import {
+  likeText,
+  matchText,
+  messageText,
+  nudgeText,
+  pushLocale,
+  pushOverridesOf,
+  referralRewardText,
+  reportOutcomeText,
+  requestText,
+  socialText,
+  supportText,
+  verificationText,
+} from '../push/texts.js';
 import type { JobContext, QueueDefinition } from './types.js';
 
 /**
@@ -17,7 +30,9 @@ import type { JobContext, QueueDefinition } from './types.js';
  * says only that the team answered and follows no push switch; an invite's reward
  * (`send.referral.<inviteeId>`) names nobody and follows none either, nor
  * does a closed report's outcome to its reporter (`send.report.<reportId>`:
- * whether something was done, never what or to whom); social
+ * whether something was done, never what or to whom) or a face check's
+ * (`send.verification.<checkId>`: that it is there, never what it was about
+ * or what it said); social
  * mode's pushes (a wave, a plan's request, acceptance, cancellation or
  * removal) name nobody and follow the matches switch; a reminder of a quiet turn or of a new match nobody wrote in
  * (`send.nudge.<conversationId>.<uid>.<day>`, queued by the chat sweep) follows the messages or the matches switch and
@@ -70,6 +85,8 @@ export const pushJobSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('referral_reward'), userId: ID }),
   // A report the person filed was closed (`send.report.<reportId>`): whether something was done, never what or to whom.
   z.object({ type: z.literal('report_outcome'), userId: ID, reportId: ID, outcome: z.enum(['actioned', 'reviewed']) }),
+  // A face check has its answer (`send.verification.<checkId>`): generic words, the same for a yes and a no.
+  z.object({ type: z.literal('verification'), userId: ID }),
   // Social mode, naming nobody: a wave received (`send.social.<uid>.<hour>`, one an hour at most); a request to join
   // the person's plan (`send.social.plan.<planId>.<hour>`, one an hour at most per plan); the host accepted the
   // person (`send.social.accepted.<planId>.<uid>`); a plan the person was going to was cancelled
@@ -104,7 +121,7 @@ export interface PushJobOptions {
 }
 
 /**
- * The push switch each type follows; a support answer, an invite's reward and a report's outcome follow none (the phone's
+ * The push switch each type follows; a support answer, an invite's reward, a report's outcome and a face check's follow none (the phone's
  * account channel can be muted). A reminder follows the switch of its channel: messages for a turn, matches for a match.
  */
 const FLAG = {
@@ -115,6 +132,7 @@ const FLAG = {
   support: null,
   referral_reward: null,
   report_outcome: null,
+  verification: null,
   // A wave is the start of a match: the matches switch.
   social: notifyFlags.code('matches'),
 } as const;
@@ -256,6 +274,8 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
         return pushPayload('referral_reward', {}, { text: referralRewardText(locale, own) });
       case 'report_outcome':
         return pushPayload('report_outcome', { reportId: data.reportId, outcome: data.outcome }, { text: reportOutcomeText(locale, data.outcome, own) });
+      case 'verification':
+        return pushPayload('verification', {}, { text: verificationText(locale, own) });
       case 'social':
         return pushPayload('social', { kind: data.kind, ...(data.planId ? { planId: data.planId } : {}) }, { text: socialText(locale, data.kind, own, data.reason?.[locale]) });
     }
