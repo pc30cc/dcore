@@ -1,214 +1,221 @@
-import { REPORT_ANSWER_MS, type AdminReportSummary, type AdminReportView, type SpamDetector } from '@app/shared';
-import { Bot, CheckCheck, ChevronDown, Flag } from 'lucide-react';
+import { ChevronDown, ChevronRight, Flag, Siren } from 'lucide-react';
+import { useMemo, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { listState } from '@/lib/listState';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { LoadError, TableSkeleton } from '@/components/QueryState';
-import { Badge, StatusDot } from '@/components/ui/badge';
+import { OldestWait } from '@/components/moderation/OldestWait';
+import { QueueDone } from '@/components/moderation/QueueDone';
+import { UndoStrip } from '@/components/moderation/UndoStrip';
+import { LoadError } from '@/components/QueryState';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Tabs, TabsContent, TabsList, TabsScroller, TabsTrigger } from '@/components/ui/tabs';
-import { UserRef } from '@/components/UserRef';
+import { Segmented } from '@/components/ui/segmented';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Avatar } from '@/components/UserRef';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
-import { formatDate, formatNumber } from '@/lib/format';
-import { useListKeys } from '@/lib/listKeys';
-import { detectorWord, isReportView, priorityTone, reportViews } from '@/lib/moderation';
+import { Worded } from '@/i18n/Worded';
+import { undoLast, useUndecided } from '@/lib/decisions';
+import { formatAgo, formatDate, joinFacts } from '@/lib/format';
+import { useListKeys, type ListKeys } from '@/lib/listKeys';
+import { listState } from '@/lib/listState';
+import { LATE_COMPLAINT_MINUTES } from '@/lib/moderation';
 import { useReports } from '@/lib/queries';
-import { useNow } from '@/lib/support';
+import { useQueueKeys } from '@/lib/queueKeys';
+import { inDanger, reportAnswerBy, reportKey, reportSentence, rowsByPerson, useSendOnLeave, type ReportRow } from '@/lib/reports';
+import { DUE_SOON_MS, useNow } from '@/lib/support';
+import { useLookAgain } from '@/lib/useQueue';
+import { useSession } from '@/lib/useSession';
+import { useWide } from '@/lib/useWide';
 import { cn } from '@/lib/utils';
 import { DueChip } from '../support/parts';
 import { ListKeysHint } from '../users/parts';
 import { RefreshButton } from './QueueParts';
 
+type View = 'queue' | 'mine' | 'resolved';
+const VIEWS: Readonly<Record<View, MessageKey>> = { queue: 'reports.view.queue', mine: 'reports.view.mine', resolved: 'reports.view.resolved' };
+/** What is finished once this list is (`QueueDone` leads to something else). */
+const FINISHED = ['reports', 'urgent'] as const;
+const BOX = 'min-w-0 overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-card';
+
 /**
- * `/moderation/reports`: the queue (most urgent first), the admin's own, the
- * unassigned ones and the closed ones (`?view=`). An open report shows the
- * time left to answer it (REPORT_ANSWER_HOURS after its filing) or how far
- * past it is; the order stays the server's. J and K move through the rows,
- * Enter opens one (`useListKeys`).
+ * `/moderation/reports`: who complains about whom, each in a sentence. The
+ * most urgent first (the server's order), where somebody may be in danger
+ * before everything else; one row a person, however many complain about
+ * them. A row says where and how long ago, and is marked once its answer is
+ * nearly or already late. `?view=`: the ones this admin has taken, and the
+ * closed ones with what came of them. J and K move, Enter opens.
  */
 export function ReportsPage() {
-  const { t, dir } = useI18n();
+  const { t } = useI18n();
+  const wide = useWide();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const raw = params.get('view');
-  const view: AdminReportView = isReportView(raw) ? raw : 'queue';
+  const view: View = raw === 'mine' || raw === 'resolved' ? raw : 'queue';
+  const closed = view === 'resolved';
   const reports = useReports(view);
-  const items = reports.data?.pages.flatMap((page) => page.items) ?? [];
+  const loaded = useMemo(() => reports.data?.pages.flatMap((page) => page.items) ?? [], [reports.data]);
+  const undecided = useUndecided(loaded, reportKey);
+  const rows = useMemo(() => {
+    if (closed) return loaded.map((report) => ({ report, more: 0 }));
+    const people = rowsByPerson(undecided);
+    return [...people.filter(inDanger), ...people.filter((row) => !inDanger(row))];
+  }, [closed, loaded, undecided]);
+  const urgent = closed ? 0 : rows.filter(inDanger).length;
+  const { waiting, oldestAt } = reports.data?.pages.at(-1) ?? {};
+  const left = waiting === undefined ? undefined : Math.max(undecided.length, waiting - (loaded.length - undecided.length));
+  // A complaint's way back, and «Undo», return to this view.
+  const state = listState(useLocation().search);
+  const { rowProps } = useListKeys({ items: rows, open: ({ report }) => void navigate(`/moderation/reports/${report.id}`, { state }) });
+  useQueueKeys({ onUndo: undoLast });
+  useSendOnLeave();
+  useLookAgain(view === 'queue' && reports.isSuccess && rows.length === 0 && !reports.hasNextPage, reports.refetch);
 
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
-      <PageHeader icon={Flag} title={t('reports.title')} actions={<RefreshButton onClick={() => void reports.refetch()} busy={reports.isFetching} />} />
-      <Tabs value={view} onValueChange={(value) => setParams(value === 'queue' ? {} : { view: value }, { replace: true })} dir={dir} className="min-w-0 gap-0">
-        <Card data-list-scope="" className="gap-0 overflow-hidden py-0">
-          <div className="flex items-center gap-3 border-b px-4 py-3">
-            <TabsScroller value={view} className="min-w-0 flex-1 sm:-mx-1 sm:px-1">
-              <TabsList aria-label={t('reports.title')}>
-                {reportViews.map((v) => (
-                  <TabsTrigger key={v} value={v}>
-                    {t(`reports.view.${v}` as MessageKey)}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </TabsScroller>
+      <PageHeader
+        title={t('reports.title')}
+        meta={
+          left !== undefined &&
+          left > 0 && (
+            <>
+              <span className="font-medium text-secondary-foreground">{t('reports.waiting', { n: left })}</span>
+              {oldestAt !== undefined && <OldestWait since={oldestAt} late={LATE_COMPLAINT_MINUTES} />}
+              <ListKeysHint className="hidden lg:flex" />
+            </>
+          )
+        }
+        actions={
+          <>
+            <Segmented
+              label={t('reports.views')}
+              value={view}
+              options={['queue', 'mine', 'resolved'] as const}
+              text={(option) => t(VIEWS[option])}
+              onChange={(next) => setParams(next === 'queue' ? {} : { view: next }, { replace: true })}
+              className="max-sm:w-full"
+            />
+            {wide && <RefreshButton onClick={() => void reports.refetch()} busy={reports.isFetching} />}
+          </>
+        }
+      />
+      {reports.isPending ? (
+        <RowsSkeleton />
+      ) : reports.isError && loaded.length === 0 ? (
+        <LoadError error={reports.error} onRetry={() => void reports.refetch()} />
+      ) : rows.length === 0 ? (
+        view === 'queue' ? (
+          <QueueDone kinds={FINISHED} title={t('reports.done')} />
+        ) : (
+          <div className={BOX}>
+            <EmptyState icon={Flag} title={t(closed ? 'reports.emptyClosed' : 'reports.emptyMine')} body={closed ? undefined : t('reports.emptyMine.hint')} />
           </div>
-          <TabsContent value={view} className="flex flex-col">
-            {reports.isPending ? (
-              <TableSkeleton rows={6} />
-            ) : reports.isError && items.length === 0 ? (
-              <div className="p-4">
-                <LoadError error={reports.error} onRetry={() => void reports.refetch()} />
-              </div>
-            ) : items.length === 0 ? (
-              <EmptyState icon={view === 'resolved' ? CheckCheck : Flag} tone={view === 'resolved' ? 'neutral' : 'green'} title={view === 'resolved' ? t('reports.emptyClosed') : t('queue.empty')} />
-            ) : (
-              <ReportTable rows={items} closed={view === 'resolved'} />
-            )}
-            {items.length > 0 && (
-              <div className={cn('items-center justify-between gap-3 border-t px-4 py-3', reports.hasNextPage ? 'flex' : 'hidden md:flex')}>
-                <ListKeysHint className="hidden md:flex" />
-                {reports.hasNextPage && (
-                  <Button variant="outline" size="sm" className="ms-auto" onClick={() => void reports.fetchNextPage()} disabled={reports.isFetchingNextPage}>
-                    <ChevronDown aria-hidden="true" />
-                    {t('common.loadMore')}
-                  </Button>
-                )}
-              </div>
-            )}
-          </TabsContent>
-        </Card>
-      </Tabs>
+        )
+      ) : (
+        <div data-list-scope="" className="grid min-w-0 gap-4">
+          {urgent > 0 && (
+            <Rows rows={rows.slice(0, urgent)} first={0} rowProps={rowProps} state={state} title={t('reports.first')} urgent />
+          )}
+          {rows.length > urgent && (
+            <Rows rows={rows.slice(urgent)} first={urgent} rowProps={rowProps} state={state} title={urgent > 0 ? t('reports.rest') : undefined} />
+          )}
+          {reports.hasNextPage && (
+            <Button variant="outline" className="mx-auto" onClick={() => void reports.fetchNextPage()} disabled={reports.isFetchingNextPage}>
+              <ChevronDown aria-hidden="true" />
+              {t('common.loadMore')}
+            </Button>
+          )}
+        </div>
+      )}
+      <UndoStrip />
     </div>
   );
 }
 
-export function PriorityCell({ priority }: { priority: number }) {
-  const { locale } = useI18n();
+/** Complaints one under the other; `first`: the place of the first of them in the whole list (the keys count on). */
+function Rows({ rows, first, rowProps, state, title, urgent = false }: { rows: readonly ReportRow[]; first: number; rowProps: ListKeys['rowProps']; state: unknown; title?: string | undefined; urgent?: boolean }) {
   return (
-    <StatusDot tone={priorityTone(priority)} className="tabular-nums">
-      {formatNumber(priority, locale)}
-    </StatusDot>
+    <section className={cn(BOX, urgent && 'border-destructive/30')}>
+      {title !== undefined && (
+        <h2 className={cn('flex min-h-12 items-center gap-2.5 border-b px-4 py-2.5 text-[0.9375rem] leading-6 font-semibold sm:px-5', urgent && 'border-destructive/20 bg-destructive-soft text-destructive')}>
+          {urgent && <Siren className="size-[18px] shrink-0" strokeWidth={1.9} aria-hidden="true" />}
+          {title}
+        </h2>
+      )}
+      <ul className="grid divide-y">
+        {rows.map((row, index) => (
+          <li key={row.report.id} {...rowProps(first + index)} className="scroll-mt-20 scroll-mb-4 data-active:bg-muted">
+            <Row {...row} state={state} />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
-export function ReasonBadge({ reason, className }: { reason: AdminReportSummary['reason']; className?: string }) {
-  const { t } = useI18n();
-  return (
-    <Badge variant={reason === 'child_safety' ? 'destructive' : 'secondary'} className={className}>
-      {t(`reportReason.${reason}` as MessageKey)}
-    </Badge>
-  );
-}
-
-/** A report the server filed by itself: a quiet round mark where a reporter's face would be, and the word (with its detector, when one filed it). */
-function Automatic({ detector }: { detector: SpamDetector | undefined }) {
-  const { t } = useI18n();
-  return (
-    <span className="flex items-center gap-3 text-sm text-muted-foreground">
-      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent" aria-hidden="true">
-        <Bot className="size-[18px]" strokeWidth={1.75} />
-      </span>
-      {t(detector ? detectorWord[detector] : 'common.automatic')}
-    </span>
-  );
-}
-
-/** When an open report should be answered by: its filing plus REPORT_ANSWER_HOURS; null for a closed one. */
-function reportAnswerBy(report: Pick<AdminReportSummary, 'status' | 'filedAt'>): string | null {
-  if (report.status !== 'open' && report.status !== 'in_review') return null;
-  return new Date(Date.parse(report.filedAt) + REPORT_ANSWER_MS).toISOString();
-}
-
-function ReportTable({ rows, closed }: { rows: readonly AdminReportSummary[]; closed: boolean }) {
+/** A complaint in a sentence, with the face it is about; the whole row opens it. */
+function Row({ report, more, state }: ReportRow & { state: unknown }) {
   const { t, locale } = useI18n();
-  const navigate = useNavigate();
+  const { me } = useSession();
   const now = useNow();
-  // The report page's back link and its close return to this view.
-  const state = listState(useLocation().search);
-  const { rowProps } = useListKeys({ items: rows, open: (report) => void navigate(`/moderation/reports/${report.id}`, { state }) });
+  const answerBy = reportAnswerBy(report);
   return (
-    <Table>
-      <TableHeader>
-        <TableRow className="hover:bg-transparent">
-          <TableHead className="hidden sm:table-cell">{t('reports.col.priority')}</TableHead>
-          <TableHead>{t('reports.col.reason')}</TableHead>
-          <TableHead>{t('reports.col.reported')}</TableHead>
-          <TableHead className="hidden md:table-cell">{t('reports.col.reporter')}</TableHead>
-          <TableHead className="hidden lg:table-cell">{t('reports.col.context')}</TableHead>
-          <TableHead className="hidden sm:table-cell">{t('reports.col.filed')}</TableHead>
-          {!closed && <TableHead className="hidden sm:table-cell">{t('reports.col.answerBy')}</TableHead>}
-          {closed ? (
-            <>
-              <TableHead className="hidden md:table-cell">{t('reports.col.resolution')}</TableHead>
-              <TableHead className="hidden sm:table-cell">{t('reports.col.closed')}</TableHead>
-            </>
-          ) : (
-            <>
-              <TableHead className="hidden md:table-cell">{t('reports.col.assignee')}</TableHead>
-              <TableHead className="hidden lg:table-cell">{t('reports.col.evidence')}</TableHead>
-            </>
-          )}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((report, index) => {
-          const answerBy = closed ? null : reportAnswerBy(report);
-          return (
-            // The reason is the row's link (keyboard, screen reader, a new tab); a click elsewhere on the row opens it too.
-            <TableRow
-              key={report.id}
-              {...rowProps(index)}
-              className="cursor-pointer"
-              onClick={(event) => !(event.target as HTMLElement).closest('a') && void navigate(`/moderation/reports/${report.id}`, { state })}
-            >
-              <TableCell className="hidden sm:table-cell">
-                <PriorityCell priority={report.priority} />
-              </TableCell>
-              <TableCell>
-                {/* On a phone the priority and the time to answer sit with the reason (their columns are the first to go). */}
-                <span className="mb-1 flex flex-wrap items-center gap-1.5 sm:hidden">
-                  <PriorityCell priority={report.priority} />
-                  {answerBy && <DueChip dueAt={answerBy} now={now} />}
-                </span>
-                <Link
-                  to={`/moderation/reports/${report.id}`}
-                  state={state}
-                  data-list-primary=""
-                  aria-label={t('reports.openReport', {
-                    reason: t(`reportReason.${report.reason}` as MessageKey),
-                    name: report.reported.name ?? report.reported.id,
-                  })}
-                  className="inline-flex rounded-full"
-                >
-                  <ReasonBadge reason={report.reason} className="whitespace-normal sm:whitespace-nowrap" />
-                </Link>
-              </TableCell>
-              <TableCell className="max-w-56">
-                <UserRef user={report.reported} />
-              </TableCell>
-              <TableCell className="hidden max-w-56 md:table-cell">
-                {report.reporter ? <UserRef user={report.reporter} /> : <Automatic detector={report.detector} />}
-              </TableCell>
-              <TableCell className="hidden text-sm lg:table-cell">{t(`reportContext.${report.context}` as MessageKey)}</TableCell>
-              <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground sm:table-cell">{formatDate(report.filedAt, locale)}</TableCell>
-              {!closed && <TableCell className="hidden sm:table-cell">{answerBy && <DueChip dueAt={answerBy} now={now} />}</TableCell>}
-              {closed ? (
-                <>
-                  <TableCell className="hidden text-sm md:table-cell">{report.resolution ? t(`resolution.${report.resolution}` as MessageKey) : t('common.none')}</TableCell>
-                  <TableCell className="hidden text-sm whitespace-nowrap text-muted-foreground sm:table-cell">{report.resolvedAt ? formatDate(report.resolvedAt, locale) : t('common.none')}</TableCell>
-                </>
-              ) : (
-                <>
-                  <TableCell className="hidden text-sm md:table-cell">{report.assignee?.displayName ?? t('common.none')}</TableCell>
-                  <TableCell className="hidden text-sm lg:table-cell">{report.evidence === 'collecting' && <StatusDot tone="amber">{t('report.collecting')}</StatusDot>}</TableCell>
-                </>
-              )}
-            </TableRow>
-          );
-        })}
-      </TableBody>
-    </Table>
+    <Link
+      to={`/moderation/reports/${report.id}`}
+      state={state}
+      data-list-primary=""
+      className="flex min-h-[4.5rem] items-center gap-3.5 px-4 py-3 transition-colors duration-160 ease-standard hover:bg-accent sm:px-5"
+    >
+      <Avatar url={report.reported.photoUrl} size={40} />
+      <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] items-center justify-items-start gap-x-4 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_auto]">
+        <span className="grid min-w-0 gap-0.5">
+          <span className="text-[0.9375rem] leading-6 font-semibold text-pretty">
+            <Worded text={(t) => reportSentence(t, report)} />
+          </span>
+          <span className="text-[0.8125rem] leading-5 text-muted-foreground">
+            {joinFacts(
+              [
+                ...(report.resolution && report.resolvedAt
+                  ? [t(`resolution.${report.resolution}` as MessageKey), formatDate(report.resolvedAt, locale)]
+                  : [
+                      t(`reportContext.${report.context}` as MessageKey),
+                      formatAgo(report.filedAt, locale, now),
+                      ...(report.assignee ? [report.assignee.id === me?.id ? t('reports.withYou') : t('reports.with', { name: report.assignee.displayName })] : []),
+                      ...(report.evidence === 'collecting' ? [t('report.collecting')] : []),
+                    ]),
+                ...(more > 0 ? [t('reports.more', { n: more })] : []),
+              ],
+              locale,
+            )}
+          </span>
+        </span>
+        <Late answerBy={answerBy} now={now} />
+      </span>
+      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
+    </Link>
+  );
+}
+
+/** Only what is late, or nearly: how long ago each came is said already. */
+function Late({ answerBy, now }: { answerBy: string | null; now: number }): ReactNode {
+  return answerBy !== null && Date.parse(answerBy) - now < DUE_SOON_MS && <DueChip dueAt={answerBy} now={now} />;
+}
+
+/** The list's own shape while it is read (a fast answer shows none of it). */
+function RowsSkeleton() {
+  const { t } = useI18n();
+  return (
+    <div aria-busy="true" className={cn(BOX, 'animate-in divide-y fill-mode-both delay-150 duration-240 fade-in-0')}>
+      <span className="sr-only">{t('common.loading')}</span>
+      {Array.from({ length: 5 }, (_, i) => (
+        <div key={i} aria-hidden="true" className="flex min-h-[4.5rem] items-center gap-3.5 px-4 py-3 sm:px-5">
+          <Skeleton className="size-10 rounded-full" />
+          <span className="grid flex-1 gap-2">
+            <Skeleton className="h-4 w-3/5 rounded-md" />
+            <Skeleton className="h-3 w-2/5 rounded-md" />
+          </span>
+        </div>
+      ))}
+    </div>
   );
 }

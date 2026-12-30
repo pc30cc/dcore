@@ -40,7 +40,7 @@ export function stubLooking(): void {
 }
 
 function bring(target: Element, ratio: number): void {
-  const entry = { target, isIntersecting: ratio > 0, intersectionRatio: ratio, intersectionRect: { height: 300 * ratio }, rootBounds: { height: 700 }, time: 0 } as unknown as IntersectionObserverEntry;
+  const entry = { target, isIntersecting: ratio > 0, intersectionRatio: ratio, intersectionRect: { height: 300 * ratio }, boundingClientRect: target.getBoundingClientRect(), rootBounds: { height: 700 }, time: 0 } as unknown as IntersectionObserverEntry;
   for (const view of [...View.all]) if (view.targets.has(target)) view.tell([entry], view);
 }
 
@@ -53,6 +53,8 @@ export const look = (...targets: Element[]) =>
     for (const target of targets) bring(target, 1);
     await aMoment();
   });
+/** It goes out of view. */
+export const lookAway = (target: Element) => act(() => bring(target, 0));
 /** They pass by: in view for less than a moment. */
 export const passBy = (...targets: Element[]) =>
   act(async () => {

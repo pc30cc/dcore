@@ -38,11 +38,6 @@ export function RefreshButton({ onClick, busy }: { onClick: () => void; busy: bo
   );
 }
 
-/** Nothing to list: one muted line (another area's list that keeps its own look). */
-export function EmptyLine({ text }: { text: string }) {
-  return <p className="px-4 py-10 text-center text-sm text-muted-foreground">{text}</p>;
-}
-
 /** The position for the eye, in the page header (the live region below says it to a screen reader). */
 export function QueueProgress({ text }: { text: string }) {
   return (

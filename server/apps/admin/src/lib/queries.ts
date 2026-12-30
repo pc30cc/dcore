@@ -17,7 +17,7 @@ import type {
   AdminQueueVideo,
   AdminReasons,
   AdminReportDetail,
-  AdminReportSummary,
+  AdminReportList,
   AdminReportView,
   AdminTextQueue,
   AdminUserDetail,
@@ -234,8 +234,14 @@ export function useTextQueue(enabled = true) {
   });
 }
 
+/** Complaints of one view, the most urgent first; a page of a view that waits counts them all. */
 export function useReports(view: AdminReportView) {
-  return usePages<AdminReportSummary>(queryKeys.reports(view), `/v1/admin/reports?view=${view}`, 25);
+  return useInfiniteQuery({
+    queryKey: queryKeys.reports(view),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: AdminReportList) => last.nextCursor,
+    queryFn: ({ pageParam, signal }) => apiRequest<AdminReportList>(pagePath(`/v1/admin/reports?view=${view}`, pageParam, 25), { signal }),
+  });
 }
 
 export function useReport(id: string) {

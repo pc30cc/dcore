@@ -371,9 +371,9 @@ describe('the users page: bulk actions', () => {
     await user.click(await screen.findByRole('checkbox', { name: 'انتخاب همه\u200cی این صفحه' }));
     const bar = screen.getByRole('toolbar', { name: 'افراد انتخاب\u200cشده' });
     expect(within(bar).getByText('۲ نفر انتخاب شده')).toBeTruthy();
-    await user.click(within(bar).getByRole('button', { name: 'مسدودسازی' }));
+    await user.click(within(bar).getByRole('button', { name: 'برای همیشه بیرون' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('heading', { name: 'مسدودسازی ۲ نفر' })).toBeTruthy();
+    expect(within(dialog).getByRole('heading', { name: 'بیرون کردن ۲ نفر' })).toBeTruthy();
     await user.selectOptions(within(dialog).getByLabelText('دلیل'), 'spam');
     await user.click(within(dialog).getByRole('button', { name: 'بازبینی' }));
     await user.type(within(dialog).getByLabelText('برای تأیید، عدد ۲ را بنویسید'), '۲');

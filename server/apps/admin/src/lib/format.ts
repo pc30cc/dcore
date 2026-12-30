@@ -33,6 +33,15 @@ export function formatTime(iso: string, locale: Locale): string {
   return new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(date);
 }
 
+/** How long ago, in the units somebody would say it in: "3 hours ago". */
+export function formatAgo(iso: string, locale: Locale, nowMs: number): string {
+  const minutes = Math.max(1, Math.round((nowMs - Date.parse(iso)) / 60_000));
+  const ago = new Intl.RelativeTimeFormat(locale);
+  if (minutes < 60) return ago.format(-minutes, 'minute');
+  if (minutes < 1_440) return ago.format(-Math.floor(minutes / 60), 'hour');
+  return ago.format(-Math.floor(minutes / 1_440), 'day');
+}
+
 /** A length of time as a clock in the panel's digits: `m:ss`, or `h:mm:ss` from an hour. */
 export function formatDuration(seconds: number, locale: Locale): string {
   const total = Math.max(0, Math.round(seconds));

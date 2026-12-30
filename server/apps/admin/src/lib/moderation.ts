@@ -1,9 +1,6 @@
 import type { MessageKey } from '@/i18n/messages';
 import {
-  ACTION_RESOLUTIONS,
-  CLOSE_RESOLUTIONS,
   REPORT_ANSWER_HOURS,
-  adminReportViews,
   filingAuthority,
   legalHoldKind,
   photoRejectReason,
@@ -11,53 +8,22 @@ import {
   type AdminPenaltyKind,
   type AdminReasons,
   type AdminReportSummary,
-  type AdminReportView,
   type LegalHoldKind,
   type Locale,
   type PhotoRejectReason,
   type ReportResolution,
-  type SpamDetector,
   type VerificationRejectReason,
 } from '@app/shared';
 
 /**
  * The moderation pages' rules, apart from the components: the day whose
- * earlier photos are looked at again in the photo queue, the reports
- * views, a priority's tone, the resolutions of each way to close, what a
- * penalty taken from a report closes it with, the photo, video and face
- * check reasons an admin gives, a hold kind's tone and the labels that veil a photo or a
- * video.
+ * earlier photos are looked at again in the photo queue, what a penalty
+ * taken for a complaint closes it with, the photo, video and face check
+ * reasons an admin gives, when what waits is late, what an appeal is
+ * answered with, and the labels that veil a photo or a video.
  */
 
-export const reportViews: readonly AdminReportView[] = adminReportViews;
-
-export function isReportView(value: string | null): value is AdminReportView {
-  return value !== null && (reportViews as readonly string[]).includes(value);
-}
-
-/** 90 and up red, 60 and up amber, else gray. */
-export function priorityTone(priority: number): 'red' | 'amber' | 'gray' {
-  return priority >= 90 ? 'red' : priority >= 60 ? 'amber' : 'gray';
-}
-
-export const reportStatusTone: Readonly<Record<AdminReportSummary['status'], 'green' | 'amber' | 'blue' | 'gray'>> = {
-  open: 'amber',
-  in_review: 'blue',
-  actioned: 'green',
-  dismissed: 'gray',
-  duplicate: 'gray',
-};
-
 export const openReport = (report: Pick<AdminReportSummary, 'status'>) => report.status === 'open' || report.status === 'in_review';
-
-export const actionResolutions: readonly ReportResolution[] = ACTION_RESOLUTIONS;
-export const closeResolutions: readonly ReportResolution[] = CLOSE_RESOLUTIONS;
-
-/** The penalty a penalty resolution stands for (the inverse of {@link resolutionOfPenalty}). */
-export function penaltyOfResolution(resolution: ReportResolution): AdminPenaltyKind | null {
-  const found = (Object.entries(resolutionOfPenalty) as [AdminPenaltyKind, ReportResolution][]).find(([, r]) => r === resolution);
-  return found ? found[0] : null;
-}
 
 /** The resolution a report gets when the penalty an admin took from it closes it. */
 export const resolutionOfPenalty: Readonly<Record<AdminPenaltyKind, ReportResolution>> = {
@@ -153,11 +119,3 @@ export const nameOf = (t: (key: MessageKey) => string, user: { name: string | nu
 export function positionText(t: (key: MessageKey, params?: Record<string, string | number>) => string, kind: string, n: number, total: number, more: boolean): string {
   return t(more ? 'queue.positionMore' : 'queue.position', { kind, n, total });
 }
-
-/** How an automatic report names the detector that filed it. */
-export const detectorWord: Readonly<Record<SpamDetector, MessageKey>> = {
-  like_burst: 'reports.detector.like_burst',
-  copied_messages: 'reports.detector.copied_messages',
-  early_links: 'reports.detector.early_links',
-  shared_device: 'reports.detector.shared_device',
-};

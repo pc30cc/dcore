@@ -59,7 +59,8 @@ export function useQueue<T>(read: QueueRead, items: readonly T[], keyOf: (item: 
   };
 }
 
-function useLookAgain(empty: boolean, read: () => unknown): void {
+/** A list with nothing in it looks again by itself while somebody looks at it. */
+export function useLookAgain(empty: boolean, read: () => unknown): void {
   const latest = useRef(read);
   useEffect(() => {
     latest.current = read;
