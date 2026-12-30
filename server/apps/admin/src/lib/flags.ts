@@ -5,6 +5,7 @@ import type { Translate } from '@/i18n/translate';
 import { apiRequest } from './api';
 import { inDigitsOf, typedNumber } from './appConfigForm';
 import { formatPlain } from './format';
+import { onlyCountry } from './market';
 import { queryClient } from './queries';
 
 /**
@@ -166,7 +167,8 @@ export function flagServerProblems(issues: readonly FieldIssue[]): { problems: F
 /** Who a flag reaches, in short words: everyone, or each rule it carries. */
 export function flagRuleChips(rules: AdminFlagRules, t: Translate, locale: Locale, planName: (key: string) => string): string[] {
   const chips: string[] = [];
-  if (rules.countries?.length) chips.push(t('flags.rule.countries', { count: rules.countries.length }));
+  // In an app for one country a rule that names it leaves nobody out.
+  if (rules.countries?.length && !(onlyCountry !== null && rules.countries.includes(onlyCountry))) chips.push(t('flags.rule.countries', { count: rules.countries.length }));
   for (const store of rules.stores ?? []) chips.push(t(`store.${store}`));
   const min = rules.minVersion;
   const max = rules.maxVersion;

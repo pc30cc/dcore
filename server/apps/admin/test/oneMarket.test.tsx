@@ -3,6 +3,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as BrandModule from '@/lib/brand';
+import { translate } from '../src/i18n/translate';
+import { flagRuleChips } from '../src/lib/flags';
 import { configList, configSaved, providersView, rtcView, STORED, v } from './appFixtures';
 import { announcementOf, announcementSummaryOf, marketer, settingsOf } from './growthFixtures';
 import { adminWith, fakeApi, renderPanel, resetPanel, signInAs, type Call } from './panel';
@@ -167,6 +169,13 @@ describe('a market of one language, one store and one country', () => {
     await user.click(sms.getByRole('button', { name: 'ذخیره' }));
     expect(sms.getByText('دست‌کم یک سرویس‌دهنده اضافه کنید.')).toBeTruthy();
     expect(codes).toHaveLength(0);
+  });
+
+  it('says nothing of a rule that names the country itself', () => {
+    const chips = (countries: string[]) => flagRuleChips({ countries, stores: ['bazaar'] }, (key, values) => translate('fa', key, values), 'fa', (plan) => plan);
+    expect(chips(['IR'])).toEqual(['کافه‌بازار']);
+    // Another country leaves everybody out: that is said.
+    expect(chips(['TR'])).toHaveLength(2);
   });
 
   it('takes a review number the way it is said', async () => {
