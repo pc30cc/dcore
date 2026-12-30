@@ -28,6 +28,18 @@ export const en = {
 
   'frame.account.factorOff': 'Two-step sign-in is off',
 
+  // The password asked for again before a change only the owner makes.
+  'fresh.title': 'Enter your password again',
+  'fresh.body': 'You last entered it more than {minutes, plural, one {# minute} other {# minutes}} ago. Entering it carries on with what you were doing, and you are not asked again for {minutes, plural, one {# minute} other {# minutes}}.',
+  'fresh.submit': 'Confirm and carry on',
+  'fresh.passkey': 'Confirm with a passkey',
+  'fresh.or': 'or enter your password',
+  'fresh.wrong': 'This password is not right.',
+  'fresh.refused': 'This needs your password again. Nothing was saved.',
+  'fresh.passkey.refused': 'This passkey was not accepted. Enter your password.',
+  'fresh.passkey.cancelled': 'No passkey was used. Try again or enter your password.',
+  'fresh.passkey.failed': 'This browser could not use a passkey. Enter your password.',
+
   'search.kind.control': 'Control',
   'search.kind.person': 'Person',
   'search.brake.close': 'Close: {name}',

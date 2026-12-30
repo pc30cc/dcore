@@ -61,6 +61,7 @@ export const en = {
   'today.health.bad': 'has a problem',
   'today.health.idle': 'not used today',
   'money.toman': 'toman',
+  'money.rial': 'rial',
 
   'dashboard.today': 'Today (UTC)',
   'dashboard.updated': 'Updated {time}',
@@ -261,7 +262,6 @@ export const en = {
   'stats.revenue.byCountry': 'By country',
   'stats.revenue.col.store': 'Store',
   'stats.revenue.col.product': 'Product',
-  'stats.revenue.col.plan': 'Plan and period',
   'stats.revenue.col.country': 'Country',
   'stats.revenue.unknownCountry': 'Unknown',
   'stats.revenue.unknownProduct': 'Unknown product',

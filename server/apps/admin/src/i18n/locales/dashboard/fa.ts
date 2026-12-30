@@ -62,6 +62,7 @@ export const fa = {
   'today.health.bad': 'مشکل دارد',
   'today.health.idle': 'امروز استفاده نشده',
   'money.toman': 'تومان',
+  'money.rial': 'ریال',
 
   'dashboard.today': 'امروز (UTC)',
   'dashboard.updated': 'به‌روزرسانی {time}',
@@ -260,7 +261,6 @@ export const fa = {
   'stats.revenue.byCountry': 'به تفکیک کشور',
   'stats.revenue.col.store': 'فروشگاه',
   'stats.revenue.col.product': 'محصول',
-  'stats.revenue.col.plan': 'پلن و دوره',
   'stats.revenue.col.country': 'کشور',
   'stats.revenue.unknownCountry': 'نامشخص',
   'stats.revenue.unknownProduct': 'محصول نامشخص',

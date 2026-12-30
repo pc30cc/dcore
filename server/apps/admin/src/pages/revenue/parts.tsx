@@ -1,14 +1,17 @@
 import type { AdminUserRef, WalletItem } from '@app/shared';
-import { MessageCircle, Sparkles, Star, Zap, type LucideIcon } from 'lucide-react';
-import type { ComponentProps, ReactNode } from 'react';
+import { ChevronDown, Copy, MessageCircle, Sparkles, Star, Zap, type LucideIcon } from 'lucide-react';
+import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 import { UserRef } from '@/components/UserRef';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { IconChip, type Tone } from '@/components/ui/icon-chip';
 import { useI18n } from '@/i18n/useI18n';
 import { localized } from '@/lib/format';
+import { moneyParts } from '@/lib/money';
 import { purchaseStateTone, type PurchaseState } from '@/lib/purchases';
 import { usePlans } from '@/lib/queries';
 import { can } from '@/lib/session';
+import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
 
@@ -98,10 +101,27 @@ export function PurchaseStateDot({ state, className }: { state: PurchaseState; c
   );
 }
 
+/**
+ * An amount, the number before the word. One that went back is grey with a
+ * line through its middle (the browser's own line sits on top of Persian
+ * figures, and breaks where the size changes).
+ */
+export function Amount({ micros, currency, back = false, size = 'sm' }: { micros: string; currency: string; back?: boolean; size?: 'sm' | 'lg' }) {
+  const { locale } = useI18n();
+  const { figure, unit } = moneyParts(micros, currency, locale);
+  const Tag = back ? 's' : 'span';
+  return (
+    <Tag className={cn('whitespace-nowrap no-underline', back && 'relative text-muted-foreground after:absolute after:inset-x-0 after:top-1/2 after:h-px after:bg-current')}>
+      <span className={cn('font-bold', size === 'lg' ? 'text-[1.375rem] leading-9 sm:text-[1.75rem]' : 'text-[0.9375rem] leading-6', back && 'font-medium')}>{figure}</span>{' '}
+      {unit && <span className={size === 'lg' ? 'text-[0.8125rem]' : 'text-xs text-muted-foreground'}>{unit}</span>}
+    </Tag>
+  );
+}
+
 const ITEM_ICON: Readonly<Record<WalletItem, LucideIcon>> = { superlike: Star, boost: Zap, spotlight: Sparkles, dm: MessageCircle };
 
 /** A wallet item's chip: super likes pink (likes), the rest violet; decorative (the item's name is beside it). */
-export function WalletItemChip({ item, size = 'md', className }: { item: WalletItem; size?: 'sm' | 'md'; className?: string }) {
+export function WalletItemChip({ item, size = 'md', className }: { item: WalletItem; size?: 'sm' | 'md' | 'lg'; className?: string }) {
   return <IconChip icon={ITEM_ICON[item]} tone={item === 'superlike' ? 'pink' : 'violet'} size={size} {...(className ? { className } : {})} />;
 }
 
@@ -142,4 +162,90 @@ export function BlockHead({
 /** A card whose body follows a `BlockHead` (or a `CardHead`): the surface without its own padding, a section. */
 export function Block({ className, ...props }: ComponentProps<'section'>) {
   return <section data-slot="card" className={cn('flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-card', className)} {...props} />;
+}
+
+/**
+ * A card that shows only its name until it is wanted (the technical details,
+ * the names in the other languages). `start` has it open at first; `open`
+ * keeps it open, whatever is tapped: there is room for it, or something in
+ * it was changed.
+ */
+export function Fold({
+  icon,
+  tone = 'neutral',
+  title,
+  about,
+  start = false,
+  open = false,
+  children,
+}: {
+  icon: LucideIcon;
+  tone?: Tone;
+  title: string;
+  about?: ReactNode;
+  start?: boolean;
+  open?: boolean;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const [wanted, setWanted] = useState(start);
+  const shown = wanted || open;
+  const head = 'flex min-h-18 w-full items-center gap-3.5 px-4 py-3 text-start sm:px-5';
+  const words = (
+    <>
+      <IconChip icon={icon} tone={tone} size="lg" />
+      <span className="grid min-w-0 flex-1">
+        <span className="text-base leading-7 font-bold">{title}</span>
+        {about && <span className="text-[0.8125rem] leading-[1.7] font-normal text-muted-foreground">{about}</span>}
+      </span>
+    </>
+  );
+  return (
+    <section aria-label={title} className="overflow-hidden rounded-2xl border bg-card shadow-card">
+      <h2>
+        {open ? (
+          <span className={head}>{words}</span>
+        ) : (
+          <button type="button" aria-expanded={shown} aria-controls={id} onClick={() => setWanted(!shown)} className={cn(head, 'transition-colors duration-160 ease-standard hover:bg-accent')}>
+            {words}
+            <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-160 ease-standard', shown && 'rotate-180')} aria-hidden="true" />
+          </button>
+        )}
+      </h2>
+      {shown && (
+        <div id={id} className="border-t">
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Something that has to be written elsewhere exactly as it is (an id or a
+ * price in the store's console, an order's number): what it is, its value,
+ * and a button that copies it. `copied` is what is copied when the value is
+ * shown otherwise (a price's digits without their separators).
+ */
+export function CopyLine({ label, value, copied = value, code = false }: { label: string; value: string; copied?: string; code?: boolean }) {
+  const { t } = useI18n();
+  return (
+    <div className="flex min-h-12 items-center gap-3 rounded-xl bg-muted/70 ps-4 pe-1">
+      <span className="shrink-0 text-[0.8125rem] text-secondary-foreground">{label}</span>
+      <span dir={code ? 'ltr' : undefined} className={cn('ms-auto min-w-0 font-semibold break-all select-all', code ? 'font-mono text-[0.8125rem]' : 'text-[0.9375rem]')}>
+        {value}
+      </span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-10"
+        aria-label={t('common.copyNamed', { what: label })}
+        title={t('common.copy')}
+        onClick={() => void navigator.clipboard?.writeText(copied).then(() => showToast((t) => t('common.copied')))}
+      >
+        <Copy aria-hidden="true" />
+      </Button>
+    </div>
+  );
 }

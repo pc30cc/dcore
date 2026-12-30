@@ -354,6 +354,7 @@
       --shell-foot: 0px;
       & :is([data-slot='phone-bar'], [data-slot='brake-strip']) {
         visibility: hidden;
+        visibility: hidden;
       }
     }
   }

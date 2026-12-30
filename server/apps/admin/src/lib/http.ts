@@ -23,6 +23,11 @@ export class ApiError extends Error {
   readonly permissions: readonly string[];
   /** `conflict` (`changed_since`): who changed it after all, and when; null: not known. */
   readonly changed: { admin: string | null; at: string | null } | undefined;
+  /** `conflict` (`paid_holders`): what the change would take away, from how many who paid for it, when the last of them ends, and the plan they paid for when it is another one. */
+  readonly holders: number | undefined;
+  readonly lastEndsAt: string | undefined;
+  readonly takesAway: readonly string[];
+  readonly paidFor: string | undefined;
 
   constructor(
     status: number,
@@ -36,6 +41,10 @@ export class ApiError extends Error {
       reason?: string | undefined;
       permissions?: readonly string[] | undefined;
       changed?: { admin: string | null; at: string | null } | undefined;
+      holders?: number | undefined;
+      lastEndsAt?: string | undefined;
+      takesAway?: readonly string[] | undefined;
+      paidFor?: string | undefined;
     } = {},
   ) {
     super(message);
@@ -49,6 +58,10 @@ export class ApiError extends Error {
     this.reason = extra.reason;
     this.permissions = extra.permissions ?? [];
     this.changed = extra.changed;
+    this.holders = extra.holders;
+    this.lastEndsAt = extra.lastEndsAt;
+    this.takesAway = extra.takesAway ?? [];
+    this.paidFor = extra.paidFor;
   }
 }
 
@@ -56,6 +69,10 @@ const WORD = /^[a-z][a-z0-9_.]{0,63}$/;
 
 function word(value: unknown): string | undefined {
   return typeof value === 'string' && WORD.test(value) ? value : undefined;
+}
+
+function words(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(word).filter((it): it is string => it !== undefined) : [];
 }
 
 function count(value: unknown): number | undefined {
@@ -77,6 +94,10 @@ export function problemError(status: number, text: string, retryAfterHeader?: st
       reason?: unknown;
       permissions?: unknown;
       changed?: { admin?: unknown; at?: unknown } | null;
+      holders?: unknown;
+      lastEndsAt?: unknown;
+      takesAway?: unknown;
+      paidFor?: unknown;
     };
     const code = typeof body.code === 'string' ? body.code : `http_${status}`;
     const message = typeof body.detail === 'string' ? body.detail : typeof body.title === 'string' ? body.title : `HTTP ${status}`;
@@ -88,8 +109,12 @@ export function problemError(status: number, text: string, retryAfterHeader?: st
       retryAfterSeconds: count(body.retryAfterSeconds) ?? headerSeconds,
       requestId: typeof body.requestId === 'string' && body.requestId.length <= 100 ? body.requestId : undefined,
       reason: word(body.reason),
-      permissions: Array.isArray(body.permissions) ? body.permissions.map(word).filter((p): p is string => p !== undefined) : [],
+      permissions: words(body.permissions),
       changed: body.changed ? { admin: typeof body.changed.admin === 'string' ? body.changed.admin : null, at: typeof body.changed.at === 'string' ? body.changed.at : null } : undefined,
+      holders: count(body.holders),
+      lastEndsAt: typeof body.lastEndsAt === 'string' && !Number.isNaN(Date.parse(body.lastEndsAt)) ? body.lastEndsAt : undefined,
+      takesAway: words(body.takesAway),
+      paidFor: word(body.paidFor),
     });
   } catch {
     return new ApiError(status, `http_${status}`, `HTTP ${status}`, [], { retryAfterSeconds: headerSeconds });

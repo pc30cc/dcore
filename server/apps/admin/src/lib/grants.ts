@@ -21,6 +21,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import type { MessageKey } from '@/i18n/messages';
 import { apiRequest } from './api';
 import { asciiDigits } from './format';
+import { waitsFor } from './plans';
 import { queryClient } from './queries';
 import { can } from './session';
 
@@ -98,9 +99,9 @@ export function grantShownEnd(grant: Pick<AdminGrant, 'startsAt' | 'endsAt' | 'r
 /** A grant that can still end early: running or to come. */
 export const grantEndable = (state: GrantState): boolean => state === 'active' || state === 'scheduled';
 
-/** The plans a grant may give: every one but free and the archived ones, by rank. */
+/** The plans a grant may give: every one but free, the archived ones and one that waits to take another's place, by rank. */
 export function grantPlans(plans: readonly AdminPlan[]): AdminPlan[] {
-  return plans.filter((plan) => plan.key !== FREE_PLAN_KEY && plan.archivedAt === null).sort((a, b) => a.rank - b.rank);
+  return plans.filter((plan) => plan.key !== FREE_PLAN_KEY && plan.archivedAt === null && waitsFor(plan, plans) === null).sort((a, b) => a.rank - b.rank);
 }
 
 /** The latest end of the person's live subscriptions of `plan` (any store), as an instant; null when they hold none. */

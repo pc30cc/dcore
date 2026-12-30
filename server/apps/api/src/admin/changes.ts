@@ -224,7 +224,9 @@ export async function writesBack(changeId: string, ids: readonly ControlId[], no
     if (part.back === 'gone') throw adminConflict('value_gone', 'The value it had does not fit any more.');
     const later = since.find((row) => movedIn(row).some((moved) => moved.id === id));
     if (part.back !== 'yes' || later) {
-      throw adminConflict('changed_since', 'This was changed since; look at what it says now.', { control: id, admin: later?.admin?.displayName ?? null, at: later ? wireTime(later.atMs) : null });
+      throw adminConflict('changed_since', 'This was changed since; look at what it says now.', {
+        changed: { control: id, admin: later?.admin?.displayName ?? null, at: later ? wireTime(later.atMs) : null },
+      });
     }
     writes.push({ id, value: part.before, untilMs: typeof part.untilBefore === 'string' ? Date.parse(part.untilBefore) : null });
   }

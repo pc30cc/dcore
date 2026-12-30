@@ -107,7 +107,9 @@ describe('the dashboard', () => {
     renderPanel('/stats/now', liveApi());
     const card = await cardOf('Revenue today');
     expect(within(card).getByText('$312.47')).toBeTruthy();
-    expect(within(card).getByText(/41,720,000/)).toBeTruthy();
+    // Rials are said in toman.
+    expect(within(card).getByText('4,172,000 toman')).toBeTruthy();
+    expect(card.textContent).not.toMatch(/IRR|rial/i);
     expect(within(card).getAllByText('Estimate')).toHaveLength(1);
   });
 

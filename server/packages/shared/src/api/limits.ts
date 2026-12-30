@@ -30,3 +30,6 @@ export const AUDIT_EXPORT_MAX_ROWS = 10_000;
 /** Passkeys: at most this many per admin, each named in 1 to 40 characters. */
 export const ADMIN_PASSKEYS_MAX = 10;
 export const ADMIN_PASSKEY_NAME_MAX = 40;
+
+/** Plans and prices ask for the password (or a passkey) again when the last one is this many minutes ago or more. */
+export const ADMIN_FRESH_MINUTES = 10;

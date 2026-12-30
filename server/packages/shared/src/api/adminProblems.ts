@@ -111,6 +111,8 @@ export const adminConflictReasons = [
   'grant_ended',
   /** The `requestId` of a grant or wallet write was used before: that write was done. */
   'duplicate_request',
+  /** The change takes something away from people who paid for the plan (`holders`, `lastEndsAt`, `takesAway`): it is for a new plan, sold from now on. */
+  'paid_holders',
 
   // growth
   /** The campaign is not a draft (only a draft changes), or it ended (nothing to cancel). */
@@ -203,6 +205,8 @@ export const adminForbiddenReasons = [
   // content
 
   // revenue
+  /** The password or a passkey was given too long ago (or never in this session): it is asked again, then the request is sent once more. */
+  'fresh_required',
 
   // growth
 

@@ -50,10 +50,11 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   term_exists: 'terms.error.exists',
   rank_taken: 'plan.error.rankTaken',
   key_taken: 'plan.error.keyTaken',
-  plan_archived: 'plan.active.archived',
+  plan_archived: 'plan.error.archived',
   free_plan_archive: 'plan.error.freeArchive',
   product_exists: 'product.error.conflict',
   plan_not_sold: 'product.error.archivedPlan',
+  paid_holders: 'plan.error.paidHolders',
   product_locked: 'product.error.lockedConflict',
 
   // dashboard
@@ -125,6 +126,7 @@ export const FORBIDDEN_TEXT: Readonly<Record<AdminForbiddenReason, MessageKey>> 
   // content
 
   // revenue
+  fresh_required: 'fresh.refused',
 
   // growth
 

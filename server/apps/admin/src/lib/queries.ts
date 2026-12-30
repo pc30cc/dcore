@@ -12,7 +12,6 @@ import type {
   AdminHold,
   AdminPasskeyList,
   AdminPlan,
-  AdminProduct,
   AdminQueuePhoto,
   AdminQueueVideo,
   AdminReasons,
@@ -23,7 +22,6 @@ import type {
   AdminUserDetail,
   AdminUserFilter,
   AdminUserSummary,
-  AppStore,
   AuditEntry,
   DeviceBanKind,
   planFeatureCatalog,
@@ -58,7 +56,8 @@ subscribeSession(() => {
 
 export const queryKeys = {
   plans: ['plans'] as const,
-  products: (store: AppStore) => ['products', store] as const,
+  /** Every product and what the app shows of it (`lib/products.ts`). */
+  products: ['products'] as const,
   admins: ['admins'] as const,
   roles: ['roles'] as const,
   sessions: ['sessions'] as const,
@@ -320,13 +319,6 @@ export function useAppearance() {
   });
 }
 
-export function useProducts(store: AppStore) {
-  return useQuery({
-    queryKey: queryKeys.products(store),
-    queryFn: ({ signal }) => apiRequest<{ items: AdminProduct[] }>(`/v1/admin/store-products?store=${store}`, { signal }),
-  });
-}
-
 export interface AdminRole {
   key: string;
   names: Record<string, string>;
@@ -391,15 +383,5 @@ export function storePlan(plan: AdminPlan): void {
     const found = list.items.some((item) => item.key === plan.key);
     const items = found ? list.items.map((item) => (item.key === plan.key ? plan : item)) : [...list.items, plan];
     return { ...list, items: items.sort((a, b) => a.rank - b.rank) };
-  });
-}
-
-export function storeProduct(product: AdminProduct): void {
-  queryClient.setQueryData<{ items: AdminProduct[] }>(queryKeys.products(product.store), (list) => {
-    if (!list) return list;
-    const found = list.items.some((item) => item.id === product.id);
-    return {
-      items: found ? list.items.map((item) => (item.id === product.id ? product : item)) : [...list.items, product],
-    };
   });
 }

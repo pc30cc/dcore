@@ -12,9 +12,9 @@ export function fieldInvalid(pointer: string, code: AdminFieldCode, message: str
   return new HttpProblem('field_invalid', { detail: message, errors: [{ in: 'body', pointer, code, message }] });
 }
 
-/** A 409 with its reason, and for `changed_since` with who moved the control since, and when. */
-export function adminConflict(reason: AdminConflictReason, detail: string, changed?: { control: string; admin: string | null; at: string | null }): HttpProblem {
-  return new HttpProblem('conflict', { detail, extensions: { reason, ...(changed && { changed }) } });
+/** A 409 with its reason, and the members the panel words it with. */
+export function adminConflict(reason: AdminConflictReason, detail: string, members: Record<string, unknown> = {}): HttpProblem {
+  return new HttpProblem('conflict', { detail, extensions: { ...members, reason } });
 }
 
 /** A 403 with its reason (and the permissions a refused role change would give). */

@@ -220,6 +220,39 @@ describe.skipIf(!hasDatabase || !hasRedis)('the iap queue with Cafe Bazaar (Post
     expect(state.rows[0]).toEqual({ state: 7, next: null });
   });
 
+  it('renews a plan that is not sold any more as before: the same plan, a month longer, at its own price', async () => {
+    const user = await newUser();
+    const token = `bz-w-archived-${user}`;
+    const validUntil = clock + 30 * DAY;
+    fake.putSubscription(token, { sku: 'sub.plus.3m', validUntilMs: validUntil, account: `acct-${user}` });
+    await db.admin.query(`UPDATE store_products SET is_active = true, list_price_minor = 219000000, list_currency = 'IRR' WHERE store = 2 AND product_id = 'sub.plus.3m'`);
+    const purchaseId = await purchase(user, token, 'sub.plus.3m', 'subscription');
+    const planOf = async () => (await db.admin.query<{ key: string; ms: string }>(
+      `SELECT pl.key, (extract(epoch FROM s.expires_at) * 1000)::bigint::text AS ms FROM subscriptions s JOIN plans pl ON pl.id = s.plan_id WHERE s.user_id = $1 AND s.store = 2`, [user],
+    )).rows[0];
+    expect((await planOf())?.key).toBe('plus');
+
+    // From now on another plan is sold instead: this one is archived, its products are off.
+    await db.admin.query('BEGIN');
+    await db.admin.query(`INSERT INTO plans (rank, sort, is_active, key, names) VALUES (90, 1, true, 'plus_2', '{"fa":"پلاس"}')`);
+    await db.admin.query(`UPDATE plans SET is_active = false, archived_at = now(), replaced_by = (SELECT id FROM plans WHERE key = 'plus_2') WHERE key = 'plus'`);
+    await db.admin.query(`UPDATE store_products SET is_active = false WHERE store = 2 AND plan_id = (SELECT id FROM plans WHERE key = 'plus')`);
+    await db.admin.query('COMMIT');
+    try {
+      clock = validUntil + BAZAAR_RECHECK_DELAY_MS + bazaarCheckSpread(token);
+      fake.renew(token, validUntil + 90 * DAY);
+      const result = await iapQueue().process(fakeJob('recheck', { purchaseId, store: 'bazaar', atMs: clock }), context);
+      expect(result).toMatchObject({ outcome: 'applied', changed: true });
+      expect(await planOf()).toEqual({ key: 'plus', ms: String(validUntil + 90 * DAY + BAZAAR_RENEWAL_GRACE_MS) });
+      const events = await db.admin.query<{ event: number; micros: string }>(`SELECT event, amount_micros::text AS micros FROM store_events WHERE purchase_id = $1 ORDER BY id`, [purchaseId]);
+      expect(events.rows).toEqual([{ event: 1, micros: '2190000000000' }, { event: 2, micros: '2190000000000' }]);
+      expect(await queued(`recheck.${purchaseId}.${validUntil + 90 * DAY + BAZAAR_RECHECK_DELAY_MS + bazaarCheckSpread(token)}`)).toBeDefined();
+    } finally {
+      await db.admin.query(`UPDATE plans SET is_active = true, archived_at = NULL, replaced_by = NULL WHERE key = 'plus'`);
+      await db.admin.query(`UPDATE store_products SET is_active = true WHERE store = 2 AND product_id IN ('sub.plus.1m', 'sub.plus.3m')`);
+    }
+  });
+
   it('the refund check reverses a refunded one-time product once, never below zero; consume counts already_consumed as done', async () => {
     const user = await newUser();
     const token = `bz-w-cons-${user}`;

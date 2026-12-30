@@ -1,4 +1,5 @@
 import { refreshSession } from './auth';
+import { askFresh } from './fresh';
 import { ApiError, send, sendBlob, type HttpMethod } from './http';
 import { accessToken, sessionState } from './session';
 
@@ -8,6 +9,8 @@ import { accessToken, sessionState } from './session';
  * a 401 is retried once after a refresh, since the token may have been
  * revoked or rotated meanwhile. When the refresh cookie is refused too, the
  * session is over: the state turns `expired` and the panel asks to sign in.
+ * A 403 that wants the password again (`fresh_required`) asks for it and
+ * sends the request once more: no page has to know which writes do.
  */
 
 export { ApiError, asApiError, isAbort, problemError } from './http';
@@ -62,11 +65,21 @@ function sendOptions(token: string, options: RequestOptions) {
   };
 }
 
+/** Runs `call` (what the API refused it did not do), once more when the password it asked for was given again. */
+async function withFreshPassword<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.reason !== 'fresh_required' || !(await askFresh())) throw error;
+    return call();
+  }
+}
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  return withAccessToken((token) => send<T>(path, sendOptions(token, options)));
+  return withFreshPassword(() => withAccessToken((token) => send<T>(path, sendOptions(token, options))));
 }
 
 /** A file the API answers (an export, a recording), as {@link apiRequest} sends it. */
 export async function apiFile(path: string, options: RequestOptions = {}): Promise<Blob> {
-  return withAccessToken((token) => sendBlob(path, sendOptions(token, options), options.accept));
+  return withFreshPassword(() => withAccessToken((token) => sendBlob(path, sendOptions(token, options), options.accept)));
 }

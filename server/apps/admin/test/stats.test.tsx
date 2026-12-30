@@ -9,7 +9,8 @@ import { hasMessage } from '../src/i18n/translate';
 import { messages } from '../src/i18n/messages';
 import { saveBlob } from '../src/lib/download';
 import { formatMoney, formatStatsDay, formatStatsSpan } from '../src/lib/stats';
-import { adminWith, fakeApi, owner, problem, renderPanel, resetPanel, signInAs } from './panel';
+import { packOf, plus, premium, productOf, shopWith } from './catalogFixtures';
+import { adminWith, fakeApi, owner, planList, problem, renderPanel, resetPanel, signInAs } from './panel';
 import { LAST_DAY, NOW, revenue, series, statsHandlers } from './statsFixtures';
 
 /**
@@ -67,18 +68,20 @@ const figure = (section: HTMLElement, label: string) => [...section.querySelecto
 
 describe('the statistics page', () => {
   it('reads the last 30 closed days by default, every card once, money included for the owner', async () => {
-    const api = statsApi();
+    const api = statsApi({ 'GET /v1/admin/plans': () => planList([plus]), 'GET /v1/admin/store-products': () => shopWith([]) });
     renderPanel('/stats', api);
     expect(await screen.findByRole('heading', { name: 'Statistics' })).toBeTruthy();
     await card('Moderators');
     await card('Revenue');
     // The figures of this moment are the menu's (what waits, whether all is well), not this page's.
     const read = api.calls.filter((c) => c.path !== '/v1/admin/stats/live');
-    for (const call of read.filter((c) => c.path !== '/v1/admin/stats/places')) {
+    // What was sold has its name from the price list, which is of no range.
+    const names = ['/v1/admin/plans', '/v1/admin/store-products'];
+    for (const call of read.filter((c) => c.path !== '/v1/admin/stats/places' && !names.includes(c.path))) {
       expect(call.query, call.path).toMatchObject({ from: '2026-10-28', to: LAST_DAY });
     }
     expect(new Set(read.map((c) => c.path))).toEqual(
-      new Set(['daily', 'retention', 'funnel', 'places', 'revenue', 'conversion', 'sources', 'ltv', 'arppu', 'renewals', 'moderation'].map((name) => `/v1/admin/stats/${name}`)),
+      new Set([...['daily', 'retention', 'funnel', 'places', 'revenue', 'conversion', 'sources', 'ltv', 'arppu', 'renewals', 'moderation'].map((name) => `/v1/admin/stats/${name}`), ...names]),
     );
     // Active people, engagement, calls and providers: four daily reads of up to 8 metrics.
     const daily = api.of('GET /v1/admin/stats/daily').map((c) => c.query['metrics']!);
@@ -229,13 +232,13 @@ describe('the statistics page', () => {
     expect(within(revenue).getByText('Includes estimates')).toBeTruthy();
     expect(within(revenue).getByText('Unknown product')).toBeTruthy();
     expect(within(revenue).getByText('Unknown')).toBeTruthy();
-    // The plan key and its period are each isolated, so a Latin key never reorders Persian digits.
-    const plan = within(revenue).getAllByRole('cell').find((cell) => cell.textContent === '\u2068plus\u2069, \u20681 month\u2069');
-    expect(plan).toBeTruthy();
+    // Without the plans' names: the plan's key and its period, never the store's id.
+    expect(within(revenue).getByText('plus, 1 month')).toBeTruthy();
+    expect(within(revenue).queryByText(/sub\.plus/)).toBeNull();
     // Renewals turned off over the range (2 a day) next to the churn.
     expect(within(revenue).getByText('Renewal turned off').nextElementSibling?.textContent).toBe('14');
     // At a narrow width the secondary columns leave the table for a line under the first cell.
-    expect(within(revenue).getByRole('columnheader', { name: 'Plan and period' }).className).toContain('hidden sm:table-cell');
+    expect(within(within(revenue).getByRole('table', { name: 'By product' })).getByRole('columnheader', { name: 'Store' }).className).toContain('hidden sm:table-cell');
     for (const header of within(revenue).getAllByRole('columnheader', { name: 'Payments' })) expect(header.className).not.toContain('hidden');
     // Money figures are never cut.
     for (const value of within(revenue).getAllByRole('definition')) expect(value.className).not.toMatch(/truncate|whitespace-nowrap/);
@@ -249,6 +252,26 @@ describe('the statistics page', () => {
     await waitFor(() => expect(within(revenue).queryByText('Includes estimates')).toBeNull());
     // 7.99 × (10 + 11 + 12 + 10 + 11 + 12 + 10) payments.
     expect(within(revenue).getByText('$607.24')).toBeTruthy();
+  });
+
+  it('names what was sold as the price list does, a pack by what is in it', async () => {
+    const sold = (call: Parameters<typeof revenue>[0]) => {
+      const data = revenue(call);
+      return { ...data, byProduct: [...data.byProduct, { productRef: 7, productId: 'cons.dm.30', store: 'bazaar' as const, kind: 'consumable' as const, grossMicros: '390000000000', payments: 1 }] };
+    };
+    const api = statsApi({
+      'GET /v1/admin/stats/revenue': sold,
+      'GET /v1/admin/plans': () => planList([plus, premium]),
+      'GET /v1/admin/store-products': () => shopWith([productOf({ id: '4' }), packOf('dm', 30, { id: '7' })]),
+    });
+    renderPanel('/stats?days=7', api, { locale: 'fa' });
+    const products = within(await card(messages.fa['stats.revenue.title'])).getByRole('table', { name: messages.fa['stats.revenue.byProduct'] });
+    const names = () =>
+      within(products)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => (row.querySelector('td span')?.textContent ?? '').replace(/[\u2066-\u2069]/g, ''));
+    await waitFor(() => expect(names()).toEqual(['پلاس، ۱ ماهه', messages.fa['stats.revenue.unknownProduct'], '۳۰ پیام']));
   });
 
   it('shows paying sign-ups with their store, measured only once their days have come', async () => {
@@ -308,7 +331,8 @@ describe('the statistics page', () => {
     const [blob, name] = vi.mocked(saveBlob).mock.calls[0]!;
     expect(name).toBe(`stats-ltv-IRR-2026-10-28-${LAST_DAY}.csv`);
     const lines = new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer()).slice(3)).split('\r\n');
-    expect(lines[0]).toBe('Week from,Install source,Sign-ups,Within 7 days,Within 30 days,Within 90 days');
+    // The page says toman, the file rials: its columns say so.
+    expect(lines[0]).toBe('Week from,Install source,Sign-ups,Within 7 days (rial),Within 30 days (rial),Within 90 days (rial)');
     expect(lines).toContain('2026-11-13,Google Play,70,500000,,');
     expect(lines).toContain('2026-11-20,Google Play,70,,,');
     await userEvent.setup().selectOptions(within(ltvCard).getByRole('combobox', { name: 'Currency' }), 'USD');
@@ -333,7 +357,7 @@ describe('the statistics page', () => {
     const [blob, name] = vi.mocked(saveBlob).mock.calls[0]!;
     expect(name).toBe(`stats-arppu-IRR-2026-10-28-${LAST_DAY}.csv`);
     const lines = new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer()).slice(3)).split('\r\n');
-    expect(lines.slice(0, 2)).toEqual(['Month,Net,Paying people,Per paying person', '2026-11-01,150000000,100,1500000']);
+    expect(lines.slice(0, 2)).toEqual(['Month,Net (rial),Paying people,Per paying person (rial)', '2026-11-01,150000000,100,1500000']);
     // Another currency is shown from the same answer: the read names none.
     await userEvent.setup().selectOptions(within(arppuCard).getByRole('combobox', { name: 'Currency' }), 'USD');
     expect(figure(arppuCard, 'Per paying person')).toBe('$5.00');

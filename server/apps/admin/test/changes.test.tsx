@@ -348,7 +348,7 @@ describe('what a change says', () => {
     expect(say(changeOf('1', [partOf('open.sales'), partOf('open.uploads')]))).toBe('Closed: Sales and New photos and videos');
     expect(say(changeOf('1', [partOf('open.sales'), partOf('chat.gif')]))).toMatch(/^2 controls changed, in /);
     expect(say(changeOf('1', [partOf('open.sales'), partOf('open.uploads'), partOf('chat.gif')], { undoes: '4' }))).toBe('3 changes were taken back');
-    expect(say(changeOf('1', [], { kind: 'products' }))).toBe('“Store products” was changed');
+    expect(say(changeOf('1', [], { kind: 'products' }))).toBe('“Packs and prices” was changed');
   });
 
   it('is red only where something was closed', () => {

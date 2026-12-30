@@ -20,6 +20,7 @@ import { nextId } from '../auth/sessions.js';
 import { adminConflict } from './problems.js';
 import { HttpProblem } from '../lib/problem.js';
 import { auditedTransaction, type AdminActor } from './audit.js';
+import { freshFromSignIn } from './fresh.js';
 import { passkeyRpIdOf } from './relyingParty.js';
 import { TOTP_SECRET_PURPOSE, base32Encode, checkTotp, generateTotpSecret, otpauthUri } from './totp.js';
 
@@ -326,6 +327,7 @@ async function passwordSignIn(
     throw error;
   }
   reply.header('set-cookie', refreshCookie(refresh.token, (signed.expiresAtMs - Date.now()) / 1_000));
+  await freshFromSignIn(app, request, sessionId);
   request.log.info({ adminId: account.id, mfa: false }, 'admin signed in without a second factor');
   const session = await issueAdminAccess(app, account.id, sessionId, signed.roles, false);
   return mfa ? { mfaToken: mfa.token, enrollRequired: true, expiresAt: wireTime(mfa.expiresAt), session, passkey: false } : { enrollRequired: false, session };
@@ -427,6 +429,7 @@ export async function adminCheckTotp(
   });
   await closeMfa(app, request, input.mfaToken);
   reply.header('set-cookie', refreshCookie(refresh.token, (signed.expiresAtMs - Date.now()) / 1_000));
+  await freshFromSignIn(app, request, sessionId);
   request.log.info({ adminId: state.id, enrolled: enroll }, 'admin signed in');
   return issueAdminAccess(app, state.id, sessionId, signed.roles);
 }

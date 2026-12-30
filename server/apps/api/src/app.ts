@@ -53,6 +53,7 @@ import { accountRoutes } from './routes/account.js';
 import { adminAccountRoutes } from './routes/adminAccounts.js';
 import { adminAppearanceRoutes } from './routes/adminAppearance.js';
 import { adminAuthRoutes } from './routes/adminAuth.js';
+import { adminFreshRoutes } from './routes/adminFresh.js';
 import { adminPasskeyRoutes } from './routes/adminPasskeys.js';
 import { adminCatalogRoutes } from './routes/adminCatalog.js';
 import { adminOriginsRoutes } from './routes/adminOrigins.js';
@@ -419,6 +420,7 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(livekitWebhookRoutes);
   await app.register(adminAuthRoutes);
   await app.register(adminPasskeyRoutes);
+  await app.register(adminFreshRoutes);
   await app.register(adminAccountRoutes);
   await app.register(adminCatalogRoutes);
   await app.register(adminAppearanceRoutes);

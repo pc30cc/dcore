@@ -269,11 +269,16 @@ export const problemExtensions = {
    * Why, as a word a client can branch on (the admin API's:
    * `adminConflictReasons`). `changed` goes with `changed_since`: which
    * control was changed meanwhile, the name of who did it (null: nobody did,
-   * a time was over) and when.
+   * a time was over) and when. With `paid_holders`: how many people paid,
+   * until when, and what the change would have taken from them.
    */
   conflict: z.strictObject({
     reason: z.string().min(1).optional(),
     changed: z.strictObject({ control: z.string().min(1), admin: z.string().nullable(), at: time.nullable() }).optional(),
+    holders: z.number().int().positive().optional(),
+    lastEndsAt: time.nullable().optional(),
+    takesAway: z.array(z.string().min(1)).optional(),
+    paidFor: z.string().min(1).optional(),
   }),
   /** Why, as a word (the admin API's: `adminForbiddenReasons`), and the permissions a refused role change would give. */
   forbidden: z.strictObject({ reason: z.string().min(1).optional(), permissions: z.array(z.string().min(1)).optional() }),

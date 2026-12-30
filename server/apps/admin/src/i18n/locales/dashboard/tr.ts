@@ -62,6 +62,7 @@ export const tr = {
   'today.health.bad': 'sorun var',
   'today.health.idle': 'bugün kullanılmadı',
   'money.toman': 'tümen',
+  'money.rial': 'riyal',
 
   'dashboard.today': 'Bugün (UTC)',
   'dashboard.updated': 'Güncellendi {time}',
@@ -260,7 +261,6 @@ export const tr = {
   'stats.revenue.byCountry': 'Ülkeye göre',
   'stats.revenue.col.store': 'Mağaza',
   'stats.revenue.col.product': 'Ürün',
-  'stats.revenue.col.plan': 'Plan ve süre',
   'stats.revenue.col.country': 'Ülke',
   'stats.revenue.unknownCountry': 'Bilinmiyor',
   'stats.revenue.unknownProduct': 'Bilinmeyen ürün',

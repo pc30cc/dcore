@@ -60,7 +60,7 @@ async function takeOwnLimit(app: FastifyInstance, adminId: number, name: 'admin_
   }
 }
 
-function sessionIdOf(request: FastifyRequest): string {
+export function sessionIdOf(request: FastifyRequest): string {
   const sessionId = request.principal?.kind === 'admin' ? request.principal.sessionId : '';
   if (!/^[1-9][0-9]{0,18}$/.test(sessionId)) throw new HttpProblem('unauthorized');
   return sessionId;

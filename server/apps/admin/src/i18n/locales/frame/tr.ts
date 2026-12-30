@@ -28,6 +28,18 @@ export const tr = {
 
   'frame.account.factorOff': 'İki adımlı giriş kapalı',
 
+  // The password asked for again before a change only the owner makes.
+  'fresh.title': 'Parolanızı yeniden girin',
+  'fresh.body': 'Parolanızı en son {minutes} dakikadan daha önce girdiniz. Girdiğinizde bu iş kaldığı yerden devam eder ve {minutes} dakika boyunca yeniden sorulmaz.',
+  'fresh.submit': 'Onayla ve devam et',
+  'fresh.passkey': 'Geçiş anahtarıyla onayla',
+  'fresh.or': 'ya da parolanızı girin',
+  'fresh.wrong': 'Bu parola doğru değil.',
+  'fresh.refused': 'Bunun için parolanızı yeniden girmeniz gerekir. Hiçbir şey kaydedilmedi.',
+  'fresh.passkey.refused': 'Bu geçiş anahtarı kabul edilmedi. Parolanızı girin.',
+  'fresh.passkey.cancelled': 'Geçiş anahtarı kullanılmadı. Yeniden deneyin ya da parolanızı girin.',
+  'fresh.passkey.failed': 'Bu tarayıcı geçiş anahtarı kullanamadı. Parolanızı girin.',
+
   'search.kind.control': 'Kontrol',
   'search.kind.person': 'Kişi',
   'search.brake.close': 'Kapat: {name}',

@@ -114,6 +114,14 @@ describe.skipIf(!hasInfrastructure)('admin: purchases', () => {
       const expired = adminPurchaseListSchema.parse((await as(finance).get('/v1/admin/purchases?store=play&state=expired')).json());
       expect(expired.items.every((p) => p.state === 'expired')).toBe(true);
       expect(expired.items.map((p) => p.id)).toContain(c.id);
+      // Several states in one list are still one list: newest first, page by page.
+      const several = adminPurchaseListSchema.parse((await as(finance).get('/v1/admin/purchases?store=play&state=expired,active,expired&limit=100')).json());
+      expect(new Set(several.items.map((p) => p.state))).toEqual(new Set(['expired', 'active']));
+      expect(several.items.map((p) => BigInt(p.id))).toEqual([...several.items].map((p) => BigInt(p.id)).sort((x, y) => (x < y ? 1 : -1)));
+      const first = adminPurchaseListSchema.parse((await as(finance).get('/v1/admin/purchases?store=play&state=expired,active&limit=1')).json());
+      const second = adminPurchaseListSchema.parse((await as(finance).get(`/v1/admin/purchases?store=play&state=expired,active&limit=1&cursor=${first.nextCursor}`)).json());
+      expect([...first.items, ...second.items].map((p) => p.id)).toEqual(several.items.slice(0, 2).map((p) => p.id));
+      for (const unknown of ['bought', 'active,', 'active,bought']) expect((await as(finance).get(`/v1/admin/purchases?store=play&state=${unknown}`)).statusCode, unknown).toBe(400);
       // The store's connection is read on every call: one taken away reads as "not connected".
       const verifiers = h.app.store.verifiers;
       delete verifiers.bazaar;
@@ -129,6 +137,58 @@ describe.skipIf(!hasInfrastructure)('admin: purchases', () => {
       }
       expect((await as(finance).get('/v1/admin/purchases?store=play&cursor=bm90LWEtY3Vyc29y')).statusCode).toBe(400);
       expect((await as(finance).get('/v1/admin/purchases?store=app_store')).statusCode).toBe(400);
+    });
+
+    it('names the amount and the period of each purchase, never a refund, and says when it is only the list price', async () => {
+      await db.sql.query(`UPDATE store_products SET list_price_minor = 89000000, list_currency = 'IRR' WHERE store = 2 AND product_id = 'sub.plus.1m'`);
+      const u = await person(2);
+      const month = await buy({ user: u, store: 'bazaar' });
+      const free = await buy({ user: u, store: 'bazaar', kind: 'consumable', productId: 'cons.boost.1' });
+      const read = async (url: string) => adminPurchaseListSchema.parse((await as(finance).get(url)).json()).items;
+      const items = await read('/v1/admin/purchases?store=bazaar');
+      expect(items.find((p) => p.id === month.id)).toMatchObject({ period: 'P1M', amount: { micros: '890000000000', currency: 'IRR', estimated: true } });
+      // No price of ours and none from the store: nothing is made up.
+      expect(items.find((p) => p.id === free.id)).toMatchObject({ period: null, amount: null });
+      // A renewal at another price is the newest payment; giving it back is no payment.
+      await db.sql.query(`UPDATE store_products SET list_price_minor = 99000000 WHERE store = 2 AND product_id = 'sub.plus.1m'`);
+      await db.sql.query(`UPDATE store_events SET amount_micros = 990000000000, event = 2 WHERE purchase_id = $1`, [month.id]);
+      await db.sql.query(
+        `INSERT INTO store_events (id, purchase_id, occurred_at, store, event, source, state_to, amount_micros, amount_estimated, currency) VALUES (id_next(), $1, now(), 2, 10, 5, 8, -990000000000, true, 'IRR')`,
+        [month.id],
+      );
+      expect((await read('/v1/admin/purchases?store=bazaar')).find((p) => p.id === month.id)?.amount).toEqual({ micros: '990000000000', currency: 'IRR', estimated: true });
+      const page = detail(await as(finance).get(`/v1/admin/purchases/${month.id}`));
+      expect(page).toMatchObject({ period: 'P1M', amount: { micros: '990000000000', currency: 'IRR' } });
+    });
+
+    it('lists everything one person bought, from every store, in pages; 1 statement', async () => {
+      const u = await person();
+      const first = await buy({ user: u });
+      const second = await buy({ user: u, store: 'bazaar' });
+      const third = await buy({ user: u, state: 'expired', expiresAtMs: Date.now() - DAY, autoRenew: false });
+      const stranger = await buy({ user: await person() });
+      const res = await as(finance).get(`/v1/admin/purchases?person=${u.publicUid}&limit=2`);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(statements(res)).toBe(1);
+      const page = adminPurchaseListSchema.parse(res.json());
+      expect(page.person).toMatchObject({ id: u.publicUid, name: 'Buyer' });
+      // Several stores in one list: no one connection to speak of.
+      expect(page.connected).toBeNull();
+      expect(page.items.map((p) => p.id)).toEqual([third.id, second.id]);
+      const rest = adminPurchaseListSchema.parse((await as(finance).get(`/v1/admin/purchases?person=${u.publicUid}&limit=2&cursor=${page.nextCursor}`)).json());
+      expect(rest.items.map((p) => p.id)).toEqual([first.id]);
+      expect(rest.nextCursor).toBeNull();
+      const narrow = async (query: string) => adminPurchaseListSchema.parse((await as(finance).get(`/v1/admin/purchases?person=${u.publicUid}${query}`)).json()).items.map((p) => p.id);
+      expect(await narrow('&store=bazaar')).toEqual([second.id]);
+      expect(await narrow('&state=expired')).toEqual([third.id]);
+      expect(await narrow('&state=canceled,expired')).toEqual([third.id]);
+      expect([...(await narrow('')), ...rest.items.map((p) => p.id)]).not.toContain(stranger.id);
+      // Somebody who bought nothing has a name and no rows; nobody is a 404.
+      const none = adminPurchaseListSchema.parse((await as(finance).get(`/v1/admin/purchases?person=${(await person()).publicUid}`)).json());
+      expect(none).toMatchObject({ items: [], person: { name: 'Buyer' } });
+      expect((await as(finance).get('/v1/admin/purchases?person=zzzzzzzzzzzzzz')).statusCode).toBeGreaterThanOrEqual(400);
+      expect((await as(finance).get('/v1/admin/purchases')).statusCode).toBe(400);
+      expect((await as(support).get(`/v1/admin/purchases?person=${u.publicUid}`)).statusCode).toBe(403);
     });
 
     it('is closed to roles without billing.read', async () => {

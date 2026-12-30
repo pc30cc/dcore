@@ -28,6 +28,18 @@ export const fa = {
 
   'frame.account.factorOff': 'ورود دومرحله‌ای خاموش است',
 
+  // The password asked for again before a change only the owner makes.
+  'fresh.title': 'رمزتان را دوباره وارد کنید',
+  'fresh.body': 'از آخرین باری که رمزتان را وارد کردید بیش از {minutes} دقیقه گذشته است. با وارد کردنش همین کار ادامه پیدا می‌کند و تا {minutes} دقیقه‌ی بعد دیگر نمی‌پرسیم.',
+  'fresh.submit': 'تأیید و ادامه',
+  'fresh.passkey': 'تأیید با کلید عبور',
+  'fresh.or': 'یا رمزتان را وارد کنید',
+  'fresh.wrong': 'این رمز درست نیست.',
+  'fresh.refused': 'برای این کار باید رمزتان را دوباره وارد کنید. چیزی ذخیره نشد.',
+  'fresh.passkey.refused': 'این کلید عبور پذیرفته نشد. رمزتان را وارد کنید.',
+  'fresh.passkey.cancelled': 'از کلید عبور استفاده نشد. دوباره امتحان کنید یا رمزتان را وارد کنید.',
+  'fresh.passkey.failed': 'این مرورگر نتوانست از کلید عبور استفاده کند. رمزتان را وارد کنید.',
+
   'search.kind.control': 'کنترل',
   'search.kind.person': 'آدم',
   'search.brake.close': '{name} را ببند',

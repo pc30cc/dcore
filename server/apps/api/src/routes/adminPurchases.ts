@@ -1,10 +1,12 @@
 import {
   adminLockPurchase,
+  adminPersonPurchases,
   adminPurchaseEvents,
   adminPurchaseList,
   adminPurchaseSearch,
   applyStorePurchase,
   purchaseById,
+  type AdminPurchaseRow,
   type KnownPurchase,
   type PurchaseApplied,
   type PurchaseMatch,
@@ -29,6 +31,7 @@ import {
   idSchema,
   pageQuerySchema,
   purchaseState,
+  purchaseStatesOf,
   storeEventSource,
   store as storeCodes,
   type AdminPurchaseActionResult,
@@ -57,6 +60,7 @@ import { pageOf, readCursorKey } from '../admin/cursors.js';
 import { afterCommit, withIdLease, worst } from '../admin/effects.js';
 import { takeAdminLimit } from '../admin/limits.js';
 import { adminConflict } from '../admin/problems.js';
+import { noSuchUser, readUserParam, userRefOf } from '../admin/refs.js';
 import {
   appStoreOf,
   noSuchPurchase,
@@ -73,11 +77,13 @@ import {
   withPurchaseLock,
 } from '../admin/purchases.js';
 import { scrubbed } from '../lib/dbErrors.js';
+import { HttpProblem } from '../lib/problem.js';
 
 /**
  * The purchases of both stores in the admin panel:
  *
- *   GET  /v1/admin/purchases?store=&state=     a store's purchases newest first, without order ids (billing.read)
+ *   GET  /v1/admin/purchases?store=&state=     a store's purchases newest first, of one state or several (`state=active,canceled`), without order ids (billing.read)
+ *   GET  /v1/admin/purchases?person=           everything one person (public id) bought, of every store (billing.read)
  *   POST /v1/admin/purchases/search            purchase id, public id, order id or token, in the body (billing.read);
  *                                              a hit by order id or token is audited and metered (120/h per admin)
  *   GET  /v1/admin/purchases/{id}              every stored column but the token material, events, admin history (billing.read)
@@ -138,20 +144,21 @@ export const adminPurchaseRoutes: FastifyPluginAsyncZod = async (app) => {
     {
       preHandler: read,
       config: { pgBudget: 1 },
-      schema: { tags, summary: "A store's purchases, newest first (optionally in one state)", querystring: adminPurchaseListQuerySchema, response: { 200: adminPurchaseListSchema } },
+      schema: { tags, summary: "A store's or one person's purchases, newest first (optionally in some states only)", querystring: adminPurchaseListQuerySchema, response: { 200: adminPurchaseListSchema } },
     },
     async (request) => {
-      const { store, state, limit, cursor } = request.query;
-      const rows = await adminPurchaseList(app.pg, {
-        store: storeCodes.code(store),
-        state: state === undefined ? undefined : purchaseState.code(state),
-        beforeId: readCursor(cursor),
-        limit: limit + 1,
-      });
-      return {
-        ...pageOf(rows, limit, (row) => purchaseListItemOf(app, row), (row) => ({ id: row.id })),
-        connected: verifierOf(app, store) !== undefined,
-      };
+      const { store, state, person, limit, cursor } = request.query;
+      const page = { states: state === undefined ? undefined : purchaseStatesOf(state).map((name) => purchaseState.code(name)), beforeId: readCursor(cursor), limit: limit + 1 };
+      const listOf = (rows: AdminPurchaseRow[]) => pageOf(rows, limit, (row) => purchaseListItemOf(app, row), (row) => ({ id: row.id }));
+      if (person !== undefined) {
+        const theirs = await adminPersonPurchases(app.pg, { ...page, userId: readUserParam(app, person), store: store === undefined ? undefined : storeCodes.code(store) });
+        if (!theirs.person) throw noSuchUser();
+        return { ...listOf(theirs.rows), connected: null, person: userRefOf(app, theirs.person) };
+      }
+      // The schema asks for one of the two.
+      if (store === undefined) throw new HttpProblem('validation_failed');
+      const rows = await adminPurchaseList(app.pg, { ...page, store: storeCodes.code(store) });
+      return { ...listOf(rows), connected: verifierOf(app, store) !== undefined, person: null };
     },
   );
 

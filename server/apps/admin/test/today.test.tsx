@@ -164,7 +164,16 @@ describe('the day', () => {
     const view = renderPanel('/', api);
     await waitFor(async () => expect((await figure('Sales, yesterday')).textContent).toMatch(/toman/));
     expect(screen.queryByText('Messages, yesterday')).toBeNull();
+    // To the purchases themselves, one press from the story of each.
+    expect((await figure('Sales, yesterday')).getAttribute('href')).toBe('/revenue/purchases');
     view.unmount();
+
+    // Who sees the money but not who paid it stays with the statistics.
+    resetPanel();
+    signInRole('analyst');
+    const analyst = renderPanel('/', fakeApi({ ...statsHandlers }));
+    expect((await figure('Sales, yesterday')).getAttribute('href')).toBe('/stats');
+    analyst.unmount();
 
     resetPanel();
     signInRole('moderator');

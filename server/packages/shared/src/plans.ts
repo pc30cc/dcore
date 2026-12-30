@@ -81,6 +81,30 @@ export function planQuotas(features: PlanFeatureValues | undefined): Record<Plan
   ) as Record<PlanQuota, number>;
 }
 
+/** Whether `to` gives less of a quota than `from`: -1 (unlimited) is more than any number. */
+export function quotaLowered(from: number, to: number): boolean {
+  if (from === to || to === -1) return false;
+  return from === -1 || to < from;
+}
+
+/** Everything a plan gives: the value of each switch and quota, none left out. */
+export interface PlanGives {
+  readonly features: Readonly<Record<PlanFlag, boolean>>;
+  readonly quotas: Readonly<Record<PlanQuota, number>>;
+}
+
+/**
+ * What a person who has `from` loses when it becomes `to`: a switch that goes
+ * off, a quota that goes down. Empty when nobody loses anything (a raise, or
+ * no change).
+ */
+export function planTakesAway(from: PlanGives, to: PlanGives): (PlanFlag | PlanQuota)[] {
+  return [
+    ...planFlagKeys.filter((key) => from.features[key] && !to.features[key]),
+    ...planQuotaKeys.filter((key) => quotaLowered(from.quotas[key], to.quotas[key])),
+  ];
+}
+
 /** A text of a per-locale map in `locale`, else Persian, else English. */
 export function localizedText(texts: Readonly<Record<string, unknown>> | undefined, locale: Locale): string | undefined {
   for (const key of [locale, 'fa', 'en']) {

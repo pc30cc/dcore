@@ -12,9 +12,10 @@ import {
   HoldsPage,
   HostsPage,
   Loading,
+  NewPlanPage,
   PhotoQueuePage,
   VideoQueuePage,
-  PlanEditorPage,
+  PlanPage,
   PlansPage,
   ProductsPage,
   ReportPage,
@@ -123,9 +124,9 @@ export const routes: RouteObject[] = withErrorElement([
       {
         path: 'revenue/plans/new',
         element: (
-          <RequirePermission permission="billing.catalog">
+          <RequirePermission owner>
             <Loading>
-              <PlanEditorPage mode="create" />
+              <NewPlanPage />
             </Loading>
           </RequirePermission>
         ),
@@ -135,7 +136,7 @@ export const routes: RouteObject[] = withErrorElement([
         element: (
           <RequirePermission permission="billing.read">
             <Loading>
-              <PlanEditorPage mode="edit" />
+              <PlanPage />
             </Loading>
           </RequirePermission>
         ),

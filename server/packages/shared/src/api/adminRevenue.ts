@@ -41,6 +41,8 @@ export const PURCHASE_LOOKUPS_PER_HOUR = 120;
 
 const note = z.string().trim().min(1).max(REVENUE_NOTE_MAX);
 const quantity = z.number().int();
+/** A payment or a refund: what the store reported, or the catalogue's list price of then (`estimated`; Cafe Bazaar reports no amount). */
+const paidAmount = z.object({ micros: microsSchema, currency: currencySchema, estimated: z.boolean() });
 
 // ─── Purchases ────────────────────────────────────────────────────────────
 
@@ -51,12 +53,15 @@ export const adminPurchaseSummarySchema = z.object({
   productId: z.string(),
   basePlanId: z.string().nullable(),
   kind: productKind.schema,
-  /** A subscription's plan key. */
+  /** A subscription's plan key, and its ISO 8601 period (`P1M`). */
   plan: z.string().nullable(),
+  period: z.string().nullable(),
   /** A consumable's item and what one unit credits. */
   item: walletItem.schema.nullable(),
   grantQuantity: quantity.nullable(),
   quantity,
+  /** The newest payment (the first one, or a renewal; a refund is not one); null while nothing was paid. */
+  amount: paidAmount.nullable(),
   state: purchaseState.schema,
   /** Null: unclaimed (no account could be attributed yet). */
   user: adminUserRefSchema.nullable(),
@@ -69,8 +74,18 @@ export const adminPurchaseSummarySchema = z.object({
 });
 export type AdminPurchaseSummary = z.infer<typeof adminPurchaseSummarySchema>;
 
-/** `store`: the tab; `state`: one state only. Newest first. */
-export const adminPurchaseListQuerySchema = pageQuerySchema.extend({ store: appStoreSchema, state: purchaseState.schema.optional() });
+/** One state, or several with commas between them ("active,canceled,grace"), as {@link purchaseStatesOf} reads them. */
+const purchaseStatesSchema = z
+  .string()
+  .max(200)
+  .refine((text) => text.split(',').every((name) => purchaseState.schema.safeParse(name).success), 'states of a purchase, with commas between them');
+/** The states such a text names, each once. */
+export const purchaseStatesOf = (text: string): AdminPurchaseSummary['state'][] => [...new Set(text.split(',') as AdminPurchaseSummary['state'][])];
+
+/** `store`: one store's; `state`: these states only; `person` (a public id): everything one person bought, of every store. Newest first. */
+export const adminPurchaseListQuerySchema = pageQuerySchema
+  .extend({ store: appStoreSchema.optional(), state: purchaseStatesSchema.optional(), person: publicUidSchema.optional() })
+  .refine((query) => query.store !== undefined || query.person !== undefined, { path: ['store'], message: 'a store or a person is required' });
 export type AdminPurchaseListQuery = z.infer<typeof adminPurchaseListQuerySchema>;
 /**
  * A row of a store's list: the summary without the order id. The list is
@@ -80,8 +95,12 @@ export type AdminPurchaseListQuery = z.infer<typeof adminPurchaseListQuerySchema
  */
 export const adminPurchaseListItemSchema = adminPurchaseSummarySchema.omit({ orderId: true });
 export type AdminPurchaseListItem = z.infer<typeof adminPurchaseListItemSchema>;
-/** `connected`: this server holds the store's credentials (false: re-check and the store's own actions are off). */
-export const adminPurchaseListSchema = pageSchema(adminPurchaseListItemSchema).extend({ connected: z.boolean() });
+/**
+ * `connected`: this server holds the store's credentials (false: re-check
+ * and the store's own actions are off; null in one person's list).
+ * `person`: whose purchases these are, when one was asked for.
+ */
+export const adminPurchaseListSchema = pageSchema(adminPurchaseListItemSchema).extend({ connected: z.boolean().nullable(), person: adminUserRefSchema.nullable() });
 export type AdminPurchaseList = z.infer<typeof adminPurchaseListSchema>;
 
 /** A purchase id, a person's public id, an order id or a purchase token: in the body, never in an address. */
@@ -101,8 +120,7 @@ export const adminPurchaseEventSchema = z.object({
   stateFrom: purchaseState.schema.nullable(),
   stateTo: purchaseState.schema,
   expiresAt: timeSchema.nullable(),
-  /** A payment or a refund: what the store reported, or the list price (`estimated`). */
-  amount: z.object({ micros: microsSchema, currency: currencySchema, estimated: z.boolean() }).nullable(),
+  amount: paidAmount.nullable(),
   orderId: z.string().nullable(),
 });
 export type AdminPurchaseEvent = z.infer<typeof adminPurchaseEventSchema>;
@@ -127,8 +145,6 @@ export const adminPurchaseHistorySchema = z.object({
 export type AdminPurchaseHistory = z.infer<typeof adminPurchaseHistorySchema>;
 
 export const adminPurchaseDetailSchema = adminPurchaseSummarySchema.extend({
-  /** ISO 8601 period of a subscription product (`P1M`). */
-  period: z.string().nullable(),
   acknowledgedAt: timeSchema.nullable(),
   consumedAt: timeSchema.nullable(),
   creditedAt: timeSchema.nullable(),

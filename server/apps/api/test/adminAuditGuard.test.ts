@@ -95,6 +95,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   let videoEditor: AdminSession;
   /** The brakes' and the history's own admin, for the same reason. */
   let brakeEditor: AdminSession;
+  /** The plans' and the products' own owner, for the same reason. */
+  let catalogOwner: AdminSession;
   let counter = 0;
   // The alert test messages the webhook took.
   let alertMessages = 0;
@@ -122,6 +124,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     termsEditor = await adminAs(h, 'moderator');
     videoEditor = await adminAs(h, 'moderator');
     brakeEditor = await adminAs(h, 'admin');
+    catalogOwner = await adminAs(h, 'superadmin');
     await setAppConfig(h, 'profile.face_check', { enabled: true, keep_days: 7, super_like: true });
     await installTableDigest(db);
   }, 120_000);
@@ -135,6 +138,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     return () => admin(h, url, body ?? (method === 'DELETE' ? undefined : {}), { token: session.accessToken, method });
   }
   const send = (method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, body?: unknown) => as(superadmin, method, url, body);
+  const sell = (method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, body?: unknown) => as(catalogOwner, method, url, body);
   const unique = (word: string) => `${word}${(counter += 1)}`;
   /** A number no one signs in with yet (a review number's). */
   const reviewNumber = () => `+1415${String(5_000_000 + (counter += 1))}`;
@@ -194,12 +198,12 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   }
 
   async function plan(key: string): Promise<void> {
-    const res = await send('POST', '/v1/admin/plans', { key, names: { en: key } })();
+    const res = await sell('POST', '/v1/admin/plans', { key, names: { en: key } })();
     if (res.statusCode !== 201) throw new Error(`plan ${res.statusCode}: ${res.body}`);
   }
 
   async function product(active: boolean): Promise<string> {
-    const res = await send('POST', '/v1/admin/store-products', { store: 'play', kind: 'consumable', productId: unique('guard.boost.'), item: 'boost', quantity: 5, active })();
+    const res = await sell('POST', '/v1/admin/store-products', { store: 'play', kind: 'consumable', productId: unique('guard.boost.'), item: 'boost', quantity: 5, active })();
     if (res.statusCode !== 201) throw new Error(`product ${res.statusCode}: ${res.body}`);
     return adminProductSchema.parse(res.json()).id;
   }
@@ -456,13 +460,22 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     },
     'POST /v1/admin/admins/{id}/reset-password': { actions: ['admin.password_reset'], prepare: async () => send('POST', `/v1/admin/admins/${await staff()}/reset-password`) },
     // ─── Plans and store products ───
-    'POST /v1/admin/plans': { actions: ['plan.create'], prepare: async () => send('POST', '/v1/admin/plans', { key: unique('guardplan'), names: { en: 'Guard' } }) },
+    'POST /v1/admin/plans': { actions: ['plan.create'], prepare: async () => sell('POST', '/v1/admin/plans', { key: unique('guardplan'), names: { en: 'Guard' } }) },
     'PATCH /v1/admin/plans/{key}': {
       actions: ['plan.update'],
       prepare: async () => {
         const key = unique('guardedit');
         await plan(key);
-        return send('PATCH', `/v1/admin/plans/${key}`, { sort: 9 });
+        return sell('PATCH', `/v1/admin/plans/${key}`, { sort: 9 });
+      },
+    },
+    'POST /v1/admin/plans/{key}/successor': {
+      // plan.archive: nothing of this plan is sold, so the new one takes its place at once.
+      actions: ['plan.create', 'plan.archive'],
+      prepare: async () => {
+        const key = unique('guardnext');
+        await plan(key);
+        return sell('POST', `/v1/admin/plans/${key}/successor`, { quotas: { daily_likes: 5 } });
       },
     },
     'POST /v1/admin/plans/{key}/archive': {
@@ -470,7 +483,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       prepare: async () => {
         const key = unique('guardarch');
         await plan(key);
-        return send('POST', `/v1/admin/plans/${key}/archive`);
+        return sell('POST', `/v1/admin/plans/${key}/archive`);
       },
     },
     'POST /v1/admin/plans/{key}/unarchive': {
@@ -478,29 +491,29 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       prepare: async () => {
         const key = unique('guardunarch');
         await plan(key);
-        await send('POST', `/v1/admin/plans/${key}/archive`)();
-        return send('POST', `/v1/admin/plans/${key}/unarchive`);
+        await sell('POST', `/v1/admin/plans/${key}/archive`)();
+        return sell('POST', `/v1/admin/plans/${key}/unarchive`);
       },
     },
     'PUT /v1/admin/plan-ranks': {
       actions: ['plan.reorder'],
       prepare: async () => {
-        const list = (await admin(h, '/v1/admin/plans', undefined, { token: superadmin.accessToken })).json<{ items: unknown[] }>();
+        const list = (await admin(h, '/v1/admin/plans', undefined, { token: catalogOwner.accessToken })).json<{ items: unknown[] }>();
         const paid = list.items
           .map((item) => adminPlanSchema.parse(item))
           .filter((p) => p.rank > 0)
           .sort((a, b) => a.rank - b.rank)
           .map((p) => p.key);
-        return send('PUT', '/v1/admin/plan-ranks', { order: [...paid].reverse() });
+        return sell('PUT', '/v1/admin/plan-ranks', { order: [...paid].reverse() });
       },
     },
     'POST /v1/admin/store-products': {
       actions: ['product.create'],
-      prepare: async () => send('POST', '/v1/admin/store-products', { store: 'play', kind: 'consumable', productId: unique('guard.new.'), item: 'boost', quantity: 3 }),
+      prepare: async () => sell('POST', '/v1/admin/store-products', { store: 'play', kind: 'consumable', productId: unique('guard.new.'), item: 'boost', quantity: 3 }),
     },
-    'PATCH /v1/admin/store-products/{id}': { actions: ['product.update'], prepare: async () => send('PATCH', `/v1/admin/store-products/${await product(false)}`, { sort: 77 }) },
-    'POST /v1/admin/store-products/{id}/activate': { actions: ['product.activate'], prepare: async () => send('POST', `/v1/admin/store-products/${await product(false)}/activate`) },
-    'POST /v1/admin/store-products/{id}/deactivate': { actions: ['product.deactivate'], prepare: async () => send('POST', `/v1/admin/store-products/${await product(true)}/deactivate`) },
+    'PATCH /v1/admin/store-products/{id}': { actions: ['product.update'], prepare: async () => sell('PATCH', `/v1/admin/store-products/${await product(false)}`, { sort: 77 }) },
+    'POST /v1/admin/store-products/{id}/activate': { actions: ['product.activate'], prepare: async () => sell('POST', `/v1/admin/store-products/${await product(false)}/activate`) },
+    'POST /v1/admin/store-products/{id}/deactivate': { actions: ['product.deactivate'], prepare: async () => sell('POST', `/v1/admin/store-products/${await product(true)}/deactivate`) },
     // ─── People ───
     'POST /v1/admin/users/{id}/reveal-phone': {
       actions: ['user.view_phone'],
