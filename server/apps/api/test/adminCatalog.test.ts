@@ -220,7 +220,6 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
       names: { fa: 'طلایی', en: 'Gold' },
       descriptions: { en: 'Unlimited everything.', fa: 'همه چیز نامحدود.' },
       badge: 'best_value',
-      sort: 3,
       copyFrom: 'premium',
       features: { priority_likes: false },
       quotas: { monthly_boosts: 10 },
@@ -228,6 +227,7 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     expect(created.statusCode, created.body).toBe(201);
     expect(statements(created)).toBeLessThanOrEqual(4);
     const gold = plan(created);
+    // Above every plan, and the last one the app shows.
     expect(gold).toMatchObject({ key: 'gold', rank: 3, sort: 3, active: true, onSale: true, archivedAt: null, badge: 'best_value', holders: { people: 0, paid: 0, lastEndsAt: null }, replacedBy: null });
     expect(gold.features).toMatchObject({ travel_mode: true, priority_likes: false, see_likes: true, chat_photos: true, chat_voice: true, chat_gifs: true });
     expect(gold.quotas).toMatchObject({ daily_likes: -1, monthly_boosts: 10 });
@@ -370,11 +370,12 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     const res = await send('PUT', '/v1/admin/plan-ranks', { order: ['premium', 'plus', 'gold'] });
     expect(res.statusCode, res.body).toBe(200);
     expect(statements(res)).toBeLessThanOrEqual(7);
-    expect(adminPlanListSchema.parse(res.json()).items.map((p) => [p.key, p.rank])).toEqual([
-      ['free', 0],
-      ['premium', 1],
-      ['plus', 2],
-      ['gold', 3],
+    // The app shows them in the same order.
+    expect(adminPlanListSchema.parse(res.json()).items.map((p) => [p.key, p.rank, p.sort])).toEqual([
+      ['free', 0, 0],
+      ['premium', 1, 1],
+      ['plus', 2, 2],
+      ['gold', 3, 3],
     ]);
     expect((await lastAudit('plan.reorder'))?.detail).toMatchObject({ before: { plus: 1, premium: 2, gold: 3 }, after: { premium: 1, plus: 2, gold: 3 } });
     // The same order again changes nothing and writes no row.
@@ -382,6 +383,15 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     expect((await send('PUT', '/v1/admin/plan-ranks', { order: ['premium', 'plus', 'gold'] })).statusCode).toBe(200);
     expect(await auditCount('plan.reorder')).toBe(before);
     expect((await send('PUT', '/v1/admin/plan-ranks', { order: ['plus', 'premium', 'gold'] })).statusCode).toBe(200);
+    // A plan the app shows out of the order comes back into it with the same order saved again.
+    expect((await send('PATCH', '/v1/admin/plans/gold', { sort: 0 })).statusCode).toBe(200);
+    const again = adminPlanListSchema.parse((await send('PUT', '/v1/admin/plan-ranks', { order: ['plus', 'premium', 'gold'] })).json());
+    expect(again.items.map((p) => [p.key, p.sort])).toEqual([
+      ['free', 0],
+      ['plus', 1],
+      ['premium', 2],
+      ['gold', 3],
+    ]);
   });
 
   it('archives a plan: off sale, its products off, holders keep it; it comes back off sale', async () => {

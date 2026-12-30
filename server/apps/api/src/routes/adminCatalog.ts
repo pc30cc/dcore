@@ -88,7 +88,7 @@ import { HttpProblem } from '../lib/problem.js';
  *   POST  /v1/admin/plans/:key/successor         a plan like it that gives something else, sold instead of it from now on
  *   POST  /v1/admin/plans/:key/archive           off sale for good (its products off); holders keep it
  *   POST  /v1/admin/plans/:key/unarchive         back, still off sale
- *   PUT   /v1/admin/plan-ranks                   the upgrade order of every plan but free
+ *   PUT   /v1/admin/plan-ranks                   the order of every plan but free: which is better, and how the app shows them
  *   GET   /v1/admin/store-products?store=
  *   POST  /v1/admin/store-products               a Play or Cafe Bazaar row: subscription or consumable
  *   PATCH /v1/admin/store-products/:id
@@ -428,7 +428,7 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
           catalogPlanCreate(tx, {
             key: body.key,
             rank: body.rank ?? null,
-            sort: body.sort ?? 0,
+            sort: body.sort ?? null,
             active: body.active ?? true,
             badge: body.badge === undefined ? 0 : badgeCode(body.badge),
             names: strings(body.names) as Record<string, string>,
@@ -679,7 +679,7 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
     {
       preHandler: write,
       config: { pgBudget: 8 },
-      schema: { tags, summary: 'The upgrade order of every plan but free', body: adminPlanRanksSchema, response: { 200: adminPlanListSchema } },
+      schema: { tags, summary: 'The order of every plan but free, best last (the app shows them in it)', body: adminPlanRanksSchema, response: { 200: adminPlanListSchema } },
     },
     async (request) => {
       const order = request.body.order;
@@ -699,7 +699,13 @@ export const adminCatalogRoutes: FastifyPluginAsyncZod = async (app) => {
           throw invalid('/order', 'not_every_plan', `List every plan but free exactly once (${parts.join('; ')}).`);
         }
         const ranks = order.map((key, index) => ({ id: byKey.get(key)!.id, rank: index + 1 }));
-        const moved = ranks.filter((r) => others.find((p) => p.id === r.id)?.rank !== r.rank).map((r) => r.id).sort((a, b) => a - b);
+        const moved = ranks
+          .filter((r) => {
+            const was = others.find((p) => p.id === r.id);
+            return was?.rank !== r.rank || was.sort !== r.rank;
+          })
+          .map((r) => r.id)
+          .sort((a, b) => a - b);
         if (moved.length === 0) {
           trail.unchanged();
           return { rows: plans, changed: false, recomputed: [] as RankDependent[] };

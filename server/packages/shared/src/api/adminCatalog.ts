@@ -146,6 +146,7 @@ export const adminPlanCreateSchema = z.strictObject({
   descriptions: planDescriptionsInputSchema.optional(),
   /** Default: above every plan. */
   rank: planRankInputSchema.optional(),
+  /** Its place in the app. Default: the same as its rank. */
   sort: sortInputSchema.optional(),
   /** Default true: the plan shows once one of its products is active. */
   active: z.boolean().optional(),
@@ -181,7 +182,7 @@ export const adminPlanSuccessorSchema = z.strictObject({
 });
 export type AdminPlanSuccessor = z.infer<typeof adminPlanSuccessorSchema>;
 
-/** `PUT /v1/admin/plan-ranks`: every plan but free, best last; they get ranks 1..n in this order. */
+/** `PUT /v1/admin/plan-ranks`: every plan but free, best last; they get ranks 1..n in this order, and the app shows them in it. */
 export const adminPlanRanksSchema = z.strictObject({ order: z.array(planKeySchema).min(1).max(200) });
 
 // ─── Store products ───────────────────────────────────────────────────────

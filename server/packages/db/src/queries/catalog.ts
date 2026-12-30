@@ -183,7 +183,8 @@ export interface CatalogPlanInsert {
   key: string;
   /** null: above every plan. */
   rank: number | null;
-  sort: number;
+  /** Its place in the app; null: the same as its rank. */
+  sort: number | null;
   active: boolean;
   badge: number;
   names: Record<string, string>;
@@ -196,11 +197,13 @@ export interface CatalogPlanInsert {
 export const catalogPlanCreate = defineQuery({ name: 'catalog.planCreate', statements: 1 }, async (tx, input: CatalogPlanInsert): Promise<number | null> => {
   const row = await maybeOne<{ id: number }>(
     tx,
-    sql`WITH p AS (
+    sql`WITH place AS (
+          SELECT coalesce(${input.rank}::smallint, (coalesce(max(rank), 0) + 1)::smallint) AS rank FROM plans),
+        p AS (
           INSERT INTO plans (rank, sort, is_active, key, names, descriptions, badge)
-          VALUES (coalesce(${input.rank}::smallint, (SELECT coalesce(max(rank), 0) + 1 FROM plans)::smallint), ${input.sort}::smallint,
-                  ${input.active}::boolean, ${input.key}::text, ${JSON.stringify(input.names)}::jsonb, ${JSON.stringify(input.descriptions)}::jsonb,
-                  ${input.badge}::smallint)
+          SELECT place.rank, coalesce(${input.sort}::smallint, place.rank), ${input.active}::boolean, ${input.key}::text,
+                 ${JSON.stringify(input.names)}::jsonb, ${JSON.stringify(input.descriptions)}::jsonb, ${input.badge}::smallint
+            FROM place
           ON CONFLICT (key) DO NOTHING
           RETURNING id),
         f AS (
@@ -357,15 +360,19 @@ export const catalogPlanArchive = defineQuery(
   },
 );
 
-/** New ranks in one statement (plans_rank_key is checked at its end, so ranks can swap). Answers the ids that moved. */
+/**
+ * New ranks in one statement (plans_rank_key is checked at its end, so ranks
+ * can swap); the app shows the plans in the same order. Answers the ids that
+ * moved.
+ */
 export const catalogPlanRanks = defineQuery(
   { name: 'catalog.planRanks', statements: 1 },
   async (tx, ranks: readonly { id: number; rank: number }[]): Promise<number[]> => {
     const rows = await many<{ id: number }>(
       tx,
-      sql`UPDATE plans p SET rank = v.rank, updated_at = now()
+      sql`UPDATE plans p SET rank = v.rank, sort = v.rank, updated_at = now()
             FROM jsonb_to_recordset(${JSON.stringify(ranks)}::jsonb) AS v(id smallint, rank smallint)
-           WHERE p.id = v.id AND p.rank <> v.rank
+           WHERE p.id = v.id AND (p.rank <> v.rank OR p.sort <> v.rank)
           RETURNING p.id::integer AS id`,
     );
     return rows.map((row) => Number(row.id)).sort((a, b) => a - b);
