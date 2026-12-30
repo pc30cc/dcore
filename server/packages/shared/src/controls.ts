@@ -258,6 +258,12 @@ export const controls = {
   'verify.home': { kind: 'switch', screen: 'home', takes: 'now', own: true, under: 'profile.face_check' },
   /** After how long it is offered there again, once it was sent away. */
   'verify.home_days': { kind: 'number', screen: 'home', takes: 'now', own: 7, min: 1, max: 60, under: 'verify.home' },
+
+  // ─── Hidden from people one knows ────────────────────────────────────────
+  /** The list of numbers that must not see somebody, among the privacy settings. Off, who is on a list stays hidden. */
+  'safety.hide': { kind: 'switch', screen: 'everywhere', takes: 'now', own: true, setting: { key: 'safety.hide', at: 'enabled' } },
+  /** Sign-up offers it once, before the first photo. */
+  'hide.signup': { kind: 'switch', screen: 'signup', takes: 'now', own: true, under: 'safety.hide' },
   // ─── The brakes ──────────────────────────────────────────────────────────
   /** The whole app: every phone shows a quiet page instead of it. */
   'app.closed': { kind: 'switch', screen: 'brakes', takes: 'now', own: false, brake: true, setting: { key: 'app.maintenance', at: 'enabled' } },

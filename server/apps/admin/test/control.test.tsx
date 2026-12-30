@@ -469,7 +469,7 @@ describe('the phone beside the page', () => {
 
   /** What a control changes shows in the scene as a whole, or only while it is looked at. */
   const NO_SPOT: readonly ControlId[] = ['tabs.first'];
-  const LOOKED_AT: readonly ControlId[] = ['chat.nudge', 'chat.hints', 'profile.face_check_gift', 'rating.ask', 'signup.answers_skip'];
+  const LOOKED_AT: readonly ControlId[] = ['chat.nudge', 'chat.hints', 'profile.face_check_gift', 'rating.ask', 'signup.answers_skip', 'safety.hide', 'hide.signup'];
 
   function phone(shown: ControlScreen, values: Partial<Record<ControlId, ControlValue>>, looked: Looked | null) {
     return render(
@@ -551,6 +551,23 @@ describe('the phone beside the page', () => {
     expect(blurred('full')).toEqual(['full', true]);
     expect(blurred('light')).toEqual(['light', false]);
     expect(blurred('still')).toEqual(['still', false]);
+  });
+
+  it('goes to where hiding from people one knows is met: its row in the settings, its page in sign-up', () => {
+    const seen = (id: ControlId, values: Partial<Record<ControlId, ControlValue>> = {}) => {
+      const view = phone(controlOf(id).screen, values, { id });
+      const text = view.container.textContent;
+      view.unmount();
+      return text;
+    };
+    expect(seen('safety.hide')).toContain('پنهان از آشناها');
+    expect(seen('safety.hide', { 'safety.hide': false })).not.toContain('پنهان از آشناها');
+    // Without the offer, and without the whole thing, the first photo comes next.
+    expect(seen('hide.signup')).toContain('فامیل و همکارها تو رو نبینن؟');
+    for (const off of [{ 'hide.signup': false }, { 'safety.hide': false }] as const) {
+      expect(seen('hide.signup', off)).toContain('عکس‌هات رو بذار');
+      expect(seen('hide.signup', off)).not.toContain('فامیل و همکارها');
+    }
   });
 
   it('shows the foot of Settings while the app’s own pages are looked at, each one that is given', () => {

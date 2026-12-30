@@ -28,6 +28,7 @@ import app.core.R
 import app.core.brand.LocalMarket
 import app.core.feature.auth.brandPlural
 import app.core.feature.card.UnitChoice
+import app.core.feature.hide.HideEntry
 import app.core.feature.places.PlaceSheet
 import app.core.i18n.AppLanguage
 import app.core.i18n.AppLocales
@@ -186,8 +187,9 @@ private fun SwitchRow(
  * «حریم خصوصی و ایمنی»: the invisible mode (a plan feature: without it the
  * switch opens the plans), then what others see, each said the same way (on means
  * shown): the age, the distance, being online; then pausing the profile
- * (snooze: nobody is shown it, the conversations go on); last, the people
- * blocked (a page of its own, [onBlocked]) and the account's status
+ * (snooze: nobody is shown it, the conversations go on); last, whom the
+ * person is hidden from ([onHidden]), the people blocked (each a page of its
+ * own, [onBlocked]) and the account's status
  * (warnings and restrictions with their appeals, [onStanding]). Until the
  * account's own values are read ([loaded]) the switches cannot be moved.
  */
@@ -197,6 +199,7 @@ internal fun PrivacySheet(
     loaded: Boolean,
     incognitoIncluded: Boolean,
     onDismiss: () -> Unit,
+    onHidden: (() -> Unit)? = null,
     onBlocked: (() -> Unit)? = null,
     onStanding: (() -> Unit)? = null,
     onChange: (SettingsPatch) -> Unit,
@@ -215,6 +218,7 @@ internal fun PrivacySheet(
             SwitchRow(R.string.settings_show_online, AppIcons.Clock, tints.sand, s.showOnline, loaded) { onChange(SettingsPatch(showOnline = it)) }
             SwitchRow(R.string.settings_show_birthday, PageIcons.Cake, tints.rose, s.showBirthday, loaded, about = R.string.settings_show_birthday_about) { onChange(SettingsPatch(showBirthday = it)) }
             SwitchRow(R.string.settings_snooze, PageIcons.Moon, tints.violet, s.snoozed, loaded, about = R.string.settings_snooze_about) { onChange(SettingsPatch(snoozed = it)) }
+            if (onHidden != null) HideEntry { close(onHidden) }
             if (onBlocked != null) {
                 SettingsRow(brandString(R.string.blocked_title), icon = PageIcons.Block, tint = tints.rose, divider = true, minHeight = SettingsLayout.row, onClick = { close(onBlocked) })
             }

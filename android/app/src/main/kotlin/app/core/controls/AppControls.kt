@@ -96,6 +96,9 @@ object AppControls {
     val FaceHome = SwitchControl("verify.home", own = true)
     val FaceHomeDays = NumberControl("verify.home_days", own = 7, range = 1..60)
 
+    /** Whether sign-up offers to hide from people one knows, before the first photo. */
+    val HideSignUp = SwitchControl("hide.signup", own = true)
+
     val all: List<Control<*>> = listOf(
         TabsOrder, TabsFirst, LookEffects, RatingAsk, BrandLinks,
         DiscoverButtons, DiscoverBigMiddle, DiscoverRewind, DiscoverBoost, CardLine, CardFacts, CardChips,
@@ -104,5 +107,6 @@ object AppControls {
         PaidBenefits,
         WelcomePages, AnswersSkip, AnswersReady,
         HomeParts, FaceSeconds, FaceHome, FaceHomeDays,
+        HideSignUp,
     )
 }

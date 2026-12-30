@@ -454,6 +454,12 @@ export const en = {
   'control.verify.home_days.hint': 'This long after somebody sent the badge’s card away.',
   'control.verify.home_days.words': 'face check, later, card, days',
   'control.verify.home_days.value': '{n, plural, one {# day} other {# days}}',
+  'control.safety.hide.title': 'Hidden from people they know',
+  'control.safety.hide.hint': 'Anyone can write down the number of somebody who must not see them in the app. While it is off, the app has no place for it; whoever is hidden stays hidden.',
+  'control.safety.hide.words': 'privacy, phone number, family, colleague, contacts, invisible',
+  'control.hide.signup.title': 'Hiding, offered in sign-up',
+  'control.hide.signup.hint': 'One page before the first photo, only once. It can be left for later.',
+  'control.hide.signup.words': 'people they know, family, colleague, phone number, privacy',
 
   // The brakes: what people see while one is closed, and what goes on
   'control.app.closed.title': 'The whole app',

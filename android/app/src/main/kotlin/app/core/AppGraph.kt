@@ -21,6 +21,8 @@ import app.core.feature.announce.AnnouncementMarks
 import app.core.feature.announce.Announcements
 import app.core.feature.auth.AuthGate
 import app.core.feature.call.CallGraph
+import app.core.feature.hide.HiddenNotes
+import app.core.feature.hide.HiddenPeople
 import app.core.feature.hints.Beginnings
 import app.core.feature.hints.OpeningQuestions
 import app.core.feature.hints.QuietMatches
@@ -313,7 +315,9 @@ class AppGraph(private val app: Application) {
                 quietMatches.clear()
                 homeFollows.clear()
             })
-            // On its own, so that nothing failing above keeps them here: what was typed in sign-up, and the pictures sent from this phone.
+            // Whom somebody hides from, on its own, so that nothing failing above keeps it here, and what is below goes even where this fails.
+            gate.onSignOut(after = { hiddenPeople.clear() })
+            // And so do what was typed in sign-up and the pictures sent from this phone.
             gate.onSignOut(after = {
                 signUpDrafts.forget()
                 withContext(Dispatchers.IO) { photoCache.clear() }
@@ -372,6 +376,11 @@ class AppGraph(private val app: Application) {
 
     /** Takes that film to the team. */
     val faceSender: FaceSender by lazy { FaceSender(api, blobs, clock, diag) }
+
+    /** Whom the person is hidden from, for its page and every way to it (feature/hide). */
+    val hiddenPeople: HiddenPeople by lazy {
+        HiddenPeople(api, HiddenNotes(secureStore), clock, appScope, account = { api.sessionUser()?.id }, onSwitchedOff = { appScope.launch { config.refresh() } })
+    }
 
     /** The cards' video players (two at most) and their disk cache. */
     val videoPlayers: ProfileVideoPlayers by lazy { ProfileVideoPlayers(app, java.io.File(app.cacheDir, ProfileVideoPlayers.FOLDER)) }
