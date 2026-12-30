@@ -1,8 +1,16 @@
 package app.core.feature.social
 
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import app.core.model.Id
 import app.core.model.Problem
 import app.core.model.ProblemCodes
 import app.core.model.PublicUid
+import app.core.model.ReportContext
+import app.core.model.ReportReason
+import app.core.model.ReportRequest
 import app.core.model.SocialCard
 import app.core.model.SocialMap
 import app.core.model.SocialMapCell
@@ -16,6 +24,7 @@ import app.core.model.Wire
 import app.core.net.ApiError
 import app.core.net.ServerApi
 import app.core.testing.unsupportedApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -62,6 +71,14 @@ class SocialModelTest {
         var saveAnswer: ((SocialProfileBody) -> SocialProfile)? = null
         var peopleFailure: Exception? = null
         var wavesFailure: Exception? = null
+        var mapFailure: Exception? = null
+        var hideFailure: Exception? = null
+        var safetyFailure: Exception? = null
+        val told = mutableListOf<String>()
+
+        /** A slow line: what the team is told gets through once it is completed. */
+        var slow: CompletableDeferred<Unit>? = null
+        var next: String? = null
 
         override suspend fun socialProfile(): SocialProfile = profile
 
@@ -77,11 +94,13 @@ class SocialModelTest {
                 buildingReads--
                 return SocialPeoplePage(building = true)
             }
-            return SocialPeoplePage(cards = listOf(SocialCard("a", "A"), SocialCard("b", "B")))
+            if (cursor != null) return SocialPeoplePage(cards = listOf(SocialCard("b", "B"), SocialCard("c", "C")))
+            return SocialPeoplePage(cards = listOf(SocialCard("a", "A"), SocialCard("b", "B")), nextCursor = next)
         }
 
         override suspend fun socialMap(west: Double, south: Double, east: Double, north: Double): SocialMap {
             boxes += listOf(west, south, east, north)
+            mapFailure?.let { throw it }
             return SocialMap(cells = listOf(SocialMapCell("872cf3016ffffff", 35.69, 51.39, 3)))
         }
 
@@ -94,7 +113,27 @@ class SocialModelTest {
             waves += to
             return waveAnswer(to)
         }
+
+        override suspend fun report(request: ReportRequest): Id {
+            safetyFailure?.let { throw it }
+            told += "report ${request.target}"
+            return "1"
+        }
+
+        override suspend fun block(target: PublicUid) {
+            slow?.await()
+            safetyFailure?.let { throw it }
+            told += "block $target"
+        }
+
+        override suspend fun hideWave(from: PublicUid) {
+            hideFailure?.let { throw it }
+        }
     }
+
+    private val offline = ApiError.Network(IOException("offline"))
+    private val off = ApiError.Http(409, Problem.of(409, ProblemCodes.SOCIAL_OFF))
+    private val closed = ApiError.Http(409, Problem.of(409, ProblemCodes.SOCIAL_DISABLED))
 
     @Test
     fun theSetUpSendsTrimmedChoicesAndALineOnlyWhenThereIsOne() = runTest(dispatcher) {
@@ -121,7 +160,7 @@ class SocialModelTest {
     @Test
     fun aRejectedLineIsSaidAndNothingChanges() = runTest(dispatcher) {
         val api = Api()
-        api.saveAnswer = { throw ApiError.Http(422, Problem.of(422, SocialModel.LINE_REJECTED)) }
+        api.saveAnswer = { throw ApiError.Http(422, Problem.of(422, ProblemCodes.LINE_REJECTED)) }
         val model = SocialModel(api)
         model.load()
         advanceUntilIdle()
@@ -137,7 +176,7 @@ class SocialModelTest {
     @Test
     fun aLineWithContactDetailsSaysWhyAndNothingChanges() = runTest(dispatcher) {
         val api = Api()
-        api.saveAnswer = { throw ApiError.Http(422, Problem.of(422, SocialModel.LINE_REJECTED, "reason" to "contact", "pointer" to "/line")) }
+        api.saveAnswer = { throw ApiError.Http(422, Problem.of(422, ProblemCodes.LINE_REJECTED, "reason" to "contact", "pointer" to "/line")) }
         val model = SocialModel(api)
         model.load()
         advanceUntilIdle()
@@ -147,6 +186,28 @@ class SocialModelTest {
         assertEquals(false, done)
         assertEquals(SocialNotice.LineContact, model.state.value.notice)
         assertEquals(false, model.state.value.profile?.on)
+    }
+
+    @Test
+    fun nobodyIsKeptInByALineTheRulesNoLongerTake() = runTest(dispatcher) {
+        val api = Api()
+        api.profile = SocialProfile(on = true, purposes = listOf(1), line = "banned since")
+        api.saveAnswer = { body -> if (body.line != null) throw ApiError.Http(422, Problem.of(422, ProblemCodes.LINE_REJECTED)) else SocialProfile(body.on, body.purposes, null, body.onMap) }
+        val model = SocialModel(api)
+        model.load()
+        advanceUntilIdle()
+        var done: Boolean? = null
+        model.save(false, listOf(1), "banned since", onMap = true) { done = it }
+        advanceUntilIdle()
+        assertEquals(true, done)
+        assertEquals(false, model.state.value.profile?.on)
+        assertNull(model.state.value.notice)
+
+        // Turning it on with that line is still refused, and said.
+        model.save(true, listOf(1), "banned since", onMap = true) { done = it }
+        advanceUntilIdle()
+        assertEquals(false, done)
+        assertEquals(SocialNotice.LineRejected, model.state.value.notice)
     }
 
     @Test
@@ -219,6 +280,181 @@ class SocialModelTest {
     }
 
     @Test
+    fun aMapThatCannotBeReadSaysWhyAndOneThatIsThereStays() = runTest(dispatcher) {
+        val api = Api()
+        api.mapFailure = offline
+        val model = SocialModel(api)
+        model.mapMoved(51.0, 35.0, 52.0, 36.0)
+        assertEquals(LoadStatus.Loading, model.state.value.mapStatus)
+        advanceUntilIdle()
+        assertEquals(LoadStatus.Offline, model.state.value.mapStatus)
+
+        api.mapFailure = null
+        model.mapMoved(51.0, 35.0, 52.0, 36.0)
+        advanceUntilIdle()
+        assertEquals(LoadStatus.Ready, model.state.value.mapStatus)
+
+        // Dragged on without a connection: what is there is still there.
+        api.mapFailure = offline
+        model.mapMoved(53.0, 35.0, 54.0, 36.0)
+        advanceUntilIdle()
+        assertEquals(LoadStatus.Ready, model.state.value.mapStatus)
+        assertEquals(3, model.state.value.map?.cells?.single()?.count)
+    }
+
+    @Test
+    fun readAgainInVainThePeopleStayAndThePageSaysWhy() = runTest(dispatcher) {
+        val api = Api()
+        val model = SocialModel(api)
+        model.refreshPeople()
+        advanceUntilIdle()
+        api.peopleFailure = offline
+        model.refreshPeople(keep = true)
+        assertTrue(model.state.value.people.refreshing)
+        advanceUntilIdle()
+        assertFalse(model.state.value.people.refreshing)
+        assertEquals(listOf("a", "b"), model.state.value.people.cards.map { it.id })
+        assertEquals(SocialNotice.Offline, model.state.value.notice)
+    }
+
+    @Test
+    fun aPageThatDoesNotComeIsOfferedAgainAndNobodyStandsTwice() = runTest(dispatcher) {
+        val api = Api()
+        api.next = "2"
+        val model = SocialModel(api)
+        model.refreshPeople()
+        advanceUntilIdle()
+        api.peopleFailure = offline
+        model.morePeople()
+        assertTrue(model.state.value.people.loadingMore)
+        advanceUntilIdle()
+        assertTrue(model.state.value.people.moreFailed)
+        assertFalse(model.state.value.people.loadingMore)
+
+        api.peopleFailure = null
+        model.morePeople()
+        advanceUntilIdle()
+        assertEquals(listOf("a", "b", "c"), model.state.value.people.cards.map { it.id })
+        assertNull(model.state.value.people.nextCursor)
+        assertFalse(model.state.value.people.moreFailed)
+    }
+
+    @Test
+    fun aHiddenWaveIsGoneAtOnceAndBackOnlyIfTheServerWouldNot() = runTest(dispatcher) {
+        val api = Api()
+        val model = SocialModel(api)
+        model.loadWaves()
+        advanceUntilIdle()
+        val waver = model.state.value.waves.cards.single()
+        model.hideWave(waver)
+        assertTrue(model.state.value.waves.cards.isEmpty())
+        advanceUntilIdle()
+        assertTrue(model.state.value.waves.cards.isEmpty())
+        assertNull(model.state.value.notice)
+
+        // A page that was written before the server knew does not bring it back.
+        model.loadWaves()
+        advanceUntilIdle()
+        assertTrue(model.state.value.waves.cards.isEmpty())
+
+        api.hideFailure = offline
+        model.hideWave(waver)
+        advanceUntilIdle()
+        assertEquals(listOf("w"), model.state.value.waves.cards.map { it.id })
+        assertEquals(SocialNotice.Offline, model.state.value.notice)
+    }
+
+    @Test
+    fun whoeverIsReportedOrBlockedLeavesOnceTheServerHasIt() = runTest(dispatcher) {
+        val api = Api()
+        val model = SocialModel(api)
+        model.refreshPeople()
+        advanceUntilIdle()
+        val left = mutableListOf<String>()
+        fun near() = model.state.value.people.cards.map { it.id }
+        fun report(block: Boolean) = ReportRequest(target = "a", context = ReportContext.Social, reason = ReportReason.Fake, block = block)
+
+        // Nobody is to think that something was reported which was not.
+        api.safetyFailure = offline
+        model.report(card("a"), report(block = false)) { left += "a" }
+        advanceUntilIdle()
+        assertEquals(listOf("a", "b"), near())
+        assertEquals(SocialNotice.Offline, model.state.value.notice)
+        assertTrue(left.isEmpty())
+
+        api.safetyFailure = null
+        model.report(card("a"), report(block = false)) { left += "a" }
+        advanceUntilIdle()
+        assertEquals(listOf("b"), near())
+        assertEquals(SocialNotice.Reported, model.state.value.notice)
+
+        model.block(card("b")) { left += "b" }
+        advanceUntilIdle()
+        assertTrue(near().isEmpty())
+        assertEquals(SocialNotice.Blocked, model.state.value.notice)
+        assertEquals(listOf("a", "b"), left)
+        assertEquals(listOf("report a", "block b"), api.told)
+
+        model.report(card("a"), report(block = true))
+        advanceUntilIdle()
+        assertEquals(SocialNotice.ReportedAndBlocked, model.state.value.notice)
+    }
+
+    @Test
+    fun aReportGetsThereEvenIfThePageIsLeft() = runTest(dispatcher) {
+        val api = Api().apply { slow = CompletableDeferred() }
+        val page = ViewModelStore()
+        val model = ViewModelProvider(page, viewModelFactory { initializer { SocialModel(api) } })[SocialModel::class.java]
+        model.block(card("a"))
+        runCurrent()
+        page.clear()
+        api.slow!!.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("block a"), api.told)
+    }
+
+    @Test
+    fun aModeThatEndedIsNotSaidToHaveGoneWrong() = runTest(dispatcher) {
+        val api = Api()
+        api.profile = SocialProfile(on = true, purposes = listOf(1))
+        val model = SocialModel(api)
+        model.load()
+        model.refreshPeople()
+        advanceUntilIdle()
+
+        // Turned off elsewhere, learned by a wave and by a pull.
+        api.waveAnswer = { throw off }
+        model.wave(card("a"))
+        advanceUntilIdle()
+        assertEquals(false, model.state.value.profile?.on)
+        assertFalse("a" in model.state.value.saidHello)
+        assertNull(model.state.value.notice)
+
+        // Closed by the panel, learned by a pull.
+        api.peopleFailure = closed
+        model.refreshPeople(keep = true)
+        advanceUntilIdle()
+        assertTrue(model.state.value.closed)
+        assertNull(model.state.value.notice)
+    }
+
+    @Test
+    fun aMeetingIsSeenBeforeItsChat() = runTest(dispatcher) {
+        val api = Api()
+        api.waveAnswer = { SocialWaveResult(SocialWaveChat("1287390234923488001")) }
+        val model = SocialModel(api)
+        model.wave(card("b", wavedAtYou = true))
+        // Waved at from the first touch, and met once the server says so.
+        assertTrue("b" in model.state.value.saidHello)
+        assertNull(model.state.value.met)
+        advanceUntilIdle()
+        assertEquals("b", model.state.value.met?.id)
+        model.metSeen()
+        assertNull(model.state.value.met)
+        assertTrue("b" in model.state.value.saidHello)
+    }
+
+    @Test
     fun aWaveBackOpensTheChatAndARefusalSaysWhy() = runTest(dispatcher) {
         val api = Api()
         val model = SocialModel(api)
@@ -252,7 +488,7 @@ class SocialModelTest {
 
         // Already waved (another phone): shown as sent, nothing said.
         model.noticeShown()
-        api.waveAnswer = { throw ApiError.Http(409, Problem.of(409, SocialModel.ALREADY_WAVED)) }
+        api.waveAnswer = { throw ApiError.Http(409, Problem.of(409, ProblemCodes.ALREADY_WAVED)) }
         model.wave(card("d"))
         advanceUntilIdle()
         assertTrue("d" in model.state.value.waved)
@@ -266,7 +502,7 @@ class SocialModelTest {
         val model = SocialModel(api)
         model.load()
         advanceUntilIdle()
-        api.waveAnswer = { throw ApiError.Http(409, Problem.of(409, SocialModel.SOCIAL_OFF)) }
+        api.waveAnswer = { throw ApiError.Http(409, Problem.of(409, ProblemCodes.SOCIAL_OFF)) }
         model.wave(card("a"))
         advanceUntilIdle()
         assertEquals(false, model.state.value.profile?.on)

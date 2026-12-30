@@ -6,16 +6,19 @@ import app.core.common.runCatchingUnlessCancelled
 import app.core.model.Id
 import app.core.model.ProblemCodes
 import app.core.model.PublicUid
+import app.core.model.ReportRequest
 import app.core.model.SocialCard
 import app.core.model.SocialLimits
 import app.core.model.SocialMap
 import app.core.model.SocialMapCell
+import app.core.model.SocialPeoplePage
 import app.core.model.SocialProfile
 import app.core.model.SocialProfileBody
 import app.core.net.ApiError
 import app.core.net.ServerApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +28,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
 
 /** Where a list of people comes from: near this account, one cell of the map, or the people who waved. */
 sealed interface SocialList {
@@ -44,35 +49,52 @@ data class PeopleState(
     val status: LoadStatus = LoadStatus.Idle,
     val nextCursor: String? = null,
     val loadingMore: Boolean = false,
+    /** The page after these did not come; the end of the list offers to ask again. */
+    val moreFailed: Boolean = false,
+    /** Read again while the people stay where they are (a pull). */
+    val refreshing: Boolean = false,
 )
 
 /** Something to say once (a snackbar line). */
 enum class SocialNotice {
     /** [LineContact]: refused for contact details; [LineRejected]: refused by the text check. */
-    LineRejected, LineContact, Closed, Offline, WavesUsedUp, Failed, Waved,
-    PlanPosted, PlanTime, PlansUsedUp, PlanCancelled, PlanAsked, PlanFull, PlanGone, PlanAsksUsedUp,
+    LineRejected, LineContact, Closed, Offline, WavesUsedUp, Failed, Waved, PersonGone, Reported, ReportedAndBlocked, Blocked,
+    PlanPosted, PlanTime, PlansUsedUp, PlanCity, PlanCancelled, PlanAsked, PlanFull, PlanGone, PlanChanged, PlanAsksUsedUp, PlansClosed,
 }
 
 data class SocialUiState(
-    /** Null until read; `on` false shows the set-up. */
+    /** Null until read; `on` false shows the door. */
     val profile: SocialProfile? = null,
     val profileFailed: Boolean = false,
+    /** It failed for want of a connection. */
+    val profileOffline: Boolean = false,
     val saving: Boolean = false,
+    /** The profile written last was taken: its settings close ([SocialModel.savedSeen]). */
+    val saved: Boolean = false,
     /** The mode was closed by the panel while this screen was open. */
     val closed: Boolean = false,
     val purpose: Int? = null,
     val map: SocialMap? = null,
+    /** Whether the map could be read at all; one that is there stays while the next box is not. */
+    val mapStatus: LoadStatus = LoadStatus.Idle,
     val people: PeopleState = PeopleState(),
     /** A cell's people (a sheet over the map). */
     val cellPeople: PeopleState? = null,
     val waves: PeopleState = PeopleState(list = SocialList.Waves),
     val waving: Set<PublicUid> = emptySet(),
     val waved: Set<PublicUid> = emptySet(),
+    /** Someone this account just waved back to: the two have met, and their chat waits for that to be seen ([SocialModel.metSeen]). */
+    val met: SocialCard? = null,
+    /** When the day's waves are there again, once they are used up. */
+    val wavesAgain: Instant? = null,
     val notice: SocialNotice? = null,
-)
+) {
+    /** Whose hand has been waved at, as it looks at once: one that was refused is given back. */
+    val saidHello: Set<PublicUid> get() = waved + waving
+}
 
 /**
- * Social mode's screen: the account's social profile (the set-up until it is
+ * Social mode's screen: the account's social profile (the door until it is
  * on), the map's counts for the visible box, the people near or in a cell,
  * the waves received, and waving. A wave back that opens a conversation is
  * handed to [chats].
@@ -90,12 +112,17 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
     private var peopleJob: Job? = null
     private var cellJob: Job? = null
 
+    /** Whose wave was hidden here: a page the server wrote before it knew does not bring them back. */
+    private val hidden = mutableSetOf<PublicUid>()
+
     fun load() {
         _state.update { it.copy(profileFailed = false) }
         viewModelScope.launch {
             val profile = runCatchingUnlessCancelled { api.socialProfile() }
             profile.onSuccess { read -> _state.update { it.copy(profile = read) } }
-            profile.onFailure { failure -> _state.update { it.copy(profileFailed = it.profile == null, closed = failure.isClosed()) } }
+            profile.onFailure { failure ->
+                _state.update { it.copy(profileFailed = it.profile == null, profileOffline = failure is ApiError.Network).ended(failure.modeEnd()) }
+            }
         }
     }
 
@@ -108,51 +135,66 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
             line = line.trim().take(SocialLimits.LINE_MAX).takeIf { it.isNotEmpty() },
             onMap = onMap,
         )
-        _state.update { it.copy(saving = true) }
+        _state.update { it.copy(saving = true, saved = false) }
         viewModelScope.launch {
-            val saved = runCatchingUnlessCancelled { api.updateSocialProfile(body) }
+            val saved = runCatchingUnlessCancelled { send(body) }
             saved.onSuccess { profile ->
-                _state.update { it.copy(saving = false, profile = profile, map = if (profile.on && profile.onMap == it.profile?.onMap) it.map else null) }
+                _state.update { it.copy(saving = false, saved = true, profile = profile, map = if (profile.on && profile.onMap == it.profile?.onMap) it.map else null) }
                 if (profile.on) refreshPeople()
             }
             saved.onFailure { failure ->
                 val notice = when {
                     failure.refusesContact() -> SocialNotice.LineContact
-                    failure.problemCode() == LINE_REJECTED -> SocialNotice.LineRejected
-                    failure.isClosed() -> SocialNotice.Closed
-                    failure is ApiError.Network -> SocialNotice.Offline
-                    else -> SocialNotice.Failed
+                    failure.problemCode() == ProblemCodes.LINE_REJECTED -> SocialNotice.LineRejected
+                    failure.modeEnd() == ModeEnd.Closed -> SocialNotice.Closed
+                    else -> failure.plainNotice()
                 }
-                _state.update { it.copy(saving = false, notice = notice, closed = it.closed || failure.isClosed()) }
+                _state.update { it.copy(saving = false, notice = notice).ended(failure.modeEnd()) }
             }
             done(saved.isSuccess)
         }
     }
 
+    /** Turned off with a line the rules would not take any more, it goes without the line: nobody is kept in for it. */
+    private suspend fun send(body: SocialProfileBody): SocialProfile = try {
+        api.updateSocialProfile(body)
+    } catch (refused: ApiError.Http) {
+        if (body.on || body.line == null || refused.problemCode() != ProblemCodes.LINE_REJECTED) throw refused
+        api.updateSocialProfile(body.copy(line = null))
+    }
+
+    /** The people nearby (and the open cell's) narrowed to [purpose]; null is everyone. Those nobody has looked at yet are read when somebody does. */
     fun choosePurpose(purpose: Int?) {
         if (_state.value.purpose == purpose) return
         _state.update { it.copy(purpose = purpose) }
-        refreshPeople()
+        if (_state.value.people.status != LoadStatus.Idle) refreshPeople()
         _state.value.cellPeople?.list?.let { if (it is SocialList.Cell) openCell(it.cell) }
     }
 
     /** The map moved: its counts for the new box, after it has been still a moment. */
     fun mapMoved(west: Double, south: Double, east: Double, north: Double) {
         mapJob?.cancel()
+        _state.update { if (it.map == null) it.copy(mapStatus = LoadStatus.Loading) else it }
         mapJob = viewModelScope.launch {
             delay(MAP_SETTLE_MS)
             runCatchingUnlessCancelled { api.socialMap(west, south, east, north) }
-                .onSuccess { map -> _state.update { it.copy(map = map) } }
-                .onFailure { failure -> if (failure.isOff()) markOff() }
+                .onSuccess { map -> _state.update { it.copy(map = map, mapStatus = LoadStatus.Ready) } }
+                .onFailure { failure -> _state.update { it.copy(mapStatus = if (it.map == null) failure.failedStatus() else LoadStatus.Ready).ended(failure.modeEnd()) } }
         }
     }
 
-    fun refreshPeople() {
+    /** Reads the people nearby from the first; the ones shown stay until then when [keep]. */
+    fun refreshPeople(keep: Boolean = false, says: SocialNotice? = null) {
         peopleJob?.cancel()
-        _state.update { it.copy(people = PeopleState(SocialList.Nearby, status = LoadStatus.Loading)) }
+        val before = _state.value.people
+        val stays = keep && before.cards.isNotEmpty()
+        _state.update { it.copy(people = if (stays) before.copy(refreshing = true) else PeopleState(SocialList.Nearby, status = LoadStatus.Loading)) }
         peopleJob = viewModelScope.launch {
             val page = firstPage(cell = null)
-            _state.update { it.copy(people = page) }
+            _state.update { now ->
+                // Not read again: the people that were there stay, and the page says why.
+                if (stays && page.status != LoadStatus.Ready) now.copy(people = now.people.copy(refreshing = false), notice = if (now.over) null else page.status.notice()) else now.copy(people = page, notice = says?.takeIf { page.status == LoadStatus.Ready } ?: now.notice)
+            }
         }
     }
 
@@ -177,12 +219,27 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
         more({ it.cellPeople ?: PeopleState() }, { s, p -> s.copy(cellPeople = p) }) { cursor -> api.socialPeople(cell.id, _state.value.purpose, cursor) }
     }
 
-    fun loadWaves() {
-        _state.update { it.copy(waves = it.waves.copy(status = if (it.waves.cards.isEmpty()) LoadStatus.Loading else it.waves.status)) }
+    /** Reads who waved from the first; the ones shown stay until then. [pulled] by hand, a failure is said too. */
+    fun loadWaves(pulled: Boolean = false) {
+        _state.update {
+            val shown = it.waves.cards.isNotEmpty()
+            it.copy(waves = it.waves.copy(status = if (shown) it.waves.status else LoadStatus.Loading, refreshing = shown && pulled))
+        }
         viewModelScope.launch {
             runCatchingUnlessCancelled { api.socialWaves(null) }
-                .onSuccess { page -> _state.update { it.copy(waves = PeopleState(SocialList.Waves, page.cards, LoadStatus.Ready, page.nextCursor)) } }
-                .onFailure { failure -> _state.update { it.copy(waves = it.waves.copy(status = if (it.waves.cards.isEmpty()) failure.failedStatus() else LoadStatus.Ready)) } }
+                .onSuccess { page ->
+                    _state.update { state ->
+                        val waiting = page.cards.filterNot { it.id in hidden || it.id in state.waved }
+                        state.copy(waves = PeopleState(SocialList.Waves, waiting, LoadStatus.Ready, page.nextCursor))
+                    }
+                }
+                .onFailure { failure ->
+                    _state.update {
+                        val shown = it.waves.cards.isNotEmpty()
+                        val read = it.copy(waves = it.waves.copy(status = if (shown) LoadStatus.Ready else failure.failedStatus(), refreshing = false))
+                        if (shown && pulled) read.failed(failure) else read.ended(failure.modeEnd())
+                    }
+                }
         }
     }
 
@@ -190,15 +247,18 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
 
     /** Hides [card]'s wave: it leaves the list at once and comes back only if the server refused. */
     fun hideWave(card: SocialCard) {
+        hidden += card.id
         _state.update { it.copy(waves = it.waves.copy(cards = it.waves.cards - card)) }
         viewModelScope.launch {
-            runCatchingUnlessCancelled { api.hideWave(card.id) }.onFailure {
-                _state.update { it.copy(notice = SocialNotice.Failed) }
+            runCatchingUnlessCancelled { api.hideWave(card.id) }.onFailure { failure ->
+                hidden -= card.id
+                _state.update { it.failed(failure) }
                 loadWaves()
             }
         }
     }
 
+    /** Waves at [card], once: a second touch while it is on its way, or after it, does nothing. A wave back opens their chat. */
     fun wave(card: SocialCard) {
         val current = _state.value
         if (card.id in current.waving || card.id in current.waved) return
@@ -211,43 +271,78 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
                         waving = state.waving - card.id,
                         waved = state.waved + card.id,
                         waves = state.waves.copy(cards = state.waves.cards.filterNot { it.id == card.id }),
+                        met = if (answer.chat != null) card else state.met,
                         notice = if (answer.chat == null) SocialNotice.Waved else state.notice,
                     )
                 }
                 answer.chat?.let { _chats.send(it.conversationId) }
             }
-            result.onFailure { failure ->
-                val code = failure.problemCode()
-                _state.update { state ->
-                    when {
-                        code == ALREADY_WAVED -> state.copy(waving = state.waving - card.id, waved = state.waved + card.id)
-                        code == ProblemCodes.NOT_FOUND -> state.copy(
-                            waving = state.waving - card.id,
-                            people = state.people.copy(cards = state.people.cards.filterNot { it.id == card.id }),
-                            cellPeople = state.cellPeople?.let { p -> p.copy(cards = p.cards.filterNot { it.id == card.id }) },
-                        )
-                        failure is ApiError.Http && failure.status == 429 -> state.copy(waving = state.waving - card.id, notice = SocialNotice.WavesUsedUp)
-                        failure.isOff() -> state.copy(waving = state.waving - card.id, profile = state.profile?.copy(on = false))
-                        failure is ApiError.Network -> state.copy(waving = state.waving - card.id, notice = SocialNotice.Offline)
-                        else -> state.copy(waving = state.waving - card.id, notice = SocialNotice.Failed)
-                    }
-                }
-            }
+            result.onFailure { failure -> _state.update { it.copy(waving = it.waving - card.id).waveFailed(card, failure) } }
         }
     }
 
-    /** A blocked or reported person leaves every list here. */
-    fun removePerson(id: PublicUid) {
-        _state.update { state ->
-            state.copy(
-                people = state.people.copy(cards = state.people.cards.filterNot { it.id == id }),
-                cellPeople = state.cellPeople?.let { p -> p.copy(cards = p.cards.filterNot { it.id == id }) },
-                waves = state.waves.copy(cards = state.waves.cards.filterNot { it.id == id }),
-            )
+    private fun SocialUiState.waveFailed(card: SocialCard, failure: Throwable): SocialUiState = when {
+        failure.problemCode() == ProblemCodes.ALREADY_WAVED -> copy(waved = waved + card.id)
+        failure.problemCode() == ProblemCodes.NOT_FOUND -> without(card.id).copy(notice = SocialNotice.PersonGone)
+        failure.isTooMany() -> copy(wavesAgain = failure.comesBack(), notice = SocialNotice.WavesUsedUp)
+        else -> failed(failure)
+    }
+
+    /** What could not be done is said, unless the mode itself is gone: then the page that comes says so. */
+    private fun SocialUiState.failed(failure: Throwable): SocialUiState =
+        failure.modeEnd()?.let { ended(it) } ?: copy(notice = failure.plainNotice())
+
+    /**
+     * Tells the team about [card]. Whoever was reported or blocked leaves
+     * every list here, and the rest of the page with [gone], once the server
+     * has it: what did not get there is said, and they are still there to
+     * try again.
+     */
+    fun report(card: SocialCard, request: ReportRequest, gone: () -> Unit = {}) =
+        partWith(card, if (request.block) SocialNotice.ReportedAndBlocked else SocialNotice.Reported, gone) { api.report(request) }
+
+    fun block(card: SocialCard, gone: () -> Unit = {}) = partWith(card, SocialNotice.Blocked, gone) { api.block(card.id) }
+
+    private fun partWith(card: SocialCard, done: SocialNotice, gone: () -> Unit, send: suspend () -> Unit) {
+        viewModelScope.launch {
+            // It gets there even if the page is left meanwhile.
+            val result = runCatchingUnlessCancelled { withContext(NonCancellable) { send() } }
+            result.onSuccess {
+                _state.update { it.without(card.id).copy(notice = done) }
+                gone()
+            }
+            result.onFailure { failure -> _state.update { it.failed(failure) } }
         }
     }
+
+    private fun SocialUiState.without(id: PublicUid): SocialUiState {
+        fun PeopleState.left() = copy(cards = cards.filterNot { it.id == id })
+        return copy(people = people.left(), cellPeople = cellPeople?.left(), waves = waves.left())
+    }
+
+    /** The settings closed over what was saved. */
+    fun savedSeen() = _state.update { it.copy(saved = false) }
 
     fun noticeShown() = _state.update { it.copy(notice = null) }
+
+    /** The meeting was seen ([SocialUiState.met]): their chat may open. */
+    fun metSeen() = _state.update { it.copy(met = null) }
+
+    /** Another part of the page learned that the mode is not there any more. */
+    fun modeEnded(end: ModeEnd) = _state.update { it.ended(end) }
+
+    /**
+     * The plans were refused as closed. The panel closes them alone too, with
+     * the same answer: the people, read now, tell the two apart, and only
+     * where they are still there is it said of the plans.
+     */
+    fun plansClosed() = refreshPeople(keep = true, says = SocialNotice.PlansClosed)
+
+    private fun SocialUiState.ended(end: ModeEnd?): SocialUiState = when (end) {
+        ModeEnd.Off -> copy(profile = profile?.copy(on = false))
+        ModeEnd.Closed -> copy(closed = true)
+        null -> this
+    }
 
     /** The first page of a list, asking again while the server prepares it. */
     private suspend fun firstPage(cell: SocialMapCell?): PeopleState {
@@ -258,7 +353,7 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                if (failure.isOff()) markOff()
+                _state.update { it.ended(failure.modeEnd()) }
                 return PeopleState(list, status = failure.failedStatus())
             }
             if (!page.building) return PeopleState(list, page.cards, LoadStatus.Ready, page.nextCursor)
@@ -270,22 +365,22 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
     private fun more(
         read: (SocialUiState) -> PeopleState,
         write: (SocialUiState, PeopleState) -> SocialUiState,
-        fetch: suspend (String) -> app.core.model.SocialPeoplePage,
+        fetch: suspend (String) -> SocialPeoplePage,
     ) {
         val current = read(_state.value)
         val cursor = current.nextCursor ?: return
         if (current.loadingMore) return
-        _state.update { write(it, read(it).copy(loadingMore = true)) }
+        _state.update { write(it, read(it).copy(loadingMore = true, moreFailed = false)) }
         viewModelScope.launch {
             val page = runCatchingUnlessCancelled { fetch(cursor) }.getOrNull()
             _state.update { state ->
                 val now = read(state)
-                if (now.list != current.list) return@update state
+                if (now.list != current.list || now.nextCursor != cursor) return@update state
                 val known = now.cards.mapTo(HashSet()) { it.id }
                 write(
                     state,
                     if (page == null) {
-                        now.copy(loadingMore = false)
+                        now.copy(loadingMore = false, moreFailed = true)
                     } else {
                         now.copy(cards = now.cards + page.cards.filterNot { it.id in known }, nextCursor = page.nextCursor, loadingMore = false)
                     },
@@ -294,24 +389,12 @@ class SocialModel(private val api: ServerApi) : ViewModel() {
         }
     }
 
-    private fun markOff() = _state.update { it.copy(profile = it.profile?.copy(on = false)) }
+    /** The mode is not there any more for this account. */
+    private val SocialUiState.over: Boolean get() = closed || profile?.on == false
 
-    private fun Throwable.problemCode(): String? = (this as? ApiError.Http)?.problem?.code
-
-    private fun Throwable.refusesContact(): Boolean = (this as? ApiError.Http)?.problem?.let { it.code == LINE_REJECTED && it.refusesContact } == true
-
-    /** How a list that could not be read says so: offline when there was no connection, else failed. */
-    private fun Throwable.failedStatus(): LoadStatus = if (this is ApiError.Network) LoadStatus.Offline else LoadStatus.Failed
-
-    private fun Throwable.isOff(): Boolean = this is ApiError.Http && status == 409 && problem.code == SOCIAL_OFF
-
-    private fun Throwable.isClosed(): Boolean = this is ApiError.Http && status == 409 && problem.code == SOCIAL_DISABLED
+    private fun LoadStatus.notice(): SocialNotice = if (this == LoadStatus.Offline) SocialNotice.Offline else SocialNotice.Failed
 
     companion object {
-        const val SOCIAL_OFF = ProblemCodes.SOCIAL_OFF
-        const val SOCIAL_DISABLED = ProblemCodes.SOCIAL_DISABLED
-        const val ALREADY_WAVED = ProblemCodes.ALREADY_WAVED
-        const val LINE_REJECTED = ProblemCodes.LINE_REJECTED
         const val BUILD_TRIES = 5
         const val BUILD_WAIT_MS = 1_200L
         const val MAP_SETTLE_MS = 350L

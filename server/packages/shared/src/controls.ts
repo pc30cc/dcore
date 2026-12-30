@@ -259,6 +259,10 @@ export const controls = {
   /** After how long it is offered there again, once it was sent away. */
   'verify.home_days': { kind: 'number', screen: 'home', takes: 'now', own: 7, min: 1, max: 60, under: 'verify.home' },
 
+  // ─── The second mode, «دوستی» ────────────────────────────────────────────
+  /** What it opens with. While its plans are off it is the people. */
+  'social.first': { kind: 'choice', screen: 'discover', takes: 'later', own: 'plans', options: ['plans', 'people'] },
+
   // ─── The invitation ──────────────────────────────────────────────────────
   /** What goes along with somebody's ticket, as if they had written it: they are offered these one after the other. */
   'invite.words': { kind: 'sentences', screen: 'home', takes: 'now', min: 1, max: 6, length: 120, content: true },

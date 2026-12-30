@@ -8,6 +8,7 @@ import app.core.feature.home.HomePart
 import app.core.feature.main.MainTab
 import app.core.feature.paywall.Benefit
 import app.core.feature.settings.BrandPage
+import app.core.feature.social.SocialOpens
 import app.core.model.ChoiceControl
 import app.core.model.Control
 import app.core.model.LinksControl
@@ -96,6 +97,9 @@ object AppControls {
     val FaceHome = SwitchControl("verify.home", own = true)
     val FaceHomeDays = NumberControl("verify.home_days", own = 7, range = 1..60)
 
+    /** What the second mode, «دوستی», opens with; without plans it is the people. */
+    val SocialFirst = ChoiceControl("social.first", SocialOpens.Plans, SocialOpens.entries, later = true)
+
     /** The sentences that can go along with an invitation ticket; none: the app's own three. */
     val InviteWords = SentencesControl("invite.words")
 
@@ -113,6 +117,7 @@ object AppControls {
         PaidBenefits,
         WelcomePages, AnswersSkip, AnswersReady,
         HomeParts, FaceSeconds, FaceHome, FaceHomeDays,
+        SocialFirst,
         InviteWords, InviteDeckLine,
         HideSignUp,
     )

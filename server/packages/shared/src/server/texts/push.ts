@@ -59,8 +59,8 @@ export const pushTemplates = {
   // The app's words for a plan's pushes (push_social_plan_*): they name nobody.
   'push.social.plan_request.title': { en: 'Someone wants to join your plan', fa: 'یه نفر می‌خواد بیاد برنامه‌ات', tr: 'Biri planına katılmak istiyor' },
   'push.social.plan_request.body': { en: 'See who asked and answer.', fa: 'ببین کیه و جواب بده.', tr: 'Kim olduğuna bak ve yanıtla.' },
-  'push.social.plan_accepted.title': { en: 'You’re in', fa: 'قبول شدی', tr: 'Kabul edildin' },
-  'push.social.plan_accepted.body': { en: 'The host said yes. Agree on the details in your chat.', fa: 'میزبان قبول کرد. جزئیات رو توی گفتگو هماهنگ کنین.', tr: 'Ev sahibi kabul etti. Ayrıntıları sohbette konuşun.' },
+  'push.social.plan_accepted.title': { en: 'You’re in', fa: 'تو هم میای', tr: 'Kabul edildin' },
+  'push.social.plan_accepted.body': { en: 'The host said yes. Agree on the details in your chat.', fa: 'میزبان گفت بیا. جای قرار رو توی گفتگو هماهنگ کنین.', tr: 'Ev sahibi kabul etti. Ayrıntıları sohbette konuşun.' },
   'push.social.plan_cancelled.title': { en: 'A plan was cancelled', fa: 'یه برنامه لغو شد', tr: 'Bir plan iptal edildi' },
   'push.social.plan_cancelled.body': { en: 'The host called off a plan you were going to.', fa: 'میزبان برنامه‌ای که قرار بود بری رو لغو کرد.', tr: 'Ev sahibi gideceğin bir planı iptal etti.' },
   // A plan the team removed, to its host: {reason} is the text reject reason in the host's language.

@@ -45,6 +45,7 @@ export const FILE_GROUPS = {
   'strings_hints.xml': 'hints',
   'strings_invite.xml': 'invite',
   'strings_places.xml': 'places',
+  'strings_social.xml': 'social',
 };
 
 /** Resources the panel never offers: registered with the system once (notification channels). */

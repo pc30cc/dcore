@@ -107,6 +107,7 @@ export const controlIcons: Readonly<Record<ControlId, LucideIcon>> = {
   'verify.seconds': ScanFace,
   'verify.home': HousePlus,
   'verify.home_days': CalendarSync,
+  'social.first': Ticket,
   'invite.words': Ticket,
   'invite.deck_line': UserPlus,
   'safety.hide': EyeOff,

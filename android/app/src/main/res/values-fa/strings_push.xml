@@ -39,8 +39,8 @@
     <string name="push_social_wave_body">تو هم دست تکون بده تا گپ بزنین.</string>
     <string name="push_social_plan_request_title">یه نفر می‌خواد بیاد برنامه‌ات</string>
     <string name="push_social_plan_request_body">ببین کیه و جواب بده.</string>
-    <string name="push_social_plan_accepted_title">قبول شدی</string>
-    <string name="push_social_plan_accepted_body">میزبان قبول کرد. جزئیات رو توی گفتگو هماهنگ کنین.</string>
+    <string name="push_social_plan_accepted_title">تو هم میای</string>
+    <string name="push_social_plan_accepted_body">میزبان گفت بیا. جای قرار رو توی گفتگو هماهنگ کنین.</string>
     <string name="push_social_plan_cancelled_title">یه برنامه لغو شد</string>
     <string name="push_social_plan_cancelled_body">میزبان برنامه‌ای که قرار بود بری رو لغو کرد.</string>
     <string name="push_referral_reward_title">دعوتت جواب داد</string>

@@ -70,6 +70,7 @@ export const en = {
   'textGroup.hints': 'Opening questions',
   'textGroup.invite': 'Invites',
   'textGroup.places': 'Provinces and cities',
+  'textGroup.social': 'Social mode',
   'textGroup.push': 'Server notifications',
   'textGroup.lists': 'Lists',
   'textGroup.reasons': 'Reasons',

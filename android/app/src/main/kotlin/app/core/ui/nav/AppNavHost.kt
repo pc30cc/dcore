@@ -362,7 +362,7 @@ fun AppNavHost(config: Config?) {
                         entry<PoemKey> { PoemRoute(onBack = { backStack.pop(PoemKey) }) }
                         entry<FaceCheckKey> { FaceCheckRoute(onBack = { backStack.pop(FaceCheckKey) }, onPhotos = { backStack.goTo(EditProfileKey) }) }
                         entry<InviteKey> { InviteRoute(onBack = { backStack.pop(InviteKey) }) }
-                        entry<SocialKey> { key -> SocialRoute(onBack = { backStack.pop(key) }, onOpenChat = { id -> backStack.push(ChatKey(id)) }, start = key.start) }
+                        entry<SocialKey> { key -> SocialRoute(onBack = { backStack.pop(key) }, onOpenChat = { id -> backStack.push(ChatKey(id)) }, start = key.start, onOpenSafety = { backStack.push(SafetyKey) }) }
                         entry<HelpKey> { HelpRoute(onBack = { backStack.pop(HelpKey) }, onContact = { backStack.push(SupportKey) }) }
                         entry<MyReportsKey> { MyReportsRoute(onBack = { backStack.pop(MyReportsKey) }) }
                         entry<HiddenKey> { HiddenRoute(onBack = { backStack.pop(HiddenKey) }) }

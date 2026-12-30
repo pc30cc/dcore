@@ -20,6 +20,7 @@ import { ProfileScene } from './screens/ProfileScene';
 import { RatePrompt, SettingsScene } from './screens/SettingsScene';
 import { signupPage } from './screens/signupPage';
 import { SignupScene } from './screens/SignupScene';
+import { SocialScene } from './screens/SocialScene';
 
 /** The app's own measure of a screen; how much of it there is room for is `--phone`, less in a low window. */
 const WIDTH = 390;
@@ -90,7 +91,7 @@ export function PhonePreview({ screen, values, looked, look, onLook, onPick, cla
                   {invite && <InviteScene values={values} look={look} />}
                 </BadgesContext>
               </LookedContext>
-              <StatusBar light={call !== null || invite || (screen === 'discover' && !deckOver(looked)) || screen === 'profile' || screen === 'money' || (screen === 'signup' && signupPage(values, looked) === 'ready') || (screen === 'everywhere' && looked?.id !== 'brand.links' && looked?.id !== 'safety.hide' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
+              <StatusBar light={call !== null || invite || (screen === 'discover' && !deckOver(looked) && looked?.id !== 'social.first') || screen === 'profile' || screen === 'money' || (screen === 'signup' && signupPage(values, looked) === 'ready') || (screen === 'everywhere' && looked?.id !== 'brand.links' && looked?.id !== 'safety.hide' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
             </div>
           </div>
         </div>
@@ -113,7 +114,7 @@ function Scene({ screen, values, look, amount }: { screen: ControlScreen; values
     case 'home':
       return <HomeScene values={values} look={look} />;
     case 'discover':
-      return <DiscoverScene values={values} look={look} />;
+      return <WayAround values={values} look={look} />;
     case 'likes':
       return <LikesScene values={values} look={look} />;
     case 'chats':
@@ -129,6 +130,12 @@ function Scene({ screen, values, look, amount }: { screen: ControlScreen; values
     case 'everywhere':
       return <WholeApp values={values} look={look} />;
   }
+}
+
+/** Discover, and the second mode behind its header while that is what is looked at. */
+function WayAround({ values, look }: { values: ControlValues; look: LookName }) {
+  const looked = useContext(LookedContext)?.id;
+  return looked === 'social.first' ? <SocialScene values={values} /> : <DiscoverScene values={values} look={look} />;
 }
 
 /** What belongs to the whole of the app, where it is met: at the foot of Settings, over a page, or in every one of them. */

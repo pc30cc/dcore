@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The second mode beside dating: company and plans with people nearby. -->
+    <string name="social_title">Arkadaşlık</string>
+    <string name="social_closed">Arkadaşlık şu an kapalı.</string>
+    <string name="social_closed_body">Diğer her şey yerinde. Yeniden açılınca burada bulursun.</string>
+    <!-- The page that turns it on, and the same page later as its settings. -->
+    <string name="social_setup_title">İyi bir yol arkadaşı çok yakında</string>
+    <string name="social_setup_body">Flörtten ayrı: doğa yürüyüşü, kahve ya da iyi bir sohbet için. Tam yerini kimse görmez.</string>
+    <string name="social_purposes_label">Nelere varsın?</string>
+    <string name="social_purposes_most">En çok üç</string>
+    <string name="social_line_label">İstersen bir cümle yaz</string>
+    <string name="social_line_placeholder">Cuma yürüyüşü, var mı gelen?</string>
+    <string name="social_line_example_walk">İş çıkışı yürüyüş ve bir bardak çay</string>
+    <string name="social_line_example_game">Tavla arkadaşı arıyorum</string>
+    <string name="social_line_example_new">Şehirde yeniyim: iyi kahve nerede?</string>
+    <string name="social_on_map">Haritada da olayım</string>
+    <string name="social_on_map_hint">Orada yalnızca bir sayı görünür: ne sen ne de yerin.</string>
+    <string name="social_start">Hadi başlayalım</string>
+    <string name="social_save">Kaydet</string>
+    <string name="social_edit">Arkadaşlık ayarların</string>
+    <string name="social_turn_off">Arkadaşlığı kapat</string>
+    <string name="social_turn_off_hint">Artık burada kimse seni görmez. İstediğin zaman yeniden aç.</string>
+    <string name="social_line_rejected">Bu kullanılamıyor. Başka kelimelerle yaz.</string>
+    <string name="social_line_removed">Cümleni kaldırdık</string>
+    <string name="social_line_removed_edit">Başka bir tane yaz</string>
+    <!-- The views, and what somebody is up for as their filter. -->
+    <string name="social_view_plans">Planlar</string>
+    <string name="social_view_list">Kişiler</string>
+    <string name="social_view_waves">Selamlar</string>
+    <string name="social_view_map">Harita</string>
+    <string name="social_all">Tümü</string>
+    <string name="social_show_all">Hepsini göster</string>
+    <!-- People nearby, and waving. -->
+    <string name="social_more">%1$s hakkında daha fazla</string>
+    <string name="social_wave">El salla</string>
+    <string name="social_wave_to">%1$s kişisine el salla</string>
+    <string name="social_waved">El salladın</string>
+    <string name="social_wave_sent">El salladın. Karşılık verirse sohbet edebilirsiniz.</string>
+    <string name="social_waves_used_up">Bugünkü el sallamaların bitti. Yarın yine.</string>
+    <string name="social_waves_used_up_at">Bugünkü el sallamaların bitti. %1$s itibarıyla yenilenir.</string>
+    <string name="social_gone">Artık burada değil.</string>
+    <string name="social_blocked">Birbirinizi bir daha görmezsiniz.</string>
+    <string name="social_empty">Henüz burada kimse yok</string>
+    <string name="social_empty_body">Yakında biri belirince onu burada göreceksin.</string>
+    <string name="social_empty_purpose">Yakında henüz buna var olan yok.</string>
+    <string name="social_waved_at_you">Sana el salladı</string>
+    <string name="social_wave_back">Sen de el salla</string>
+    <string name="social_hide_wave">Gizle</string>
+    <string name="social_hide_wave_of">%1$s kişisini gizle</string>
+    <string name="social_more_failed">Devamı yüklenemedi.</string>
+    <string name="social_waves_empty">Henüz selam veren yok</string>
+    <string name="social_waves_empty_body">İlk sen el salla. Karşılık gelince sohbet edebilirsiniz.</string>
+    <string name="social_see_people">Yakında kimler var, bak</string>
+    <string name="social_met_title">İkiniz de el salladınız</string>
+    <string name="social_met_body">Artık %1$s ile sohbet edebilirsin.</string>
+    <!-- The map of how many people are where. -->
+    <string name="social_map_zoom_in">Yakınlaştır</string>
+    <string name="social_map_zoom_out">Uzaklaştır</string>
+    <string name="social_map_cell">Buradaki kişi: %1$s</string>
+    <string name="social_map_empty">Buralarda henüz kimse yok</string>
+    <string name="social_cell_title">Buralarda</string>
+    <!-- Plans: a ticket with its day, its places and where it stands with the reader. -->
+    <string name="social_plan_new">Yeni plan</string>
+    <string name="social_plan_open">Planı gör: %1$s</string>
+    <string name="social_plan_of">%1$s planlıyor</string>
+    <string name="social_plan_at">saat %1$s</string>
+    <string name="social_plan_host">Ev sahibi: %1$s</string>
+    <string name="social_plan_going">%2$s kişiden %1$s kişi geliyor</string>
+    <plurals name="social_plan_seats_left">
+        <item quantity="one">%1$s yer kaldı</item>
+        <item quantity="other">%1$s yer kaldı</item>
+    </plurals>
+    <string name="social_plan_full">Dolu</string>
+    <string name="social_plan_cancelled">İptal edildi</string>
+    <string name="social_plan_ended">Bitti</string>
+    <string name="social_plan_request_pending">Gelmek istedin</string>
+    <string name="social_plan_request_accepted">Sen de gidiyorsun</string>
+    <string name="social_plan_request_declined">Bu sefer olmadı</string>
+    <string name="social_plans_empty">Yakında henüz plan yok</string>
+    <string name="social_plans_empty_body">İlkini sen paylaş: doğa yürüyüşü, kahve, gezinti. İsteyen «Ben de varım» der.</string>
+    <string name="social_plan_message_label">İstersen %1$s için bir not</string>
+    <string name="social_plan_message_hint">Selam, gelmeyi çok isterim</string>
+    <string name="social_plan_ask">Ben de varım</string>
+    <string name="social_plan_asked">Ev sahibine söyledik. Yanıtlayınca haber vereceğiz.</string>
+    <string name="social_plan_pending_body">%1$s yanıtlayınca haber vereceğiz.</string>
+    <string name="social_plan_withdraw">Fikrimi değiştirdim</string>
+    <string name="social_plan_accepted_body">Buluşma yerini %1$s ile sohbetinizde kararlaştırın.</string>
+    <string name="social_plan_declined_body">Bu sefer olmadı. Başka planlar da var.</string>
+    <string name="social_plan_full_body">Bu plan dolu.</string>
+    <string name="social_plans_closed">Planlar şu an kapalı.</string>
+    <string name="social_plan_gone">Bu plan artık yok.</string>
+    <string name="social_plan_changed">Bu plan az önce değişti. Bir daha bak.</string>
+    <string name="social_plan_asks_used_up">Bugünlük bu kadar. Yarın yine.</string>
+    <string name="social_plan_asks_used_up_at">Bugünlük bu kadar. %1$s itibarıyla yenilenir.</string>
+    <string name="social_plan_place_note">Planda yer görünmez: ev sahibi gelenlere sohbette söyler.</string>
+    <string name="social_first_meeting">İlk buluşma: kalabalık bir yer</string>
+    <!-- Posting a plan, in three steps. -->
+    <string name="social_plan_purpose">Ne yapalım?</string>
+    <string name="social_plan_title_label">Bir ad ver</string>
+    <string name="social_plan_title_hint">Cuma yürüyüşü</string>
+    <string name="social_plan_note_label">Ayrıntı, varsa</string>
+    <string name="social_plan_note_hint">Ne getirmeli, ne kadar sürer</string>
+    <string name="social_plan_when">Ne zaman, kaç kişi?</string>
+    <string name="social_plan_time_invalid">Daha ileri bir saat seç: en erken yarım saat sonra.</string>
+    <string name="social_plan_capacity">Kaç kişi gelsin?</string>
+    <string name="social_plan_capacity_hint">Senin dışında</string>
+    <plurals name="social_plan_people">
+        <item quantity="one">%1$s kişi</item>
+        <item quantity="other">%1$s kişi</item>
+    </plurals>
+    <string name="social_plan_fewer">Bir kişi eksilt</string>
+    <string name="social_plan_more">Bir kişi ekle</string>
+    <string name="social_plan_look">Böyle iyi mi?</string>
+    <string name="social_plan_post">Planı paylaş</string>
+    <string name="social_plan_posted">Planın yayında. Gelmek isteyen olunca haber vereceğiz.</string>
+    <string name="social_plans_used_up">Şimdilik bundan fazla plan olmuyor. Biri bitince ya da iptal edince yenisini paylaşabilirsin.</string>
+    <string name="social_plan_needs_city">Önce Ayarlar’da şehrini belirle, sonra planını paylaş.</string>
+    <!-- One’s own plans, and the host’s answers. -->
+    <string name="social_plans_mine">Planlarım</string>
+    <string name="social_plans_mine_empty">Henüz planın yok</string>
+    <string name="social_plans_mine_empty_body">Kendin bir plan koy ya da birininkine katıl.</string>
+    <string name="social_plans_hosting">Senin planların</string>
+    <string name="social_plans_joined">Gitmek istediklerin</string>
+    <plurals name="social_plan_waiting">
+        <item quantity="one">%1$s kişi gelmek istiyor</item>
+        <item quantity="other">%1$s kişi gelmek istiyor</item>
+    </plurals>
+    <string name="social_plan_own">Senin planın</string>
+    <string name="social_plan_requests">Gelmek isteyenler</string>
+    <string name="social_plan_requests_empty">Henüz kimse yok. Olunca haber vereceğiz.</string>
+    <string name="social_plan_accept">Gel</string>
+    <string name="social_plan_accept_who">%1$s gelsin</string>
+    <string name="social_plan_decline">Bu sefer değil</string>
+    <string name="social_plan_decline_who">%1$s bu sefer gelmesin</string>
+    <string name="social_plan_accepted_host">Geliyor. Sohbet edebilirsiniz.</string>
+    <string name="social_plan_was_coming">Gelecekti</string>
+    <string name="social_plan_declined_host">Bu sefer değil dedin</string>
+    <string name="social_plan_cancel">Planı iptal et</string>
+    <string name="social_plan_cancel_title">Bu plan iptal edilsin mi?</string>
+    <string name="social_plan_cancel_body">Gelecek olanlara haber veririz.</string>
+    <string name="social_plan_keep">Hayır, kalsın</string>
+    <string name="social_plan_cancelled_notice">Plan iptal edildi.</string>
+</resources>
