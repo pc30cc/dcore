@@ -64,6 +64,7 @@ export function GiftFields({ to, plans, draft, onChange, amountError, noteError,
         <Stepper
           key={`${draft.what}-${draft.plan ?? ''}`}
           label={t(days ? 'gift.days' : 'gift.many')}
+          {...(to === 'person' ? {} : { most: t(days ? 'gift.most.days' : 'gift.most', { n: max }) })}
           value={draft.amount}
           max={max}
           quick={quickAmounts(to, draft.what)}

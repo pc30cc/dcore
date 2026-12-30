@@ -339,7 +339,7 @@ describe('the gifts to groups', () => {
     expect(within(women!).getByText('3 super likes each')).toBeTruthy();
     expect(within(women!).getByText('Tehran · Women')).toBeTruthy();
     expect(within(women!).getByText('118 of 120 people')).toBeTruthy();
-    expect(within(women!).getByText('2 people were left out: gone meanwhile, or given another gift.')).toBeTruthy();
+    expect(within(women!).getByText('2 people were left out: their account was no longer active by then.')).toBeTruthy();
     expect(within(women!).getByText('Happy new year')).toBeTruthy();
     expect(within(women!).getByText('Leila Moradi · Nov 25, 2026')).toBeTruthy();
     expect(within(women!).getByText('Done')).toBeTruthy();

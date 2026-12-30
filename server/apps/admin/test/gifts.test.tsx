@@ -406,8 +406,9 @@ describe('a gift for a group', () => {
     const dialog = await open(user);
     expect(await within(dialog).findByText('40 people get the gift')).toBeTruthy();
     expect(fake.of(PREVIEW).at(-1)!.query).toEqual({ gender: 'woman' });
-    // Three super likes at most to each of a group.
+    // Three super likes at most to each of a group, and it says so: «+» is not just dead.
     expect(within(dialog).getByRole<HTMLInputElement>('spinbutton').value).toBe('3');
+    expect(within(dialog).getByText('each gets at most 3')).toBeTruthy();
     expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'More' }).disabled).toBe(true);
     await user.click(within(dialog).getByRole('button', { name: 'Less' }));
     await user.click(totalButton());

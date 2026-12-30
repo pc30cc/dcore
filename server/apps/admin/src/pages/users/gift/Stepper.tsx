@@ -102,10 +102,13 @@ function NumberBox({ label, value, text, min, max, start = min, disabled = false
 }
 
 /** A number on its own, large enough for a thumb. Under it, the numbers one usually wants, each a press away. */
-export function Stepper({ label, value, min = 1, max, quick = [], quickText = String, onChange }: { label: string; value: number; min?: number; max: number; quick?: readonly number[]; quickText?: (n: number) => string; onChange: (value: number) => void }) {
+export function Stepper({ label, most, value, min = 1, max, quick = [], quickText = String, onChange }: { label: string; /** The bound in words, where one soon meets it. */ most?: string; value: number; min?: number; max: number; quick?: readonly number[]; quickText?: (n: number) => string; onChange: (value: number) => void }) {
   return (
     <div className="grid gap-2.5">
-      <span className="text-sm font-medium">{label}</span>
+      <span className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium">
+        {label}
+        {most && <span className="text-[0.8125rem] font-normal text-muted-foreground">{most}</span>}
+      </span>
       <NumberBox large label={label} value={value} min={min} max={max} onChange={onChange} />
       {quick.length > 1 && (
         <div className="flex flex-wrap gap-2">
