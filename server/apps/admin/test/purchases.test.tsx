@@ -331,12 +331,21 @@ describe('the purchases list', () => {
   it('reads in Persian: toman after the number, in Persian digits, never rial', async () => {
     resetPanel();
     signInAs(owner);
-    renderPanel('/revenue/purchases', api({ 'GET /v1/admin/store-products': () => shopWith([productOf(), packOf('dm', 30)]) }), { locale: 'fa' });
+    renderPanel(
+      '/revenue/purchases',
+      api({
+        [LIST]: () => list([sold('101'), sold('100', { ...pack, state: 'unclaimed', user: null }), sold('99', { state: 'grace', user: personRef(OTHER, { name: 'Mina' }) })]),
+        'GET /v1/admin/store-products': () => shopWith([productOf(), packOf('dm', 30)]),
+      }),
+      { locale: 'fa' },
+    );
     expect(await screen.findByRole('heading', { name: 'خریدها', level: 1 })).toBeTruthy();
     const first = await row(/Daniel Weber/);
     expect(first.textContent).toContain('۱۴۹٬۰۰۰ تومان');
     expect(first.textContent).toContain('پریمیوم، ۱ ماهه');
     expect((await row(/حسابش پیدا نشد/)).textContent).toContain('۳۰ پیام');
+    // The word beside a person's name is about the renewal, never about them.
+    expect((await row(/Mina/)).textContent).toContain('منتظر تمدید');
     expect(main().getByRole('tab', { name: 'گیرکرده' })).toBeTruthy();
     expect(screen.getByRole('main').textContent).not.toContain('ریال');
   });

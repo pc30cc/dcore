@@ -960,7 +960,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'purchaseState.pending': 'Bekliyor',
   'purchaseState.active': 'Açık',
   'purchaseState.canceled': 'İptal edildi',
-  'purchaseState.grace': 'Gecikti',
+  'purchaseState.grace': 'Yenileme bekliyor',
   'purchaseState.on_hold': 'Kesildi',
   'purchaseState.paused': 'Durduruldu',
   'purchaseState.expired': 'Bitti',

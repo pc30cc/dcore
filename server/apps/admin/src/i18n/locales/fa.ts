@@ -959,7 +959,7 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'purchaseState.pending': 'در انتظار',
   'purchaseState.active': 'روشن',
   'purchaseState.canceled': 'لغوشده',
-  'purchaseState.grace': 'عقب‌افتاده',
+  'purchaseState.grace': 'منتظر تمدید',
   'purchaseState.on_hold': 'قطع‌شده',
   'purchaseState.paused': 'متوقف',
   'purchaseState.expired': 'تمام‌شده',

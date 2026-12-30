@@ -963,7 +963,7 @@ export const en = {
   'purchaseState.pending': 'Waiting',
   'purchaseState.active': 'On',
   'purchaseState.canceled': 'Canceled',
-  'purchaseState.grace': 'Overdue',
+  'purchaseState.grace': 'Awaiting renewal',
   'purchaseState.on_hold': 'Cut off',
   'purchaseState.paused': 'Paused',
   'purchaseState.expired': 'Ended',
