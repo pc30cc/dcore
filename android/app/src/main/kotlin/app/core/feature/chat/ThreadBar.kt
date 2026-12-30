@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import app.core.R
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
+import app.core.media.PhotoUse
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppMenu
 import app.core.ui.components.AppMenuItem
@@ -181,7 +182,7 @@ private fun RowScope.Who(state: ChatUiState, onOpen: () -> Unit) {
     ) {
         // The dot says what the line beside it says in words.
         Box(Modifier.clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
-            Avatar(BarLayout.avatar, online = here, photo = peer.photo?.let { { PhotoImage(it, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } })
+            Avatar(BarLayout.avatar, online = here, photo = peer.photo?.let { { PhotoImage(it, null, Modifier.fillMaxSize(), alignment = AvatarFocus, use = PhotoUse.Face) } })
             if (state.profileLoading) CircularProgressIndicator(Modifier.size(BarLayout.avatar + BarLayout.wait * 2), color = t.colors.primary, strokeWidth = BarLayout.wait)
         }
         Column(Modifier.weight(1f, fill = false)) {

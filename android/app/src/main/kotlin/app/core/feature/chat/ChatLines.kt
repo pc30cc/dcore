@@ -40,6 +40,7 @@ import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
+import app.core.media.PhotoUse
 import app.core.model.CallKind
 import app.core.model.Conversation
 import app.core.model.Message
@@ -220,7 +221,7 @@ private fun ChatLine(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(LineLayout.textGap),
     ) {
-        Avatar(LineLayout.photo, online = online, photo = photo?.let { { PhotoImage(it, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } })
+        Avatar(LineLayout.photo, online = online, photo = photo?.let { { PhotoImage(it, null, Modifier.fillMaxSize(), alignment = AvatarFocus, use = PhotoUse.Face) } })
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(LineLayout.lineGap)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LineLayout.endGap)) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LineLayout.badgeGap)) {

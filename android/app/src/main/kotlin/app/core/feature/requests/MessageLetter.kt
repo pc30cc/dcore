@@ -72,7 +72,7 @@ import app.core.R
 import app.core.feature.auth.brandPlural
 import app.core.feature.card.isolate
 import app.core.feature.card.rememberNumbers
-import app.core.feature.card.rememberTimeOfDay
+import app.core.feature.card.whenAgain
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.i18n.brandString
@@ -97,12 +97,12 @@ import app.core.ui.theme.Motion
 import app.core.ui.theme.SystemBarsOverride
 import app.core.ui.theme.Touch
 import app.core.ui.theme.rememberHaptics
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 /**
  * Write to someone before matching (a message request), drawn over their open
@@ -443,11 +443,10 @@ private fun Heading(card: ProfileCard, title: String, fact: String?, showPhoto: 
 private fun QuietLine(card: ProfileCard, text: String, max: Int, facts: LetterFacts, result: RequestSendResult?, none: Boolean, roomy: Boolean) {
     val t = AppTheme.template
     val number = rememberNumbers()
-    val time = rememberTimeOfDay()
-    val refused = refusal(result, isolate(card.name), time)
+    val refused = refusal(result, isolate(card.name))
     val words = when {
         refused != null -> refused
-        none -> facts.resetsAt?.let { brandString(R.string.request_quota_at, time(it)) } ?: brandString(R.string.first_none_left)
+        none -> facts.resetsAt?.let { brandString(R.string.request_quota_at, whenAgain(it)) } ?: brandString(R.string.first_none_left)
         text.length > max - COUNTER_FROM -> brandString(R.string.chat_counter, number(text.length), number(max))
         facts.left != null && roomy -> brandPlural(R.plurals.letter_left, facts.left, number(facts.left))
         else -> return
@@ -472,11 +471,11 @@ private fun QuietLine(card: ProfileCard, text: String, max: Int, facts: LetterFa
 
 /** The answer's own words when the message was not sent; null while there is no answer, or a good one. */
 @Composable
-private fun refusal(result: RequestSendResult?, name: String, time: (java.time.Instant) -> String): String? = when (result) {
+private fun refusal(result: RequestSendResult?, name: String): String? = when (result) {
     null, is RequestSendResult.Sent -> null
     RequestSendResult.AlreadySent -> brandString(R.string.request_already, name)
     RequestSendResult.AlreadyMatched -> brandString(R.string.request_matched)
-    is RequestSendResult.OutOfQuota -> result.resetsAt?.let { brandString(R.string.request_quota_at, time(it)) } ?: brandString(R.string.request_quota)
+    is RequestSendResult.OutOfQuota -> result.resetsAt?.let { brandString(R.string.request_quota_at, whenAgain(it)) } ?: brandString(R.string.request_quota)
     is RequestSendResult.TooMany -> brandString(R.string.request_daily_cap)
     RequestSendResult.Full -> brandString(R.string.request_full)
     RequestSendResult.Refused -> brandString(R.string.request_refused)

@@ -67,7 +67,10 @@
     <string name="deck_rate_limited">Wait a few seconds.</string>
     <string name="deck_out_of_likes_title">You’re out of likes for now</string>
     <string name="deck_out_of_superlikes_title">No super likes left</string>
-    <string name="deck_quota_resets">More at %1$s.</string>
+    <!-- When something is full again: the %1$s of deck_quota_resets and request_quota_at. -->
+    <string name="again_at">at %1$s</string>
+    <string name="again_midnight">at midnight</string>
+    <string name="deck_quota_resets">More %1$s.</string>
     <string name="deck_quota_resets_soon">More soon.</string>
     <string name="deck_rewind_nothing">Nothing to bring back.</string>
     <string name="deck_reported">Report sent.</string>

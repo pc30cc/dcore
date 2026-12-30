@@ -100,8 +100,8 @@
     <string name="privacy_only_us">Sadece bizde</string>
     <string name="privacy_only_us_1">Telefon numarası</string>
     <string name="privacy_only_us_2">Doğum tarihi</string>
-    <string name="privacy_only_us_3">Tam konum</string>
+    <string name="privacy_only_us_3">Yaklaşık bölgen, tam konumun değil</string>
     <string name="privacy_deletion_title">Hesabı silme</string>
-    <string name="privacy_deletion_body">Profilin hemen kalkar, gerisi 30 gün içinde silinir.</string>
+    <string name="privacy_deletion_body">Profilin hemen herkesten gizlenir. 30 gün içinde geri dönebilirsin; sonra sileriz.</string>
     <string name="privacy_full">Gizlilik politikasının tamamı</string>
 </resources>

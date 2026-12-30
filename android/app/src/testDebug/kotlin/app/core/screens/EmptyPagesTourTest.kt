@@ -6,19 +6,26 @@ import androidx.activity.ComponentActivity
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +37,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.BuildConfig
@@ -49,6 +57,15 @@ import app.core.feature.safety.MyReportsState
 import app.core.feature.safety.StandingScreen
 import app.core.feature.safety.StandingState
 import app.core.feature.settings.PersonCard
+import app.core.feature.social.LoadStatus
+import app.core.feature.social.PeopleState
+import app.core.feature.social.PlansUiState
+import app.core.feature.social.SocialList
+import app.core.feature.social.SocialModel
+import app.core.feature.social.SocialPlansModel
+import app.core.feature.social.SocialScreen
+import app.core.feature.social.SocialStart
+import app.core.feature.social.SocialUiState
 import app.core.feature.support.HelpScreen
 import app.core.feature.support.HelpState
 import app.core.feature.support.SupportListActions
@@ -60,17 +77,22 @@ import app.core.feature.support.SupportThreadState
 import app.core.i18n.LocalAppName
 import app.core.i18n.brandString
 import app.core.media.LocalRemoteImages
+import app.core.model.Catalog
 import app.core.model.Id
 import app.core.model.OwnPhoto
 import app.core.model.OwnProfile
 import app.core.model.PhotoStatus
 import app.core.model.ReferralInfo
+import app.core.model.SocialProfile
+import app.core.net.SampleSocial
 import app.core.ui.components.AppBarTitle
 import app.core.ui.components.EmptyState
 import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.PushedAppBar
+import app.core.ui.components.SegmentedControl
 import app.core.ui.components.TabTitle
 import app.core.ui.components.listBottomPadding
+import app.core.ui.components.overPagePhoto
 import app.core.ui.components.tabTopInsets
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
@@ -174,11 +196,12 @@ class EmptyPagesTourTest {
             tab("likes", R.drawable.empty_likes, tab = "tab_likes", title = "likes_empty_title", action = "likes_empty_action"),
             tab("chats", R.drawable.empty_chats, tab = "tab_chats", title = "chats_empty_title", action = "chat_list_browse"),
             tab("deck", R.drawable.empty_deck, tab = null, title = "deck_exhausted_title", action = "action_try_again"),
-            tab("explore", R.drawable.empty_explore, tab = null, title = "explore_empty", action = "action_try_again"),
+            tab("explore", R.drawable.empty_explore, tab = null, title = "explore_empty", action = "action_try_again", over = { Collections() }),
             pushed("views", R.drawable.empty_views, bar = "likes_views", title = "likes_views_empty", action = "likes_empty_action"),
-            pushed("plans", R.drawable.empty_plans, bar = "social_title", title = "social_plans_empty", body = "social_plans_empty_body"),
-            pushed("social", R.drawable.empty_social, bar = "social_title", title = "social_empty", body = "social_empty_body"),
         ) + listOf(
+            social("plans", R.string.social_plans_empty, SocialStart.Plans),
+            social("social", R.string.social_empty, SocialStart.Home),
+            social("waves", R.string.social_waves_empty, SocialStart.Waves),
             Page("empty-offline", str(R.string.state_offline_title), again, Kind.Plain) { SupportScreen(SupportListState(failed = true, offline = true), emptyList(), support) },
             Page("empty-failed", str(R.string.state_failed_title), again, Kind.Plain) { SupportScreen(SupportListState(failed = true), emptyList(), support) },
         )
@@ -252,14 +275,52 @@ class EmptyPagesTourTest {
         )
     }
 
-    /** A page of a tab, its photograph under the tab's own title; null when the app has none of these words any more. */
-    private fun tab(name: String, @DrawableRes photo: Int, tab: String?, title: String, action: String): Page? {
+    /** The social page with nobody on it yet, its tabs, its purposes and the plans' buttons over the photograph. */
+    private fun social(name: String, @StringRes title: Int, start: SocialStart) = Page("empty-$name", str(title), null) {
+        val api = app.graph.api
+        SocialScreen(
+            state = SocialUiState(
+                profile = SocialProfile(on = true),
+                people = PeopleState(status = LoadStatus.Ready),
+                waves = PeopleState(SocialList.Waves, status = LoadStatus.Ready),
+            ),
+            social = SampleSocial.config("fa"),
+            catalog = Catalog(),
+            model = remember { SocialModel(api) },
+            onBack = nothing,
+            onReport = { _, _ -> },
+            onBlock = {},
+            plans = PlansUiState(status = LoadStatus.Ready),
+            plansModel = remember { SocialPlansModel(api, app.graph.clock) },
+            start = start,
+        )
+    }
+
+    /** What Explore keeps over its page: the switch to the deck, and a row of cards as high as its collections. */
+    @Composable
+    private fun Collections() {
+        val t = AppTheme.template
+        Column(Modifier.overPagePhoto(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.md)) {
+            SegmentedControl(listOf("پیشنهادی", "کاوش"), selected = 1, onSelect = {}, modifier = Modifier.width(180.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.gutter), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+                for ((name, tint) in listOf("برترین‌ها" to t.tints.sand, "آنلاین حالا" to t.tints.mint, "نزدیک" to t.tints.sky)) {
+                    Box(Modifier.size(136.dp, 104.dp).background(t.colors.bg, RoundedCornerShape(t.radii.card)).background(tint.fill, RoundedCornerShape(t.radii.card)).padding(Space.md)) {
+                        Text(name, style = t.type.label, color = tint.ink)
+                    }
+                }
+            }
+        }
+    }
+
+    /** A page of a tab, its photograph under the tab's own title and what else it keeps [over] it; null when the app has none of these words any more. */
+    private fun tab(name: String, @DrawableRes photo: Int, tab: String?, title: String, action: String, over: (@Composable () -> Unit)? = null): Page? {
         val words = word(title) ?: return null
         val way = word(action) ?: return null
         return Page("empty-$name", words, way) {
             PagePhotoBox(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize().tabTopInsets()) {
                     tab?.let(::word)?.let { TabTitle(it, Modifier.padding(horizontal = Space.gutter)) }
+                    over?.invoke()
                     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = listBottomPadding), contentAlignment = Alignment.Center) {
                         EmptyState(words, action = way, onAction = {}, photo = photo)
                     }
@@ -269,15 +330,15 @@ class EmptyPagesTourTest {
     }
 
     /** A page opened over the tabs, with its bar on the photograph; null when the app has none of these words any more. */
-    private fun pushed(name: String, @DrawableRes photo: Int, bar: String, title: String, body: String? = null, action: String? = null): Page? {
+    private fun pushed(name: String, @DrawableRes photo: Int, bar: String, title: String, action: String): Page? {
         val words = word(title) ?: return null
-        val way = action?.let(::word)
+        val way = word(action) ?: return null
         return Page("empty-$name", words, way) {
             PagePhotoBox(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize()) {
                     PushedAppBar(onBack = {}, clear = true) { AppBarTitle(word(bar).orEmpty()) }
                     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-                        EmptyState(words, body = body?.let(::word), action = way, onAction = way?.let { {} }, photo = photo)
+                        EmptyState(words, action = way, onAction = {}, photo = photo)
                     }
                 }
             }

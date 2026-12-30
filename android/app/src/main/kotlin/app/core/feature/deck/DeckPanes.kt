@@ -69,6 +69,7 @@ import app.core.model.DeckSuggestion
 import app.core.sync.DeckBlock
 import app.core.sync.DeckStatus
 import app.core.ui.components.PagePhoto
+import app.core.ui.components.PagePhotoLead
 import app.core.ui.components.PersonSilhouette
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.pressScale
@@ -164,7 +165,7 @@ private fun OutOfCards(state: DeckUiState, asking: Boolean, number: (Int) -> Str
     }
 }
 
-/** One photograph, one title, at most one line under it and one button, low on the page; taller than the page it scrolls. */
+/** One photograph, one title, at most one line under it and one button: right under the photograph, or low on the page under a [lead]; taller than the page it scrolls. */
 @Composable
 private fun Pane(
     title: String,
@@ -174,7 +175,7 @@ private fun Pane(
     @DrawableRes photo: Int,
     modifier: Modifier,
     busy: Boolean = false,
-    lead: @Composable () -> Unit = {},
+    lead: (@Composable () -> Unit)? = null,
     more: @Composable ColumnScope.() -> Unit = {},
 ) {
     val t = AppTheme.template
@@ -184,12 +185,12 @@ private fun Pane(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .heightIn(min = maxHeight)
+                .then(if (lead == null) Modifier else Modifier.heightIn(min = maxHeight))
                 .padding(horizontal = Space.gutter, vertical = PaneLayout.edge),
             verticalArrangement = Arrangement.Bottom,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            lead()
+            if (lead == null) PagePhotoLead() else lead()
             Text(title, style = t.type.h2, color = t.colors.text, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = PaneLayout.widest).semantics { heading() })
             if (body != null) {
                 Text(body, style = t.type.bodySm, color = t.colors.text2, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = PaneLayout.widest).padding(top = PaneLayout.bodyAbove))

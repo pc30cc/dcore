@@ -121,6 +121,7 @@ import app.core.ui.components.TabBarLayout
 import app.core.ui.components.TextAction
 import app.core.ui.components.ToTopOnTabAgain
 import app.core.ui.components.listBottomPadding
+import app.core.ui.components.overPagePhoto
 import app.core.ui.components.skeleton
 import app.core.ui.components.snackbarBottomPadding
 import app.core.ui.icons.AppIcons
@@ -566,7 +567,7 @@ internal fun Pane(lead: (@Composable () -> Unit)? = null, content: @Composable (
         val high = constraints.maxHeight
         Layout(
             content = {
-                Box(Modifier.padding(horizontal = Space.gutter)) { lead?.invoke() }
+                Box(Modifier.overPagePhoto().padding(horizontal = Space.gutter)) { lead?.invoke() }
                 Box { content() }
             },
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = listEnd),

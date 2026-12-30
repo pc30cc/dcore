@@ -48,6 +48,7 @@ import app.core.feature.likes.LikesTotal
 import app.core.feature.main.likesBadge
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
+import app.core.media.PhotoUse
 import app.core.model.Conversation
 import app.core.ui.components.Avatar
 import app.core.ui.components.AvatarFocus
@@ -110,7 +111,7 @@ private fun MatchCircle(match: Conversation, onOpen: () -> Unit, onMenu: () -> U
         add(brandString(R.string.chats_new_match))
     }.joinToString(brandString(R.string.chat_list_separator))
     Circle(peer.name, said, onOpen, onMenu, modifier) {
-        Avatar(TrayLayout.photo, newMatch = true, online = peer.online, photo = peer.photo?.let { photo -> { PhotoImage(photo, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } })
+        Avatar(TrayLayout.photo, newMatch = true, online = peer.online, photo = peer.photo?.let { photo -> { PhotoImage(photo, null, Modifier.fillMaxSize(), alignment = AvatarFocus, use = PhotoUse.Face) } })
     }
 }
 
