@@ -90,7 +90,7 @@ export function ProductsPage() {
         </>
       )}
 
-      {ready && open?.what === 'new' && <NewProductDialog items={shop.data.items} plans={plans.data.items} plan={open.plan} onMade={(id) => setOpen({ what: 'made', id })} onOpen={(id) => setOpen({ what: 'sheet', id })} onClose={close} />}
+      {ready && mayChange && open?.what === 'new' && <NewProductDialog items={shop.data.items} plans={plans.data.items} plan={open.plan} onMade={(id) => setOpen({ what: 'made', id })} onOpen={(id) => setOpen({ what: 'sheet', id })} onClose={close} />}
       {ready && product && open?.what === 'sheet' && <ProductSheet key={product.id} product={product} items={shop.data.items} plans={plans.data.items} onClose={close} />}
       {ready && product && (open?.what === 'switch' || open?.what === 'made') && <SwitchDialog key={product.id} product={product} list={shop.data} plans={plans.data.items} made={open.what === 'made'} onClose={close} />}
     </div>

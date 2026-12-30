@@ -229,6 +229,17 @@ describe('the prices page', () => {
     expect(screen.queryByRole('button', { name: 'New pack or price' })).toBeNull();
   });
 
+  it('opens the form of a new one from its address for an owner only', async () => {
+    const { unmount } = renderPanel('/revenue/products?new=plus', shop());
+    expect(await screen.findByRole('dialog', { name: 'What do you sell?' })).toBeTruthy();
+    unmount();
+    resetPanel();
+    signInAs(adminWith(['billing.read', 'billing.catalog']));
+    renderPanel('/revenue/products?new=plus', shop());
+    await rows('Plans');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('is not there without the right to it', async () => {
     signInAs(adminWith(['users.read']));
     const api = shop();
