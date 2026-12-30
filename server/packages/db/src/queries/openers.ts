@@ -78,14 +78,18 @@ export interface ShownOpener {
   text: string | null;
 }
 
-/** Somebody else's question, for a viewer who may open their profile: the rule and one primary-key read. */
+/**
+ * Somebody else's question, for a viewer who may open their profile: the
+ * rule and one primary-key read. `matchesOnly` narrows the rule to an active
+ * conversation (a paused viewer keeps those and opens no other profile).
+ */
 export const openerFor = defineQuery(
   { name: 'openers.for', statements: 1 },
-  async (db, viewerId: string, targetId: string, windowDays: number): Promise<ShownOpener> => {
+  async (db, viewerId: string, targetId: string, windowDays: number, matchesOnly = false): Promise<ShownOpener> => {
     const row = await one<{ visible: boolean; text: string | null }>(
       db,
       sql`WITH ${pairCtes(viewerId, targetId)}
-          SELECT ${mayOpenProfile(viewerId, targetId, windowDays)} AS visible,
+          SELECT ${mayOpenProfile(viewerId, targetId, windowDays)} AND (NOT ${matchesOnly}::boolean OR (SELECT yes FROM active)) AS visible,
                  (SELECT o.text FROM profile_openers o WHERE o.user_id = ${targetId}::bigint AND o.status = 2) AS text`,
     );
     return { visible: row.visible === true, text: row.visible === true ? row.text : null };

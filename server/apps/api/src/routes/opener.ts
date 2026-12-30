@@ -1,5 +1,5 @@
 import { deleteOpener, openerFor, ownOpener, saveOpener, type OpenerRow } from '@app/db';
-import { openerRequestSchema, ownOpenerSchema, profileOpenerSchema, profileParamsSchema, textState, type Locale, type OwnOpener } from '@app/shared';
+import { accountStatus, openerRequestSchema, ownOpenerSchema, profileOpenerSchema, profileParamsSchema, textState, type Locale, type OwnOpener } from '@app/shared';
 import { holdsContactDetails } from '@app/shared/server';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { scrubbed } from '../lib/dbErrors.js';
@@ -19,8 +19,9 @@ import { requireScope, sessionOf } from '../services/session.js';
  * - `DELETE /v1/me/opener` takes it away; allowed while the switch is off.
  * - `GET /v1/profiles/:publicUid/opener` answers somebody else's once it is
  *   approved, for whoever may open their profile (`GET
- *   /v1/profiles/:publicUid`'s rule); anybody else gets the same `404
- *   not_found` as for an unknown id.
+ *   /v1/profiles/:publicUid`'s rule; a paused account only in an active
+ *   conversation); anybody else gets the same `404 not_found` as for an
+ *   unknown id.
  *
  * One statement each. Neither the own view nor a card carries the question,
  * so a write leaves both caches alone. While app_config `profile.opener` is
@@ -35,6 +36,7 @@ export const OPENER_READS_PER_HOUR = 240;
 const CHECKING = textState.code('checking');
 const APPROVED = textState.code('approved');
 const REJECTED = textState.code('rejected');
+const SNOOZED = accountStatus.code('snoozed');
 
 function switchedOff(): HttpProblem {
   return new HttpProblem('opener_off', { detail: 'Opening questions are switched off.' });
@@ -150,13 +152,13 @@ export const openerRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request, reply) => {
-      // A snoozed account keeps its conversations, so it reads the questions in them.
+      // A snoozed account keeps its conversations and opens no other profile, so it reads the questions of its matches only.
       const account = await activeAccount(app, request, { allowSnoozed: true });
       assertOn();
       const me = account.session.userId;
       const targetId = app.publicIds.user.decodeId(request.params.publicUid);
       if (targetId === null || targetId === me) throw new HttpProblem('not_found');
-      const { visible, text } = await openerFor(app.pg, me, targetId, app.cfg.get().app['likes.window_days']);
+      const { visible, text } = await openerFor(app.pg, me, targetId, app.cfg.get().app['likes.window_days'], account.view.status === SNOOZED);
       if (!visible) throw new HttpProblem('not_found');
       reply.header('cache-control', 'no-store');
       return text === null ? {} : { opener: { text } };

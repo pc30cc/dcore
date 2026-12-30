@@ -196,6 +196,19 @@ describe.skipIf(!hasInfrastructure)('the opening question', () => {
       const [first, ...others] = await Promise.all([target, blocker, deleted].map(async (other) => stableProblem(await read(viewer, other))));
       for (const other of others) expect(other).toEqual(first);
     });
+
+    it('is read by a paused account in its conversations only: it is refused everybody else’s profile', async () => {
+      const [paused, friend, stranger] = [await person('Paused'), await person('Friend'), await person('Stranger')];
+      for (const other of [friend, stranger]) await put(other, QUESTION);
+      await seedMatch(h, paused.id, friend.id);
+      expect((await call(h, '/v1/me/settings', { method: 'PATCH', token: paused.token, body: { snoozed: true } })).statusCode).toBe(200);
+      expect((await read(paused, friend)).json()).toEqual({ opener: { text: QUESTION } });
+      expect(problemSchemaFor('snoozed').parse((await call(h, `/v1/profiles/${stranger.publicUid}`, { token: paused.token })).json()).code).toBe('snoozed');
+      const res = await read(paused, stranger);
+      expect(res.statusCode, res.body).toBe(404);
+      expect(statements(res)).toBe(1);
+      expect(res.body).not.toContain('چای');
+    });
   });
 
   describe('the switch', () => {
