@@ -38,9 +38,9 @@ export const fa = {
   'providers.error.rtdnRequired': 'استقرار اعلان‌های فروشگاه را می‌گیرد: مخاطب و ایمیل فرستنده‌ی آن‌ها را وارد کنید.',
 
   // Navigation
-  'nav.appConfig': 'تنظیمات اپ',
-  'nav.appBrand': 'برند',
-  'nav.providers': 'سرویس‌دهنده‌ها',
+  'nav.appConfig': 'تنظیمات دیگر',
+  'nav.appBrand': 'نام و آدرس‌ها',
+  'nav.providers': 'پیامک و سرویس‌ها',
   'nav.profiles': 'پروفایل‌های تازه',
 
   // Settings cards
@@ -52,7 +52,7 @@ export const fa = {
   'settings.turnOff': 'خاموش کردن',
 
   // App settings
-  'appConfig.title': 'تنظیمات اپ',
+  'appConfig.title': 'تنظیمات دیگر',
   'appConfig.intro': 'آنچه اپ هنگام کار می‌خواند. هر کارت جداگانه ذخیره می‌شود.',
   'appConfig.readOnly': 'نقش شما این تنظیمات را می‌بیند ولی نمی‌تواند تغییرشان دهد.',
   'appConfig.range': '{min} تا {max}',
@@ -113,7 +113,7 @@ export const fa = {
   'appConfig.calls.confirm': '{kind} تازه ممکن نیست؛ تماس‌های در جریان ادامه پیدا می‌کنند.',
   'appConfig.gif.title': 'گیف در گفتگو',
   'appConfig.gif.switch': 'جستجوی گیف',
-  'appConfig.gif.provider': 'گیف‌ها فقط وقتی در برنامه دیده می‌شوند که یک سرویس گیف هم در «سرویس‌دهنده‌ها» تنظیم شده باشد.',
+  'appConfig.gif.provider': 'گیف‌ها فقط وقتی در برنامه دیده می‌شوند که یک سرویس گیف هم در «پیامک و سرویس‌ها» تنظیم شده باشد.',
   'appConfig.gif.cap': 'جستجوهای فرستاده‌شده به سرویس در روز',
   'appConfig.gif.capHint': 'پس از آن، تا روز بعد (به وقت UTC) فقط جستجوهایی نشان داده می‌شوند که پیش‌تر پاسخ گرفته‌اند.',
   'appConfig.viewOnce.title': 'عکس‌های یک‌بار دیدنی',
@@ -236,7 +236,7 @@ export const fa = {
   'reviewAccounts.error.listed': 'این شماره از پیش حساب بازبینی است.',
 
   // Brand
-  'brand.title': 'برند',
+  'brand.title': 'نام و آدرس‌ها',
   'brand.intro': 'نام، راه تماس، پیوندها و تصویرهایی که اپ نشان می‌دهد؛ بدون نسخه‌ی تازه تغییر می‌کنند.',
   'brand.readOnly': 'نقش شما برند را می‌بیند ولی نمی‌تواند تغییرش دهد.',
   'brand.name.title': 'نام و تماس',
@@ -293,7 +293,7 @@ export const fa = {
   'brand.error.gradient': 'هر سه رنگ را بنویسید یا هر سه را خالی بگذارید.',
 
   // Providers
-  'providers.title': 'سرویس‌دهنده‌ها',
+  'providers.title': 'پیامک و سرویس‌ها',
   'providers.intro': 'کلیدهای هر سرویس از کجا می‌آید؛ هر رمز فقط با اثر انگشتش نشان داده می‌شود.',
   'providers.section.sms': 'پیامک‌های ورود',
   'providers.section.stores': 'فروشگاه‌ها',

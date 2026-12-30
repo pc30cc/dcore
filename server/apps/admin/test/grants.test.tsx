@@ -467,7 +467,7 @@ describe('wallet gifts and corrections', () => {
 
   it('reads in Persian', async () => {
     renderPanel('/revenue/grants', api(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'هدیه‌ها و اصلاح‌ها' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'هدیه‌ها' })).toBeTruthy();
     expect((await screen.findAllByText('پایان زودهنگام')).length).toBeGreaterThan(0);
     expect(screen.getByRole('tab', { name: 'روزهای پلن' })).toBeTruthy();
   });

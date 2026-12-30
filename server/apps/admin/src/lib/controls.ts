@@ -121,5 +121,6 @@ export async function publishControls(changes: readonly AdminControlChange[]): P
   const saved = new Map(items.map((item) => [item.id, item]));
   queryClient.setQueryData<AdminControlList>(CONTROLS_KEY, (list) => list && { items: list.items.map((item) => saved.get(item.id) ?? item) });
   dropDraft(changes.map((change) => change.id));
-  void queryClient.invalidateQueries({ predicate: ({ queryKey }) => (queryKey[0] === 'app' && queryKey[1] !== CONTROLS_KEY[1]) || queryKey[0] === 'content' });
+  // The controls themselves are answered above; what stands under their key (the last changes) and every other page of the app's settings are read again.
+  void queryClient.invalidateQueries({ predicate: ({ queryKey }) => (queryKey[0] === CONTROLS_KEY[0] && (queryKey[1] !== CONTROLS_KEY[1] || queryKey.length > CONTROLS_KEY.length)) || queryKey[0] === 'content' });
 }

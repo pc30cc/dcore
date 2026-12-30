@@ -1,16 +1,8 @@
-import type { MessageKey } from '@/i18n/messages';
-import type { Section } from './sections';
-
-/** A section the admin may open, with the name of its group (the jump-to palette's entries). */
-export interface PaletteEntry extends Section {
-  group: MessageKey;
-}
-
 /**
- * Text as typed and as shown, compared loosely: case, Arabic ي and ك,
- * half-spaces and runs of spaces do not matter, nor Turkish dotted and
- * dotless i (İ lowercases to i with a combining dot, which a typed "i"
- * would never match).
+ * Text as typed and as shown, compared loosely: case, Arabic ي and ك, the
+ * hat of آ and a hamza («ادم», «جزییات»), half-spaces and runs of spaces do
+ * not matter, nor Turkish dotted and dotless i (İ lowercases
+ * to i with a combining dot, which a typed "i" would never match).
  */
 export function foldText(text: string): string {
   return text
@@ -19,28 +11,14 @@ export function foldText(text: string): string {
     .replace(/ı/g, 'i')
     .replace(/ي/g, 'ی')
     .replace(/ك/g, 'ک')
+    .replace(/[آأإ]/g, 'ا')
+    .replace(/ؤ/g, 'و')
+    .replace(/[ۀة]/g, 'ه')
+    .replace(/ئ/g, 'ی')
+    .replace(/ء|\u0654/g, '')
     .replace(/\u200c/g, '')
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-/**
- * The entries a query keeps, in the navigation's order, those with a word
- * that starts with it first; an empty query keeps all. Each entry is
- * matched on its words (`words`: its name and its group, as shown) and on
- * its path, so an English word finds a section in any language.
- */
-export function filterEntries<E extends { path: string }>(entries: readonly E[], query: string, words: (entry: E) => readonly string[]): E[] {
-  const wanted = foldText(query);
-  if (wanted === '') return [...entries];
-  const starts: E[] = [];
-  const contains: E[] = [];
-  for (const entry of entries) {
-    const texts = [...words(entry), entry.path.replace(/[/-]/g, ' ')].map(foldText);
-    if (texts.some((text) => text.startsWith(wanted) || text.split(' ').some((word) => word.startsWith(wanted)))) starts.push(entry);
-    else if (texts.some((text) => text.includes(wanted))) contains.push(entry);
-  }
-  return [...starts, ...contains];
 }
 
 /** Whether this computer's shortcuts use ⌘ rather than Ctrl. */

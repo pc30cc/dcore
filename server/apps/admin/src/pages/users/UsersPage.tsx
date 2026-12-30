@@ -1,6 +1,6 @@
 import type { AdminBulkKind, AdminBulkResult, AdminUserFilter, AdminUserSearchResult, AdminUserSummary } from '@app/shared';
 import { ArrowDown, ChevronDown, ChevronLeft, ChevronRight, Search, SearchX, Users, X } from 'lucide-react';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { listState } from '@/lib/listState';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -54,6 +54,12 @@ const bulkWords: Readonly<Record<AdminBulkKind, MessageKey>> = {
   'revoke-sessions': 'action.menu.signOut',
 };
 
+/** The words a visit brings from the search over the panel; null when it brings none. */
+function askedOf(state: unknown): string | null {
+  const search = typeof state === 'object' && state !== null && 'search' in state ? state.search : null;
+  return typeof search === 'string' && search.trim() !== '' ? search : null;
+}
+
 /**
  * `/users`: people newest first, a filter (in the URL, as the tabs of the
  * list's card), and a search (never in the URL). J and K move through the
@@ -89,6 +95,27 @@ export function UsersPage() {
   const [searching, setSearching] = useState(false);
   /** Moves when a search ends (cleared, or its box emptied): an answer that arrives after that is dropped. */
   const searchEpoch = useRef(0);
+
+  // What the search over the panel was asked for comes with the visit, never in the address (it may be a phone number): looked up once, then forgotten.
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { key: visit, search: address } = location;
+  const asked = askedOf(location.state as unknown);
+  const [taken, setTaken] = useState<string | null>(null);
+  if (asked !== null && taken !== visit) {
+    setTaken(visit);
+    setQuery(asked);
+    setChosenBy('person');
+  }
+  const box = useRef<HTMLFormElement>(null);
+  /** The visit already looked up: a phone number's search is counted and written down, so one visit asks once. */
+  const lookedUp = useRef<string | null>(null);
+  useEffect(() => {
+    if (asked === null || lookedUp.current === visit) return;
+    lookedUp.current = visit;
+    box.current?.requestSubmit();
+    void navigate({ search: address }, { replace: true, state: null });
+  }, [asked, visit, address, navigate]);
 
   async function search(event: FormEvent) {
     event.preventDefault();
@@ -171,6 +198,7 @@ export function UsersPage() {
               </TabsList>
             </TabsScroller>
             <form
+              ref={box}
               role="search"
               className={cn('order-first flex min-w-0 flex-col gap-2 sm:flex-row lg:order-none lg:shrink-0', findsDevices ? 'lg:w-[32rem]' : 'lg:w-[22rem]')}
               onSubmit={(event) => void search(event)}

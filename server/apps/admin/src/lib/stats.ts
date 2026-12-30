@@ -85,9 +85,10 @@ export const statsKeys = {
 const rangeQuery = (range: StatsRange) => `from=${range.from}&to=${range.to}`;
 
 /** Today's figures, read again every 30 s while the tab is visible; a failed poll keeps the last answer. */
-export function useStatsLive() {
+export function useStatsLive(enabled = true) {
   return useQuery({
     queryKey: statsKeys.live,
+    enabled,
     queryFn: ({ signal }) => apiRequest<AdminStatsLive>('/v1/admin/stats/live', { signal }),
     staleTime: 0,
     refetchInterval: LIVE_POLL_MS,

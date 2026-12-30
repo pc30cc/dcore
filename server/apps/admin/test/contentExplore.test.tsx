@@ -34,7 +34,6 @@ function api(puts: Call[] = [], handlers: Record<string, (call: Call) => unknown
       puts.push(call);
       return { item: stored((call.body as { value: AppConfig['explore.tabs'] }).value, v('explore-2')) };
     },
-    'GET /v1/admin/stats/live': () => ({}),
     ...handlers,
   });
 }

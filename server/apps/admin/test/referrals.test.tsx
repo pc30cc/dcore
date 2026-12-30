@@ -55,7 +55,6 @@ function api(handlers: Record<string, Handler> = {}) {
   return fakeApi({
     'GET /v1/admin/referrals/settings': () => settingsOf(),
     'GET /v1/admin/referrals/stats': (call) => statsOf(call.query.from!, call.query.to!),
-    'GET /v1/admin/stats/live': () => ({}),
     ...handlers,
   });
 }

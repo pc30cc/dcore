@@ -317,7 +317,7 @@ describe('/app/brand', () => {
 
   it('reads in Persian', async () => {
     renderPanel('/app/brand', api(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'برند' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'نام و آدرس‌ها' })).toBeTruthy();
     expect(await screen.findByText('ساخته‌شده در اپ')).toBeTruthy();
   });
 

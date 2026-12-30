@@ -456,7 +456,7 @@ describe('the audit log page', () => {
 
   it('is in Persian, right to left', async () => {
     renderPanel('/system/audit', auditApi(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { name: 'لاگ ممیزی' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'کارهای همکارها' })).toBeTruthy();
     expect(document.documentElement.dir).toBe('rtl');
     expect(screen.getByRole('button', { name: 'خروجی CSV' })).toBeTruthy();
   });

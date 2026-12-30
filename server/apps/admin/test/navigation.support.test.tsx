@@ -1,31 +1,19 @@
-import { expandGrants } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { page } from './moderationFixtures';
-import { adminWith, fakeApi, renderPanel, resetPanel, signInAs } from './panel';
+import { adminWith, fakeApi, pagesOfOpenPlace, renderPanel, resetPanel, signInAs } from './panel';
+import { pagesOf, signInRole as as } from './roles';
 import { detailOf, settingsOf, summaryOf } from './supportFixtures';
 import { detail, SARA } from './userFixtures';
 
 /**
- * The support area in the navigation: Support in the Operations group for
- * the roles holding `support.read` (the owner, admin, support), without the
- * "Soon" placeholder; its three addresses refuse the other roles without
+ * The support area in the menu: a place of its own, the requests first and
+ * their settings after them, for the roles holding `support.read` (the owner,
+ * admin, support); its three addresses refuse the other roles without
  * asking the API. The person's page gains a Support tab, and the audit log
  * links a request's rows to it.
  */
-
-const SEEDED_GRANTS: Readonly<Record<string, readonly string[]>> = {
-  superadmin: ['*'],
-  admin: ['users.*', 'moderation.*', 'reports.*', 'appeals.*', 'content.*', 'billing.read', 'config.*', 'campaigns.*', 'support.*', 'dashboard.read', 'audit.read', 'billing.catalog', 'users.chats', 'users.bulk', 'dashboard.revenue'],
-  moderator: ['users.read', 'moderation.*', 'reports.*', 'appeals.*', 'dashboard.read', 'users.warn', 'users.suspend', 'users.ban', 'users.shadowban', 'users.lift', 'users.revoke_sessions'],
-  support: ['users.read', 'support.*', 'dashboard.read'],
-  finance: ['users.read', 'billing.*', 'dashboard.read', 'dashboard.revenue'],
-  marketing: ['campaigns.*', 'content.read', 'dashboard.read'],
-  analyst: ['dashboard.read', 'dashboard.revenue'],
-};
-
-const as = (role: string) => signInAs(adminWith(expandGrants(SEEDED_GRANTS[role]!), [role]));
 
 const api = () =>
   fakeApi({
@@ -35,28 +23,23 @@ const api = () =>
     'GET /v1/admin/support/settings': () => settingsOf(),
     'GET /v1/admin/support/replies': () => ({ items: [] }),
     'GET /v1/admin/support/agents': () => ({ items: [] }),
-    'GET /v1/admin/stats/live': () => ({}),
     [`GET /v1/admin/users/${SARA}`]: () => detail(),
     [`GET /v1/admin/users/${SARA}/tickets`]: () => page([summaryOf('12'), summaryOf('13', { subject: null, category: 'safety', status: 'answered', dueAt: undefined })]),
   });
-
-const links = () =>
-  within(screen.getAllByRole('navigation', { name: 'Sections' })[0]!)
-    .getAllByRole('link')
-    .map((link) => [link.textContent?.trim(), link.getAttribute('href')] as const);
 
 beforeEach(() => {
   resetPanel();
 });
 
 describe('the support area in the navigation', () => {
-  it.each(['superadmin', 'admin', 'support'])('gives a %s the inbox, without the placeholder', async (role) => {
+  it.each(['superadmin', 'admin', 'support'])('gives a %s the requests and their settings', async (role) => {
     as(role);
     renderPanel('/support', api());
     expect(await screen.findByRole('heading', { level: 1, name: 'Support' })).toBeTruthy();
-    const support = links().find(([, href]) => href === '/support');
-    // The built page: the link carries its name alone, no "Soon".
-    expect(support?.[0]).toBe('Support');
+    expect((await pagesOfOpenPlace()).slice(0, 2)).toEqual([
+      ['Requests', '/support'],
+      ['Ready answers and times', '/support/settings'],
+    ]);
   });
 
   it.each(['moderator', 'finance', 'marketing', 'analyst'])('hides it from a %s and refuses its addresses without asking the API', async (role) => {
@@ -67,8 +50,8 @@ describe('the support area in the navigation', () => {
       as(role);
       renderPanel(path, fake);
       expect((await screen.findAllByText('No access')).length).toBeGreaterThan(0);
-      expect(links().map(([, href]) => href)).not.toContain('/support');
     }
+    expect(pagesOf(role)).not.toContain('/support');
     await waitFor(() => expect(fake.calls.filter((call) => call.path.startsWith('/v1/admin/tickets') || call.path.startsWith('/v1/admin/support'))).toHaveLength(0));
   });
 
@@ -82,8 +65,8 @@ describe('the support area in the navigation', () => {
     as('support');
     renderPanel('/support', api(), { locale: 'fa' });
     expect(await screen.findByRole('heading', { level: 1, name: 'پشتیبانی' })).toBeTruthy();
-    const nav = (await screen.findAllByRole('navigation', { name: 'بخش‌ها' }))[0]!;
-    expect(within(nav).getByText('پشتیبانی')).toBeTruthy();
+    const nav = await screen.findByRole('navigation', { name: 'بخش‌ها' });
+    expect(within(nav).getByRole('link', { name: 'پشتیبانی' }).getAttribute('aria-current')).toBe('true');
     expect(screen.getByRole('tab', { name: 'در انتظار پاسخ' })).toBeTruthy();
   });
 });

@@ -31,6 +31,9 @@ export const tr = {
   'user.tab.support': 'Destek',
   'user.support.empty': 'Destek talebi yok.',
 
+  'nav.support.requests': 'İstekler',
+  'nav.support.settings': 'Hazır yanıtlar ve süreler',
+
   // The inbox
   'support.title': 'Destek',
   'support.settings': 'Ayarlar',

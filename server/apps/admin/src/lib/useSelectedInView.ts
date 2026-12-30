@@ -17,11 +17,12 @@ export function motionBehavior(): ScrollBehavior {
 }
 
 /**
- * Keeps the selected [role=tab] inside `strip` in view, on first render and
- * on every change of `value` (and of `layoutKey`, e.g. the locale). Only the
- * strip's own scroll offset moves, never the page (no scrollIntoView).
- * scrollBy with a delta taken from bounding rects is relative, so it is the
- * same in LTR and RTL (where scrollLeft runs negative).
+ * Keeps the selected [role=tab] inside `strip` (in a strip of links, the
+ * open page's) in view, on first render and on every change of `value` (and
+ * of `layoutKey`, e.g. the locale). Only the strip's own scroll offset
+ * moves, never the page (no scrollIntoView). scrollBy with a delta taken
+ * from bounding rects is relative, so it is the same in LTR and RTL (where
+ * scrollLeft runs negative).
  *
  * After a jump (first render, locale change) the tab widths can still
  * change: styles of a new `lang` settle by the next frame, and web fonts
@@ -42,7 +43,7 @@ export function useSelectedInView(strip: RefObject<HTMLElement | null>, value: s
     const animate = shown.current !== null && shown.current !== value;
     shown.current = value;
     const bring = (behavior: ScrollBehavior) => {
-      const item = element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      const item = element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], [aria-current="page"]');
       if (!item) return;
       const left = inlineScrollDelta(element.getBoundingClientRect(), item.getBoundingClientRect());
       if (left !== 0) element.scrollBy?.({ left, behavior });

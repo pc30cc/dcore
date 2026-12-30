@@ -6,7 +6,7 @@ import { finishSignIn, logout, refreshSession } from '../src/lib/auth';
 import { setFetchForTests } from '../src/lib/http';
 import { accessToken, sessionState } from '../src/lib/session';
 import { groupSecret, normalizeCode, safeReturnPath } from '../src/lib/signIn';
-import { fakeApi, owner, problem, renderPanel, resetPanel } from './panel';
+import { fakeApi, menuLinks, owner, problem, renderPanel, resetPanel } from './panel';
 
 const MFA = `amf1.${'a'.repeat(43)}`;
 const later = () => new Date(Date.now() + 300_000).toISOString();
@@ -206,7 +206,7 @@ describe('sign-in', () => {
       'GET /v1/admin/me': () => ({ ...owner, roles: ['analyst'], permissions: ['dashboard.read'] }),
     });
     const { router } = renderPanel('/', api);
-    await screen.findByRole('link', { name: /Dashboard/ });
+    expect((await menuLinks()).map(([name]) => name)).toEqual(['Today', 'Statistics']);
     expect(screen.queryByRole('link', { name: 'Plans' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Admins' })).toBeNull();
     await router.navigate('/revenue/plans');

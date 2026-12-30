@@ -17,7 +17,7 @@ export function Toaster() {
   const { t } = useI18n();
   const toasts = useSyncExternalStore(subscribeToasts, toastList, toastList);
   return (
-    <div aria-live="polite" role="status" className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex flex-col items-center gap-2 px-4 sm:items-end sm:pe-6">
+    <div aria-live="polite" role="status" className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--shell-foot,0px)+1rem+env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 px-4 sm:items-end sm:pe-6">
       {toasts.map((toast) => {
         const Icon = icons[toast.tone];
         return (

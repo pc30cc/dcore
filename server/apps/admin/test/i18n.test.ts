@@ -94,6 +94,8 @@ const SAME_AFTER = new Set(['and', 'or', 'of', 'to', 'in', 'on', 'an', 'up', 'do
  * for one (reviewed): "1 urgent", "1 over 24 h", "1 behind", "1 starting", "1 older", "1 d".
  */
 const SAME_FOR_ONE: readonly MessageKey[] = [
+  'frame.waiting',
+  'frame.waiting.urgent',
   'dashboard.review.urgent',
   'dashboard.review.overdue',
   'stats.revenue.renewingCount',

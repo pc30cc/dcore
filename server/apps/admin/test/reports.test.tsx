@@ -141,7 +141,7 @@ describe('the reports page', () => {
 
   it('is right to left in Persian, with the glossary words', async () => {
     renderPanel('/moderation/reports', listApi(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { name: 'گزارش‌ها' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'شکایت‌ها' })).toBeTruthy();
     expect(document.documentElement.dir).toBe('rtl');
     expect(screen.getByRole('tab', { name: 'سپرده به من' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'بسته‌شده' })).toBeTruthy();

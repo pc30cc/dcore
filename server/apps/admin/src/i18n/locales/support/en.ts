@@ -29,6 +29,9 @@ export const en = {
   'user.tab.support': 'Support',
   'user.support.empty': 'No support requests.',
 
+  'nav.support.requests': 'Requests',
+  'nav.support.settings': 'Ready answers and times',
+
   // The inbox
   'support.title': 'Support',
   'support.settings': 'Settings',

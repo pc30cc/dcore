@@ -33,6 +33,7 @@ export function ControlRow({
   onChange,
   onLook,
   found = false,
+  compact = false,
 }: {
   item: AdminControl;
   draft: ControlDraft;
@@ -41,9 +42,11 @@ export function ControlRow({
   locked: boolean;
   onChange: (value: ControlValue | null) => void;
   /** The control, or one part of it, is being looked at: the phone beside the page shows it. */
-  onLook: (part?: string) => void;
+  onLook?: ((part?: string) => void) | undefined;
   /** The page was led here (from the phone, a search, the review): the row glows once. */
   found?: boolean;
+  /** Only the control and its hand: a short list outside the control centre. */
+  compact?: boolean;
 }) {
   const { t, locale } = useI18n();
   const baseId = useId();
@@ -81,7 +84,7 @@ export function ControlRow({
       case 'order':
         return (
           <Suspense fallback={<OrderSkeleton parts={control.parts.length} />}>
-            <OrderList id={id} control={control} value={value as OrderValue} offAbove={partsOffAbove(control.partsUnder, values)} onChange={onChange} onLook={onLook} disabled={false} />
+            <OrderList id={id} control={control} value={value as OrderValue} offAbove={partsOffAbove(control.partsUnder, values)} onChange={onChange} onLook={(part) => onLook?.(part)} disabled={false} />
           </Suspense>
         );
       case 'picture':
@@ -96,8 +99,8 @@ export function ControlRow({
       id={rowId(id)}
       data-slot="control-row"
       data-changed={changed ? '' : undefined}
-      onFocusCapture={() => onLook()}
-      onPointerDownCapture={() => onLook()}
+      onFocusCapture={() => onLook?.()}
+      onPointerDownCapture={() => onLook?.()}
       className={cn('relative flex scroll-mt-32 flex-wrap items-center gap-x-3.5 gap-y-3 px-4 py-3.5 sm:min-h-17 sm:px-5', above !== null && 'opacity-60', found && 'animate-[row-found_1.6s_var(--ease-standard)]')}
     >
       {changed && <span aria-hidden="true" className="absolute inset-y-3.5 start-0 w-[3px] rounded-e-full bg-primary animate-in fade-in-0" />}
@@ -125,10 +128,10 @@ export function ControlRow({
             {problemWords(t, locale, id, problem)}
           </p>
         )}
-        {!changed && item.changed && item.updatedAt !== null && item.updatedBy !== null && (
+        {!compact && !changed && item.changed && item.updatedAt !== null && item.updatedBy !== null && (
           <p className="text-xs leading-[1.7] text-muted-foreground">{t('controls.saved', { time: formatDateTime(item.updatedAt, locale), name: item.updatedBy.displayName })}</p>
         )}
-        {!isOwn(id, value) && !locked && (
+        {!compact && !isOwn(id, value) && !locked && (
           <button type="button" onClick={() => onChange(null)} className="-my-1 inline-flex w-fit items-center gap-1.5 py-1 text-[0.8125rem] font-medium text-primary underline-offset-4 hover:underline max-sm:py-2">
             <RotateCcw className="size-3.5" aria-hidden="true" />
             {t('controls.own')}

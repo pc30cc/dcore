@@ -17,6 +17,9 @@ import { fa as dashboardFa } from './locales/dashboard/fa';
 import { tr as dashboardTr } from './locales/dashboard/tr';
 import { en as coreEn } from './locales/en';
 import { fa as coreFa } from './locales/fa';
+import { en as frameEn } from './locales/frame/en';
+import { fa as frameFa } from './locales/frame/fa';
+import { tr as frameTr } from './locales/frame/tr';
 import { en as growthEn } from './locales/growth/en';
 import { fa as growthFa } from './locales/growth/fa';
 import { tr as growthTr } from './locales/growth/tr';
@@ -36,7 +39,8 @@ export { localeNames } from './localeNames';
 
 /**
  * The panel's strings of every language at once: the core module
- * (`locales/{en,fa,tr}.ts`) and one module per area (`locales/<area>/`),
+ * (`locales/{en,fa,tr}.ts`), the frame's (`locales/frame/`: the places, the
+ * phone's bar, the search) and one module per area (`locales/<area>/`),
  * composed per language in `catalog/<locale>.ts`. A key lives in exactly
  * one module (a test holds it: a spread would let a second definition win
  * silently). English is the reference: every other language has the same
@@ -47,9 +51,10 @@ export { localeNames } from './localeNames';
  * never downloads the other two.
  */
 
-/** Every module, by name: `core`, then the areas in the order the composition spreads them. */
+/** Every module, by name: `core` and `frame`, then the areas in the order the composition spreads them. */
 export const messageModules = {
   core: { en: coreEn, fa: coreFa, tr: coreTr },
+  frame: { en: frameEn, fa: frameFa, tr: frameTr },
   dashboard: { en: dashboardEn, fa: dashboardFa, tr: dashboardTr },
   content: { en: contentEn, fa: contentFa, tr: contentTr },
   revenue: { en: revenueEn, fa: revenueFa, tr: revenueTr },

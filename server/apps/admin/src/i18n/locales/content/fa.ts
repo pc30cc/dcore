@@ -2,13 +2,13 @@ import type { en } from './en';
 
 /** The content area's Persian strings (the same keys and placeholders as English). */
 export const fa = {
-  'nav.fields': 'فیلدهای پروفایل',
+  'nav.fields': 'مشخصات پروفایل',
   'nav.prompts': 'پرسش‌ها',
-  'nav.appTexts': 'متن‌های اپ',
+  'nav.appTexts': 'نوشته‌های اپ',
   'nav.explore': 'تب‌های کاوش',
-  'nav.collections': 'مجموعه‌ها',
+  'nav.collections': 'انتخاب این هفته',
   'nav.help': 'راهنما',
-  'nav.pictures': 'عکس‌ها',
+  'nav.pictures': 'عکس‌های اپ',
 
   'auditTarget.profile_field': 'فیلد پروفایل',
   'auditTarget.prompt': 'پرسش',
@@ -79,8 +79,8 @@ export const fa = {
   'content.language.missing': 'بدون متن {language}',
   'content.error.faOrEn': 'متن فارسی یا انگلیسی لازم است.',
   'content.error.long': 'بیش از حد طولانی است.',
-  'content.stale.field': 'مدیر دیگری این فیلد را تغییر داد. دوباره بارگذاری شد.',
-  'content.stale.prompt': 'مدیر دیگری این پرسش را تغییر داد. دوباره بارگذاری شد.',
+  'content.stale.field': 'همکار دیگری این فیلد را تغییر داد. دوباره بارگذاری شد.',
+  'content.stale.prompt': 'همکار دیگری این پرسش را تغییر داد. دوباره بارگذاری شد.',
   'content.stale.order': 'فهرست در این فاصله تغییر کرده بود. دوباره بارگذاری شد.',
 
   'content.order.title': 'تغییر ترتیب',
@@ -89,7 +89,7 @@ export const fa = {
   'content.order.down': 'پایین بردن {name}',
   'content.order.saved': 'ترتیب ذخیره شد.',
 
-  'content.fields.title': 'فیلدهای پروفایل',
+  'content.fields.title': 'مشخصات پروفایل',
   'content.fields.intro': 'چیزهایی که هر کس در پروفایلش پر می‌کند، به همان ترتیبی که اپ می‌پرسد.',
   'content.fields.new': 'فیلد جدید',
   'content.fields.more': 'کارهای بیشتر',
@@ -203,7 +203,7 @@ export const fa = {
   'content.prompts.off.body': 'پاسخ‌هایش از پروفایل‌ها برداشته می‌شود؛ افراد می‌توانند پرسش دیگری انتخاب کنند.',
   'content.prompts.off.confirm': 'خاموش کردن',
 
-  'content.texts.title': 'متن‌های اپ',
+  'content.texts.title': 'نوشته‌های اپ',
   'content.texts.intro': 'همه‌ی متن‌های اپ و پیام‌های سرور؛ تغییر هر متن در چند دقیقه به اپ‌ها می‌رسد.',
   'content.texts.language': 'زبان',
   'content.texts.search': 'جست‌وجوی متن‌ها',
@@ -305,7 +305,7 @@ export const fa = {
   'explore.problem.collection': '«{name}»: فقط یک تب مجموعه‌ی این هفته را نشان می‌دهد.',
   'explore.collectionHint': 'مجموعه‌ی این هفته را از صفحه‌ی مجموعه‌ها نشان می‌دهد. تا مجموعه‌ای نباشد تب پنهان است و نامش نام همان مجموعه است.',
 
-  'collections.title': 'مجموعه‌ها',
+  'collections.title': 'انتخاب این هفته',
   'collections.intro': 'فهرست‌های هفتگی موضوعی برای کاوش: هر کدام کسانی را جمع می‌کند که به یک فیلد پروفایل یکی از پاسخ‌های انتخاب‌شده را داده‌اند. مجموعه‌ای که روز دارد در همان روزها نشان داده می‌شود؛ بقیه به نوبت، هر هفته یکی.',
   'collections.list': 'مجموعه‌ها',
   'collections.count': '{count} از {max}',
@@ -369,7 +369,7 @@ export const fa = {
   'help.emptyFilter': 'هیچ مقاله‌ای با این فیلترها نیست.',
   'help.untitled': 'بی‌عنوان',
   'help.notFound': 'این مقاله دیگر وجود ندارد.',
-  'help.conflict': 'مدیر دیگری این مقاله را تغییر داد؛ دوباره بارگذاری شد.',
+  'help.conflict': 'همکار دیگری این مقاله را تغییر داد؛ دوباره بارگذاری شد.',
   'help.store': 'نمایش در',
   'help.store.both': 'هر دو فروشگاه',
   'help.store.hint': 'مقاله‌ی یک فروشگاه فقط در نسخه‌ی همان فروشگاه دیده می‌شود. فقط مقاله‌ی اشتراک‌های یک فروشگاه می‌تواند نام آن را بیاورد.',
@@ -406,7 +406,7 @@ export const fa = {
   'help.error.characters': 'نویسه‌های کنترلی یا نامرئی را بردارید (پرسش یک خط است).',
   'help.error.tooMany': 'حداکثر {max} مقاله می‌تواند منتشر باشد. اول انتشار یکی را لغو کنید.',
 
-  'pictures.title': 'عکس‌ها',
+  'pictures.title': 'عکس‌های اپ',
   'pictures.intro': 'عکس‌هایی که در اپ نشان داده می‌شوند. هر عکس را یک‌بار اینجا اضافه کنید، بعد هر جای پنل که عکس لازم بود، همان را انتخاب کنید.',
   'pictures.add': 'افزودن عکس',
   'pictures.adding': 'در حال آماده‌سازی…',

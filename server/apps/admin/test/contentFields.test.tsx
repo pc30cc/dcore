@@ -498,7 +498,7 @@ describe('the profile fields page', () => {
 
   it('reads in Persian with Persian digits', async () => {
     renderPanel('/content/fields', fieldsApi(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'فیلدهای پروفایل' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'مشخصات پروفایل' })).toBeTruthy();
     const [education, tall] = await rows();
     expect(within(education!).getByText('تحصیلات')).toBeTruthy();
     expect(within(education!).getByText('۲ گزینه')).toBeTruthy();
