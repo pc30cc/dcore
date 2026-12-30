@@ -155,7 +155,7 @@ function HoldRow({ hold, onEnd }: { hold: AdminHold; onEnd: () => void }) {
         )
       }
     >
-      <p className="text-[0.8125rem] leading-5 text-muted-foreground">
+      <p className="text-[0.8125rem] leading-5 text-pretty text-muted-foreground">
         <Worded text={(t, locale) => joinFacts(holdFacts(t, hold, locale), locale)} />
       </p>
       {hold.releasedReason && (

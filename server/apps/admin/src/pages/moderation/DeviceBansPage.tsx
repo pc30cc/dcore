@@ -158,7 +158,7 @@ function CauseRow({ cause, onOpen }: { cause: BanCause; onOpen: () => void }) {
       <p dir="auto" className="text-[0.8125rem] leading-6 break-words text-secondary-foreground">
         {banReasonText(cause.bans[0]!, t)}
       </p>
-      <p className="text-[0.8125rem] leading-5 text-muted-foreground">
+      <p className="text-[0.8125rem] leading-5 text-pretty text-muted-foreground">
         <Worded text={(t, locale) => joinFacts([...banFacts(t, cause, locale), ...(writer && cause.active && held ? [t('deviceBans.ownerOnly')] : [])], locale)} />
       </p>
     </PlainRow>

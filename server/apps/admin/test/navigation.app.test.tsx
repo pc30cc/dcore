@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 
 describe('the app area in the navigation', () => {
-  it('gives the owner Brand after Appearance and App settings at the end of the control centre, Providers after the jobs and the crashes, and New profiles after Texts', async () => {
+  it('gives the owner Brand after Appearance and App settings at the end of the control centre, Providers after the jobs and the crashes, and New profiles after the daily work of the review place', async () => {
     as('superadmin');
     const view = renderPanel('/app/config', api());
     expect(await screen.findByRole('heading', { level: 1, name: 'App settings' })).toBeTruthy();
@@ -53,8 +53,9 @@ describe('the app area in the navigation', () => {
     renderPanel('/moderation/profiles', api());
     expect(await screen.findByRole('heading', { level: 1, name: 'New profiles' })).toBeTruthy();
     const review = await pagesOfOpenPlace();
-    const texts = review.findIndex(([, href]) => href === '/moderation/texts');
-    expect(review[texts + 1]).toEqual(['New profiles', '/moderation/profiles']);
+    // Most new profiles are judged on their person's card: their own page comes after what is done every day.
+    const appeals = review.findIndex(([, href]) => href === '/moderation/appeals');
+    expect(review[appeals + 1]).toEqual(['New profiles', '/moderation/profiles']);
   });
 
   it('gives the admin role the settings, the brand and the queue, but not the providers, whose address it is refused', async () => {
