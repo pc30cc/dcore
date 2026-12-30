@@ -231,6 +231,7 @@ export const adminTextQueueSchema = pageSchema(adminTextQueueItemSchema).extend(
   waiting: z.number().int().nonnegative(),
   oldestAt: timeSchema.optional(),
 });
+export type AdminTextQueue = z.infer<typeof adminTextQueueSchema>;
 
 // ─── Reports ──────────────────────────────────────────────────────────────
 

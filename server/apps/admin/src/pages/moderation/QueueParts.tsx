@@ -32,8 +32,8 @@ export function Kbd({ children, className, inline = false }: { children: ReactNo
   );
 }
 
-/** A queue's keys as caps (J and K move, A approves, R rejects, each where offered); the full sentence for a screen reader. */
-export function QueueKeysHint({ approve = true, reject = true, className }: { approve?: boolean; reject?: boolean; className?: string }) {
+/** The keys no button of the page wears: J and K move, Z takes the last press back (`undo`: who decides). The full sentence is for a screen reader. */
+export function QueueKeysHint({ undo, className }: { undo: boolean; className?: string }) {
   const { t } = useI18n();
   if (!useSingleKeys()) return null;
   return (
@@ -44,16 +44,10 @@ export function QueueKeysHint({ approve = true, reject = true, className }: { ap
         <KeyCap>K</KeyCap>
         {t('palette.keys.move')}
       </span>
-      {approve && (
+      {undo && (
         <span aria-hidden="true" className="inline-flex items-center gap-1.5">
-          <KeyCap>A</KeyCap>
-          {t('queue.approve')}
-        </span>
-      )}
-      {reject && (
-        <span aria-hidden="true" className="inline-flex items-center gap-1.5">
-          <KeyCap>R</KeyCap>
-          {t('queue.reject')}
+          <KeyCap>Z</KeyCap>
+          {t('queue.undo')}
         </span>
       )}
     </p>

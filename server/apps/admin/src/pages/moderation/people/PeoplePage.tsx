@@ -1,8 +1,9 @@
 import { adminReviewPartKinds, type AdminReviewDecision, type AdminReviewItem, type AdminReviewPart } from '@app/shared';
-import { Check, CircleCheck, Eye, SkipForward, X } from 'lucide-react';
+import { Check, SkipForward, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { DecisionBar } from '@/components/moderation/DecisionBar';
+import { LookNote } from '@/components/moderation/LookNote';
 import { OldestWait } from '@/components/moderation/OldestWait';
 import { QueueDone } from '@/components/moderation/QueueDone';
 import { UndoStrip } from '@/components/moderation/UndoStrip';
@@ -11,17 +12,15 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { Translate } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { decideLater, undoLast, useCovered, useDecisions } from '@/lib/decisions';
-import { listOf } from '@/lib/format';
 import type { ApiError } from '@/lib/http';
 import { conflictText } from '@/lib/problemText';
 import { useReasons } from '@/lib/queries';
 import { useQueueKeys } from '@/lib/queueKeys';
-import { acceptance, dropParts, partKey, picturesOf, sendParts, unseenOf, useReviewPeople, warmUp } from '@/lib/reviewPeople';
+import { acceptance, dropParts, lookAt, partKey, picturesOf, sendParts, unseenOf, unseenText, useReviewPeople, warmUp } from '@/lib/reviewPeople';
 import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useFromHead, useQueue } from '@/lib/useQueue';
 import { useSeen } from '@/lib/useSeen';
-import { motionBehavior } from '@/lib/useSelectedInView';
 import { useSession } from '@/lib/useSession';
 import { useWide } from '@/lib/useWide';
 import { QueueKeysHint, QueuePosition, RefreshButton } from '../QueueParts';
@@ -149,32 +148,18 @@ export function PeoplePage() {
     setRefusing(part.kind === 'text' ? { kind: 'text', part, from: null } : ({ kind: part.kind, part } as Refusing));
   }
 
-  function lookAt(key: string) {
-    const target = card.current?.querySelector<HTMLElement>(`[data-look="${CSS.escape(key)}"]`);
-    target?.scrollIntoView?.({ block: 'center', behavior: motionBehavior() });
-    target?.focus({ preventScroll: true });
-  }
-
   function faceGone(item: AdminReviewItem, part: AdminReviewPart, failure: ApiError) {
     showToast((words) => conflictText(failure, words) ?? words('queue.alreadyDecided'), 'info', 6_000);
     dropParts(item.user.id, new Set([partKey(item.user.id, part)]));
   }
 
-  const missing = [
-    ...(unseen.photos.length > 0 ? [t('reviewPeople.photos', { count: unseen.photos.length })] : []),
-    ...(unseen.clip ? [t('reviewPeople.clip')] : []),
-    ...(unseen.words.length > 0 ? [t('reviewPeople.texts', { count: unseen.words.length })] : []),
-  ];
-  const unseenText = [
-    ...(missing.length > 0 ? [t('reviewPeople.unseen', { what: listOf(missing, locale) })] : []),
-    ...(unseen.voices.length > 0 ? [t('reviewPeople.unheard', { count: unseen.voices.length })] : []),
-  ].join(t('reviewPeople.and'));
+  const left = unseenText(unseen, t, locale);
 
   function approve() {
     if (face) return acceptFace();
     if (unseen.first === null) return acceptRest();
-    setDone(unseenText);
-    lookAt(unseen.first);
+    setDone(left);
+    lookAt(card.current, unseen.first);
   }
 
   useQueueKeys({
@@ -189,19 +174,11 @@ export function PeoplePage() {
   const count = t('queue.waitingPeople', { count: total });
   let note = null;
   if (mayDecide && face) note = <span className="text-muted-foreground">{t(watched === face.id ? 'reviewPeople.faceLeft' : 'reviewPeople.faceFirst')}</span>;
-  else if (mayDecide && unseen.first !== null)
-    note = (
-      <button type="button" onClick={() => unseen.first !== null && lookAt(unseen.first)} className="flex min-h-9 items-center gap-2 rounded-full px-3 text-warning transition-colors duration-160 ease-standard hover:bg-warning-soft max-sm:-my-2 max-sm:min-h-10 lg:-ms-3">
-        <Eye className="size-4 shrink-0" strokeWidth={2} aria-hidden="true" />
-        {unseenText}
-      </button>
-    );
   else if (mayDecide)
     note = (
-      <span className="flex items-center gap-2 text-success">
-        <CircleCheck className="size-4 shrink-0" strokeWidth={2} aria-hidden="true" />
-        {t('reviewPeople.seen')}
-      </span>
+      <LookNote seen={unseen.first === null} onPress={() => unseen.first !== null && lookAt(card.current, unseen.first)}>
+        {unseen.first === null ? t('reviewPeople.seen') : left}
+      </LookNote>
     );
   const next = { label: t('reviewPeople.next'), icon: SkipForward, onPress: skip, disabled: people.length < 2 };
   const reveal = useCallback((id: string) => setRevealed((was) => new Set(was).add(id)), []);
@@ -215,7 +192,7 @@ export function PeoplePage() {
             <>
               <span className="font-medium text-secondary-foreground">{count}</span>
               {people[0] && <OldestWait since={people[0].waitingSince} late={rules?.alertMinutes ?? 0} />}
-              <QueueKeysHint approve={mayDecide} reject={mayDecide} className="hidden lg:flex" />
+              <QueueKeysHint undo={mayDecide} className="hidden lg:flex" />
             </>
           )
         }

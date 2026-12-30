@@ -1,6 +1,7 @@
 import type { Wording } from '@/i18n/translate';
 import { decideLater, sendDecision } from './decisions';
 import { asApiError } from './http';
+import type { conflictText } from './problemText';
 import { queryClient, queryKeys } from './queries';
 import { peopleKey } from './reviewPeople';
 
@@ -18,7 +19,9 @@ export function decideItem({
   text,
   refusal = false,
   drop,
+  reread,
   onUndo,
+  conflict,
 }: {
   /** `kind:id`, as every queue names it (`partKey`). */
   key: string;
@@ -30,7 +33,11 @@ export function decideItem({
   refusal?: boolean;
   /** Takes it out of its own list once it is settled. */
   drop: () => void;
+  /** What it was about has changed meanwhile: it is read, and judged, again. */
+  reread?: (() => void) | undefined;
   onUndo: () => void;
+  /** A 409's words, where they are not a photo's. */
+  conflict?: typeof conflictText | undefined;
 }): void {
   decideLater({
     covers: [key],
@@ -39,7 +46,10 @@ export function decideItem({
     onUndo,
     send: async () => {
       try {
-        if (!(await sendDecision(path, body))) return [key];
+        if (!(await sendDecision(path, body, conflict))) {
+          reread?.();
+          return [key];
+        }
       } catch (error) {
         // A reason that is not offered any more: the sheet shows the ones that are.
         if (asApiError(error).code === 'field_invalid') void queryClient.invalidateQueries({ queryKey: queryKeys.reasons });

@@ -126,6 +126,9 @@ export const holdKindTone: Readonly<Record<LegalHoldKind, 'destructive' | 'warni
 export const SENSITIVE_FLAGS: ReadonlySet<string> = new Set(['nudity', 'possible_minor']);
 export const isSensitive = (modFlags: readonly string[]) => modFlags.some((flag) => SENSITIVE_FLAGS.has(flag));
 
+/** Whose name something is told under, in the words of whoever reads it. */
+export const nameOf = (t: (key: MessageKey) => string, user: { name: string | null }) => user.name ?? t('users.noName');
+
 /** "Photo 3 of 24", or "of 24+" while more can be read (numbers in the panel's digits). */
 export function positionText(t: (key: MessageKey, params?: Record<string, string | number>) => string, kind: string, n: number, total: number, more: boolean): string {
   return t(more ? 'queue.positionMore' : 'queue.position', { kind, n, total });

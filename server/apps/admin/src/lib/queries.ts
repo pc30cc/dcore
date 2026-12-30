@@ -19,7 +19,7 @@ import type {
   AdminReportDetail,
   AdminReportSummary,
   AdminReportView,
-  AdminTextItem,
+  AdminTextQueue,
   AdminUserDetail,
   AdminUserFilter,
   AdminUserSummary,
@@ -223,9 +223,15 @@ export function useFaceQueue(enabled = true) {
   });
 }
 
-/** People with a text waiting, by account. */
+/** People with a text waiting, by account; each page counts everyone waiting. */
 export function useTextQueue(enabled = true) {
-  return usePages<AdminTextItem>(queryKeys.textQueue, '/v1/admin/moderation/texts', 20, enabled);
+  return useInfiniteQuery({
+    queryKey: queryKeys.textQueue,
+    enabled,
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: AdminTextQueue) => last.nextCursor,
+    queryFn: ({ pageParam, signal }) => apiRequest<AdminTextQueue>(pagePath('/v1/admin/moderation/texts', pageParam, 20), { signal }),
+  });
 }
 
 export function useReports(view: AdminReportView) {
@@ -273,18 +279,13 @@ export function useAuditAdmins(enabled = true) {
   });
 }
 
-/** Drops one item from a cached paged list (a decided photo, text or appeal leaves its queue). */
+/** Drops one item from a cached paged list (a decided photo, text or appeal leaves its queue), and from the count of those waiting. */
 export function dropFromPages<T>(queryKey: readonly unknown[], keep: (item: T) => boolean): void {
-  queryClient.setQueryData<{ pages: Page<T>[]; pageParams: unknown[] }>(queryKey, (data) =>
-    data ? { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.filter(keep) })) } : data,
-  );
-}
-
-/** Takes a face check out of the queue, and one from the count of those waiting. */
-export function dropFaceCheck(id: string): void {
-  queryClient.setQueryData<{ pages: AdminFaceQueue[]; pageParams: unknown[] }>(queryKeys.faceQueue, (data) =>
-    data ? { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.filter((item) => item.id !== id), waiting: Math.max(0, page.waiting - 1) })) } : data,
-  );
+  queryClient.setQueryData<{ pages: (Page<T> & { waiting?: number })[]; pageParams: unknown[] }>(queryKey, (data) => {
+    if (!data) return data;
+    const left = data.pages.reduce((sum, page) => sum + page.items.filter((item) => !keep(item)).length, 0);
+    return { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.filter(keep), ...(page.waiting === undefined ? {} : { waiting: Math.max(0, page.waiting - left) }) })) };
+  });
 }
 
 /** Puts a person's page as a write answered it into the cache, and drops what the write made stale. */

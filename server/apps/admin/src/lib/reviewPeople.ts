@@ -1,12 +1,15 @@
-import type { AdminReviewDecide, AdminReviewDecision, AdminReviewItem, AdminReviewPart, AdminReviewPeople } from '@app/shared';
+import type { AdminReviewDecide, AdminReviewDecision, AdminReviewItem, AdminReviewPart, AdminReviewPeople, AdminTextItem, Locale } from '@app/shared';
 import { REVIEW_PEOPLE_PAGE } from '@app/shared';
 import { useInfiniteQuery } from '@tanstack/react-query';
+import type { Translate } from '@/i18n/translate';
 import { apiRequest } from './api';
-import { conflictText } from './problemText';
+import { listOf } from './format';
 import { ApiError } from './http';
-import { queryClient, queryKeys } from './queries';
+import { conflictText, videoConflictText } from './problemText';
 import { reviewKeys } from './profileReviews';
+import { queryClient, queryKeys } from './queries';
 import { showToast } from './toast';
+import { motionBehavior } from './useSelectedInView';
 import type { WordPart } from './words';
 
 /**
@@ -47,28 +50,53 @@ export interface Unseen {
   first: string | null;
 }
 
+type Words = Pick<AdminTextItem, 'about' | 'job' | 'prompts' | 'opener'>;
+
+/** Of somebody's waiting texts: those not read yet, and the recorded answers not played yet. */
+function unreadOf(uid: string, { about, job, prompts, opener }: Words, seen: (key: string) => boolean): Pick<Unseen, 'words' | 'voices'> {
+  const spoken = prompts.filter((prompt) => prompt.status === 'checking');
+  const parts: WordPart[] = [...(about?.state === 'checking' || job?.state === 'checking' ? (['profile'] as const) : []), ...spoken.map((prompt) => prompt.position), ...(opener?.status === 'checking' ? (['opener'] as const) : [])];
+  return {
+    words: parts.map((part) => wordKey(uid, part)).filter((key) => !seen(key)),
+    voices: spoken.flatMap((prompt) => (prompt.voice?.url ? [voiceKey(uid, prompt.position)] : [])).filter((key) => !seen(key)),
+  };
+}
+
 /** What of these parts still has to be looked at before they can be accepted together. */
 export function unseenOf(uid: string, parts: readonly AdminReviewPart[], seen: (key: string) => boolean): Unseen {
   const photos: string[] = [];
-  const words: string[] = [];
-  const voices: string[] = [];
   let clip: string | null = null;
+  let unread: Pick<Unseen, 'words' | 'voices'> = { words: [], voices: [] };
   for (const part of parts) {
     const key = partKey(uid, part);
     if (part.kind === 'photo' && !seen(key)) photos.push(key);
     if (part.kind === 'video' && !seen(key)) clip = key;
-    if (part.kind === 'text') {
-      const waits: WordPart[] = [...(part.about?.state === 'checking' || part.job?.state === 'checking' ? (['profile'] as const) : []), ...(part.opener?.status === 'checking' ? (['opener'] as const) : [])];
-      for (const prompt of part.prompts) {
-        if (prompt.status !== 'checking') continue;
-        waits.push(prompt.position);
-        const voice = voiceKey(uid, prompt.position);
-        if (prompt.voice?.url && !seen(voice)) voices.push(voice);
-      }
-      words.push(...waits.map((it) => wordKey(uid, it)).filter((it) => !seen(it)));
-    }
+    if (part.kind === 'text') unread = unreadOf(uid, part, seen);
   }
-  return { photos, clip, words, voices, first: photos[0] ?? clip ?? words[0] ?? voices[0] ?? null };
+  return { photos, clip, ...unread, first: photos[0] ?? clip ?? unread.words[0] ?? unread.voices[0] ?? null };
+}
+
+/** The same of the texts alone. */
+export function unseenWords(uid: string, words: Words, seen: (key: string) => boolean): Unseen {
+  const unread = unreadOf(uid, words, seen);
+  return { photos: [], clip: null, ...unread, first: unread.words[0] ?? unread.voices[0] ?? null };
+}
+
+/** What is left to look at, in one line. */
+export function unseenText({ photos, clip, words, voices }: Unseen, t: Translate, locale: Locale): string {
+  const missing = [
+    ...(photos.length > 0 ? [t('reviewPeople.photos', { count: photos.length })] : []),
+    ...(clip ? [t('reviewPeople.clip')] : []),
+    ...(words.length > 0 ? [t('reviewPeople.texts', { count: words.length })] : []),
+  ];
+  return [...(missing.length > 0 ? [t('reviewPeople.unseen', { what: listOf(missing, locale) })] : []), ...(voices.length > 0 ? [t('reviewPeople.unheard', { count: voices.length })] : [])].join(t('reviewPeople.and'));
+}
+
+/** Brings what still has to be looked at (`first` of {@link Unseen}) into view, with the focus on it. */
+export function lookAt(card: Element | null, key: string): void {
+  const target = card?.querySelector<HTMLElement>(`[data-look="${CSS.escape(key)}"]`);
+  target?.scrollIntoView?.({ block: 'center', behavior: motionBehavior() });
+  target?.focus({ preventScroll: true });
 }
 
 /** «All is well»: every part but the face check, which is a press of its own. */
@@ -120,7 +148,8 @@ export async function sendParts(uid: string, parts: readonly AdminReviewDecision
   if (failed.length > 0) showToast((t) => t('reviewPeople.failed', { count: failed.length }), 'error', 10_000);
   if (stale.length > 0) {
     const [first] = stale;
-    showToast((t) => (first && conflictText(new ApiError(409, 'conflict', '', [], { reason: first.why }), t)) ?? t('queue.alreadyDecided'), 'info', 8_000);
+    const words = first?.kind === 'photo' ? conflictText : videoConflictText;
+    showToast((t) => (first && words(new ApiError(409, 'conflict', '', [], { reason: first.why }), t)) ?? t('queue.alreadyDecided'), 'info', 8_000);
   }
   if (results.some((it) => it.sideEffects === 'failed')) showToast((t) => t('common.sideEffectsLate'), 'info', 6_000);
   const again = [...failed, ...changed].map((it) => partKey(uid, it));

@@ -172,9 +172,10 @@ export function useUndecided<T>(items: readonly T[], keyOf: (item: T) => string)
  * Sends one decision to its route. Decided by somebody else meanwhile, or
  * gone: that is told, and it is not this queue's any more. False: the words
  * it was about have changed since they were read (a 409 `stale`), which is
- * told too, and they are to be read and judged again.
+ * told too, and they are to be read and judged again. `conflict`: the 409 in
+ * the words of what was decided.
  */
-export async function sendDecision(path: string, body: unknown): Promise<boolean> {
+export async function sendDecision(path: string, body: unknown, conflict: typeof conflictText = conflictText): Promise<boolean> {
   try {
     const { sideEffects } = await apiRequest<{ sideEffects?: SideEffects }>(path, { method: 'POST', body, keepalive: true });
     if (sideEffects === 'failed') showToast((t) => t('common.sideEffectsLate'), 'info', 6_000);
@@ -182,7 +183,7 @@ export async function sendDecision(path: string, body: unknown): Promise<boolean
   } catch (error) {
     const failure = asApiError(error);
     if (failure.code !== 'conflict' && failure.code !== 'not_found') throw failure;
-    showToast((t) => conflictText(failure, t) ?? t('queue.alreadyDecided'), 'error', 6_000);
+    showToast((t) => conflict(failure, t) ?? t('queue.alreadyDecided'), 'error', 6_000);
     return failure.reason !== 'stale';
   }
 }

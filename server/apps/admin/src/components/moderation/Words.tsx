@@ -11,10 +11,10 @@ import { MarkedText } from './MarkedText';
 import { ReasonSheet } from './ReasonSheet';
 
 /** One text as somebody judges it: large, the question it answers over it, the words that were caught marked in it. `end` stands beside the question; `look` names a recorded answer that has to be heard. */
-export function WordText({ piece, onHeard, look, end, className }: { piece: WordPiece; onHeard?: (() => void) | undefined; look?: string | undefined; end?: ReactNode; className?: string }) {
+export function WordText({ piece, onHeard, look, end, large = false }: { piece: WordPiece; onHeard?: (() => void) | undefined; look?: string | undefined; end?: ReactNode; large?: boolean }) {
   const { t, locale } = useI18n();
   return (
-    <div className={cn('grid min-w-0 gap-1', className)}>
+    <div className="grid min-w-0 gap-1">
       <div className="flex min-h-7 items-center justify-between gap-3">
         <p dir="auto" className="min-w-0 text-[0.8125rem] leading-6 font-medium text-muted-foreground">
           {piece.label}
@@ -22,7 +22,7 @@ export function WordText({ piece, onHeard, look, end, className }: { piece: Word
         {end}
       </div>
       {piece.text !== null && (
-        <p dir="auto" className="text-[1.0625rem] leading-8 break-words whitespace-pre-wrap text-foreground">
+        <p dir="auto" className={cn('break-words whitespace-pre-wrap text-foreground', large ? 'text-xl leading-9 sm:text-[1.375rem] sm:leading-10' : 'text-[1.0625rem] leading-8')}>
           <MarkedText text={piece.text} ranges={piece.caught} />
         </p>
       )}

@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sendDecisions } from '../src/lib/decisions';
-import { endClip, look, passBy, pictures, stubLooking } from './looking';
+import { endClip, endOf, look, passBy, pictures, stubLooking } from './looking';
 import { MOD, reader } from './moderationFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Call } from './panel';
 import { clipPart, decided, doorPart, facePart, peoplePage, photoPart, reasons, reviewed, wordsPart } from './reviewFixtures';
@@ -49,7 +49,7 @@ const part = (name: string) => document.querySelector<HTMLElement>(`[data-look="
 const shot = (id: string) => part(`photo:${id}`).querySelector('[data-slot="review-photo"]')!;
 const clip = () => part('video:21').querySelector('video')!;
 const uid = (n: number) => simple(n).user.id;
-const words = (n = 1) => [part(`word:${uid(n)}:profile`), part(`word:${uid(n)}:0`)];
+const words = (n = 1) => [`word:${uid(n)}:profile`, `word:${uid(n)}:0`].map((name) => endOf(part(name)));
 /** Looks at everything of {@link whole}. */
 async function lookAtAll() {
   pictures();

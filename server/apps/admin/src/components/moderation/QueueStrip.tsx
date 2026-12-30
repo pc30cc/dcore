@@ -22,9 +22,9 @@ export interface StripItem {
  * (Home and End too) move the focus and the choice together, so the item
  * with the keyboard focus is the one A and R decide; when that one leaves,
  * the focus goes on to the next. The chosen one is kept in sight. `tall`:
- * posters of clips.
+ * posters of clips; `side`: a small column beside a wide card.
  */
-export function QueueStrip({ label, items, index, onSelect, tall = false }: { label: string; items: readonly StripItem[]; index: number; onSelect: (to: number) => void; tall?: boolean }) {
+export function QueueStrip({ label, items, index, onSelect, tall = false, side = false }: { label: string; items: readonly StripItem[]; index: number; onSelect: (to: number) => void; tall?: boolean | undefined; side?: boolean | undefined }) {
   const { dir } = useI18n();
   const list = useRef<HTMLUListElement>(null);
   const thumbs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -74,7 +74,7 @@ export function QueueStrip({ label, items, index, onSelect, tall = false }: { la
       onKeyDown={onKeyDown}
       onFocus={() => (inside.current = true)}
       onBlur={() => (inside.current = false)}
-      className="-mx-4 flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:grid lg:grid-cols-4 lg:gap-3 lg:overflow-visible lg:p-0"
+      className={cn('-mx-4 flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:grid lg:gap-3 lg:overflow-visible lg:p-0', side ? 'lg:grid-cols-3' : 'lg:grid-cols-4')}
     >
       {items.map((item, i) => (
         <li key={item.id} className="shrink-0">

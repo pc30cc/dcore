@@ -1,24 +1,26 @@
 import type { AdminReviewFace, AdminReviewItem, AdminReviewPart, AdminReviewPhoto, AdminReviewProfile, AdminReviewText, AdminReviewVideo } from '@app/shared';
 import { Check, DoorOpen, Maximize2, X } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { CloseLook } from '@/components/moderation/CloseLook';
 import { DecidedLine, DecidedOver } from '@/components/moderation/Decided';
-import { FaceClip, FaceMoves, LockedFaceClip } from '@/components/moderation/FaceClip';
+import { FaceMoves } from '@/components/moderation/FaceClip';
+import { FacePair } from '@/components/moderation/FacePair';
 import { ModFlags } from '@/components/moderation/ModFlags';
 import { PersonLine } from '@/components/moderation/PersonLine';
 import { ReviewClip } from '@/components/moderation/ReviewClip';
 import { ReviewPhoto } from '@/components/moderation/ReviewPhoto';
-import { RefuseButton, WordText } from '@/components/moderation/Words';
+import { WaitingWords } from '@/components/moderation/WaitingWords';
+import { RefuseButton } from '@/components/moderation/Words';
 import { Button } from '@/components/ui/button';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { formatDateTime, formatNumber, formatPlain, gregorianPanel, listOf, localized, regionName } from '@/lib/format';
 import type { ApiError } from '@/lib/http';
 import { isSensitive } from '@/lib/moderation';
-import { partKey, voiceKey, wordKey } from '@/lib/reviewPeople';
-import { useLookedAt, type Seen } from '@/lib/useSeen';
+import { partKey } from '@/lib/reviewPeople';
+import type { Seen } from '@/lib/useSeen';
 import { cn } from '@/lib/utils';
-import { waitingParts, wordPieces, type WordPart } from '@/lib/words';
+import { wordPieces, type WordPart } from '@/lib/words';
 
 /** What was pressed on a part of the card while it is on the screen. */
 export interface Pressed {
@@ -184,12 +186,15 @@ export function PersonCard({
                   <DecidedLine back={backOf(face)} refused={face.pressed.reason !== null} label={face.pressed.reason === null ? t('reviewPeople.face.yes') : t('reviewPeople.refused', { reason: t(`reason.face.${face.pressed.reason}` as MessageKey) })} />
                 ) : (
                   <>
-                    <div className={cn('grid grid-cols-2 gap-2.5', alone && 'mx-auto w-full max-w-2xl')}>
-                      <div className="relative grid aspect-[3/4] place-items-center overflow-hidden rounded-xl bg-black text-white/80">
-                        {mayVerify ? <FaceClip key={face.part.id} id={face.part.id} name={name} onWatch={onWatch} onGone={(failure) => onFaceGone(face.part, failure)} /> : <LockedFaceClip />}
-                      </div>
-                      <Compared item={item} photos={photos.filter((it) => it.pressed?.reason === undefined || it.pressed.reason === null).map((it) => it.part)} />
-                    </div>
+                    <FacePair
+                      id={face.part.id}
+                      name={name}
+                      photos={[...photos.filter((it) => (it.pressed?.reason ?? null) === null).map((it) => it.part), ...item.photos].sort((a, b) => a.position - b.position)}
+                      mayWatch={mayVerify}
+                      onWatch={onWatch}
+                      onGone={(failure) => onFaceGone(face.part, failure)}
+                      whole={alone}
+                    />
                     {mayVerify && !alone && (
                       <div className="grid grid-cols-2 gap-2.5">
                         <Button type="button" variant="outline" onClick={() => onRefuse({ kind: 'face', part: face.part })} className="h-11 rounded-xl max-sm:h-11">
@@ -242,38 +247,6 @@ export function PersonCard({
   );
 }
 
-/** The photo beside the clip of a face check (the main one first), the person's others a press away. */
-function Compared({ item, photos }: { item: AdminReviewItem; photos: readonly AdminReviewPhoto[] }) {
-  const { t, locale } = useI18n();
-  const all = [...photos, ...item.photos].sort((a, b) => a.position - b.position);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const shown = all.find((photo) => photo.id === chosen) ?? all[0];
-  if (!shown?.url) return <p className="grid aspect-[3/4] place-items-center rounded-xl bg-stage p-3 text-center text-[0.8125rem] text-muted-foreground">{t('faces.photo.none')}</p>;
-  const which = (position: number) => (position === 0 ? t('faces.photo.main') : t('faces.photo.other', { n: formatNumber(position + 1, locale) }));
-  return (
-    <div className="relative aspect-[3/4] overflow-hidden rounded-xl bg-stage">
-      <img src={shown.url} alt={which(shown.position)} className="size-full object-cover" />
-      {all.length > 1 && (
-        <ul className="absolute inset-x-0 bottom-0 flex justify-center gap-1.5 bg-linear-to-t from-black/60 to-transparent px-2 pt-8 pb-2">
-          {all.slice(0, 4).map((photo) => (
-            <li key={photo.id}>
-              <button
-                type="button"
-                aria-pressed={photo === shown}
-                aria-label={which(photo.position)}
-                onClick={() => setChosen(photo.id)}
-                className="block size-10 overflow-hidden rounded-lg ring-1 ring-white/50 aria-pressed:ring-2 aria-pressed:ring-white"
-              >
-                {photo.thumbUrl && <img src={photo.thumbUrl} alt="" className="size-full object-cover" />}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 function Words({ part, uid, seen, mayDecide, onRefuse }: { part: CardPart & { key: string; part: AdminReviewText }; uid: string; seen: Seen; mayDecide: boolean; onRefuse: (from: WordPart) => void }) {
   const { t, locale } = useI18n();
   const { pressed } = part;
@@ -281,39 +254,7 @@ function Words({ part, uid, seen, mayDecide, onRefuse }: { part: CardPart & { ke
   return (
     <section data-part={part.key} tabIndex={-1} aria-label={t('texts.title')} className={cn(BLOCK, 'scroll-mt-16')}>
       <h2 className={HEAD}>{t('reviewPeople.words')}</h2>
-      <ul className="grid gap-2.5">
-        {waitingParts(pieces).map((of) => {
-          // The about and the job are refused together: one card, one button.
-          const group = pieces.filter((piece) => piece.part === of);
-          return (
-            <Read key={of} look={wordKey(uid, of)} onRead={() => seen.add(wordKey(uid, of))} className={cn('grid gap-3 rounded-xl bg-muted ps-4 pe-2 pt-2 pb-3', pressed && 'opacity-60')}>
-              {group.map((piece, index) => (
-                <WordText
-                  key={piece.key}
-                  piece={piece}
-                  look={typeof of === 'number' ? voiceKey(uid, of) : undefined}
-                  onHeard={typeof of === 'number' ? () => seen.add(voiceKey(uid, of)) : undefined}
-                  end={
-                    index === 0 &&
-                    mayDecide &&
-                    !pressed && (
-                      <RefuseButton
-                        onPress={() => onRefuse(of)}
-                        label={t('reviewPeople.refuse', {
-                          what: listOf(
-                            group.map((it) => it.label),
-                            locale,
-                          ),
-                        })}
-                      />
-                    )
-                  }
-                />
-              ))}
-            </Read>
-          );
-        })}
-      </ul>
+      <WaitingWords uid={uid} pieces={pieces} seen={seen} faded={pressed !== null} onRefuse={mayDecide && !pressed ? onRefuse : undefined} />
       {pressed && (
         <DecidedLine
           back={backOf(part)}
@@ -328,17 +269,6 @@ function Words({ part, uid, seen, mayDecide, onRefuse }: { part: CardPart & { ke
         />
       )}
     </section>
-  );
-}
-
-/** One text of the card, read once it stood in view. */
-function Read({ look, onRead, className, children }: { look: string; onRead: () => void; className?: string; children: ReactNode }) {
-  const box = useRef<HTMLLIElement>(null);
-  useLookedAt(box, true, onRead);
-  return (
-    <li ref={box} data-look={look} tabIndex={-1} className={cn('scroll-mt-16 scroll-mb-28', className)}>
-      {children}
-    </li>
   );
 }
 

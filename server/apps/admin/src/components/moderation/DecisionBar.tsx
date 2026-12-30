@@ -11,11 +11,12 @@ export interface BarAction {
   onPress: () => void;
   disabled?: boolean;
   /**
-   * What it decides has not been on the screen for a moment yet: a press
-   * does nothing (one meant for the item before never decides this one),
-   * and the button looks it only when that takes long.
+   * What it decides has not been looked at yet: a press decides nothing (one
+   * meant for the item before never decides this one), and the button looks
+   * it only when that takes long. `wake`: where a press leads meanwhile.
    */
   asleep?: boolean;
+  wake?: (() => void) | undefined;
   icon?: LucideIcon;
 }
 
@@ -73,7 +74,14 @@ export function DecisionBar({
     >
       <div className={cn('mx-auto grid max-w-xl gap-2', broad && 'lg:mx-0 lg:flex lg:max-w-none lg:items-center lg:justify-between lg:gap-6')}>
         {note !== undefined && <div className={cn('flex min-h-6 items-center justify-center text-[0.8125rem] font-medium', broad && 'lg:justify-start')}>{note}</div>}
-        <div className={cn('grid gap-2.5', small ? 'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]' : 'auto-cols-fr grid-flow-col', broad && 'lg:ms-auto lg:w-[26rem]')}>
+        <div
+          className={cn(
+            'grid gap-2.5',
+            // On the narrowest phones the two words stand without their icons: they are never cut.
+            small ? 'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] max-[24rem]:gap-2 max-[24rem]:[&_[aria-keyshortcuts]>svg]:hidden' : 'auto-cols-fr grid-flow-col',
+            broad && 'lg:ms-auto lg:w-[26rem]',
+          )}
+        >
           {reject && (
             <Button
               type="button"
@@ -89,7 +97,7 @@ export function DecisionBar({
             </Button>
           )}
           {other && (
-            <Button type="button" variant="outline" onClick={other.onPress} disabled={other.disabled} title={small ? other.label : undefined} className={cn(PRESS, small && 'w-14 px-0 lg:w-12')}>
+            <Button type="button" variant="outline" onClick={other.onPress} disabled={other.disabled} title={small ? other.label : undefined} className={cn(PRESS, small && 'w-14 px-0 max-[24rem]:w-12 lg:w-12')}>
               {Other && <Other className="rtl:-scale-x-100" aria-hidden="true" />}
               <span className={small ? 'sr-only' : 'truncate'}>{other.label}</span>
             </Button>
@@ -98,7 +106,7 @@ export function DecisionBar({
             <Button
               type="button"
               gradient
-              onClick={approve.asleep ? undefined : approve.onPress}
+              onClick={approve.asleep ? approve.wake : approve.onPress}
               disabled={approve.disabled}
               aria-disabled={approve.asleep ? true : undefined}
               aria-keyshortcuts="A"

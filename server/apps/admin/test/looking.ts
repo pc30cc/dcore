@@ -61,6 +61,9 @@ export const passBy = (...targets: Element[]) =>
     await aMoment();
   });
 
+/** What has to be in view of a text for it to count as read: its end. */
+export const endOf = (text: Element) => text.querySelector('[data-slot="text-end"]')!;
+
 /** The pictures under `root` arrive. */
 export const pictures = (root: ParentNode = document) => act(() => root.querySelectorAll('[data-slot="review-photo"] img').forEach((image) => fireEvent.load(image)));
 
