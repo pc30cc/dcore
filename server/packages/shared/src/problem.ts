@@ -59,6 +59,8 @@ const catalogue = {
   news_live_off: [403, 'Live news is off'],
   /** Sign-up is not open in the account's country (app_config `signup.countries`). */
   country_not_supported: [403, 'Not available in this country'],
+  /** The opening question is switched off (app_config `profile.opener`): none is read or written; taking one's own away stays open. */
+  opener_off: [403, 'The opening question is off'],
   /** The profile video is switched off (app_config `profile.video`): no new upload; deleting one stays open. */
   profile_video_off: [403, 'Profile video is off'],
   /** Hiding from phone numbers is switched off (app_config `safety.hide`): numbers already hidden stay hidden. */

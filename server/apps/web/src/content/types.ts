@@ -9,7 +9,11 @@ export interface Question {
 
 export interface ContentSection {
   heading: string;
-  /** Paragraphs. `{appName}`, `{supportEmail}` and the other brand values are filled at build time. */
+  /**
+   * Paragraphs. `{appName}`, `{supportEmail}` and the other brand values are
+   * filled at build time. One that is exactly `{operator}` or `{law}` stands
+   * for what brand.json says of it (`paragraphs` in lib/i18n.ts).
+   */
   body: readonly string[];
   /**
    * An optional list after the paragraphs; `ordered` for steps. An item that
@@ -30,10 +34,7 @@ export interface PageContent {
 }
 
 export interface SitePage {
-  /**
-   * A draft is shown with a notice that it is not in force yet. Legal texts
-   * stay drafts until counsel has reviewed them.
-   */
-  draft: boolean;
+  /** A legal text says whether it is in force yet (components/LegalNotice.astro). */
+  legal: boolean;
   content: Localized<PageContent>;
 }

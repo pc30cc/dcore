@@ -11,6 +11,7 @@ import type {
   AdminUserDetailRow,
   AdminUserRefRow,
   AdminUserSummaryRow,
+  OpenerRow,
 } from '@app/db';
 import {
   accountStatus,
@@ -41,6 +42,7 @@ import {
   type AdminAppeal,
   type AdminFiling,
   type AdminHold,
+  type AdminProfileOpener,
   type AdminProfilePrompt,
   type AdminRef,
   type AdminReportSummary,
@@ -245,10 +247,18 @@ export function promptOf(app: FastifyInstance, cfg: ConfigSnapshot, ownerId: str
   };
 }
 
+/** A member's opening question as the admin reads it; undefined: none. */
+export function openerOf(row: OpenerRow | null | undefined): AdminProfileOpener | undefined {
+  if (!row) return undefined;
+  const rejectReason = row.rejectReason === null ? undefined : textRejectReason.nameOrUndefined(row.rejectReason);
+  return { text: row.text, status: textState.name(row.status), ...(rejectReason ? { rejectReason } : {}) };
+}
+
 export function userDetailOf(app: FastifyInstance, cfg: ConfigSnapshot, row: AdminUserDetailRow, scope: UserReadScope = FULL_USER_SCOPE): AdminUserDetail {
   const p = row.profile;
   const textReject = p?.textState === textState.code('rejected') && p.textRejectReason !== null ? textRejectReason.nameOrUndefined(p.textRejectReason) : undefined;
   const intent = p?.intention === null || p?.intention === undefined ? undefined : intention.nameOrUndefined(p.intention);
+  const opener = openerOf(p?.opener);
   return {
     ...userSummaryOf(app, row, scope),
     gender: row.gender === null ? null : (gender.nameOrUndefined(row.gender) ?? null),
@@ -274,6 +284,7 @@ export function userDetailOf(app: FastifyInstance, cfg: ConfigSnapshot, row: Adm
           completeness: p.completeness,
           version: p.version,
           prompts: p.prompts.map((pp) => promptOf(app, cfg, row.id, pp)),
+          ...(opener ? { opener } : {}),
           // As stored, whatever the configuration shows.
           links: { instagram: p.instagram ?? null, spotify: p.spotify ?? null },
         }
@@ -286,6 +297,7 @@ export function userDetailOf(app: FastifyInstance, cfg: ConfigSnapshot, row: Adm
 export function textItemOf(app: FastifyInstance, cfg: ConfigSnapshot, row: AdminTextRow): AdminTextItem {
   const state = textState.name(row.textState);
   const textReject = row.textState === textState.code('rejected') && row.textRejectReason !== null ? textRejectReason.nameOrUndefined(row.textRejectReason) : undefined;
+  const opener = openerOf(row.opener);
   return {
     user: userRefOf(app, row.user),
     version: row.version,
@@ -293,6 +305,7 @@ export function textItemOf(app: FastifyInstance, cfg: ConfigSnapshot, row: Admin
     job: row.job === null ? null : { text: row.job, state },
     ...(textReject ? { textRejectReason: textReject } : {}),
     prompts: row.prompts.map((pp) => promptOf(app, cfg, row.user.id, pp)),
+    ...(opener ? { opener } : {}),
   };
 }
 

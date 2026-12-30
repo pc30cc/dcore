@@ -78,6 +78,8 @@ export const realtimePayloads = {
     /** The team replaced the display name (`name`): why, in the person's language. */
     name: z.string().optional(),
     nameRejectReason: z.string().optional(),
+    /** The opening question's outcome (its text is in `GET /v1/me/opener`). */
+    opener: z.object({ status: textStateSchema, rejectReason: z.string().optional() }).optional(),
     prompts: z
       .array(z.object({ position: z.number().int().min(0).max(2), status: textStateSchema, rejectReason: z.string().optional() }))
       .optional(),

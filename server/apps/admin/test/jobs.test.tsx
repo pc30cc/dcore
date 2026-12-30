@@ -1099,6 +1099,7 @@ describe('the alerts card', () => {
       'jobs_failed',
       'kv_down',
       'reports_overdue',
+      'photos_waiting',
       'restore_drill',
       'db_down',
       'write_behind_stuck',
@@ -1115,6 +1116,8 @@ describe('the alerts card', () => {
     expect(lines['jobs_failed']).toContain('Over 20 failed jobs of one name in 10 minutes');
     expect(lines['kv_down']).toContain('Valkey (core) unreachable or refusing writesEach server or worker that cannot reach it, or whose writes it refuses, says so itself');
     expect(lines['reports_overdue']).toContain('Reports past their answer timeAn open report filed over 24 hours ago');
+    // photos_waiting's is the photo rules' own.
+    expect(lines['photos_waiting']).toContain('Photos waiting too longThe oldest photo in the queue has waited over 90 minutes (set under Photos)');
     expect(lines['restore_drill']).toContain('Restore drillThe last drill did not end done, or none ran in 35 days');
     expect(lines['db_down']).toContain('Database unreachableThe database read failed on 3 checks in a row');
     expect(lines['write_behind_stuck']).toContain(
@@ -1131,6 +1134,10 @@ describe('the alerts card', () => {
     expect(state.querySelector('[data-slot="badge"]')!.className).toContain('bg-destructive-soft');
     expect(state.textContent).toContain(`Muted until ${unbreakable(formatDateTime('2026-11-28T15:40:00.000Z', 'en'))}`);
     expect(cellOf(backup, 'Last sent').textContent).toBe(unbreakable(formatDateTime('2026-11-28T09:40:00.000Z', 'en')));
+    // A phone has neither column: the same state stands under the line there, never beside the button.
+    const [head, narrow] = [within(a.getByRole('table')).getByRole('columnheader', { name: 'State' }), backup.querySelector('td')!.querySelector('.sm\\:hidden')!];
+    for (const cell of [head, state]) expect([...cell.classList]).toEqual(expect.arrayContaining(['hidden', 'sm:table-cell']));
+    expect(narrow.textContent).toBe(state.textContent);
     const fine = rowOf(a, 'partitions');
     expect(cellOf(fine, 'State').textContent).toBe('Fine');
     expect(cellOf(fine, 'Last sent').textContent).toBe('—');
@@ -1146,8 +1153,10 @@ describe('the alerts card', () => {
     const a = await card('Alerts');
     const unknown = rowOf(a, 'future_kind');
     expect(unknown.querySelector('td .font-semibold')!.textContent).toBe('future_kind');
-    expect(unknown.querySelector('td')!.textContent).toBe('future_kindLast sent —');
-    expect(cellOf(unknown, 'State').textContent).toContain('Firing since');
+    const since = `Firing since ${unbreakable(formatDateTime('2026-11-28T09:50:00.000Z', 'en'))}`;
+    expect(cellOf(unknown, 'State').textContent).toBe(since);
+    // Its name alone, no line; under it what a phone has no column for: the state and the last message.
+    expect(unknown.querySelector('td')!.textContent).toBe(`future_kind${since}Last sent —`);
     expect(a.getByRole('button', { name: 'Mute future_kind' })).toBeTruthy();
     // Every row names its condition.
     const rows = [...a.getByRole('table').querySelectorAll('tbody tr')];
@@ -1156,6 +1165,20 @@ describe('the alerts card', () => {
     expect(rowOf(a, 'partition_xid_age').querySelector('td')!.textContent).toContain(
       'Partition transaction ageDatabase auto-cleanup (autovacuum) is not keeping up: a partition\u2019s transaction age over the server\u2019s freeze age plus 50,000,000',
     );
+  });
+
+  it('says the photo alert is off at 0 minutes, and names no figure before the settings are read', async () => {
+    const base = alerts();
+    for (const [line, words] of [
+      [0, 'Turned off: no waiting time is set under Photos'],
+      [null, 'The oldest photo in the queue has waited longer than the time set under Photos'],
+    ] as const) {
+      const view = renderPanel('/system/jobs', api({ 'GET /v1/admin/system/alerts': () => ({ ...base, kinds: base.kinds.map((k) => (k.kind === 'photos_waiting' ? { ...k, line } : k)) }) }));
+      expect(rowOf(await card('Alerts'), 'photos_waiting').querySelector('td')!.textContent).toContain(`Photos waiting too long${words}`);
+      view.unmount();
+      resetPanel();
+      signInAs(OWNER);
+    }
   });
 
   it('says alerts are not set up, naming the variables, with no table and no action', async () => {

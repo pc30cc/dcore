@@ -16,16 +16,19 @@ const httpsUrl = z.url({ protocol: /^https$/ });
 /** A short text per locale; a locale may be missing (the default locale's is used). */
 const localizedText = z.partialRecord(localeSchema, z.string().min(1));
 
-/** What a storage processor of `brand.legal.processors` keeps: member photos, database backups. */
-export const processorHolds = ['photos', 'backups'] as const;
+/** What a company of `brand.legal.processors` keeps or is handed: member photos, database backups, the text messages it sends. */
+export const processorHolds = ['photos', 'backups', 'sms'] as const;
 export type ProcessorHold = (typeof processorHolds)[number];
 
+/** One line of a legal page in every locale (who runs the app, their address, the law): written in full or left out, never in one language only. */
+const legalLine = z.record(localeSchema, z.string().trim().min(1).max(300));
+
 /**
- * A company that stores data for the brand, as the privacy page names it:
- * its name, its country in every locale, whether it holds only encrypted
- * copies, and what it holds (one value or a list, each value once: the page
- * prints the list as given). Real entries come from the deployment's own
- * brand.json, never from the repository.
+ * A company that stores or handles data for the brand, as the privacy page
+ * names it: its name, its country in every locale, whether it holds only
+ * encrypted copies, and what it holds (one value or a list, each value once:
+ * the page prints the list as given). Real entries come from the
+ * deployment's own brand.json, never from the repository.
  */
 const storageProcessor = z.strictObject({
   name: z.string().trim().min(1).max(80),
@@ -209,6 +212,14 @@ export const brandSchema = z
       securityEmail: z.email().optional(),
       /** The storage processors the privacy page lists; without them it says they will be listed. */
       processors: z.array(storageProcessor).max(12).optional(),
+      /** Who runs the app, a person or a company, as the legal pages name them; without it they say the name will be written there. */
+      operator: legalLine.optional(),
+      /** The operator's postal address, beside the name. */
+      address: legalLine.optional(),
+      /** The law and the court of the terms, one sentence; without it the terms name none. */
+      law: legalLine.optional(),
+      /** The day the legal pages come into force (YYYY-MM-DD). Until it is set each of them says it is a draft. */
+      inForceSince: z.iso.date().optional(),
     }),
     /** The website's product copy. Everything here is shown as written (with `{appName}` filled in). */
     site: z

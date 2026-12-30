@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { joinSql, many, maybeOne, one, sql, type SqlFragment } from '../query.js';
+import { execute, joinSql, many, maybeOne, one, sql, type SqlFragment } from '../query.js';
 import { adminAuditRowSql, adminUserRefRowSchema, auditWithoutShadowbansSql, parseAdminAuditRow, type AdminAuditRow } from './adminUsers.js';
 import { defineQuery } from './define.js';
 import { adminEpochMs, adminIdText, adminRefRow, adminRefSql, msOf } from './adminShared.js';
@@ -26,94 +26,120 @@ const adminRefOf = adminRefSql;
 
 // ─── Banned terms ─────────────────────────────────────────────────────────
 
+/** A severity of a word and the places it applies in (a banned_terms row). */
+const termRule = z.object({ severity: z.number().int().min(1).max(3), scope: z.number().int().min(1).max(31) });
+export type BannedTermRule = z.infer<typeof termRule>;
+
+/** A banned word: its term, match and language, with a rule per severity. The id, the time and the admin are its first row's. */
 const termRow = z.object({
   id,
   term: z.string(),
   matchKind: z.number().int().min(1).max(3),
-  severity: z.number().int().min(1).max(3),
-  scope: z.number().int().min(1).max(31),
   locale: z.string().nullable(),
   active: z.boolean(),
+  rules: z.array(termRule).min(1),
   createdAtMs: epochMs,
   createdBy: adminRef.nullable(),
 });
 export type AdminBannedTermRow = z.infer<typeof termRow>;
 
-/** A banned term as the panel shows it (alias `t`). */
-const termRowSql = sql`jsonb_build_object(
-  'id', t.id::text, 'term', t.term, 'matchKind', t.match_kind, 'severity', t.severity, 'scope', t.scope,
-  'locale', t.locale, 'active', t.is_active, 'createdAtMs', ${ms(sql`t.created_at`)}, 'createdBy', ${adminRefOf(sql`t.created_by`)})`;
+/** The words the rows of `rows` make up, newest first (or in the order they were added); `beforeId` and `limit`: a page of them. */
+function wordsSql(rows: SqlFragment, options: { oldestFirst?: boolean; beforeId?: string | null | undefined; limit?: number } = {}): SqlFragment {
+  const before = options.beforeId ? sql`HAVING min(r.id) < ${options.beforeId}::bigint` : sql``;
+  const page = options.limit === undefined ? sql`` : sql`ORDER BY min(r.id) DESC LIMIT ${options.limit}`;
+  return sql`SELECT jsonb_build_object(
+                      'id', w.id::text, 'term', t.term, 'matchKind', t.match_kind, 'locale', t.locale, 'active', w.active, 'rules', w.rules,
+                      'createdAtMs', ${ms(sql`t.created_at`)}, 'createdBy', ${adminRefOf(sql`t.created_by`)}) AS item
+               FROM (SELECT min(r.id) AS id, bool_or(r.is_active) AS active,
+                            jsonb_agg(jsonb_build_object('severity', r.severity, 'scope', r.scope) ORDER BY r.severity, r.id) AS rules
+                       FROM ${rows} r
+                      GROUP BY r.term, r.match_kind, r.locale
+                     ${before} ${page}) w
+               JOIN ${rows} t ON t.id = w.id
+              ORDER BY ${options.oldestFirst ? sql`w.id` : sql`w.id DESC`}`;
+}
+
+/** Whether a row (alias `row`) is of the word given: the same term, match and language. */
+const ofWord = (row: SqlFragment, word: Pick<AdminBannedTermRow, 'term' | 'matchKind' | 'locale'>) =>
+  sql`${row}.term = ${word.term} AND ${row}.match_kind = ${word.matchKind}::smallint AND ${row}.locale IS NOT DISTINCT FROM ${word.locale}::text`;
+
+/** The rows of the word one of whose rows has this id. */
+const wordOf = (termId: string) =>
+  sql`(SELECT o.* FROM banned_terms o JOIN banned_terms x ON x.id = ${termId}::bigint AND o.term = x.term AND o.match_kind = x.match_kind AND o.locale IS NOT DISTINCT FROM x.locale)`;
+
+/** One writer at a time (reads go on): a word is several rows, so a change reads them all before it writes. */
+const lockTerms = sql`LOCK TABLE banned_terms IN SHARE ROW EXCLUSIVE MODE`;
 
 /** `%`, `_` and `\` of a search text taken literally by ILIKE … ESCAPE '\'. */
 function likeLiteral(text: string): string {
   return text.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
-/** Terms, newest first; `q`: a part of the term (a residual filter over the primary key: the table holds hundreds of rows). */
+/** Words, newest first; `q`: a part of the term (a residual filter over the table, which holds hundreds of rows). */
 export const adminBannedTermList = defineQuery(
   { name: 'adminRules.termList', statements: 1 },
   async (db, options: { q?: string | undefined; beforeId?: string | null | undefined; limit: number }): Promise<AdminBannedTermRow[]> => {
-    const conditions: SqlFragment[] = [sql`TRUE`];
-    if (options.q) conditions.push(sql`t.term ILIKE '%' || ${likeLiteral(options.q)} || '%' ESCAPE '\\'`);
-    if (options.beforeId) conditions.push(sql`t.id < ${options.beforeId}::bigint`);
-    const rows = await many<{ item: unknown }>(
-      db,
-      sql`SELECT ${termRowSql} AS item FROM banned_terms t WHERE ${joinSql(conditions, sql` AND `)} ORDER BY t.id DESC LIMIT ${options.limit}`,
-    );
-    return rows.map((r) => termRow.parse(r.item));
+    const rows = options.q ? sql`(SELECT b.* FROM banned_terms b WHERE b.term ILIKE '%' || ${likeLiteral(options.q)} || '%' ESCAPE '\\')` : sql`banned_terms`;
+    const words = await many<{ item: unknown }>(db, wordsSql(rows, { beforeId: options.beforeId, limit: options.limit }));
+    return words.map((r) => termRow.parse(r.item));
   },
 );
 
 export interface BannedTermInput {
   term: string;
   matchKind: number;
-  severity: number;
-  scope: number;
   locale: string | null;
   active: boolean;
+  /** One rule per severity; no place in two of them (a unique index of the place refuses it). */
+  rules: readonly BannedTermRule[];
 }
 
-/** A new term; null when the same term, match and language exists (banned_terms_key). */
+/** A new word with its rules (two statements); null when the word is there already, in any place. */
 export const adminCreateBannedTerm = defineQuery(
-  { name: 'adminRules.termCreate', statements: 1 },
+  { name: 'adminRules.termCreate', statements: 2 },
   async (tx, input: BannedTermInput & { adminId: number | null }): Promise<AdminBannedTermRow | null> => {
+    await execute(tx, lockTerms);
     const row = await maybeOne<{ item: unknown }>(
       tx,
-      sql`INSERT INTO banned_terms AS t (created_by, match_kind, severity, scope, is_active, locale, term)
-          VALUES (${input.adminId}::integer, ${input.matchKind}::smallint, ${input.severity}::smallint, ${input.scope}::smallint,
-                  ${input.active}, ${input.locale}::text, ${input.term})
-          ON CONFLICT ON CONSTRAINT banned_terms_key DO NOTHING
-          RETURNING ${termRowSql} AS item`,
+      sql`WITH added AS (
+            INSERT INTO banned_terms (created_by, match_kind, severity, scope, is_active, locale, term)
+            SELECT ${input.adminId}::integer, ${input.matchKind}::smallint, g.severity, g.scope, ${input.active}, ${input.locale}::text, ${input.term}
+              FROM unnest(${input.rules.map((r) => r.severity)}::smallint[], ${input.rules.map((r) => r.scope)}::smallint[]) AS g(severity, scope)
+             WHERE NOT EXISTS (SELECT 1 FROM banned_terms o WHERE ${ofWord(sql`o`, input)})
+             ORDER BY g.severity
+            RETURNING *)
+          ${wordsSql(sql`added`)}`,
     );
     return row ? termRow.parse(row.item) : null;
   },
 );
 
 /**
- * The starter terms the table does not hold yet (by `banned_terms_key`: the
- * same text, match and language), added active in one statement; the rows
- * added, in the order given. Running it again adds nothing.
+ * The starter words the table does not hold yet (none with the same term,
+ * match and language, whatever its places), added active (two statements);
+ * the words added, in the order given. Running it again adds nothing.
  */
 export const adminBannedTermStarterLoad = defineQuery(
-  { name: 'adminRules.termStarterLoad', statements: 1 },
+  { name: 'adminRules.termStarterLoad', statements: 2 },
   async (tx, input: { terms: readonly Omit<BannedTermInput, 'active'>[]; adminId: number | null }): Promise<AdminBannedTermRow[]> => {
     if (input.terms.length === 0) return [];
-    const rows = await many<{ item: unknown; n: number }>(
+    await execute(tx, lockTerms);
+    const given = input.terms.flatMap((t) => t.rules.map((rule) => ({ ...t, ...rule })));
+    const rows = await many<{ item: unknown }>(
       tx,
       sql`WITH given AS (
             SELECT x.term, x.match_kind, x.severity, x.scope, x.locale, x.n
-              FROM unnest(${input.terms.map((t) => t.term)}::text[], ${input.terms.map((t) => t.matchKind)}::smallint[],
-                          ${input.terms.map((t) => t.severity)}::smallint[], ${input.terms.map((t) => t.scope)}::smallint[],
-                          ${input.terms.map((t) => t.locale)}::text[]) WITH ORDINALITY AS x(term, match_kind, severity, scope, locale, n)
+              FROM unnest(${given.map((g) => g.term)}::text[], ${given.map((g) => g.matchKind)}::smallint[],
+                          ${given.map((g) => g.severity)}::smallint[], ${given.map((g) => g.scope)}::smallint[],
+                          ${given.map((g) => g.locale)}::text[]) WITH ORDINALITY AS x(term, match_kind, severity, scope, locale, n)
           ), added AS (
-            INSERT INTO banned_terms AS t (created_by, match_kind, severity, scope, is_active, locale, term)
-            SELECT ${input.adminId}::integer, g.match_kind, g.severity, g.scope, true, g.locale, g.term FROM given g ORDER BY g.n
-            ON CONFLICT ON CONSTRAINT banned_terms_key DO NOTHING
-            RETURNING ${termRowSql} AS item, t.term, t.match_kind, t.locale
-          )
-          SELECT a.item, g.n::integer AS n
-            FROM added a JOIN given g ON g.term = a.term AND g.match_kind = a.match_kind AND g.locale IS NOT DISTINCT FROM a.locale
-           ORDER BY g.n`,
+            INSERT INTO banned_terms (created_by, match_kind, severity, scope, is_active, locale, term)
+            SELECT ${input.adminId}::integer, g.match_kind, g.severity, g.scope, true, g.locale, g.term
+              FROM given g
+             WHERE NOT EXISTS (SELECT 1 FROM banned_terms o WHERE o.term = g.term AND o.match_kind = g.match_kind AND o.locale IS NOT DISTINCT FROM g.locale)
+             ORDER BY g.n
+            RETURNING *)
+          ${wordsSql(sql`added`, { oldestFirst: true })}`,
     );
     return rows.map((r) => termRow.parse(r.item));
   },
@@ -126,49 +152,67 @@ export type BannedTermUpdate =
   | { outcome: 'updated'; before: AdminBannedTermRow; after: AdminBannedTermRow };
 
 /**
- * Changes a term in one statement: the row is locked, the change applied
- * only when it changes something and leaves the key unique, and the rows
- * before and after are answered. `locale` undefined keeps it, null makes
- * the term apply in every language.
+ * Changes a word (three statements: the lock, the word as it is, its rows
+ * as they become), found by the id of any of its rows. It changes only when
+ * the patch changes something and no other word has the term, match and
+ * language it would get; the words before and after are answered. `rules`
+ * replaces every rule; `locale` undefined keeps it, null makes the word
+ * apply in every language.
  */
 export const adminUpdateBannedTerm = defineQuery(
-  { name: 'adminRules.termUpdate', statements: 1 },
+  { name: 'adminRules.termUpdate', statements: 3 },
   async (tx, termId: string, patch: Partial<BannedTermInput>): Promise<BannedTermUpdate> => {
-    const row = await maybeOne<{ before: unknown; after: unknown; conflict: boolean }>(
+    await execute(tx, lockTerms);
+    const found = await maybeOne<{ item: unknown }>(tx, wordsSql(wordOf(termId)));
+    if (!found) return { outcome: 'missing' };
+    const before = termRow.parse(found.item);
+    const next = {
+      term: patch.term ?? before.term,
+      matchKind: patch.matchKind ?? before.matchKind,
+      locale: patch.locale === undefined ? before.locale : patch.locale,
+      active: patch.active ?? before.active,
+      rules: [...(patch.rules ?? before.rules)].sort((a, b) => a.severity - b.severity),
+    };
+    const sameRules = next.rules.length === before.rules.length && next.rules.every((r, i) => r.severity === before.rules[i]!.severity && r.scope === before.rules[i]!.scope);
+    if (sameRules && next.term === before.term && next.matchKind === before.matchKind && next.locale === before.locale && next.active === before.active) {
+      return { outcome: 'unchanged', term: before };
+    }
+    const [first, ...others] = next.rules;
+    // Its first row stays (the word's id, its time, its admin) and takes the first rule once the others are gone, so
+    // no place is ever in two rows; the rules left are added after it.
+    const written = await maybeOne<{ item: unknown }>(
       tx,
-      sql`WITH c AS (SELECT * FROM banned_terms WHERE id = ${termId}::bigint FOR UPDATE),
-               n AS (SELECT c.id,
-                            ${patch.term === undefined ? sql`c.term` : sql`${patch.term}::text`} AS term,
-                            ${patch.matchKind === undefined ? sql`c.match_kind` : sql`${patch.matchKind}::smallint`} AS match_kind,
-                            ${patch.severity === undefined ? sql`c.severity` : sql`${patch.severity}::smallint`} AS severity,
-                            ${patch.scope === undefined ? sql`c.scope` : sql`${patch.scope}::smallint`} AS scope,
-                            ${patch.locale === undefined ? sql`c.locale` : sql`${patch.locale}::text`} AS locale,
-                            ${patch.active === undefined ? sql`c.is_active` : sql`${patch.active}::boolean`} AS is_active
-                       FROM c),
-               dup AS (SELECT EXISTS (SELECT 1 FROM banned_terms o, n
-                                       WHERE o.id <> n.id AND o.term = n.term AND o.match_kind = n.match_kind
-                                         AND o.locale IS NOT DISTINCT FROM n.locale) AS v),
-               u AS (UPDATE banned_terms t
-                        SET term = n.term, match_kind = n.match_kind, severity = n.severity, scope = n.scope, locale = n.locale, is_active = n.is_active
-                       FROM n, dup
-                      WHERE t.id = n.id AND NOT dup.v
-                        AND (t.term, t.match_kind, t.severity, t.scope, t.locale, t.is_active)
-                            IS DISTINCT FROM (n.term, n.match_kind, n.severity, n.scope, n.locale, n.is_active)
-                  RETURNING ${termRowSql} AS item)
-          SELECT (SELECT ${termRowSql} FROM c t) AS before, (SELECT item FROM u) AS after, (SELECT v FROM dup) AS conflict
-           WHERE EXISTS (SELECT 1 FROM c)`,
+      sql`WITH free AS (
+            SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM banned_terms o WHERE ${ofWord(sql`o`, next)} AND NOT (${ofWord(sql`o`, before)}))
+          ), gone AS (
+            DELETE FROM banned_terms o USING free WHERE ${ofWord(sql`o`, before)} AND o.id <> ${before.id}::bigint RETURNING o.id
+          ), kept AS (
+            UPDATE banned_terms b
+               SET term = ${next.term}, match_kind = ${next.matchKind}::smallint, locale = ${next.locale}::text, is_active = ${next.active},
+                   severity = ${first!.severity}::smallint, scope = ${first!.scope}::smallint
+              FROM free, (SELECT max(id) FROM gone) g
+             WHERE b.id = ${before.id}::bigint
+            RETURNING b.*
+          ), added AS (
+            INSERT INTO banned_terms (created_at, created_by, match_kind, severity, scope, is_active, locale, term)
+            SELECT k.created_at, k.created_by, k.match_kind, g.severity, g.scope, k.is_active, k.locale, k.term
+              FROM kept k, unnest(${others.map((r) => r.severity)}::smallint[], ${others.map((r) => r.scope)}::smallint[]) AS g(severity, scope)
+             ORDER BY g.severity
+            RETURNING *
+          ), word AS (SELECT * FROM kept UNION ALL SELECT * FROM added)
+          ${wordsSql(sql`word`)}`,
     );
-    if (!row) return { outcome: 'missing' };
-    const before = termRow.parse(row.before);
-    if (row.after !== null) return { outcome: 'updated', before, after: termRow.parse(row.after) };
-    if (row.conflict) return { outcome: 'conflict' };
-    return { outcome: 'unchanged', term: before };
+    return written ? { outcome: 'updated', before, after: termRow.parse(written.item) } : { outcome: 'conflict' };
   },
 );
 
-/** Removes a term; null when there is none. */
-export const adminDeleteBannedTerm = defineQuery({ name: 'adminRules.termDelete', statements: 1 }, async (tx, termId: string): Promise<AdminBannedTermRow | null> => {
-  const row = await maybeOne<{ item: unknown }>(tx, sql`DELETE FROM banned_terms t WHERE t.id = ${termId}::bigint RETURNING ${termRowSql} AS item`);
+/** Removes a word with all its rules (two statements), by the id of any of its rows; null when there is none. */
+export const adminDeleteBannedTerm = defineQuery({ name: 'adminRules.termDelete', statements: 2 }, async (tx, termId: string): Promise<AdminBannedTermRow | null> => {
+  await execute(tx, lockTerms);
+  const row = await maybeOne<{ item: unknown }>(
+    tx,
+    sql`WITH gone AS (DELETE FROM banned_terms b WHERE b.id IN (SELECT o.id FROM ${wordOf(termId)} o) RETURNING b.*) ${wordsSql(sql`gone`)}`,
+  );
   return row ? termRow.parse(row.item) : null;
 });
 

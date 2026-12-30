@@ -26,17 +26,18 @@ import { adminIdOf } from './adminAuth.js';
 
 /**
  * The text queue and the decisions on a person's texts (about, job title,
- * prompt answers), from the queue and the user page:
+ * prompt answers, the opening question), from the queue and the user page:
  *
  *   GET  /v1/admin/moderation/texts                people with a text waiting, by account
  *   POST /v1/admin/moderation/texts/{id}/approve   { version }
- *   POST /v1/admin/moderation/texts/{id}/reject    { version, reason, profile?, prompts? }
+ *   POST /v1/admin/moderation/texts/{id}/reject    { version, reason, profile?, prompts?, opener? }
  *
  * `{id}` is the person's public id and `version` the profile version the
  * admin read (a decision on texts they did not see is a 409). A rejection
  * names the parts it rejects (none named: every part that waits); the parts
  * that wait and are not named are approved. The person reads the reason in
- * their language in `GET /v1/me` and the `profile` event.
+ * their language in `GET /v1/me` (the question's in `GET /v1/me/opener`) and
+ * the `profile` event.
  */
 
 const userParams = z.object({ id: publicUidSchema });
@@ -55,6 +56,14 @@ function profileEvent(cfg: ConfigSnapshot, after: TextStateSnapshot, locale: str
       status: textState.name(p.status),
       ...(p.status === rejected ? { rejectReason: textRejectText(cfg, p.rejectReason, lang) } : {}),
     })),
+    ...(after.opener
+      ? {
+          opener: {
+            status: textState.name(after.opener.status),
+            ...(after.opener.status === rejected ? { rejectReason: textRejectText(cfg, after.opener.rejectReason, lang) } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -64,13 +73,14 @@ function snapshotOf(texts: AdminTextRow): TextStateSnapshot {
     textState: texts.textState,
     ...(texts.textRejectReason !== null ? { textRejectReason: texts.textRejectReason } : {}),
     prompts: texts.prompts.map((p) => ({ position: p.position, status: p.status, ...(p.rejectReason !== null ? { rejectReason: p.rejectReason } : {}) })),
+    ...(texts.opener ? { opener: { status: texts.opener.status, ...(texts.opener.rejectReason !== null ? { rejectReason: texts.opener.rejectReason } : {}) } } : {}),
   };
 }
 
 async function decide(
   app: FastifyInstance,
   request: Parameters<typeof adminWrite>[1],
-  input: { publicUid: string; version: number; reject: null | { reason: number; profile: boolean | null; prompts: number[] | null; bodyPrompts: number[] } },
+  input: { publicUid: string; version: number; reject: null | { reason: number; profile: boolean | null; prompts: number[] | null; opener: boolean | null; bodyPrompts: number[] } },
 ) {
   const userId = readUserParam(app, input.publicUid);
   const cfg = app.cfg.get();
@@ -84,6 +94,7 @@ async function decide(
       adminId,
       rejectProfile: reject ? reject.profile : false,
       rejectPrompts: reject ? reject.prompts : [],
+      rejectOpener: reject ? reject.opener : false,
       reasonCode: reject ? reject.reason : null,
       actionId,
       reasonText: reject ? englishReason(cfg, 'text', reject.reason) : null,
@@ -98,12 +109,14 @@ async function decide(
         const errors =
           outcome.part === 'profile'
             ? [{ in: 'body' as const, pointer: '/profile', code: 'not_a_part', message: 'There is no about or job text to reject.' }]
-            : (outcome.positions ?? []).map((position) => ({
-                in: 'body' as const,
-                pointer: `/prompts/${Math.max(0, reject?.bodyPrompts.indexOf(position) ?? 0)}`,
-                code: 'not_a_part',
-                message: 'There is no text answer at this position.',
-              }));
+            : outcome.part === 'opener'
+              ? [{ in: 'body' as const, pointer: '/opener', code: 'not_a_part', message: 'There is no opening question to reject.' }]
+              : (outcome.positions ?? []).map((position) => ({
+                  in: 'body' as const,
+                  pointer: `/prompts/${Math.max(0, reject?.bodyPrompts.indexOf(position) ?? 0)}`,
+                  code: 'not_a_part',
+                  message: 'There is no answer at this position.',
+                }));
         throw new HttpProblem('field_invalid', { detail: 'A part named is not there.', errors });
       }
       case 'unchanged':
@@ -153,7 +166,7 @@ export const adminTextRoutes: FastifyPluginAsyncZod = async (app) => {
     {
       preHandler: app.requirePermission('moderation.read'),
       config: { pgBudget: 1 },
-      schema: { tags, summary: 'People with an about, job or prompt answer waiting for a human', querystring: adminTextQueueQuerySchema, response: { 200: adminTextQueueSchema } },
+      schema: { tags, summary: 'People with an about, job, prompt answer or opening question waiting for a human', querystring: adminTextQueueQuerySchema, response: { 200: adminTextQueueSchema } },
     },
     async (request) => {
       const { limit, cursor } = request.query;
@@ -186,8 +199,8 @@ export const adminTextRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: { tags, summary: "Reject parts of a person's texts (the rest that waits is approved)", params: userParams, body: adminTextRejectRequestSchema, response: { 200: adminTextDecisionSchema } },
     },
     async (request) => {
-      const { version, reason, profile, prompts } = request.body;
-      const named = profile !== undefined || prompts !== undefined;
+      const { version, reason, profile, prompts, opener } = request.body;
+      const named = profile !== undefined || prompts !== undefined || opener !== undefined;
       return decide(app, request, {
         publicUid: request.params.id,
         version,
@@ -195,6 +208,7 @@ export const adminTextRoutes: FastifyPluginAsyncZod = async (app) => {
           reason: textRejectReason.code(reason),
           profile: named ? (profile ?? false) : null,
           prompts: named ? (prompts ?? []) : null,
+          opener: named ? (opener ?? false) : null,
           bodyPrompts: prompts ?? [],
         },
       });

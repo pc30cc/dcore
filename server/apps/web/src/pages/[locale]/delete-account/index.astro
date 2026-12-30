@@ -3,11 +3,11 @@ import type { GetStaticPaths } from 'astro';
 import { accountDeletionRoutes, type Locale } from '@app/shared';
 import Base from '../../../layouts/Base.astro';
 import DeletionErrors from '../../../components/DeletionErrors.astro';
+import LegalNotice from '../../../components/LegalNotice.astro';
 import RichText from '../../../components/RichText.astro';
 import Sections from '../../../components/Sections.astro';
 import Subscriptions from '../../../components/Subscriptions.astro';
 import { deletion } from '../../../content/deletion';
-import { ui } from '../../../content/ui';
 import { brand } from '../../../lib/brand';
 import { fill } from '../../../lib/i18n';
 import { settings } from '../../../lib/settings';
@@ -22,7 +22,6 @@ export const getStaticPaths = (() => brand.locales.map((locale) => ({ params: { 
  */
 const locale = Astro.params.locale as Locale;
 const strings = deletion[locale];
-const common = ui[locale];
 const startAction = `${settings.apiOrigin}${accountDeletionRoutes.start}`;
 const googleAction = `${settings.apiOrigin}${accountDeletionRoutes.google}`;
 const clientId = settings.googleWebClientId;
@@ -82,10 +81,7 @@ const googleScript =
       <p><a class="button secondary" href={mailto}>{strings.mailButton}</a></p>
     </section>
 
-    <aside class="notice" role="note">
-      <strong>{common.draftTitle}</strong>
-      <p>{fill(locale, common.draftBody)}</p>
-    </aside>
+    <LegalNotice locale={locale} />
   </article>
   {googleScript !== undefined && <script is:inline set:html={googleScript}></script>}
 </Base>

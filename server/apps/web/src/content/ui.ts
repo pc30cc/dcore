@@ -13,8 +13,10 @@ export interface UiStrings {
   mainNavLabel: string;
   footerPolicies: string;
   footerContact: string;
+  /** On a legal page: a draft until brand.json names the day it comes into force, then that day. */
   draftTitle: string;
   draftBody: string;
+  inForce: string;
   pageNames: Readonly<Record<FooterPageId | 'download', string>>;
   stores: Readonly<Record<StoreId, { name: string; button: string }>>;
   downloadTitle: string;
@@ -40,8 +42,8 @@ export const ui: Localized<UiStrings> = {
     footerPolicies: 'Policies and help',
     footerContact: 'Contact',
     draftTitle: 'Draft',
-    draftBody:
-      'This text is a draft and is not in force yet. It is being reviewed with legal counsel before {appName} launches.',
+    draftBody: 'This text is a draft and is not in force yet. Until it is, some of it may still change.',
+    inForce: 'In force since {date}.',
     pageNames: {
       privacy: 'Privacy Policy',
       terms: 'Terms of Use',
@@ -78,7 +80,8 @@ export const ui: Localized<UiStrings> = {
     footerPolicies: 'سیاست‌ها و راهنما',
     footerContact: 'تماس',
     draftTitle: 'پیش‌نویس',
-    draftBody: 'این متن پیش‌نویس است و هنوز اجرایی نیست. پیش از راه‌اندازی {appName} با مشاور حقوقی بازبینی می‌شود.',
+    draftBody: 'این متن پیش‌نویس است و هنوز اجرایی نیست. تا آن زمان ممکن است چیزهایی در آن عوض شود.',
+    inForce: 'از {date} اجرایی است.',
     pageNames: {
       privacy: 'سیاست حریم خصوصی',
       terms: 'شرایط استفاده',
@@ -115,8 +118,8 @@ export const ui: Localized<UiStrings> = {
     footerPolicies: 'Politikalar ve yardım',
     footerContact: 'İletişim',
     draftTitle: 'Taslak',
-    draftBody:
-      'Bu metin bir taslaktır ve henüz yürürlükte değildir. {appName} yayına girmeden önce hukuk danışmanıyla gözden geçiriliyor.',
+    draftBody: 'Bu metin bir taslaktır ve henüz yürürlükte değildir. Yürürlüğe girene kadar bazı yerleri değişebilir.',
+    inForce: '{date} tarihinden beri yürürlükte.',
     pageNames: {
       privacy: 'Gizlilik Politikası',
       terms: 'Kullanım Koşulları',

@@ -88,6 +88,7 @@ export const fa = {
   'dashboard.review.reports': 'گزارش‌های باز',
   'dashboard.review.urgent': '{count} فوری',
   'dashboard.review.overdue': '{count} بیش از {hours} ساعت',
+  'dashboard.review.oldest': 'قدیمی\u200cترین: {time}',
   'dashboard.review.tickets': 'درخواست‌های پشتیبانی',
   'dashboard.health.title': 'سلامت سیستم',
   'dashboard.health.worker': 'سرویس پس‌زمینه',

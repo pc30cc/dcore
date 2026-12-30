@@ -1,4 +1,4 @@
-import { adminTermStarterResultSchema, bannedTermMatch, bannedTermScope, bannedTermSeverity, STARTER_TERMS, toBitmask, type AdminTermStarterResult } from '@app/shared';
+import { adminTermStarterResultSchema, bannedTermMatch, bannedTermScope, bannedTermSeverity, STARTER_TERMS, type AdminTermStarterResult, type StarterTerm } from '@app/shared';
 import type { FastifyReply, FastifyRequest, LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BannedTerms, checkTerm } from '../src/services/bannedTerms.js';
@@ -20,14 +20,23 @@ import { hasInfrastructure } from './support.js';
 
 const NONE_TARGET = 0;
 
-const STARTER_ROWS = STARTER_TERMS.map((entry, i) => ({
-  id: i + 1,
-  matchKind: bannedTermMatch.code(entry.match),
-  severity: bannedTermSeverity.code(entry.severity),
-  scope: toBitmask(entry.scope.map((name) => bannedTermScope.code(name))),
-  locale: entry.locale,
-  term: entry.term,
-}));
+const severityIn = (entry: StarterTerm, place: keyof StarterTerm['places']) => {
+  const severity = entry.places[place];
+  return severity === undefined ? 0 : bannedTermSeverity.code(severity);
+};
+
+/** A word's rows in the table: one per severity, with the bits of its places, the mildest first. */
+const STARTER_ROWS = STARTER_TERMS.flatMap((entry) =>
+  bannedTermSeverity.codes
+    .map((severity) => ({
+      matchKind: bannedTermMatch.code(entry.match),
+      severity,
+      scope: bannedTermScope.names.filter((name) => severityIn(entry, name) === severity).reduce((sum, name) => sum + bannedTermScope.code(name), 0),
+      locale: entry.locale,
+      term: entry.term,
+    }))
+    .filter((r) => r.scope !== 0),
+).map((r, i) => ({ id: i + 1, ...r }));
 
 describe('the starter terms against the matcher', () => {
   const terms = new BannedTerms(STARTER_ROWS);
@@ -39,13 +48,10 @@ describe('the starter terms against the matcher', () => {
     }
   });
 
-  it('finds each term in a sentence of its language, at its severity, in its scopes only', () => {
+  it('finds each term in a sentence of its language, at its severity in each place', () => {
     for (const entry of STARTER_TERMS) {
       const text = `well, ${entry.term} again!`;
-      const severity = bannedTermSeverity.code(entry.severity);
-      expect(terms.severity(text, 'messages', entry.locale), `${entry.locale} ${entry.term}`).toBe(severity);
-      expect(terms.severity(text, 'about', entry.locale), `${entry.locale} ${entry.term}`).toBe(entry.scope.includes('about') ? severity : 0);
-      expect(terms.severity(text, 'name', entry.locale), `${entry.locale} ${entry.term}`).toBe(0);
+      for (const place of bannedTermScope.names) expect(terms.severity(text, place, entry.locale), `${entry.locale} ${entry.term} ${place}`).toBe(severityIn(entry, place));
     }
   });
 
@@ -113,12 +119,11 @@ describe.skipIf(!hasInfrastructure)('admin: the starter terms', () => {
   it('adds every term to an empty table in one transaction, audits the counts and announces them', async () => {
     const before = await version();
     const { res, result } = await pressed();
-    expect(statements(res)).toBeLessThanOrEqual(2);
+    // The lock, the rows and the audit row, however many words there are.
+    expect(statements(res)).toBeLessThanOrEqual(3);
     expect(result.sideEffects).toBe('done');
     expect(result.skipped).toBe(0);
-    expect(result.terms.map((t) => [t.term, t.match, t.severity, t.scope, t.locale, t.active])).toEqual(
-      STARTER_TERMS.map((e) => [e.term, e.match, e.severity, [...e.scope].sort((a, b) => bannedTermScope.code(a) - bannedTermScope.code(b)), e.locale, true]),
-    );
+    expect(result.terms.map((t) => [t.term, t.match, t.places, t.locale, t.active])).toEqual(STARTER_TERMS.map((e) => [e.term, e.match, e.places, e.locale, true]));
     for (const term of result.terms) expect(term.createdBy).toMatchObject({ id: String(moderator.account.id) });
     expect((await stored()).map((r) => [r.term, r.match_kind, r.severity, r.scope, r.locale, r.is_active])).toEqual(
       STARTER_ROWS.map((r) => [r.term, r.matchKind, r.severity, r.scope, r.locale, true]),
@@ -148,9 +153,9 @@ describe.skipIf(!hasInfrastructure)('admin: the starter terms', () => {
     expect(await version()).toBe(announced);
   });
 
-  it('keeps a term already there as it is and adds only the missing ones', async () => {
+  it('keeps a term already there as it is, whatever its places, and adds only the missing ones', async () => {
     const [first, second] = STARTER_ROWS;
-    // The same term, match and language, changed by hand: refused and off. The same text in another language is another term.
+    // The same term, match and language, changed by hand: refused, elsewhere and off. The same text in another language is another term.
     await db.sql.query(`INSERT INTO banned_terms (term, match_kind, severity, scope, locale, is_active) VALUES ($1, $2, 3, 2, $3, false), ($4, $5, 3, 2, 'tr', true)`, [
       first!.term,
       first!.matchKind,

@@ -261,7 +261,7 @@ export const intention = codes('profiles', 'intention', {
 });
 export type Intention = (typeof intention.names)[number];
 
-/** profiles.text_state; profile_prompts.status uses the same codes. */
+/** profiles.text_state; profile_prompts.status and profile_openers.status use the same codes. */
 export const textState = codes('profiles', 'text_state', {
   checking: [1, 'checking'],
   approved: [2, 'approved'],
@@ -270,6 +270,12 @@ export const textState = codes('profiles', 'text_state', {
 export type TextState = (typeof textState.names)[number];
 
 export const promptStatus = codes('profile_prompts', 'status', {
+  checking: [1, 'checking'],
+  approved: [2, 'approved'],
+  rejected: [3, 'rejected'],
+});
+
+export const openerStatus = codes('profile_openers', 'status', {
   checking: [1, 'checking'],
   approved: [2, 'approved'],
   rejected: [3, 'rejected'],
@@ -568,7 +574,7 @@ export const moderationReason = codes('moderation_actions', 'reason_code', {
 });
 export type ModerationReason = (typeof moderationReason.names)[number];
 
-/** profiles.text_reject_reason and profile_prompts.reject_reason (0026): why a text was rejected. */
+/** profiles.text_reject_reason, profile_prompts.reject_reason (0026) and profile_openers.reject_reason (0084): why a text was rejected. */
 export const textRejectReason = codes('profiles', 'text_reject_reason', {
   contact_details: [1, 'contact details or links'],
   offensive: [2, 'offensive or hateful language'],
@@ -579,7 +585,10 @@ export const textRejectReason = codes('profiles', 'text_reject_reason', {
 });
 export type TextRejectReason = (typeof textRejectReason.names)[number];
 
-/** photos.reject_reason (0026): why a photo was rejected; the worker sets `low_quality` and `unreadable`. */
+/**
+ * photos.reject_reason (0026, 0085): why a photo was rejected; the worker sets `low_quality` and `unreadable`, and
+ * `dress` is given only while app_config `photos.rules` offers it.
+ */
 export const photoRejectReason = codes('photos', 'reject_reason', {
   no_face: [1, 'no face visible'],
   nudity: [2, 'nudity or sexual content'],
@@ -590,6 +599,7 @@ export const photoRejectReason = codes('photos', 'reject_reason', {
   minor: [7, 'a minor in the photo'],
   unreadable: [8, 'unreadable file'],
   other: [9, 'other'],
+  dress: [10, 'dress against the rules'],
 });
 export type PhotoRejectReason = (typeof photoRejectReason.names)[number];
 
@@ -1116,6 +1126,7 @@ export const codeTables: readonly CodeTable<string>[] = [
   intention,
   textState,
   promptStatus,
+  openerStatus,
   photoStatus,
   photoModFlags,
   preferenceFlags,

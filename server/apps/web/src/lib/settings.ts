@@ -1,5 +1,6 @@
 import type { Brand } from '@app/shared';
 import { brandConfig } from './brand';
+import { readPeriods, type Periods } from './periods';
 
 /**
  * Build-time settings of the website (environment of `astro build`, or `.env`):
@@ -15,12 +16,16 @@ import { brandConfig } from './brand';
  * - `PUBLIC_SUPPORT_CLOSED_DAYS`: the days a closed support request is kept
  *   before it is deleted, as the server's support setting has it (default
  *   730, 30 to 3650).
+ * - `PUBLIC_PERIODS`: the other periods the legal pages name, where the
+ *   server's settings hold another number than its defaults
+ *   (`unmatchedDays=14, backupDays=30`; the names and bounds: periods.ts).
  */
 export interface SiteSettings {
   apiOrigin: string;
   googleWebClientId: string | undefined;
   deletionGraceDays: number;
   supportClosedDays: number;
+  periods: Periods;
 }
 
 export class SettingsError extends Error {
@@ -68,7 +73,9 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>, 
     throw new SettingsError(`PUBLIC_SUPPORT_CLOSED_DAYS must be a whole number of days from 30 to 3650: "${closedText}"`);
   }
 
-  return { apiOrigin, googleWebClientId: clientId, deletionGraceDays, supportClosedDays };
+  const periods = readPeriods(env['PUBLIC_PERIODS'], (problem) => new SettingsError(`PUBLIC_PERIODS: ${problem}`));
+
+  return { apiOrigin, googleWebClientId: clientId, deletionGraceDays, supportClosedDays, periods };
 }
 
 /** The process environment wins; PUBLIC_* values may also come from a `.env` file (Vite's `import.meta.env`). */

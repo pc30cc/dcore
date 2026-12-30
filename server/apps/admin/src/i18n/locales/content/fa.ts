@@ -203,6 +203,16 @@ export const fa = {
   'content.prompts.off.body': 'پاسخ‌هایش از پروفایل‌ها برداشته می‌شود؛ افراد می‌توانند پرسش دیگری انتخاب کنند.',
   'content.prompts.off.confirm': 'خاموش کردن',
 
+  'content.opener.title': 'سؤال شروع',
+  'content.opener.about': 'یک سؤال تا ۱۲۰ نویسه در پروفایل هر کس. اولین کارتِ چت تازه است و وقتی کسی می\u200cخواهد به او پیام بدهد، بالای کادر نوشتن می\u200cآید. خاموش که باشد، اپ سؤال هیچ\u200cکس را نشان نمی\u200cدهد و سؤال تازه\u200cای نمی\u200cگیرد؛ سؤال\u200cهای نوشته\u200cشده می\u200cمانند و با روشن شدن دوباره نشان داده می\u200cشوند.',
+  'content.opener.switch': 'سؤال شروع روشن',
+  'content.opener.ideas': 'سؤال\u200cهای پیشنهادی',
+  'content.opener.ideasHint': 'به کسی پیشنهاد می\u200cشود که هنوز سؤالی ندارد؛ {min} تا {max} سؤال. هر کدام متن فارسی یا انگلیسی می\u200cخواهد.',
+  'content.opener.idea.n': 'سؤال {n}',
+  'content.opener.idea.label': 'سؤال {n}، {language}',
+  'content.opener.idea.remove': 'حذف سؤال {n}',
+  'content.opener.idea.add': 'افزودن سؤال',
+
   'content.texts.title': 'نوشته‌های اپ',
   'content.texts.intro': 'همه‌ی متن‌های اپ و پیام‌های سرور؛ تغییر هر متن در چند دقیقه به اپ‌ها می‌رسد.',
   'content.texts.language': 'زبان',

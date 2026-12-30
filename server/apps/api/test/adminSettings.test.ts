@@ -145,6 +145,29 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
     await save('explore.tabs', value);
   });
 
+  it('lets the content writers set the photo rules, the minutes between none and a week', async () => {
+    const rules = await item('photos.rules');
+    expect(rules).toMatchObject({ write: 'content.write', value: { dress: false, alert_minutes: 120 } });
+    // The team that decides photos reads them with the reasons, never here.
+    const moderator = await adminAs(h, 'moderator');
+    expect((await read(moderator, 'photos.rules')).res.statusCode).toBe(403);
+    expect((await put(moderator, 'photos.rules', { dress: true, alert_minutes: 0 }, rules.version)).statusCode).toBe(403);
+    for (const alert_minutes of [-1, 10_081]) {
+      const res = await put(adminRole, 'photos.rules', { dress: true, alert_minutes }, rules.version);
+      expect(res.statusCode, String(alert_minutes)).toBe(422);
+      expect(fieldOf(res)).toMatchObject({ pointer: '/value/alert_minutes', code: 'out_of_range' });
+    }
+    expect((await put(adminRole, 'photos.rules', { dress: 'yes', alert_minutes: 5 }, rules.version)).statusCode).toBe(422);
+    const res = await put(adminRole, 'photos.rules', { dress: true, alert_minutes: 45 }, rules.version);
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await lastAudit(db, { action: 'config.update', targetType: 6 }))?.detail).toMatchObject({ key: 'photos.rules', before: rules.value, after: { dress: true, alert_minutes: 45 } });
+    // Every process of the API has it at once: the reasons a reviewer is offered follow.
+    for (let i = 0; i < 300 && !h.app.cfg.peek()?.app['photos.rules'].dress; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    const reasons = await admin(h, '/v1/admin/moderation/reasons', undefined, { token: moderator.accessToken });
+    expect(reasons.json()).toMatchObject({ photoRules: { dress: true, alertMinutes: 45 } });
+    await save('photos.rules', rules.value);
+  });
+
   it('lets the content writers set the weekly collections, each a public choice field and answers still offered', async () => {
     const make = async (body: object) => {
       const res = await admin(h, '/v1/admin/fields', body, { token: superadmin.accessToken });

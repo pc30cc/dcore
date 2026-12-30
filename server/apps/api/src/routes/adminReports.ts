@@ -176,6 +176,7 @@ function filingsOf(app: FastifyInstance, cfg: ConfigSnapshot, items: readonly Ad
                 answer: p.answer ?? null,
                 status: textState.nameOrUndefined(p.status) ?? null,
               })),
+              ...(profile.opener ? { opener: { text: profile.opener.text, status: textState.nameOrUndefined(profile.opener.status) ?? null } } : {}),
               photos: (profile.photos ?? []).map((id) => photoRef(id, 'thumbUrl')),
             },
           }

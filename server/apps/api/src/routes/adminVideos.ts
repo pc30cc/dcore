@@ -26,6 +26,7 @@ import { adminWrite } from '../admin/audit.js';
 import { pageOf, readCursorKey } from '../admin/cursors.js';
 import { afterCommit, publishToUser, worst } from '../admin/effects.js';
 import { adminConflict, fieldInvalid } from '../admin/problems.js';
+import { pictureReasonOffered } from '../admin/reasons.js';
 import { adminRefOf, noSuchUser, personLocale, readUserParam, userRefOf } from '../admin/refs.js';
 import { HttpProblem } from '../lib/problem.js';
 import { videoRejectText } from '../services/me.js';
@@ -99,6 +100,7 @@ async function decide(
   const cfg = app.cfg.get();
   const adminId = adminIdOf(request);
   if (reason !== null && NOT_AN_ADMIN_REASON.has(reason)) throw fieldInvalid('/reason', 'wrong_reason', 'This reason is not one an admin gives a video.');
+  if (reason !== null && !pictureReasonOffered(cfg, reason)) throw fieldInvalid('/reason', 'wrong_reason', 'This reason is turned off in the photo rules.');
   const outcome = await adminWrite(app, request, async (tx, trail) => {
     const decided = await adminDecideVideo(tx, {
       videoId,

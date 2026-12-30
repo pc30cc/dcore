@@ -4,8 +4,8 @@ import { defineQuery } from './define.js';
 /**
  * What an account's data export reads (the worker's `account/export` job): a
  * few keyset reads, never on a request path. Only the person's own data:
- * their account, profile, photos, voice prompts and profile video (the rows; the files come
- * from the media bucket), their social profile, the warnings, suspensions
+ * their account, profile, opening question, photos, voice prompts and profile video (the rows;
+ * the files come from the media bucket), their social profile, the warnings, suspensions
  * and bans they were shown (never a shadowban) with their appeals, whom they
  * blocked, when they hid from a phone number (never the number, nor its
  * hash), the reports they filed (never whom they named, never the
@@ -40,6 +40,7 @@ export interface ExportAccountRow {
   status: number;
   /**
    * The document of the person's own data: account, profile, fields, prompts,
+   * `opener` (the opening question, its status and when it was last changed; null without one),
    * preferences, consents, conversations, purchases, `video` (its status,
    * length and upload time; null without one), `faceChecks` (each face check:
    * its times, the movements asked, the length, how it ended; never its clip
@@ -108,6 +109,9 @@ export const exportAccount = defineQuery({ name: 'dataExport.account', statement
                                ORDER BY w.id), '[]'::jsonb)
                               FROM wallet_ledger w WHERE w.user_id = u.id)
                ) || jsonb_build_object(
+                 'opener', (SELECT jsonb_strip_nulls(jsonb_build_object(
+                               'text', po.text, 'status', po.status, 'rejectReason', po.reject_reason, 'updatedAt', po.updated_at))
+                              FROM profile_openers po WHERE po.user_id = u.id),
                  'video', (SELECT jsonb_strip_nulls(jsonb_build_object(
                               'status', pv.status, 'rejectReason', pv.reject_reason, 'durationMs', pv.duration_ms, 'uploadedAt', pv.created_at))
                              FROM profile_videos pv WHERE pv.user_id = u.id),

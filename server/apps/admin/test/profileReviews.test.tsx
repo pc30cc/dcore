@@ -92,6 +92,8 @@ describe('/moderation/profiles', () => {
     const cards = screen.getAllByRole('article');
     expect(within(cards[0]!).getByText('Sara Ahmadi')).toBeTruthy();
     expect(within(cards[0]!).getByText('Hiking and tea.')).toBeTruthy();
+    expect(within(cards[0]!).getByText('Opening question')).toBeTruthy();
+    expect(within(cards[0]!).getByText('Mountain or sea?')).toBeTruthy();
     // The photo still waiting for its own review says so.
     expect(within(cards[0]!).getAllByText('Waiting').length).toBeGreaterThan(0);
     expect(within(cards[0]!).getByText('Persian')).toBeTruthy();

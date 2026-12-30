@@ -67,6 +67,7 @@ const KIND_NAME: Readonly<Record<AlertKind, MessageKey>> = {
   jobs_failed: 'jobs.alerts.kind.jobs_failed',
   kv_down: 'jobs.alerts.kind.kv_down',
   reports_overdue: 'jobs.alerts.kind.reports_overdue',
+  photos_waiting: 'jobs.alerts.kind.photos_waiting',
   restore_drill: 'jobs.alerts.kind.restore_drill',
   db_down: 'jobs.alerts.kind.db_down',
   write_behind_stuck: 'jobs.alerts.kind.write_behind_stuck',
@@ -89,7 +90,8 @@ function kindName(kind: string, t: Translate): string {
 
 /**
  * Each kind's line, with the figures the checker uses (a count before a noun as a number, for its plural form);
- * partition_xid_age's comes from the server (its autovacuum_freeze_max_age); none for a kind this panel does not know.
+ * partition_xid_age's comes from the server (its autovacuum_freeze_max_age), photos_waiting's from the photo rules (0: off);
+ * none for a kind this panel does not know.
  */
 function kindLine(entry: KindEntry, t: Translate, locale: Locale): string {
   const minutes = (ms: number) => Math.round(ms / MINUTE_MS);
@@ -113,6 +115,11 @@ function kindLine(entry: KindEntry, t: Translate, locale: Locale): string {
       return t('jobs.alerts.line.kv_down');
     case 'reports_overdue':
       return t('jobs.alerts.line.reports_overdue', { hours: REPORT_ANSWER_HOURS });
+    case 'photos_waiting': {
+      const line = entry.line ?? null;
+      if (line === null) return t('jobs.alerts.line.photos_waiting_unread');
+      return line === 0 ? t('jobs.alerts.line.photos_waiting_off') : t('jobs.alerts.line.photos_waiting', { minutes: line });
+    }
     case 'restore_drill':
       return t('jobs.alerts.line.restore_drill', { days: Math.round(RESTORE_DRILL_LATE_MS / DAY_MS) });
     case 'db_down':
@@ -312,7 +319,7 @@ function Kinds({ data, canWrite }: { data: AdminSystemAlerts; canWrite: boolean 
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead>{t('jobs.alerts.col.kind')}</TableHead>
-            <TableHead>{t('jobs.alerts.col.state')}</TableHead>
+            <TableHead className="hidden sm:table-cell">{t('jobs.alerts.col.state')}</TableHead>
             <TableHead className="hidden md:table-cell">{t('jobs.alerts.col.lastSent')}</TableHead>
             {canWrite && (
               <TableHead className="w-12">
@@ -325,6 +332,19 @@ function Kinds({ data, canWrite }: { data: AdminSystemAlerts; canWrite: boolean 
           {data.kinds.map((entry) => {
             const name = kindName(entry.kind, t);
             const lastSent = entry.lastSentAt === null ? t('common.none') : unbreakable(formatDateTime(entry.lastSentAt, locale));
+            const state = (
+              <>
+                <Badge variant={entry.state === 'firing' ? 'destructive' : 'success'} dot>
+                  {entry.state === 'firing' && entry.since !== null ? t('jobs.alerts.state.firing', { when: unbreakable(formatDateTime(entry.since, locale)) }) : t('jobs.alerts.state.fine')}
+                </Badge>
+                {entry.mutedUntil !== null && (
+                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                    <BellOff className="size-3.5" aria-hidden="true" />
+                    {t('jobs.alerts.mutedUntil', { when: unbreakable(formatDateTime(entry.mutedUntil, locale)) })}
+                  </span>
+                )}
+              </>
+            );
             return (
               <TableRow key={entry.kind} data-kind={entry.kind} data-state={entry.state}>
                 <TableCell className="max-w-80">
@@ -334,24 +354,15 @@ function Kinds({ data, canWrite }: { data: AdminSystemAlerts; canWrite: boolean 
                       const line = kindLine(entry, t, locale);
                       return line ? <span className="text-xs whitespace-normal text-muted-foreground">{line}</span> : null;
                     })()}
-                    {/* Below md the last message sits here (its column is hidden). */}
+                    {/* On a phone the state sits here, below md the last message too (their columns are hidden). */}
+                    <span className="my-1 grid justify-items-start gap-1 sm:hidden">{state}</span>
                     <span className="text-xs text-muted-foreground md:hidden">
                       {t('jobs.alerts.col.lastSent')} <span className="text-foreground">{lastSent}</span>
                     </span>
                   </span>
                 </TableCell>
-                <TableCell>
-                  <span className="grid justify-items-start gap-1">
-                    <Badge variant={entry.state === 'firing' ? 'destructive' : 'success'} dot>
-                      {entry.state === 'firing' && entry.since !== null ? t('jobs.alerts.state.firing', { when: unbreakable(formatDateTime(entry.since, locale)) }) : t('jobs.alerts.state.fine')}
-                    </Badge>
-                    {entry.mutedUntil !== null && (
-                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                        <BellOff className="size-3.5" aria-hidden="true" />
-                        {t('jobs.alerts.mutedUntil', { when: unbreakable(formatDateTime(entry.mutedUntil, locale)) })}
-                      </span>
-                    )}
-                  </span>
+                <TableCell className="hidden sm:table-cell">
+                  <span className="grid justify-items-start gap-1">{state}</span>
                 </TableCell>
                 <TableCell className={cn('hidden text-sm whitespace-nowrap md:table-cell', entry.lastSentAt === null ? 'text-muted-foreground' : 'text-secondary-foreground')}>{lastSent}</TableCell>
                 {canWrite && (

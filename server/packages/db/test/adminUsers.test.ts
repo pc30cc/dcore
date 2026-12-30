@@ -79,13 +79,14 @@ describe.skipIf(!hasDatabase)('admin users (migration 0026)', () => {
   const version = (userId: string) => scalar<number>(`SELECT version AS v FROM profiles WHERE user_id = $1`, [userId]);
   const newId = () => scalar<string>(`SELECT id_next()::text AS v`);
 
-  async function decide(userId: string, input: { version?: number; rejectProfile?: boolean | null; rejectPrompts?: number[] | null; reason?: number | null }) {
+  async function decide(userId: string, input: { version?: number; rejectProfile?: boolean | null; rejectPrompts?: number[] | null; rejectOpener?: boolean | null; reason?: number | null }) {
     return adminDecideTexts(pool, {
       userId,
       version: input.version ?? (await version(userId)),
       adminId: null,
       rejectProfile: input.rejectProfile === undefined ? false : input.rejectProfile,
       rejectPrompts: input.rejectPrompts === undefined ? [] : input.rejectPrompts,
+      rejectOpener: input.rejectOpener === undefined ? false : input.rejectOpener,
       reasonCode: input.reason ?? null,
       actionId: await newId(),
       reasonText: input.reason ? 'Rejected.' : null,
@@ -111,12 +112,25 @@ describe.skipIf(!hasDatabase)('admin users (migration 0026)', () => {
     expect(one.outcome).toMatchObject({ outcome: 'decided', after: { textState: 2, prompts: [{ status: 2 }, { status: 3, rejectReason: 3 }, { status: 2 }] } });
     expect(await scalar<string>(`SELECT note AS v FROM moderation_actions WHERE user_id = $1 AND kind = 7`, [a])).toBe('prompt 2');
     const b = await person({ job: 'Shop link', prompts: [[0, 'Number', 1], [1, 'Fine', 2]] });
-    const all = await decide(b, { rejectProfile: null, rejectPrompts: null, reason: 1 });
+    const all = await decide(b, { rejectProfile: null, rejectPrompts: null, rejectOpener: null, reason: 1 });
     expect(all.outcome).toMatchObject({ outcome: 'decided', after: { textState: 3, textRejectReason: 1, prompts: [{ status: 3, rejectReason: 1 }, { status: 2 }] }, rejected: { profile: true, prompts: [0] } });
     expect(await scalar<string>(`SELECT note AS v FROM moderation_actions WHERE user_id = $1 AND kind = 7`, [b])).toBe('about/job, prompt 1');
     // An approved part may be rejected too (from a report).
     const again = await decide(b, { rejectPrompts: [1], reason: 2 });
     expect(again.outcome).toMatchObject({ outcome: 'decided', after: { prompts: [{ status: 3 }, { status: 3, rejectReason: 2 }] } });
+  });
+
+  it('rejects a voice answer like a written one, named or among all that wait', async (ctx) => {
+    if (!ready) ctx.skip();
+    const named = await person({ about: null, state: 2, prompts: [[0, 'One', 1], [1, null, 1]] });
+    expect((await decide(named, { rejectPrompts: [1], reason: 2 })).outcome).toMatchObject({ outcome: 'decided', after: { prompts: [{ status: 2 }, { status: 3, rejectReason: 2 }] } });
+    expect(await scalar<string>(`SELECT note AS v FROM moderation_actions WHERE user_id = $1 AND kind = 7`, [named])).toBe('prompt 2');
+    const waiting = await person({ about: null, state: 2, prompts: [[0, null, 1], [1, null, 2]] });
+    expect((await decide(waiting, { rejectProfile: null, rejectPrompts: null, rejectOpener: null, reason: 3 })).outcome).toMatchObject({
+      outcome: 'decided',
+      after: { prompts: [{ status: 3, rejectReason: 3 }, { status: 2 }] },
+      rejected: { profile: false, prompts: [0], opener: false },
+    });
   });
 
   it('writes nothing for a repeated decision: the version stays, no record, no discovery resync', async (ctx) => {
@@ -139,7 +153,8 @@ describe.skipIf(!hasDatabase)('admin users (migration 0026)', () => {
     const a = await person({ about: null, prompts: [[0, null, 1]] });
     expect((await decide(a, { version: (await version(a)) + 1 })).outcome).toMatchObject({ outcome: 'stale' });
     expect((await decide(a, { rejectProfile: true, reason: 1 })).outcome).toEqual({ outcome: 'invalid_part', part: 'profile' });
-    expect((await decide(a, { rejectPrompts: [0, 2], reason: 1 })).outcome).toEqual({ outcome: 'invalid_part', part: 'prompts', positions: [0, 2] });
+    // The voice answer at 0 is a part (0084); there is no answer at 2.
+    expect((await decide(a, { rejectPrompts: [0, 2], reason: 1 })).outcome).toEqual({ outcome: 'invalid_part', part: 'prompts', positions: [2] });
     const b = await person();
     await expect(decide(b, { rejectProfile: true, reason: null })).rejects.toThrow(/needs a reason/);
   });

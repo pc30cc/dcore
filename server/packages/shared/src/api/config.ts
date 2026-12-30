@@ -4,6 +4,7 @@ import { NEWS_SETTINGS_DEFAULT } from '../news.js';
 import { ANNOUNCEMENT_LIMITS, announcementPlanFilters } from '../growth.js';
 import { HIDDEN_CONTACTS_DEFAULT } from '../hiddenContacts.js';
 import { localeSchema } from '../locale.js';
+import { OPENER_IDEAS_COUNT, OPENER_MAX, openerSwitchSchema } from '../opener.js';
 import { POEMS_DEFAULT } from '../poems.js';
 import { profileLinksSwitchSchema } from '../profileLinks.js';
 import { PROFILE_VIDEO_DEFAULT, profileVideoSwitchSchema } from '../profileVideo.js';
@@ -243,6 +244,15 @@ export const configSchema = z.object({
     .default({ enabled: false, perDay: HIDDEN_CONTACTS_DEFAULT.per_day, max: HIDDEN_CONTACTS_DEFAULT.max }),
   /** Which profile links people may set and see (app_config `profile.links`); a kind turned off is hidden everywhere. */
   profileLinks: profileLinksSwitchSchema,
+  /**
+   * The opening question (app_config `profile.opener`; `/v1/me/opener`): its
+   * longest length in characters and the questions the app offers to start
+   * from, in this language (none while it is off). Off when the document
+   * predates it.
+   */
+  opener: openerSwitchSchema
+    .extend({ maxLength: z.number().int().positive(), ideas: z.array(z.string().min(1)).max(OPENER_IDEAS_COUNT.max) })
+    .default({ enabled: false, maxLength: OPENER_MAX, ideas: [] }),
   /** The profile's short video (app_config `profile.video`); off when the document predates it. */
   profileVideo: profileVideoSwitchSchema.default({ ...PROFILE_VIDEO_DEFAULT }),
   /**

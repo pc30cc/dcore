@@ -21,6 +21,8 @@ export const STORED: { spam: StoredSpam } & Pick<
   | 'chat.nudge'
   | 'deck.quick_pass_ms'
   | 'profile.links'
+  | 'profile.opener'
+  | 'photos.rules'
   | 'profile.video'
   | 'profile.face_check'
   | 'limits.rates'
@@ -53,6 +55,8 @@ export const STORED: { spam: StoredSpam } & Pick<
   'chat.nudge': { enabled: true, afterHours: 24 },
   'deck.quick_pass_ms': 1500,
   'profile.links': { instagram: true, spotify: true },
+  'profile.opener': { enabled: true },
+  'photos.rules': { dress: false, alert_minutes: 120 },
   'profile.video': { enabled: false, maxSeconds: 15 },
   'profile.face_check': { enabled: false, keep_days: 7, super_like: true },
   'limits.rates': {
@@ -357,6 +361,7 @@ export function review(id: string, overrides: Partial<AdminProfileReviewItem> = 
         status: 'approved',
       },
     ],
+    opener: { text: 'Mountain or sea?', status: 'checking' },
     photos: [
       {
         id: '9001',

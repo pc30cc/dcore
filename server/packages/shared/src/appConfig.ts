@@ -10,6 +10,8 @@ import { DECK_BOUNDS, DECK_QUALITY_PRIOR_DEFAULT, REFERRAL_LIMITS, SOCIAL_LIMITS
 import { HIDDEN_CONTACTS_DEFAULT, hiddenContactsSwitchSchema } from './hiddenContacts.js';
 import { localeSchema } from './locale.js';
 import { NEWS_BOUNDS, NEWS_SETTINGS_DEFAULT } from './news.js';
+import { OPENER_DEFAULT, OPENER_IDEAS_DEFAULT, openerIdeasSchema, openerSwitchSchema } from './opener.js';
+import { PHOTO_RULES_DEFAULT, photoRulesSchema } from './photoRules.js';
 import { POEMS_DEFAULT, poemsSettingSchema } from './poems.js';
 import { PROFILE_LINKS_DEFAULT } from './profileLinks.js';
 import { PROFILE_VIDEO_DEFAULT, profileVideoSwitchSchema } from './profileVideo.js';
@@ -323,6 +325,15 @@ export const appConfigSchemas = {
   'explore.tabs': exploreTabsSchema,
   /** Explore's weekly collections (a collection tab shows the week's; none: the tab is not shown). */
   'explore.collections': exploreCollectionsSchema,
+  /**
+   * What a photo may be refused for beyond the fixed reasons (`dress`: the
+   * reason of that name, for a profile video too) and how many minutes the
+   * oldest photo of the queue may wait before the alert (0: no alert).
+   * `dress` off and 120 minutes when no row is stored.
+   */
+  'photos.rules': photoRulesSchema.strict(),
+  /** The opening questions the app offers to start from, in order (`GET /v1/config` `opener.ideas`); the starter ones when no row is stored. */
+  'profile.opener_ideas': openerIdeasSchema,
   /** The Persian year in the app: its festivals and its quiet days, each on its own dates (seasons.ts; the first set without a row). */
   'app.seasons': seasonsSettingSchema,
   /** The poems: the day's ghazal of Hafez on Home, and the couplet the two of a match share. */
@@ -455,6 +466,12 @@ export const appConfigSchemas = {
    */
   'profile.links': z.strictObject({ instagram: z.boolean(), spotify: z.boolean() }),
   /**
+   * A person's opening question (`GET /v1/config` `opener`): off refuses its
+   * routes (taking one's own away stays open) and the app hides it
+   * everywhere; the stored questions stay. On when no row is stored.
+   */
+  'profile.opener': openerSwitchSchema.strict(),
+  /**
    * The profile's short video (`GET /v1/config` `profileVideo`): off refuses
    * new uploads and hides every video from cards (rows and files stay);
    * `maxSeconds` bounds an upload's length and cuts the re-encoded file.
@@ -540,6 +557,9 @@ export const appConfigKeys = Object.keys(appConfigSchemas) as AppConfigKey[];
 export const appConfigFallbacks: { readonly [K in AppConfigKey]?: AppConfigValue<K> } = {
   'safety.hide': HIDDEN_CONTACTS_DEFAULT,
   'profile.links': PROFILE_LINKS_DEFAULT,
+  'profile.opener': OPENER_DEFAULT,
+  'profile.opener_ideas': [...OPENER_IDEAS_DEFAULT],
+  'photos.rules': PHOTO_RULES_DEFAULT,
   'profile.video': PROFILE_VIDEO_DEFAULT,
   'profile.face_check': FACE_CHECK_DEFAULT,
   'chat.nudge': CHAT_NUDGE_DEFAULT,

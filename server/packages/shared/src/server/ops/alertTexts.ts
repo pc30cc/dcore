@@ -7,7 +7,8 @@ import type { RestoreDrillOutcome } from '../../codes.js';
  * message carries the kind's title, its figure and the time (UTC), nothing
  * else: no person, no public id, no host, URL or token. Figures name only
  * the system's own parts (a stream, a queue and job name, a partitioned
- * table) and counts (reports past their answer time: the count only).
+ * table), counts (reports past their answer time: the count only) and
+ * lengths of time (the oldest photo waiting: how long, never whose).
  */
 
 export const alertLocales = ['fa', 'en', 'tr'] as const;
@@ -35,6 +36,8 @@ export type AlertFigure =
   | { kind: 'jobs_failed'; jobs: readonly { queue: string; name: string; count: number }[] }
   | { kind: 'kv_down'; role: 'api' | 'worker'; reason: KvDownReason; usedRatio: number | null }
   | { kind: 'reports_overdue'; count: number }
+  /** How long the oldest photo of the queue has waited, and the minutes set for it. */
+  | { kind: 'photos_waiting'; waitedMs: number; lineMinutes: number }
   | { kind: 'restore_drill'; why: 'failed' | 'late'; outcome: RestoreDrillOutcome; agoMs: number }
   /** No drill has ever run while backups have been taken this long (the oldest backup run's age). */
   | { kind: 'restore_drill'; why: 'never'; backupsAgoMs: number }
@@ -105,6 +108,9 @@ interface Words {
   jobsFailed: (job: string, n: string) => string;
   kvDown: Record<'api' | 'worker', string>;
   reportsOverdue: (n: string, hours: string) => string;
+  photosWaiting: (waited: string, line: string) => string;
+  minutes: (n: string) => string;
+  hours: (n: string) => string;
   drillNever: (days: string) => string;
   dbDown: (checks: string) => string;
   wbDeliveries: (n: string) => string;
@@ -135,6 +141,7 @@ const WORDS: Record<AlertLocale, Words> = {
       jobs_failed: 'کارهای ناموفق زیاد شده است',
       kv_down: 'پایگاه کلید-مقدار اصلی در دسترس نیست',
       reports_overdue: 'گزارش\u200cها بیش از موعد بی\u200cپاسخ مانده\u200cاند',
+      photos_waiting: 'عکس\u200cها منتظر بررسی مانده\u200cاند',
       restore_drill: 'تمرین بازگردانی پشتیبان مشکل دارد',
       db_down: 'پایگاه داده پاسخ نمی\u200cدهد',
       write_behind_stuck: 'صف نوشتن گیر کرده است',
@@ -174,6 +181,9 @@ const WORDS: Record<AlertLocale, Words> = {
     jobsFailed: (job, n) => `${job}: ${n} بار در ۱۰ دقیقه`,
     kvDown: { api: 'از دید یک فرآیند API', worker: 'از دید پردازشگر پس\u200cزمینه' },
     reportsOverdue: (n, hours) => `گزارش\u200cهای باز بیش از ${hours} ساعت: ${n}`,
+    photosWaiting: (waited, line) => `قدیمی\u200cترین عکس صف ${waited} منتظر مانده است (مرز هشدار: ${line})`,
+    minutes: (n) => `${n} دقیقه`,
+    hours: (n) => `${n} ساعت`,
     drillNever: (days) => `هیچ تمرین بازگردانی اجرا نشده است؛ پشتیبان\u200cگیری از ${days} روز پیش`,
     dbDown: (checks) => `${checks} بررسی پشت سر هم بی\u200cپاسخ`,
     wbDeliveries: (n) => `ورودی\u200cای ${n} بار تحویل شده`,
@@ -202,6 +212,7 @@ const WORDS: Record<AlertLocale, Words> = {
       jobs_failed: 'Many jobs are failing',
       kv_down: 'kv-core is unreachable',
       reports_overdue: 'Reports are past their answer time',
+      photos_waiting: 'Photos are waiting too long for review',
       restore_drill: 'The restore drill is failing',
       db_down: 'The database is not answering',
       write_behind_stuck: 'A write-behind stream is stuck',
@@ -241,6 +252,9 @@ const WORDS: Record<AlertLocale, Words> = {
     jobsFailed: (job, n) => `${job}: ${n} in 10 min`,
     kvDown: { api: 'Seen from an API process', worker: 'Seen from the worker' },
     reportsOverdue: (n, hours) => `Open reports older than ${hours} h: ${n}`,
+    photosWaiting: (waited, line) => `The oldest photo in the queue has waited ${waited} (alert after ${line})`,
+    minutes: (n) => `${n} min`,
+    hours: (n) => `${n} h`,
     drillNever: (days) => `No restore drill has run yet; backups for ${days} days`,
     dbDown: (checks) => `No answer on ${checks} checks in a row`,
     wbDeliveries: (n) => `an entry delivered ${n} times`,
@@ -269,6 +283,7 @@ const WORDS: Record<AlertLocale, Words> = {
       jobs_failed: 'Çok sayıda iş başarısız',
       kv_down: 'kv-core erişilemiyor',
       reports_overdue: 'Şikâyetler yanıt süresini aştı',
+      photos_waiting: 'Fotoğraflar incelenmeyi çok uzun süredir bekliyor',
       restore_drill: 'Geri yükleme tatbikatı sorunlu',
       db_down: 'Veritabanı yanıt vermiyor',
       write_behind_stuck: 'Bir yazma akışı takıldı',
@@ -308,6 +323,9 @@ const WORDS: Record<AlertLocale, Words> = {
     jobsFailed: (job, n) => `${job}: 10 dk içinde ${n}`,
     kvDown: { api: 'Bir API sürecinden görüldü', worker: 'Arka plan işleyicisinden görüldü' },
     reportsOverdue: (n, hours) => `${hours} saatten eski açık şikâyetler: ${n}`,
+    photosWaiting: (waited, line) => `Kuyruktaki en eski fotoğraf ${waited} bekledi (uyarı sınırı: ${line})`,
+    minutes: (n) => `${n} dk`,
+    hours: (n) => `${n} saat`,
     drillNever: (days) => `Henüz geri yükleme tatbikatı yapılmadı; ${days} gündür yedek alınıyor`,
     dbDown: (checks) => `Art arda ${checks} denetimde yanıt yok`,
     wbDeliveries: (n) => `bir kayıt ${n} kez teslim edildi`,
@@ -362,6 +380,15 @@ function detailOf(words: Words, figure: AlertFigure): string {
       return figure.usedRatio === null ? words.kvDown[figure.role] : `${words.kvDown[figure.role]}${words.sep}${words.kvMemory(percent(figure.usedRatio))}`;
     case 'reports_overdue':
       return words.reportsOverdue(n(figure.count), n(REPORT_ANSWER_HOURS));
+    case 'photos_waiting': {
+      // The wait in whole hours from two hours on, in minutes below; the line exactly as it was set (150 minutes stay 150 minutes).
+      const waited = Math.floor(figure.waitedMs / 60_000);
+      const line = figure.lineMinutes;
+      return words.photosWaiting(
+        waited >= 120 ? words.hours(n(Math.floor(waited / 60))) : words.minutes(n(waited)),
+        line >= 120 && line % 60 === 0 ? words.hours(n(line / 60)) : words.minutes(n(line)),
+      );
+    }
     case 'restore_drill':
       if (figure.why === 'never') return words.drillNever(n(Math.floor(figure.backupsAgoMs / 86_400_000)));
       return figure.outcome === 'done' ? words.drillLate(n(Math.floor(figure.agoMs / 86_400_000))) : words.drillFailed(words.drillOutcome[figure.outcome]);

@@ -87,6 +87,7 @@ export const en = {
   'dashboard.review.reports': 'Open reports',
   'dashboard.review.urgent': '{count} urgent',
   'dashboard.review.overdue': '{count} over {hours} h',
+  'dashboard.review.oldest': 'Oldest: {time}',
   'dashboard.review.tickets': 'Support requests',
   'dashboard.health.title': 'System health',
   'dashboard.health.worker': 'Background service',

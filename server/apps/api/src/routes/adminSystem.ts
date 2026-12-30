@@ -736,7 +736,10 @@ export const adminSystemRoutes: FastifyPluginAsyncZod<AdminSystemRoutesOptions> 
       const now = Date.now();
       if (app.alerts.enabled && app.redis.status !== 'ready') throw unavailable(new Error(`redis is ${app.redis.status}`));
       const body = await valkey(() => app.alerts.status(now));
-      return reply.headers(noStore).send(body);
+      // The minutes a photo may wait are a setting, as this process has it now.
+      const photoMinutes = app.cfg.peek()?.app['photos.rules'].alert_minutes ?? null;
+      const kinds = body.kinds.map((entry) => (entry.kind === 'photos_waiting' ? { ...entry, line: photoMinutes } : entry));
+      return reply.headers(noStore).send({ ...body, kinds });
     },
   );
 

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { configList, configSaved, item, v } from './appFixtures';
 import { moderator, page, queueVideo, reader, userVideo } from './moderationFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Call } from './panel';
-import { detail, SARA } from './userFixtures';
+import { detail, reasons, SARA } from './userFixtures';
 
 /** The position as the live region says it. */
 const LIVE = { selector: 'p[aria-live]' };
@@ -18,6 +18,7 @@ const key = (code: string, k: string) => act(() => void fireEvent.keyDown(window
 
 function queueApi(extra: Record<string, (call: Call) => unknown> = {}) {
   return fakeApi({
+    'GET /v1/admin/moderation/reasons': () => reasons,
     'GET /v1/admin/moderation/videos': () => page([queueVideo('31', 1), queueVideo('32', 2, { modFlags: ['nudity'] })]),
     'POST /v1/admin/moderation/videos/31/approve': () => ({ video: { id: '31', status: 'approved' }, sideEffects: 'done' }),
     'POST /v1/admin/moderation/videos/31/reject': () => ({ video: { id: '31', status: 'rejected', rejectReason: 'nudity' }, sideEffects: 'done' }),
@@ -72,6 +73,27 @@ describe('the video queue', () => {
     await waitFor(() => expect(api.of('POST /v1/admin/moderation/videos/31/reject')).toHaveLength(1));
     expect(api.of('POST /v1/admin/moderation/videos/31/reject')[0]?.body).toEqual({ reason: 'nudity', from: 'review' });
     expect(await screen.findByText('Rejected. Video 1 of 1')).toBeTruthy();
+  });
+
+  it('rejects for the dress only while the photo rules offer it', async () => {
+    const api = queueApi({
+      'GET /v1/admin/moderation/reasons': () => ({ ...reasons, photoRules: { dress: true, alertMinutes: 120 } }),
+      'POST /v1/admin/moderation/videos/31/reject': () => ({ video: { id: '31', status: 'rejected', rejectReason: 'dress' }, sideEffects: 'done' }),
+    });
+    const off = renderPanel('/moderation/videos', queueApi());
+    await screen.findByText('Video 1 of 2', LIVE);
+    key('KeyR', 'r');
+    expect(within(await screen.findByRole('alertdialog')).queryByText('Dress')).toBeNull();
+    off.unmount();
+    resetPanel();
+    signInAs(moderator);
+    renderPanel('/moderation/videos', api);
+    await screen.findByText('Video 1 of 2', LIVE);
+    key('KeyR', 'r');
+    expect(await within(await screen.findByRole('alertdialog')).findByText('Dress')).toBeTruthy();
+    key('Digit7', '7');
+    key('Enter', 'Enter');
+    await waitFor(() => expect(api.of('POST /v1/admin/moderation/videos/31/reject')[0]?.body).toEqual({ reason: 'dress', from: 'review' }));
   });
 
   it('veils a video labelled nudity: a blurred poster and no player until the admin chooses to look', async () => {

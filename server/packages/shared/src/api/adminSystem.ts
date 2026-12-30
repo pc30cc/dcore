@@ -395,9 +395,10 @@ export function kvCopyState(newest: { outcome: KvBackupOutcome; atMs: number }, 
 // ─── Alerts ─────────────────────────────────────────────────────────────────
 
 /**
- * The conditions the alert checker watches, in the card's order (new kinds
- * are appended). `kv_down` is sent by a process that cannot reach kv-core
- * (no lease, no state).
+ * The conditions the alert checker watches, in the card's order (the two
+ * queues people wait in stand side by side; other new kinds are appended).
+ * `kv_down` is sent by a process that cannot reach kv-core (no lease, no
+ * state).
  */
 export const alertKinds = [
   'worker_down',
@@ -409,6 +410,7 @@ export const alertKinds = [
   'jobs_failed',
   'kv_down',
   'reports_overdue',
+  'photos_waiting',
   'restore_drill',
   'db_down',
   'write_behind_stuck',
@@ -449,6 +451,8 @@ export const ALERT_JOBS_FAILED_LINE = 20;
 export const ALERT_JOBS_FAILED_WINDOW_MS = 600_000;
 /** reports_overdue: open reports past their answer time (the live snapshot's `reportsOverdue`) above this. */
 export const ALERT_REPORTS_OVERDUE_LINE = 0;
+// photos_waiting has no line here: the oldest photo waited longer than app_config `photos.rules` `alert_minutes`, set on
+// the photo queue (0: never).
 /** db_down: the checker's database read failed on this many checks in a row. */
 export const ALERT_DB_DOWN_CHECKS = 3;
 /** write_behind_stuck: an entry still pending was delivered this many times or more … */
@@ -490,8 +494,10 @@ export const adminAlertKindSchema = z.object({
   /** The last message of this kind a channel took (start, repeat or clear). */
   lastSentAt: timeSchema.nullable(),
   /**
-   * partition_xid_age only: its line as the checker last read it (the server's `autovacuum_freeze_max_age` plus
-   * {@link ALERT_PARTITION_XID_AGE_MARGIN}); null before a read. Absent for the other kinds.
+   * A line that is not the same everywhere. partition_xid_age: as the checker last read it (the server's
+   * `autovacuum_freeze_max_age` plus {@link ALERT_PARTITION_XID_AGE_MARGIN}), null before a read. photos_waiting: the
+   * minutes set with it (`photos.rules`; 0: this alert is off), null before the settings are read. Absent for the
+   * other kinds.
    */
   line: z.number().int().nonnegative().nullable().optional(),
 });

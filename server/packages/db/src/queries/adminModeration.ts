@@ -21,7 +21,8 @@ import { appealDecisionSchema, type AppealDecision } from './safety.js';
  * turns them into public ids); codes stay codes, times are epoch ms.
  *
  * Every list is keyset-paged from an index (`LIMIT n + 1`, nothing
- * counted): the photo queue by id from photos_review_queue_idx, the text
+ * counted): the photo queue by id from photos_review_queue_idx, photos
+ * approved before a day by (decided_at, id) from photos_approved_idx, the text
  * queue by account from the two review indexes of 0027, the report queue by
  * (priority, id) from reports_queue_idx or reports_assignee_idx, closed
  * reports by (resolved_at, id) from reports_resolved_idx, holds and appeals
@@ -34,7 +35,7 @@ const epochMs = adminEpochMs;
 const adminRef = adminRefRow;
 const ms = msOf;
 const adminRefOf = adminRefSql;
-/** A report's resolved_at to the microsecond, as the closed list's cursor carries it. */
+/** A time to the microsecond, as the cursor of a list in its order carries it (closed reports, approved photos). */
 const exactTime = (column: SqlFragment) => sql`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 // ─── The photo queue ──────────────────────────────────────────────────────
@@ -58,17 +59,20 @@ const queuePhotoRow = z.object({
 });
 export type AdminQueuePhotoRow = z.infer<typeof queuePhotoRow>;
 
-/** The photo queue's statement (exported for the plan checks of the tests). */
-export function adminPhotoQueueStatement(options: { afterId?: string | null | undefined; limit: number }): SqlFragment {
-  const after = options.afterId ? sql` AND ph.id > ${options.afterId}::bigint` : sql``;
-  return sql`SELECT jsonb_build_object(
+/** A photo as a reviewer sees it (`ph` its row, `u` its person). */
+const queuePhotoSql = sql`jsonb_build_object(
                 'id', ph.id::text, 'position', ph.position, 'modFlags', ph.mod_flags, 'hasFace', ph.has_face,
                 'width', ph.width, 'height', ph.height, 'blobVer', ph.blob_ver, 'uploadedAtMs', ${ms(sql`id_time(ph.id)`)},
                 'user', admin_user_ref(u) || jsonb_build_object(
                           'age', CASE WHEN u.birth_date IS NULL THEN NULL ELSE extract(year FROM age(u.birth_date))::integer END,
                           'gender', u.gender, 'country', u.country, 'verified', u.is_verified),
                 'others', coalesce((SELECT jsonb_agg(jsonb_build_object('id', o.id::text, 'status', o.status, 'blobVer', o.blob_ver) ORDER BY o.position)
-                                      FROM photos o WHERE o.user_id = ph.user_id AND o.id <> ph.id), '[]'::jsonb)) AS item
+                                      FROM photos o WHERE o.user_id = ph.user_id AND o.id <> ph.id), '[]'::jsonb))`;
+
+/** The photo queue's statement (exported for the plan checks of the tests). */
+export function adminPhotoQueueStatement(options: { afterId?: string | null | undefined; limit: number }): SqlFragment {
+  const after = options.afterId ? sql` AND ph.id > ${options.afterId}::bigint` : sql``;
+  return sql`SELECT ${queuePhotoSql} AS item
                FROM photos ph JOIN users u ON u.id = ph.user_id
               WHERE ph.status = 2 AND u.status NOT IN (7, 8)${after}
               ORDER BY ph.id
@@ -83,6 +87,68 @@ export const adminPhotoQueue = defineQuery(
     return rows.map((r) => queuePhotoRow.parse(r.item));
   },
 );
+
+const approvedPhotoRow = queuePhotoRow.extend({ approvedAtMs: epochMs });
+export interface AdminApprovedPhotoRow extends z.infer<typeof approvedPhotoRow> {
+  /** When it was approved (or last kept), to the microsecond: the list's cursor. */
+  approvedAt: string;
+}
+
+export interface ApprovedPhotosOptions {
+  /** Approved, or last looked at and kept, before this time. */
+  beforeMs: number;
+  after?: { at: string; id: string } | null | undefined;
+  limit: number;
+}
+
+/** The statement of the photos approved before a day (exported for the plan checks of the tests). */
+export function adminApprovedPhotosStatement(options: ApprovedPhotosOptions): SqlFragment {
+  const after = options.after ? sql` AND (ph.decided_at, ph.id) > (${options.after.at}::timestamptz, ${options.after.id}::bigint)` : sql``;
+  return sql`SELECT ${exactTime(sql`ph.decided_at`)} AS at, ${queuePhotoSql} || jsonb_build_object('approvedAtMs', ${ms(sql`ph.decided_at`)}) AS item
+               FROM photos ph JOIN users u ON u.id = ph.user_id
+              WHERE ph.status = 3 AND ph.decided_at < to_timestamp(${options.beforeMs}::double precision / 1000) AND u.status NOT IN (7, 8)${after}
+              ORDER BY ph.decided_at, ph.id
+              LIMIT ${options.limit}`;
+}
+
+/** Photos on people's cards approved before a day, the longest approved first (photos_approved_idx); deleted accounts left out. */
+export const adminApprovedPhotos = defineQuery(
+  { name: 'adminModeration.approvedPhotos', statements: 1 },
+  async (db, options: ApprovedPhotosOptions): Promise<AdminApprovedPhotoRow[]> => {
+    const rows = await many<{ at: string; item: unknown }>(db, adminApprovedPhotosStatement(options));
+    return rows.map((r) => ({ ...approvedPhotoRow.parse(r.item), approvedAt: r.at }));
+  },
+);
+
+export type PhotoKeepOutcome =
+  | { outcome: 'missing' | 'processing' }
+  /** Not approved any more: another decision came first. */
+  | { outcome: 'decided_elsewhere' }
+  | { outcome: 'kept'; userId: string };
+
+/**
+ * Keeps an approved photo that was looked at again: `decided_at` and
+ * `decided_by` move to now and to the admin, its status never changes, so
+ * the photo stays on the card throughout.
+ */
+export const adminKeepPhoto = defineQuery({ name: 'adminModeration.keepPhoto', statements: 1 }, async (db, photoId: string, adminId: number | null): Promise<PhotoKeepOutcome> => {
+  const row = await maybeOne<{ user_id: string; status: number; kept: boolean }>(
+    db,
+    sql`WITH seen AS (
+          SELECT ph.id, ph.user_id, ph.status FROM photos ph JOIN users u ON u.id = ph.user_id
+           WHERE ph.id = ${photoId}::bigint AND u.status <> 8
+             FOR UPDATE OF ph
+        ), kept AS (
+          UPDATE photos ph SET decided_at = now(), decided_by = ${adminId}::integer
+            FROM seen WHERE ph.id = seen.id AND seen.status = 3
+          RETURNING ph.id
+        )
+        SELECT seen.user_id::text, seen.status, EXISTS (SELECT 1 FROM kept) AS kept FROM seen`,
+  );
+  if (!row) return { outcome: 'missing' };
+  if (row.status === 1) return { outcome: 'processing' };
+  return row.kept ? { outcome: 'kept', userId: row.user_id } : { outcome: 'decided_elsewhere' };
+});
 
 const photoDecisionSchema = z.union([
   z.object({ outcome: z.enum(['missing', 'processing']) }),
@@ -137,6 +203,7 @@ export const adminDecidePhoto = defineQuery({ name: 'adminModeration.decidePhoto
 export function adminTextQueueStatement(options: { afterUserId?: string | null | undefined; limit: number }): SqlFragment {
   const afterProfile = options.afterUserId ? sql` AND p.user_id > ${options.afterUserId}::bigint` : sql``;
   const afterPrompt = options.afterUserId ? sql` AND pp.user_id > ${options.afterUserId}::bigint` : sql``;
+  const afterOpener = options.afterUserId ? sql` AND o.user_id > ${options.afterUserId}::bigint` : sql``;
   return sql`WITH waiting AS (
                (SELECT p.user_id FROM profiles p JOIN users u ON u.id = p.user_id AND u.status NOT IN (7, 8)
                  WHERE p.text_state = 1 AND (p.about IS NOT NULL OR p.job_title IS NOT NULL)${afterProfile}
@@ -145,11 +212,15 @@ export function adminTextQueueStatement(options: { afterUserId?: string | null |
                (SELECT DISTINCT pp.user_id FROM profile_prompts pp JOIN users u ON u.id = pp.user_id AND u.status NOT IN (7, 8)
                  WHERE pp.status = 1${afterPrompt}
                  ORDER BY pp.user_id LIMIT ${options.limit})
+               UNION
+               (SELECT o.user_id FROM profile_openers o JOIN users u ON u.id = o.user_id AND u.status NOT IN (7, 8)
+                 WHERE o.status = 1${afterOpener}
+                 ORDER BY o.user_id LIMIT ${options.limit})
              ), page AS (SELECT w.user_id FROM waiting w ORDER BY w.user_id LIMIT ${options.limit})
              SELECT pg.user_id::text AS user_id, admin_text_view(pg.user_id) AS texts FROM page pg ORDER BY pg.user_id`;
 }
 
-/** People with an about, job or prompt answer waiting for a human, by account (the two review indexes of 0027). */
+/** People with an about, job, prompt answer or opening question waiting for a human, by account (the two review indexes of 0027 and 0084's). */
 export const adminTextQueue = defineQuery(
   { name: 'adminModeration.textQueue', statements: 1 },
   async (db, options: { afterUserId?: string | null | undefined; limit: number }): Promise<{ userId: string; texts: AdminTextRow | null }[]> => {
@@ -266,6 +337,7 @@ const evidenceItem = z
         job: z.string().optional(),
         textState: z.number().int().optional(),
         prompts: z.array(z.object({ promptId: z.number().int(), answer: z.string().nullable().optional(), status: z.number().int().optional() })).optional(),
+        opener: z.object({ text: z.string(), status: z.number().int().optional() }).optional(),
         photos: z.array(id).optional(),
       })
       .optional(),

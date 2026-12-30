@@ -7,6 +7,7 @@ import {
   likesPageSchema,
   messageRequestsPageSchema,
   messagesPageSchema,
+  profileOpenerSchema,
   quickPassesPageSchema,
   referralInfoSchema,
   socialMapSchema,
@@ -191,6 +192,7 @@ describe.skipIf(!hasInfrastructure)('hidden contacts: every place', () => {
       ]);
     }
     await db.sql.query(`INSERT INTO social_profiles (user_id, purposes, on_map, line) VALUES ($1, 1, true, $2)`, [id, o.line]);
+    await db.sql.query(`INSERT INTO profile_openers (user_id, text, status) VALUES ($1, $2, 2)`, [id, questionOf(o.name)]);
     await db.sql.query(`INSERT INTO profile_field_values (user_id, field_id, opts) VALUES ($1, $2, '{1}')`, [id, field]);
     await online(id);
   }
@@ -237,11 +239,12 @@ describe.skipIf(!hasInfrastructure)('hidden contacts: every place', () => {
     const title = `The plan of ${full}`;
     she.plan = await host(she, title);
     const photos = await db.sql.query<{ id: string }>(`SELECT id::text FROM photos WHERE user_id = $1`, [she.id]);
-    she.marks.push(title, `"${she.plan}"`, `The line of ${full}`, wordsOf(she), ...photos.rows.map((photo) => photo.id));
+    she.marks.push(title, `"${she.plan}"`, `The line of ${full}`, wordsOf(she), questionOf(full), ...photos.rows.map((photo) => photo.id));
     return she;
   }
 
   const wordsOf = (from: Person) => `Words of ${from.name}`;
+  const questionOf = (name: string) => `The question of ${name}?`;
 
   // ─── What people do ────────────────────────────────────────────────────
 
@@ -474,6 +477,23 @@ describe.skipIf(!hasInfrastructure)('hidden contacts: every place', () => {
       },
     },
     {
+      name: 'the opening question of somebody',
+      route: '/v1/profiles/{publicUid}/opener',
+      role: 'found',
+      read: async (he) => {
+        const people: string[] = [];
+        for (const name of [HIDES, OPEN]) {
+          const she = her('found', name);
+          const res = await ask(he, `/v1/profiles/${she.publicUid}/opener`);
+          if (res.statusCode === 200) {
+            expect(profileOpenerSchema.parse(json(res)).opener).toEqual({ text: questionOf(she.name) });
+            people.push(she.name);
+          } else expect(refusal(res)).toEqual(refusal(await call(h, `/v1/profiles/${nobody()}/opener`, { token: he.token })));
+        }
+        return { people };
+      },
+    },
+    {
       name: 'the first messages he got',
       route: '/v1/message-requests',
       role: 'found',
@@ -540,6 +560,7 @@ describe.skipIf(!hasInfrastructure)('hidden contacts: every place', () => {
     '/gif/{id}/{variant}',
     '/v1/cities',
     '/v1/config',
+    '/v1/devices/current/news',
     '/v1/explore',
     '/v1/gifs',
     '/v1/help',
@@ -550,11 +571,13 @@ describe.skipIf(!hasInfrastructure)('hidden contacts: every place', () => {
     '/v1/me/export',
     '/v1/me/hidden-contacts',
     '/v1/me/moderation',
+    '/v1/me/opener',
     '/v1/me/reports',
     '/v1/me/sessions',
     '/v1/me/settings',
     '/v1/me/sign-in',
     '/v1/me/social',
+    '/v1/me/verification',
     '/v1/origins',
     '/v1/store/products',
     '/v1/support/tickets',
@@ -594,7 +617,7 @@ describe.skipIf(!hasInfrastructure)('hidden contacts: every place', () => {
       '/v1/likes/second-look',
       '/v1/likes/second-look?kind=quick',
       '/v1/views',
-      ...[him, other, guest].map((he) => `/v1/profiles/${he.publicUid}`),
+      ...[him, other, guest].flatMap((he) => [`/v1/profiles/${he.publicUid}`, `/v1/profiles/${he.publicUid}/opener`]),
       '/v1/message-requests?box=inbox',
       '/v1/message-requests?box=sent',
       '/v1/conversations',

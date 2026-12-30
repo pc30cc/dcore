@@ -63,6 +63,11 @@ export const photoRejectLabels: Readonly<Record<number, Texts>> = {
   7: { en: 'Only adults may appear in photos.', fa: 'در عکس‌ها فقط بزرگسالان می‌توانند باشند.', tr: 'Fotoğraflarda yalnızca yetişkinler yer alabilir.' },
   8: { en: 'This file could not be read as a photo. Try another one.', fa: 'این فایل به‌عنوان عکس خوانده نشد. عکس دیگری را امتحان کنید.', tr: 'Bu dosya fotoğraf olarak okunamadı. Başka bir tane deneyin.' },
   9: { en: 'This photo was not approved.', fa: 'این عکس تأیید نشد.', tr: 'Bu fotoğraf onaylanmadı.' },
+  10: {
+    en: 'This photo does not fit the rules of the app. Please add one in everyday clothes.',
+    fa: 'این عکس با قوانین اپ جور نیست؛ یه عکس با پوشش معمولی بذار.',
+    tr: 'Bu fotoğraf uygulamanın kurallarına uymuyor. Günlük kıyafetle çekilmiş bir fotoğraf ekleyin.',
+  },
 };
 
 /**
@@ -83,6 +88,11 @@ export const videoRejectLabels: Readonly<Record<number, Texts>> = {
     tr: 'Bu dosya video olarak okunamadı veya çok uzun. Başka bir tane deneyin.',
   },
   9: { en: 'This video was not approved.', fa: 'این ویدیو تأیید نشد.', tr: 'Bu video onaylanmadı.' },
+  10: {
+    en: 'This video does not fit the rules of the app. Please add one in everyday clothes.',
+    fa: 'این ویدیو با قوانین اپ جور نیست؛ یه ویدیو با پوشش معمولی بذار.',
+    tr: 'Bu video uygulamanın kurallarına uymuyor. Günlük kıyafetle çekilmiş bir video ekleyin.',
+  },
 };
 
 /**

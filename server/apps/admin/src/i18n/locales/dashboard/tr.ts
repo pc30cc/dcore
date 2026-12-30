@@ -88,6 +88,7 @@ export const tr = {
   'dashboard.review.reports': 'Açık şikâyetler',
   'dashboard.review.urgent': '{count} acil',
   'dashboard.review.overdue': '{hours} saati aşan {count}',
+  'dashboard.review.oldest': 'En eskisi: {time}',
   'dashboard.review.tickets': 'Destek talepleri',
   'dashboard.health.title': 'Sistem durumu',
   'dashboard.health.worker': 'Arka plan hizmeti',

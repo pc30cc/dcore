@@ -14,6 +14,10 @@
       "status": "approved"
     },
     "textState": "approved",
+    "opener": {
+      "status": "rejected",
+      "rejectReason": "This text was not approved."
+    },
     "review": {
       "state": "needs_changes",
       "message": "Add a photo where your face is clearly visible.",

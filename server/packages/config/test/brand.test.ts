@@ -137,6 +137,46 @@ describe('loadBrand', () => {
     expect(message).toMatch(/legal\.processors\.2/);
   });
 
+  it('reads who runs the app, the law of the terms and the day the legal pages come into force, and keeps them off the public brand', () => {
+    const template = readTemplate();
+    const legal = template['legal'] as Record<string, unknown>;
+    const line = (en: string, fa: string, tr: string) => ({ en, fa, tr });
+    const filled = {
+      operator: line('Example Person', 'شخص نمونه', 'Örnek Kişi'),
+      address: line('1 Example Street', 'خیابان نمونه', 'Örnek Sokak 1'),
+      law: line('The law of Exampleland applies.', 'قانون کشور نمونه حاکم است.', 'Örnek Ülke hukuku geçerlidir.'),
+      inForceSince: '2027-03-21',
+    };
+    const country = line('Country One', 'کشور یک', 'Birinci Ülke');
+    writeBrand('legalnames', {
+      ...template,
+      id: 'legalnames',
+      legal: { ...legal, ...filled, processors: [{ name: 'Text West', country, encrypted: false, holds: 'sms' }] },
+    });
+    const brand = loadBrand({ brandId: 'legalnames', brandsDir: tmp });
+    expect(brand.legal).toMatchObject(filled);
+    // The company that sends the text messages is one of the processors.
+    expect(brand.legal.processors?.[0]?.holds).toEqual(['sms']);
+    for (const name of Object.keys(filled)) expect(toPublicBrand(brand).legal, name).not.toHaveProperty(name);
+    // The template leaves them out: nobody's name, address or law is made up in the repository.
+    for (const name of Object.keys(filled)) expect(loadBrand({ brandId: TEMPLATE_BRAND_ID, brandsDir }).legal, name).not.toHaveProperty(name);
+
+    // Written in every language or left out, and a real day.
+    writeBrand('badlegalnames', {
+      ...template,
+      id: 'badlegalnames',
+      legal: { ...legal, operator: { en: 'Example Person' }, address: line(' ', 'خیابان نمونه', 'Örnek Sokak 1'), law: 'The law of Exampleland applies.', inForceSince: '21-03-2027' },
+    });
+    let message = '';
+    try {
+      loadBrand({ brandId: 'badlegalnames', brandsDir: tmp });
+    } catch (error) {
+      expect(error).toBeInstanceOf(BrandError);
+      message = (error as Error).message;
+    }
+    for (const field of ['operator', 'address', 'law', 'inForceSince']) expect(message, field).toMatch(new RegExp(`legal\\.${field}`));
+  });
+
   it('refuses a storage processor that lists a hold twice (the privacy page prints the list as given)', () => {
     const template = readTemplate();
     const legal = template['legal'] as Record<string, unknown>;

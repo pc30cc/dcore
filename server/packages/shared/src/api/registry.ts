@@ -47,6 +47,7 @@ import {
   verificationUploadTicketSchema,
 } from './me.js';
 import { explorePageSchema, exploreTabsSchema } from './explore.js';
+import { openerRequestSchema, ownOpenerSchema, profileOpenerSchema } from './opener.js';
 import { photoCompletedSchema, photoUploadTicketSchema } from './photos.js';
 import { realtimeTokenSchema } from './realtime.js';
 import { gifPageSchema } from './gif.js';
@@ -129,6 +130,10 @@ export const responseSchemas = {
   'profile-card-links': openedProfileCardSchema,
   /** A card with its approved short video. */
   'profile-card-video': profileCardSchema,
+  /** `GET` and `PUT /v1/me/opener`: the account's opening question, taken off by a moderator. */
+  'own-opener': ownOpenerSchema,
+  /** `GET /v1/profiles/:publicUid/opener`: somebody else's. */
+  'profile-opener': profileOpenerSchema,
   'deck-page': deckPageSchema,
   'swipes-result': swipesResponseSchema,
   'likes-page': likesPageSchema,
@@ -207,6 +212,8 @@ export const requestSchemas = {
   'campaign-opened': campaignOpenedBodySchema,
   'hide-contact': hideContactRequestSchema,
   'referral-claim': referralClaimBodySchema,
+  /** `PUT /v1/me/opener`. */
+  opener: openerRequestSchema,
   'social-profile': socialProfileBodySchema,
   'social-wave': socialWaveBodySchema,
   'social-plan': socialPlanBodySchema,

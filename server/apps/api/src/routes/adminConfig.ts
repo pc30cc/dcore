@@ -32,8 +32,8 @@ import { HttpProblem } from '../lib/problem.js';
  *   PUT /v1/admin/config/{key}      the key's own permission (config.write, config.legal, config.providers)
  *
  * The keys written with `content.write` (the Explore tabs and collections,
- * the profile video, the seasons, the poems) are read with `content.read` too, when the read names
- * only such keys.
+ * the profile video, the opening question, the seasons, the poems) are read
+ * with `content.read` too, when the read names only such keys.
  *
  * A write is one transaction: the row locked, its version compared with
  * `baseVersion` (409 `settings_changed` when it moved), the value checked

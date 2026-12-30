@@ -19,6 +19,7 @@ export * from './explore.js';
 export * from './gif.js';
 export * from './hiddenContacts.js';
 export * from './me.js';
+export * from './opener.js';
 export * from './origins.js';
 export * from './photos.js';
 export * from './realtime.js';

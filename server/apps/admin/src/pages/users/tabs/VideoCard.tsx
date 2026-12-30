@@ -14,7 +14,7 @@ import { formatDateTime, formatDuration } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { isSensitive, videoReasons } from '@/lib/moderation';
 import { problemText, videoConflictText } from '@/lib/problemText';
-import { queryClient, queryKeys, useUserTab } from '@/lib/queries';
+import { queryClient, queryKeys, useReasons, useUserTab } from '@/lib/queries';
 import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
@@ -47,7 +47,8 @@ export function VideoCard({ user }: { user: AdminUserDetail }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [revealed, setRevealed] = useState<string | null>(null);
-  const options = useMemo(() => videoReasons.map((name) => ({ value: name, label: t(`reason.photo.${name}` as MessageKey) })), [t]);
+  const rules = useReasons(canDecide).data?.photoRules;
+  const options = useMemo(() => videoReasons(rules).map((name) => ({ value: name, label: t(`reason.photo.${name}` as MessageKey) })), [t, rules]);
   const veiled = video !== null && isSensitive(video.modFlags) && revealed !== video.id;
 
   async function decide(rejectWith: PhotoRejectReason | null) {

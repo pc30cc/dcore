@@ -700,7 +700,13 @@ describe.skipIf(!hasDatabase)('migration 0082: the face check', () => {
     });
   });
 
-  describe('the panel and the export', () => {
+  describe('the panel and the export, on the newest schema (which those queries need)', () => {
+    beforeAll(async () => {
+      if (!ready) return;
+      for (const name of readdirSync(MIGRATIONS).filter((n) => n.endsWith('.sql') && n > FILE)) copyFileSync(join(MIGRATIONS, name), join(dir, name));
+      await runMigrations({ connectionString: db.url, directory: dir, log: quiet });
+    });
+
     it('lists what waits oldest first, with the approved photos and the earlier checks', async (ctx) => {
       if (!ready) ctx.skip();
       await client.query(`DELETE FROM verifications`);

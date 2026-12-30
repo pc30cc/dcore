@@ -424,6 +424,17 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
     expect(listed).not.toContain('voice/3.m4a');
   });
 
+  it('puts the opening question in profile.json with its state, and the reason of a rejection', async () => {
+    const shown = await person('Roya');
+    await db.admin.query(`INSERT INTO profile_openers (user_id, text, status) VALUES ($1, 'Where was the best tea?', 2)`, [shown]);
+    const refused = await person('Kian');
+    await db.admin.query(`INSERT INTO profile_openers (user_id, text, status, reject_reason) VALUES ($1, 'My number?', 3, 1)`, [refused]);
+    const openerOf = async (userId: string) => (parsed(await archiveOf({ userId, exportId: ids.nextId() }), 'profile.json') as { opener: unknown }).opener;
+    expect(await openerOf(shown)).toEqual({ text: 'Where was the best tea?', status: 'approved', updatedAt: expect.any(String) as unknown });
+    expect(await openerOf(refused)).toEqual({ text: 'My number?', status: 'rejected', rejectReason: 'contact_details', updatedAt: expect.any(String) as unknown });
+    expect(await openerOf(await person('Nima'))).toBeNull();
+  });
+
   it('puts in the profile video while it waits or is approved, and only its state once it is rejected', async () => {
     const owners: string[] = [];
     const videos: string[] = [];

@@ -27,8 +27,8 @@ import { EmptyQueue, Kbd, QUEUE_CARD, QUEUE_CARD_CURRENT, QueueKeysHint, QueuePo
 const stateVariant: Readonly<Record<TextState, 'success' | 'warning' | 'destructive'>> = { checking: 'warning', approved: 'success', rejected: 'destructive' };
 
 /**
- * `/moderation/texts`: people whose about, job or prompt answers wait for a
- * human, one card each. A approves every part that waits, R rejects parts
+ * `/moderation/texts`: people whose about, job, prompt answers or opening
+ * question wait for a human, one card each. A approves every part that waits, R rejects parts
  * with a reason (the parts that wait checked first), J and K move. A
  * decided person leaves the list (said in the live region, without a toast);
  * a profile that changed in the meantime is read again.
@@ -195,6 +195,11 @@ export function TextQueuePage() {
                       <PromptAnswer prompt={prompt} label={promptLabel(prompt)} />
                     </Part>
                   ))}
+                  {item.opener && (
+                    <Part label={t('texts.part.opener')} state={item.opener.status} reason={item.opener.rejectReason}>
+                      {item.opener.text}
+                    </Part>
+                  )}
                 </dl>
               </article>
             </li>
@@ -227,6 +232,7 @@ export function TextQueuePage() {
               waiting: p.status === 'checking',
               state: p.status,
             })),
+            opener: rejecting.opener ? { waiting: rejecting.opener.status === 'checking', state: rejecting.opener.status } : null,
           }}
           onClose={() => setRejecting(null)}
           onStale={() => {
