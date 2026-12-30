@@ -16,6 +16,7 @@ import {
   faceCheckFileState,
   faceCheckFilesDue,
   faceCheckFilesGone,
+  faceCheckSendUntil,
   faceCheckSent,
   faceCheckToPrepare,
   faceCheckView,
@@ -53,7 +54,7 @@ const REPLACED = [
   'explore_candidates(bigint, integer, bigint[], text, geography, integer, bigint[], integer, bigint, integer, integer, integer, integer, smallint, smallint[])',
 ];
 const ADDED = [
-  'face_check_purge_at(bigint)',
+  'face_check_purge_at(timestamp with time zone)',
   'face_check_start(bigint, bigint, smallint[], integer, integer, integer)',
   'face_check_send(bigint, bigint, integer)',
   'face_check_decide(bigint, integer, smallint, boolean, bigint)',
@@ -299,6 +300,7 @@ describe.skipIf(!hasDatabase)('migration 0082: the face check', () => {
       await client.query(`UPDATE photos SET status = 3 WHERE user_id = $1`, [uid]);
       const first = await start(uid, { prompts: [3, 2] });
       expect(first.outcome).toBe('started');
+      expect(first).toMatchObject({ untilMs: Date.parse((await row(first.checkId)).purge!) });
       expect(await row(first.checkId)).toMatchObject({ status: 1, photo_id: await mainPhoto(uid), sent: false });
       expect(await value<number[]>(`SELECT prompts FROM verifications WHERE id = $1`, [first.checkId])).toEqual([3, 2]);
       expect(await send(uid, first.checkId)).toBe('sent');
@@ -317,13 +319,31 @@ describe.skipIf(!hasDatabase)('migration 0082: the face check', () => {
       expect([first.outcome, second.outcome]).toEqual(['started', 'started']);
       expect(await row(first.checkId)).toMatchObject({ status: 5, sent: false, decided: false });
       expect(await faceCheckSent(pool, uid, first.checkId)).toBeNull();
+      expect(await faceCheckSendUntil(pool, uid, first.checkId)).toBeNull();
       expect(await send(uid, first.checkId)).toBe('missing');
       expect(await faceCheckSent(pool, uid, second.checkId)).toBe(false);
+      expect(await faceCheckSendUntil(pool, uid, second.checkId)).toBe(Date.parse((await row(second.checkId)).purge!));
       // At once: one of them stays open.
       const other = await person();
       const both = await Promise.all([start(other), start(other)]);
       expect(both.map((s) => s.outcome)).toEqual(['started', 'started']);
       expect(await value<number>(`SELECT count(*)::int FROM verifications WHERE user_id = $1 AND status IN (1, 2)`, [other])).toBe(1);
+    });
+
+    it('never takes the place of one sent at the same moment, which is with the team then', async (ctx) => {
+      if (!ready) ctx.skip();
+      const uid = await person();
+      const { checkId } = await start(uid);
+      // The send is under way: its row is written, and not committed yet.
+      await client.query('BEGIN');
+      expect(await value<{ outcome: string }>('SELECT face_check_send($1, $2, 7)', [uid, checkId])).toEqual({ outcome: 'sent' });
+      const second = start(uid);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await client.query('COMMIT');
+      expect((await second).outcome).toBe('open');
+      expect(await row(checkId)).toMatchObject({ status: 1, sent: true });
+      expect(await faceCheckSent(pool, uid, checkId)).toBe(true);
+      expect(await value<number>(`SELECT count(*)::int FROM verifications WHERE user_id = $1`, [uid])).toBe(1);
     });
 
     it('comes three times in 24 hours, a clip nobody could read or looked at left out', async (ctx) => {
@@ -598,6 +618,35 @@ describe.skipIf(!hasDatabase)('migration 0082: the face check', () => {
       await client.query(`UPDATE verifications SET media_purge_at = now() - interval '1 second' WHERE id = $1`, [open]);
       expect(await faceCheckFilesGone(pool, [open])).toBe(0);
       expect(await faceCheckFilesGone(pool, [])).toBe(0);
+    });
+
+    it('wait for the last upload link, which may be as young as the moment the clip was sent', async (ctx) => {
+      if (!ready) ctx.skip();
+      const minutesLeft = async (id: string) => (Date.parse((await row(id)).purge!) - Date.now()) / 60_000;
+      // Started 50 minutes ago; the link was made just before the clip was sent.
+      const lately = async () => {
+        const uid = await person();
+        const { checkId } = await start(uid);
+        const moved = await value<string>(`UPDATE verifications SET id = id_floor(id_time(id) - interval '50 minutes') + (id & 1023) WHERE id = $1 RETURNING id::text`, [checkId]);
+        expect(await send(uid, moved)).toBe('sent');
+        return { uid, checkId: moved };
+      };
+      const [refusedOne, lapsedOne, unreadableOne] = [await lately(), await lately(), await lately()];
+      await finishFaceCheck(pool, refusedOne.checkId, refusedOne.uid, 9_000);
+      expect(await decide(refusedOne.checkId, { reason: 3 })).toMatchObject({ outcome: 'done' });
+      await client.query('DELETE FROM photos WHERE user_id = $1 AND position = 0', [lapsedOne.uid]);
+      expect(await row(lapsedOne.checkId)).toMatchObject({ status: 6 });
+      await finishFaceCheck(pool, unreadableOne.checkId, unreadableOne.uid, null);
+      for (const { checkId } of [refusedOne, lapsedOne, unreadableOne]) {
+        expect(await minutesLeft(checkId)).toBeGreaterThan(15);
+        expect(await minutesLeft(checkId)).toBeLessThan(17);
+      }
+      // Sent longer ago than a link lives: at once.
+      const early = await person();
+      const checkId = await waiting(early);
+      await client.query(`UPDATE verifications SET submitted_at = now() - interval '2 hours' WHERE id = $1`, [checkId]);
+      await decide(checkId);
+      expect(await minutesLeft(checkId)).toBeLessThanOrEqual(0);
     });
 
     it('finds a sent clip whose job was lost, and rows old enough to go', async (ctx) => {

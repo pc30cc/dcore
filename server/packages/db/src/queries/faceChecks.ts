@@ -25,8 +25,10 @@ const COUNTED = sql`v.reject_reason IS DISTINCT FROM 5 AND NOT (v.status = 5 AND
 // ─── The person ───────────────────────────────────────────────────────────
 
 const startSchema = z.union([
-  z.object({ outcome: z.enum(['missing', 'verified', 'open', 'no_photo', 'started']) }),
+  z.object({ outcome: z.enum(['missing', 'verified', 'open', 'no_photo']) }),
   z.object({ outcome: z.literal('limit'), nextAtMs: adminEpochMs }),
+  /** Until when its clip may be sent. */
+  z.object({ outcome: z.literal('started'), untilMs: adminEpochMs }),
 ]);
 export type FaceCheckStart = z.infer<typeof startSchema>;
 
@@ -51,6 +53,18 @@ export const startFaceCheck = defineQuery({ name: 'faceChecks.start', statements
                                 ${input.starts}::integer, ${input.windowHours}::integer, ${input.sendSeconds}::integer) AS out`,
   );
   return startSchema.parse(row.out);
+});
+
+/** Until when the clip of this started check may be sent; null when it was sent, is over or replaced, or is not theirs. */
+export const faceCheckSendUntil = defineQuery({ name: 'faceChecks.sendUntil', statements: 1 }, async (db, userId: string, checkId: string): Promise<number | null> => {
+  const row = await maybeOne<{ untilMs: string }>(
+    db,
+    sql`SELECT ${msOf(sql`v.media_purge_at`)} AS "untilMs"
+          FROM verifications v
+         WHERE v.id = ${checkId}::bigint AND v.user_id = ${userId}::bigint
+           AND v.status = 1 AND v.submitted_at IS NULL AND v.media_purge_at > now()`,
+  );
+  return row ? Number(row.untilMs) : null;
 });
 
 /** Whether this check of the account still waits for its clip (`false`) or was sent (`true`); null when it is not theirs, over or replaced. */
@@ -156,7 +170,7 @@ export const finishFaceCheck = defineQuery(
                  reject_reason = ${readable ? null : 5}::smallint,
                  duration_ms = ${durationMs}::integer,
                  decided_at = CASE WHEN ${readable}::boolean THEN NULL ELSE now() END,
-                 media_purge_at = CASE WHEN ${readable}::boolean THEN v.media_purge_at ELSE face_check_purge_at(v.id) END
+                 media_purge_at = CASE WHEN ${readable}::boolean THEN v.media_purge_at ELSE face_check_purge_at(v.submitted_at) END
            WHERE v.id = ${checkId}::bigint AND v.user_id = ${userId}::bigint AND v.status = 1 AND v.submitted_at IS NOT NULL`,
     );
     return done === 1;

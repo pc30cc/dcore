@@ -65,7 +65,7 @@ COMMENT ON COLUMN verifications.decided_at IS
 COMMENT ON COLUMN verifications.reject_reason IS
   'Set while status is 4: 1 not the same person, 2 the movements were not made, 3 too dark or unclear, 4 more than one person, 5 unreadable file (the worker''s own, not counted among the starts of a day), 6 other.';
 COMMENT ON COLUMN verifications.media_purge_at IS
-  'When the clip''s files are due to be deleted (the worker''s sweep deletes them and empties the column): an hour after the start while nothing is sent, profile.face_check keep_days after it was sent while nobody decided, and at once after a decision, though not before the upload link stops taking a file. Under a legal hold files and column stay.';
+  'When the clip''s files are due to be deleted (the worker''s sweep deletes them and empties the column): an hour after the start while nothing is sent, profile.face_check keep_days after it was sent while nobody decided, and at once after a decision, though not before the last upload link stops taking a file. Under a legal hold files and column stay.';
 
 -- One open check per account.
 CREATE UNIQUE INDEX IF NOT EXISTS verifications_open_key ON verifications (user_id) WHERE status IN (1, 2);
@@ -77,13 +77,14 @@ CREATE INDEX IF NOT EXISTS verifications_unsent_idx ON verifications (id) WHERE 
 -- A photo's delete empties photo_id.
 CREATE INDEX IF NOT EXISTS verifications_photo_idx ON verifications (photo_id) WHERE photo_id IS NOT NULL;
 
--- When the files of a check that is over may go: at once, though not before
--- its upload link (15 minutes from the start) has stopped taking a file.
-CREATE OR REPLACE FUNCTION face_check_purge_at(p_id bigint) RETURNS timestamptz
+-- When the files of a check that was sent and is over may go: at once, though
+-- not before its last upload link has stopped taking a file (a link lives 15
+-- minutes at most, and a check that was sent is given no other).
+CREATE OR REPLACE FUNCTION face_check_purge_at(p_sent timestamptz) RETURNS timestamptz
   LANGUAGE sql STABLE PARALLEL SAFE
   SET search_path = public, pg_temp
 AS $$
-  SELECT greatest(now(), id_time(p_id) + interval '16 minutes')
+  SELECT greatest(now(), p_sent + interval '16 minutes')
 $$;
 
 CREATE OR REPLACE FUNCTION verification_reference_check() RETURNS trigger
@@ -108,7 +109,7 @@ BEGIN
   lapsed AS (
     UPDATE verifications v
        SET status = 6, decided_at = now(),
-           media_purge_at = CASE WHEN s.badge THEN v.media_purge_at ELSE face_check_purge_at(v.id) END
+           media_purge_at = CASE WHEN s.badge THEN v.media_purge_at ELSE face_check_purge_at(v.submitted_at) END
       FROM standing s
      WHERE v.id = s.id
        AND NOT EXISTS (SELECT 1 FROM photos p
@@ -125,9 +126,10 @@ $$;
 -- ─── The moves of a check ─────────────────────────────────────────────────
 -- Starts a check: verified, open (one is with the team), no_photo (nothing
 -- approved in the first place), limit (p_starts used within p_hours; nextAtMs
--- says when the next is allowed) or started. A start whose clip was not sent
--- is replaced. A clip that could not be read or that nobody looked at does
--- not count.
+-- says when the next is allowed) or started (untilMs says until when its clip
+-- may be sent). A start whose clip was not sent is replaced, never one that is
+-- sent at the same moment. A clip that could not be read or that nobody looked
+-- at does not count.
 CREATE OR REPLACE FUNCTION face_check_start(
   p_user          bigint,
   p_id            bigint,
@@ -143,6 +145,7 @@ DECLARE
   v_verified boolean;
   v_photo    bigint;
   v_blocking bigint;
+  v_until    timestamptz := now() + make_interval(secs => p_send_seconds);
 BEGIN
   -- One start of an account at a time.
   SELECT u.is_verified INTO v_verified FROM users u WHERE u.id = p_user FOR NO KEY UPDATE;
@@ -169,10 +172,14 @@ BEGIN
     RETURN jsonb_build_object('outcome', 'limit',
                               'nextAtMs', floor(extract(epoch FROM id_time(v_blocking) + make_interval(hours => p_hours)) * 1000)::bigint);
   END IF;
-  UPDATE verifications v SET status = 5 WHERE v.user_id = p_user AND v.status = 1;
+  -- Waits for a send of the same check; one that was sent meanwhile is with the team and stays.
+  UPDATE verifications v SET status = 5 WHERE v.user_id = p_user AND v.status = 1 AND v.submitted_at IS NULL;
+  IF EXISTS (SELECT 1 FROM verifications v WHERE v.user_id = p_user AND v.status IN (1, 2)) THEN
+    RETURN jsonb_build_object('outcome', 'open');
+  END IF;
   INSERT INTO verifications (id, user_id, photo_id, method, status, prompts, media_purge_at)
-  VALUES (p_id, p_user, v_photo, 2, 1, p_prompts, now() + make_interval(secs => p_send_seconds));
-  RETURN jsonb_build_object('outcome', 'started');
+  VALUES (p_id, p_user, v_photo, 2, 1, p_prompts, v_until);
+  RETURN jsonb_build_object('outcome', 'started', 'untilMs', floor(extract(epoch FROM v_until) * 1000)::bigint);
 END;
 $$;
 
@@ -254,13 +261,13 @@ BEGIN
     RETURN jsonb_build_object('outcome', CASE v_status WHEN 1 THEN 'preparing' WHEN 5 THEN 'expired' WHEN 6 THEN 'lapsed' ELSE 'decided' END);
   END IF;
   IF NOT EXISTS (SELECT 1 FROM photos p WHERE p.id = v_photo AND p.user_id = v_user AND p.position = 0 AND p.status = 3) THEN
-    UPDATE verifications v SET status = 6, decided_at = now(), media_purge_at = face_check_purge_at(v.id) WHERE v.id = p_id;
+    UPDATE verifications v SET status = 6, decided_at = now(), media_purge_at = face_check_purge_at(v.submitted_at) WHERE v.id = p_id;
     RETURN jsonb_build_object('outcome', 'lapsed');
   END IF;
 
   UPDATE verifications v
      SET status = CASE WHEN p_reason IS NULL THEN 3 ELSE 4 END, reject_reason = p_reason,
-         decided_at = now(), reviewed_by = p_admin, media_purge_at = face_check_purge_at(v.id)
+         decided_at = now(), reviewed_by = p_admin, media_purge_at = face_check_purge_at(v.submitted_at)
    WHERE v.id = p_id;
   IF p_reason IS NULL THEN
     UPDATE users u SET is_verified = true WHERE u.id = v_user AND NOT u.is_verified;
