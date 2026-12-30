@@ -76,6 +76,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -94,6 +95,7 @@ import app.core.ui.theme.outerShadow
 import kotlin.math.PI
 import kotlin.math.absoluteValue
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -108,10 +110,16 @@ import kotlinx.coroutines.launch
  * them is made of the template's tokens, so both templates and every brand
  * get their own.
  */
-enum class IntroPage(override val wire: String, @param:StringRes val title: Int, @param:StringRes val body: Int) : WireEnum {
-    Near("near", R.string.intro_near_title, R.string.intro_near_body),
-    Intentions("intentions", R.string.intro_intentions_title, R.string.intro_intentions_body),
-    Safe("safe", R.string.intro_safe_title, R.string.intro_safe_body),
+enum class IntroPage(
+    override val wire: String,
+    @param:StringRes val title: Int,
+    @param:StringRes val body: Int,
+    /** Whose turn to come in the page's heart is. */
+    internal val heart: Int,
+) : WireEnum {
+    Near("near", R.string.intro_near_title, R.string.intro_near_body, heart = 6),
+    Intentions("intentions", R.string.intro_intentions_title, R.string.intro_intentions_body, heart = 3),
+    Safe("safe", R.string.intro_safe_title, R.string.intro_safe_body, heart = 9),
 }
 
 /** Signed distance of [page] from what is in view, in pages, positive when it is still to come. */
@@ -127,8 +135,9 @@ internal fun IntroScenes(pager: PagerState, pages: List<IntroPage>, modifier: Mo
     HorizontalPager(pager, modifier.clearAndSetSemantics {}, beyondViewportPageCount = 1, key = { pages[it] }) { index ->
         val distance = remember(pager, index) { derivedStateOf { pager.distanceOf(index) } }
         val shown = remember(pager, index) { derivedStateOf { pager.currentPage == index } }
-        Scene(distance, shown) {
-            when (pages[index]) {
+        val page = pages[index]
+        Scene(distance, shown, page.heart) {
+            when (page) {
                 IntroPage.Near -> NearScene()
                 IntroPage.Intentions -> IntentionsScene()
                 IntroPage.Safe -> SafeScene()
@@ -138,8 +147,9 @@ internal fun IntroScenes(pager: PagerState, pages: List<IntroPage>, modifier: Mo
 }
 
 /**
- * The pages' words: all three are laid out in the same place, so the buttons
- * under them never move, and each fades with its page. Dragging them turns
+ * The pages' words: all of them are laid out in the same place, so the buttons
+ * under them never move, and each fades with its page; their lines are
+ * balanced, so no word stands alone on the last one. Dragging them turns
  * the pages too; a screen reader reads the current one and turns the pages
  * from its actions menu.
  */
@@ -185,9 +195,9 @@ internal fun IntroTexts(pager: PagerState, pages: List<IntroPage>, modifier: Mod
                     .then(spoken),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(brandString(page.title), style = t.type.h1, color = t.colors.text, textAlign = TextAlign.Center)
+                Text(brandString(page.title), style = t.type.h1.copy(lineBreak = LineBreak.Heading), color = t.colors.text, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(Space.sm))
-                Text(brandString(page.body), style = t.type.body, color = t.colors.text2, textAlign = TextAlign.Center)
+                Text(brandString(page.body), style = t.type.body.copy(lineBreak = LineBreak.Heading), color = t.colors.text2, textAlign = TextAlign.Center)
             }
         }
     }
@@ -217,7 +227,10 @@ internal fun IntroDots(pager: PagerState, modifier: Modifier = Modifier) {
 /**
  * What moves a scene's pieces: the page's place ([distance]), how far it has
  * come in, its heart's one beat, the slow clock they float and breathe on
- * (while it runs, [alive]), and the direction pages lie in.
+ * (while it runs, [alive]), and the direction pages lie in. The large pieces
+ * of a page that is turned to ([turnedTo]) come with the finger, so that
+ * there is something to turn to; the page a visit starts on plays from the
+ * beginning.
  */
 private class Stage(
     val distance: State<Float>,
@@ -226,9 +239,17 @@ private class Stage(
     val clock: State<Float>,
     val sign: Int,
     val alive: Boolean,
+    val turnedTo: Boolean,
 ) {
     /** The slow clock as a breath, -1 to 1 and back; 0 while it stands. */
     fun breath(phase: Float): Float = if (alive) sin((clock.value + phase) * 2 * PI).toFloat() else 0f
+
+    /** How far the piece whose turn is [order] has come, 0 to 1. */
+    private fun come(order: Int): Float {
+        val played = (entered.value * ENTER_MS - order * STAGGER_MS) / PIECE_MS
+        val brought = if (turnedTo && order < LARGE) (1f - distance.value.absoluteValue) * AHEAD else 0f
+        return maxOf(played, brought).coerceIn(0f, 1f)
+    }
 
     /**
      * A piece at [x], [y] on the board: it springs in at its turn ([order]),
@@ -255,7 +276,7 @@ private class Stage(
             Modifier
                 .absoluteOffset(x, y)
                 .graphicsLayer {
-                    val raw = ((entered.value * ENTER_MS - order * STAGGER_MS) / PIECE_MS).coerceIn(0f, 1f)
+                    val raw = come(order)
                     val eased = overshoot(raw)
                     // Shadows lie outside the piece: faded in place, not cut to its box.
                     compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -301,20 +322,25 @@ private fun overshoot(t: Float): Float {
  * out when that is too small to read. The board is physical, the same in both
  * directions; its text keeps the screen's direction and ignores the reader's
  * font scale (it is a picture; the page's own words follow it). A page on its
- * way out goes back a little while its nearer pieces run ahead of it. The
- * slow clock stands with reduced motion and on a phone too weak for it.
+ * way out goes back a little while its nearer pieces run ahead of it. Its
+ * heart beats as soon as it has come, at its turn ([heart]). The slow clock
+ * stands with reduced motion and on a phone too weak for it.
  */
 @Composable
-private fun Scene(distance: State<Float>, shown: State<Boolean>, content: @Composable Stage.() -> Unit) {
+private fun Scene(distance: State<Float>, shown: State<Boolean>, heart: Int, content: @Composable Stage.() -> Unit) {
     val still = LocalReducedMotion.current
     val alive = LocalBlur.current && !still
     val direction = LocalLayoutDirection.current
     val entered = remember { Animatable(if (still) 1f else 0f) }
     val beat = remember { Animatable(0f) }
+    val turnedTo = remember { !shown.value }
     LaunchedEffect(shown.value) {
         beat.snapTo(0f)
         if (!shown.value || still) return@LaunchedEffect
-        if (entered.value < 1f) entered.animateTo(1f, tween(ENTER_MS, easing = LinearEasing))
+        // What is left to play until the heart is there: nothing on a page seen before.
+        val wait = heart * STAGGER_MS + PIECE_MS - entered.value * ENTER_MS
+        launch { entered.animateTo(1f, tween(((1f - entered.value) * ENTER_MS).toInt(), easing = LinearEasing)) }
+        if (wait > 0f) delay(wait.toLong())
         beat.animateTo(1f, tween(BEAT_MS, easing = LinearEasing))
     }
     val clock = if (alive) {
@@ -323,7 +349,7 @@ private fun Scene(distance: State<Float>, shown: State<Boolean>, content: @Compo
         remember { mutableFloatStateOf(0f) }
     }
     val stage = remember(distance, entered, clock, direction, alive) {
-        Stage(distance, entered, beat, clock, if (direction == LayoutDirection.Rtl) -1 else 1, alive)
+        Stage(distance, entered, beat, clock, if (direction == LayoutDirection.Rtl) -1 else 1, alive, turnedTo)
     }
     val behind = Modifier.graphicsLayer {
         val away = distance.value.absoluteValue.coerceAtMost(1f)
@@ -439,7 +465,7 @@ private fun Stage.NearScene() {
     }
     Piece(304.dp, 236.dp, order = 5, depth = 2.2f, tilt = 10f, float = 6.dp, phase = 0.75f) { Badge(AppIcons.Star, 48.dp, t.colors.superIcon) }
     Piece(84.dp, 290.dp, order = 5, depth = 1.7f, float = 4.dp) { Badge(AppIcons.CloseBold, 54.dp, t.colors.text2) }
-    Piece(142.dp, 276.dp, order = 6, depth = 1.7f, float = 4.dp, heart = true) { YesButton(AppIcons.Heart, 76.dp) }
+    Piece(142.dp, 276.dp, order = IntroPage.Near.heart, depth = 1.7f, float = 4.dp, heart = true) { YesButton(AppIcons.Heart, 76.dp) }
     Piece(222.dp, 290.dp, order = 7, depth = 1.7f, float = 4.dp) { Badge(AppIcons.Chat, 54.dp, t.colors.primary) }
 }
 
@@ -464,7 +490,7 @@ private fun Stage.IntentionsScene() {
     // Two people meeting, as the mark's two circles do.
     Piece(22.dp, 48.dp, order = 0, depth = 0.6f, float = 4.dp, phase = 0.1f, swell = 0.014f) { MeetingFace(R.drawable.welcome_face_first, window(0.35f)) }
     Piece(164.dp, 48.dp, order = 1, depth = 1f, float = 4.dp, phase = 0.6f, swell = 0.014f) { MeetingFace(R.drawable.welcome_face_second, window(0.85f)) }
-    Piece(148.dp, 172.dp, order = 3, depth = 1.5f, float = 3.dp, heart = true) { YesButton(AppIcons.Heart, 64.dp) }
+    Piece(148.dp, 172.dp, order = IntroPage.Intentions.heart, depth = 1.5f, float = 3.dp, heart = true) { YesButton(AppIcons.Heart, 64.dp) }
     Piece(20.dp, 24.dp, order = 5, depth = 2f, tilt = -10f, float = 5.dp, phase = 0.3f) { Badge(AppIcons.Sparkle, 46.dp, t.colors.primary) }
     Piece(302.dp, 192.dp, order = 6, depth = 2.2f, tilt = 10f, float = 5.dp, phase = 0.8f) { Badge(AppIcons.CheckBold, 44.dp, t.colors.onlineText) }
     // The three answers take turns being the chosen one.
@@ -565,7 +591,7 @@ private fun Stage.SafeScene() {
     }
     // On the side the picture and the name are not.
     Piece(if (sign < 0) 14.dp else 278.dp, 6.dp, order = 9, depth = 2.4f, tilt = 8f, float = 6.dp, phase = 0.7f) { YesButton(AppIcons.Shield, 68.dp) }
-    Piece(if (sign < 0) 12.dp else 302.dp, 246.dp, order = 9, depth = 2.2f, tilt = -10f, float = 5.dp, phase = 0.2f, heart = true) { Badge(AppIcons.Heart, 46.dp, t.colors.like) }
+    Piece(if (sign < 0) 12.dp else 302.dp, 246.dp, order = IntroPage.Safe.heart, depth = 2.2f, tilt = -10f, float = 5.dp, phase = 0.2f, heart = true) { Badge(AppIcons.Heart, 46.dp, t.colors.like) }
 }
 
 @Composable
@@ -597,6 +623,10 @@ private fun Stage.Typing(shape: Shape) {
 private const val ENTER_MS = 1_500
 private const val STAGGER_MS = 90f
 private const val PIECE_MS = 560f
+
+/** The pieces whose turn is before this are the large ones; brought by a finger they are there before their page is. */
+private const val LARGE = 3
+private const val AHEAD = 1.6f
 
 /** One turn of the slow clock. */
 private const val CLOCK_MS = 9_000

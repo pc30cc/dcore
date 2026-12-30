@@ -278,7 +278,7 @@ private const val NO_BREAK_SPACE = '\u00A0'
 
 /** «با ادامه، قوانین و حریم خصوصی رو قبول می‌کنی.», both as links (`--text-2`, underlined) in `--type-legal`, `--text-3`. */
 @Composable
-private fun LegalLine() {
+internal fun LegalLine() {
     val t = AppTheme.template
     val config by LocalAppGraph.current.config.config.collectAsStateWithLifecycle()
     val legal = config?.legal

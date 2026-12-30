@@ -32,10 +32,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import androidx.core.graphics.ColorUtils
 import app.core.i18n.AppLanguage
 import app.core.i18n.Numerals
 import app.core.ui.components.slowDrift
@@ -105,7 +108,7 @@ private fun CodeCell(digit: Char?, width: Dp, language: AppLanguage, stand: Code
     // The dark template's colours are light ones: they take a white digit only once they are darker.
     val green = if (t.dark) lerp(t.colors.onlineText, Color.Black, CellLayout.GREEN_DARKER) else t.colors.onlineText
     val violet = if (t.dark) lerp(t.colors.primary, Color.Black, CellLayout.VIOLET_DARKER) else t.colors.primary
-    val turned = lerp(green, violet, order / last.toFloat())
+    val turned = roundTheWheel(green, violet, order / last.toFloat())
     Box(
         Modifier
             .size(width, width * CellLayout.HEIGHT)
@@ -133,6 +136,12 @@ private fun CodeCell(digit: Char?, width: Dp, language: AppLanguage, stand: Code
             )
         }
     }
+}
+
+/** [share] of the way from one colour to another round the colour wheel: what lies between green and violet is blue, not grey. */
+private fun roundTheWheel(from: Color, to: Color, share: Float): Color {
+    val (a, b) = listOf(from, to).map { color -> FloatArray(3).also { ColorUtils.colorToHSL(color.toArgb(), it) } }
+    return Color.hsl(lerp(a[0], b[0], share), lerp(a[1], b[1], share), lerp(a[2], b[2], share))
 }
 
 /** 0 to 1 as [digit] pops in, a moment later for each that came with it and stands before it; 1 for one that is [there] since the page was made. */
