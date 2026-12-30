@@ -579,6 +579,7 @@ describe.skipIf(!hasInfrastructure)('hidden contacts: every place', () => {
     '/v1/me/social',
     '/v1/me/verification',
     '/v1/origins',
+    '/v1/pictures/{file}',
     '/v1/store/products',
     '/v1/support/tickets',
     '/v1/support/tickets/{id}/messages',
