@@ -113,6 +113,13 @@ data class PromptModeration(
     val rejectReason: String? = null,
 )
 
+/** The outcome for a text that stands alone: the opening question. */
+@Serializable
+data class TextModeration(
+    val status: TextState = TextState.Unknown,
+    val rejectReason: String? = null,
+)
+
 /** `profile`: moderation results for the account's own profile. */
 @Serializable
 data class ProfileEvent(
@@ -124,11 +131,14 @@ data class ProfileEvent(
     val name: String? = null,
     val nameRejectReason: String? = null,
     val prompts: List<PromptModeration>? = null,
+    /** The face check was decided, or given up ([VerificationStatus.None]); never why: the check itself says it. */
     val verification: VerificationStatus? = null,
     /** The team decided on a profile waiting for review: what to change, or why it was not accepted. */
     val review: ProfileReview? = null,
     /** The profile video's outcome (its id, status, and why when rejected). */
     val video: PhotoModeration? = null,
+    /** The opening question was decided. */
+    val opener: TextModeration? = null,
 )
 
 @Serializable
@@ -210,6 +220,9 @@ sealed interface RealtimeEvent {
     data class AccountChanged(override val id: Id, override val at: Instant?, val account: AccountEvent) : RealtimeEvent
     data class SupportReplied(override val id: Id, override val at: Instant?, val support: SupportEvent) : RealtimeEvent
     data class ConfigChanged(override val id: Id, override val at: Instant?, val config: ConfigEvent) : RealtimeEvent
+
+    /** Something waits for this phone ([NewsPage]); [id] is the push's own. Only on the quiet connection of [NewsToken]. */
+    data class NewsWaiting(override val id: Id, override val at: Instant?) : RealtimeEvent
 }
 
 /** Envelope type names, as the server writes them. */
@@ -228,6 +241,7 @@ object RealtimeTypes {
     const val ACCOUNT = "account"
     const val SUPPORT = "support"
     const val CONFIG = "config"
+    const val NEWS = "news"
 }
 
 object RealtimeEvents {
@@ -266,6 +280,7 @@ object RealtimeEvents {
                 RealtimeTypes.ACCOUNT -> RealtimeEvent.AccountChanged(id, at, read(AccountEvent.serializer(), d))
                 RealtimeTypes.SUPPORT -> RealtimeEvent.SupportReplied(id, at, read(SupportEvent.serializer(), d))
                 RealtimeTypes.CONFIG -> RealtimeEvent.ConfigChanged(id, at, read(ConfigEvent.serializer(), d))
+                RealtimeTypes.NEWS -> RealtimeEvent.NewsWaiting(id, at)
                 else -> null
             }
         }.getOrNull()

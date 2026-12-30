@@ -49,6 +49,7 @@ class RealtimeEventsTest {
             "account" to RealtimeEvent.AccountChanged::class,
             "support" to RealtimeEvent.SupportReplied::class,
             "config" to RealtimeEvent.ConfigChanged::class,
+            "news" to RealtimeEvent.NewsWaiting::class,
         )
         val fixtures = files("realtime")
         assertEquals("a fixture without a decoder, or the reverse", expected.keys.sorted(), fixtures.keys.sorted())
@@ -137,6 +138,7 @@ class RealtimeEventsTest {
             "referral_reward" to PushData.ReferralReward::class,
             "report_outcome" to PushData.ReportOutcome::class,
             "nudge" to PushData.Nudge::class,
+            "verification" to PushData.VerificationResult::class,
         )
         assertEquals(expected.keys.sorted(), pushes.keys.sorted())
         for ((name, data) in pushes) {

@@ -55,6 +55,11 @@ media3 = "1.11.1"
 backdrop = "2.0.1"
 lottie = "6.7.1"
 zoomable = "2.16.0"
+# The camera of the face check (feature/verify): preview, focus and an MP4
+# without sound. 1.6.2 is the newest stable on Google Maven (read 2026-12-29).
+camera = "1.6.2"
+# The invite ticket's QR code, drawn by Compose (feature/referral). Maven Central.
+qrose = "1.3.1"
 
 # Store SDKs. Each is a dependency of ONE flavor only (app/build.gradle.kts),
 # and tools/check-store-separation.sh proves the other flavor's APK has none
@@ -132,6 +137,12 @@ androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profi
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 coil-gif = { group = "io.coil-kt.coil3", name = "coil-gif", version.ref = "coil" }
+
+androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camera" }
+androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camera" }
+androidx-camera-video = { group = "androidx.camera", name = "camera-video", version.ref = "camera" }
+androidx-camera-compose = { group = "androidx.camera", name = "camera-compose", version.ref = "camera" }
+qrose = { group = "io.github.alexzhirkevich", name = "qrose", version.ref = "qrose" }
 
 media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 media3-datasource = { group = "androidx.media3", name = "media3-datasource", version.ref = "media3" }

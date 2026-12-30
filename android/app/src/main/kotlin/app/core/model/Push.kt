@@ -58,6 +58,11 @@ sealed interface PushData {
         override val type: String get() = PushTypes.ACCOUNT
     }
 
+    /** The face check was looked at: it says neither yes nor no, nor what it is about. */
+    data object VerificationResult : PushData {
+        override val type: String get() = PushTypes.VERIFICATION
+    }
+
     data class SupportReply(val ticketId: Id) : PushData {
         override val type: String get() = PushTypes.SUPPORT
     }
@@ -154,6 +159,7 @@ sealed interface PushData {
                 PushTypes.REQUEST -> NewRequest(id("requestId") ?: return null)
                 PushTypes.CALL_MISSED -> CallMissed(id("callId") ?: return null, id("conversationId") ?: return null)
                 PushTypes.ACCOUNT -> AccountNotice
+                PushTypes.VERIFICATION -> VerificationResult
                 PushTypes.SUPPORT -> SupportReply(id("ticketId") ?: return null)
                 PushTypes.REFERRAL_REWARD -> ReferralReward
                 PushTypes.NUDGE -> Nudge(
@@ -201,4 +207,5 @@ object PushTypes {
     const val REFERRAL_REWARD = "referral_reward"
     const val REPORT_OUTCOME = "report_outcome"
     const val NUDGE = "nudge"
+    const val VERIFICATION = "verification"
 }

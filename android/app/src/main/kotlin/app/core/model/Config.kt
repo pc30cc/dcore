@@ -61,6 +61,18 @@ data class Config(
     /** Whether face verification is offered; read leniently, off when absent. */
     @Serializable(with = VerificationConfigSerializer::class)
     val verification: VerificationConfig = VerificationConfig(),
+    /** Hiding from phone numbers; off when absent. */
+    @Serializable(with = HiddenContactsConfigSerializer::class)
+    val hiddenContacts: HiddenContactsConfig = HiddenContactsConfig(),
+    /** The opening question; off when absent. */
+    @Serializable(with = OpenerConfigSerializer::class)
+    val opener: OpenerConfig = OpenerConfig(),
+    /** News without Google; off when absent. */
+    @Serializable(with = NewsConfigSerializer::class)
+    val news: NewsConfig = NewsConfig(),
+    /** Crash reports: none are kept or sent when absent. */
+    @Serializable(with = CrashReportsConfigSerializer::class)
+    val crashReports: CrashReportsConfig = CrashReportsConfig(),
     /** The short profile video: off, 15 seconds, when absent (a server without it). */
     val profileVideo: ProfileVideoConfig = ProfileVideoConfig(),
     /** The festivals and the quiet days still to come; read leniently, none when absent. */

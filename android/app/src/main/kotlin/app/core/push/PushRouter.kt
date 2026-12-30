@@ -144,7 +144,7 @@ class PushRouter(
                 notifications.show(push, title, body)
                 PushHandled.Shown
             }
-            PushData.AccountNotice, is PushData.Offer, is PushData.Social, PushData.ReferralReward -> {
+            PushData.AccountNotice, PushData.VerificationResult, is PushData.Offer, is PushData.Social, PushData.ReferralReward -> {
                 notifications.show(push, title, body)
                 PushHandled.Shown
             }

@@ -40,6 +40,7 @@ import app.core.model.Conversation
 import app.core.model.ConversationBody
 import app.core.model.ConversationPatch
 import app.core.model.ConversationsPage
+import app.core.model.CrashReport
 import app.core.model.DeckPage
 import app.core.model.DeletionPreflight
 import app.core.model.DeletionRequest
@@ -55,6 +56,9 @@ import app.core.model.ExportStarted
 import app.core.model.ExportStatus
 import app.core.model.Gender
 import app.core.model.HelpDocument
+import app.core.model.HiddenContact
+import app.core.model.HiddenContacts
+import app.core.model.HideContactRequest
 import app.core.model.GifPage
 import app.core.model.GoogleLinkRequest
 import app.core.model.GoogleNonce
@@ -73,10 +77,17 @@ import app.core.model.ModerationHistory
 import app.core.model.MyPlans
 import app.core.model.MyReports
 import app.core.model.NewPlanBody
+import app.core.model.NewsPage
+import app.core.model.NewsToken
 import app.core.model.NotificationPrefs
 import app.core.model.NotificationPrefsPatch
 import app.core.model.OtpChallenge
 import app.core.model.OtpStartRequest
+import app.core.model.Opener
+import app.core.model.OpenerAnswer
+import app.core.model.OpenerRequest
+import app.core.model.OwnOpener
+import app.core.model.OwnOpenerAnswer
 import app.core.model.OtpVerifyRequest
 import app.core.model.OwnProfile
 import app.core.model.PhoneStartRequest
@@ -143,8 +154,11 @@ import app.core.model.Swipe
 import app.core.model.SwipesRequest
 import app.core.model.SwipesResult
 import app.core.model.TravelUpdate
-import app.core.model.VerificationSession
-import app.core.model.VerificationState
+import app.core.model.UploadTarget
+import app.core.model.Verification
+import app.core.model.VerificationLink
+import app.core.model.VerificationTicket
+import app.core.model.VerificationUpload
 import app.core.model.QuickPassesPage
 import app.core.model.ViewsPage
 import app.core.model.VoicePromptTicket
@@ -442,16 +456,70 @@ class HttpServerApi(
     override suspend fun profile(id: PublicUid): ProfileCard =
         client.get("profiles.get", "v1/profiles/${seg(id)}", ProfileCard.serializer()).value
 
-    override suspend fun startVerification(): VerificationSession =
-        client.post("verification.start", "v1/verification/sessions", VerificationSession.serializer(), Idempotency.NONE).value
+    // MARK: - The face check
 
-    override suspend fun submitVerification(sessionId: Id): VerificationState =
+    override suspend fun verification(): Verification =
+        client.get("me.verification", "v1/me/verification", Verification.serializer()).value
+
+    override suspend fun startVerification(): VerificationTicket =
+        client.post("me.verification.start", "v1/me/verification", VerificationTicket.serializer(), Idempotency.NONE).value
+
+    override suspend fun verificationUpload(checkId: Id, bytes: Long): UploadTarget =
+        client.send(
+            "me.verification.upload", HttpMethod.Post, "v1/me/verification/${seg(checkId)}/upload",
+            VerificationUpload(bytes), VerificationUpload.serializer(), VerificationLink.serializer(),
+            // Another link for the same check costs nothing.
+            Idempotency.KEYED,
+        ).value.upload
+
+    override suspend fun submitVerification(checkId: Id): Verification =
         client.post(
-            "verification.submit", "v1/verification/${seg(sessionId)}/submit", VerificationState.serializer(), Idempotency.KEYED,
+            "me.verification.submit", "v1/me/verification/${seg(checkId)}/submit", Verification.serializer(),
+            // A check that was sent answers where it stands.
+            Idempotency.KEYED,
         ).value
 
-    override suspend fun verificationStatus(): VerificationState =
-        client.get("verification.status", "v1/verification/status", VerificationState.serializer()).value
+    // MARK: - Hidden from people I know
+
+    override suspend fun hiddenContacts(): List<HiddenContact> =
+        client.get("me.hidden", "v1/me/hidden-contacts", HiddenContacts.serializer()).value.items
+
+    override suspend fun hideContact(phone: String): HiddenContact =
+        client.send(
+            "me.hidden.add", HttpMethod.Post, "v1/me/hidden-contacts",
+            HideContactRequest(phone), HideContactRequest.serializer(), HiddenContact.serializer(),
+            // The number is the key: the second answers with the first's row.
+            Idempotency.KEYED,
+        ).value
+
+    override suspend fun unhideContact(id: Id) =
+        client.sendNoContent<Unit>(
+            "me.hidden.remove", HttpMethod.Delete, "v1/me/hidden-contacts/${seg(id)}", null, null, Idempotency.IDEMPOTENT,
+        )
+
+    override suspend fun unhideAllContacts() =
+        client.sendNoContent<Unit>(
+            "me.hidden.clear", HttpMethod.Delete, "v1/me/hidden-contacts", null, null, Idempotency.IDEMPOTENT,
+        )
+
+    // MARK: - The opening question
+
+    override suspend fun ownOpener(): OwnOpener? =
+        client.get("me.opener", "v1/me/opener", OwnOpenerAnswer.serializer()).value.opener
+
+    override suspend fun setOpener(text: String): OwnOpener? =
+        client.send(
+            "me.opener.set", HttpMethod.Put, "v1/me/opener",
+            OpenerRequest(text), OpenerRequest.serializer(), OwnOpenerAnswer.serializer(), Idempotency.IDEMPOTENT,
+        ).value.opener
+
+    override suspend fun deleteOpener() =
+        client.sendNoContent<Unit>(
+            "me.opener.delete", HttpMethod.Delete, "v1/me/opener", null, null, Idempotency.IDEMPOTENT,
+        )
+
+    override suspend fun openerOf(id: PublicUid): Opener? =
+        client.get("profiles.opener", "v1/profiles/${seg(id)}/opener", OpenerAnswer.serializer()).value.opener
 
     // MARK: - Devices
 
@@ -459,6 +527,12 @@ class HttpServerApi(
         client.sendNoContent(
             "devices.current", HttpMethod.Put, "v1/devices/current", update, DeviceUpdate.serializer(), Idempotency.IDEMPOTENT,
         )
+
+    override suspend fun news(after: Id?): NewsPage =
+        client.get("devices.news", "v1/devices/current/news", NewsPage.serializer(), listOf("after" to after)).value
+
+    override suspend fun newsToken(): NewsToken =
+        client.post("devices.news.token", "v1/devices/current/news/token", NewsToken.serializer(), Idempotency.KEYED).value
 
     // MARK: - Deck and swipes
 
@@ -795,6 +869,13 @@ class HttpServerApi(
         if (events.isEmpty()) return
         client.sendNoContent("events", HttpMethod.Post, "v1/events", EventsRequest(events), EventsRequest.serializer(), Idempotency.NONE)
     }
+
+    override suspend fun sendCrash(report: CrashReport) =
+        client.sendNoContent(
+            "events.crash", HttpMethod.Post, "v1/events/crash", report, CrashReport.serializer(),
+            // Counted each time it arrives: whoever keeps the report decides when to try again.
+            Idempotency.NONE, authenticated = false,
+        )
 
     // content
 

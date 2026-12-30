@@ -15,6 +15,8 @@ import app.core.model.BoostKind
 import app.core.model.CallKind
 import app.core.model.ChatMediaUploadRequest
 import app.core.model.ConversationPatch
+import app.core.model.CrashKind
+import app.core.model.CrashReport
 import app.core.model.DeviceInfo
 import app.core.model.DeviceUpdate
 import app.core.model.DistanceUnit
@@ -127,6 +129,7 @@ class HttpServerApiTest {
     )
 
     private val conv = "1287390234923400001"
+    private val check = "1287390234923412345"
     private val callId = "1287390234923499001"
     private val photo = "1287390234923410099"
     private val video = "1287390234923420017"
@@ -170,9 +173,22 @@ class HttpServerApiTest {
         Case("completeProfileVideo", HttpMethod.Post, "/v1/me/video/$video/complete", "profile-video-complete", HttpStatusCode.Accepted) { completeProfileVideo(video) },
         Case("deleteProfileVideo", HttpMethod.Delete, "/v1/me/video", null, HttpStatusCode.NoContent) { deleteProfileVideo() },
         Case("profile", HttpMethod.Get, "/v1/profiles/$uid", "profile-card") { profile(uid) },
-        Case("startVerification", HttpMethod.Post, "/v1/verification/sessions", "verification-session") { startVerification() },
-        Case("submitVerification", HttpMethod.Post, "/v1/verification/1287390234923466001/submit", "verification-state") { submitVerification("1287390234923466001") },
-        Case("verificationStatus", HttpMethod.Get, "/v1/verification/status", "verification-state") { verificationStatus() },
+        Case("verification", HttpMethod.Get, "/v1/me/verification", "verification") { verification() },
+        Case("startVerification", HttpMethod.Post, "/v1/me/verification", "verification-start", HttpStatusCode.Created) { startVerification() },
+        Case("verificationUpload", HttpMethod.Post, "/v1/me/verification/$check/upload", "verification-upload") { verificationUpload(check, 1_712_345) },
+        Case("submitVerification", HttpMethod.Post, "/v1/me/verification/$check/submit", "verification") { submitVerification(check) },
+        Case("hiddenContacts", HttpMethod.Get, "/v1/me/hidden-contacts", "hidden-contacts") { hiddenContacts() },
+        Case("hideContact", HttpMethod.Post, "/v1/me/hidden-contacts", "hidden-contact", HttpStatusCode.Created) { hideContact("+989120000000") },
+        Case("unhideContact", HttpMethod.Delete, "/v1/me/hidden-contacts/123714058321932289", null, HttpStatusCode.NoContent) { unhideContact("123714058321932289") },
+        Case("unhideAllContacts", HttpMethod.Delete, "/v1/me/hidden-contacts", null, HttpStatusCode.NoContent) { unhideAllContacts() },
+        Case("ownOpener", HttpMethod.Get, "/v1/me/opener", "own-opener") { ownOpener() },
+        Case("setOpener", HttpMethod.Put, "/v1/me/opener", "own-opener") { setOpener("Where was the best tea of your life?") },
+        Case("deleteOpener", HttpMethod.Delete, "/v1/me/opener", null, HttpStatusCode.NoContent) { deleteOpener() },
+        Case("openerOf", HttpMethod.Get, "/v1/profiles/$uid/opener", "profile-opener") { openerOf(uid) },
+        Case("news", HttpMethod.Get, "/v1/devices/current/news", "news", query = mapOf("after" to "1290064226123804672")) { news("1290064226123804672") },
+        Case("newsToken", HttpMethod.Post, "/v1/devices/current/news/token", "news-token") { newsToken() },
+        // Without the session: a report names nobody.
+        Case("sendCrash", HttpMethod.Post, "/v1/events/crash", null, HttpStatusCode.NoContent, authenticated = false) { sendCrash(CrashReport(CrashKind.Crash, build = 42, store = "bazaar", stack = "java.lang.IllegalStateException\n\tat a.b.c(SourceFile:12)")) },
         Case("updateDevice", HttpMethod.Put, "/v1/devices/current", null, HttpStatusCode.NoContent) { updateDevice(DeviceUpdate("fcm-token", true, "1.0.0", "en")) },
         Case("deck", HttpMethod.Get, "/v1/deck", "deck", query = mapOf("limit" to "10")) { deck(10) },
         Case("swipe", HttpMethod.Post, "/v1/swipes", "swipes") { swipe(listOf(Swipe(uid, SwipeAction.Like))) },

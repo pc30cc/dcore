@@ -876,6 +876,14 @@ dependencies {
     implementation(libs.backdrop)
     implementation(libs.lottie.compose)
     implementation(libs.zoomable)
+    // The invite ticket's QR code (feature/referral).
+    implementation(libs.qrose)
+
+    // The face check films with CameraX (feature/verify: `FaceCamera` is the only file that names it).
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.video)
+    implementation(libs.androidx.camera.compose)
 
     // Profile videos (media/ProfileVideo*, feature/card/CardVideo): ExoPlayer
     // with a disk cache, its Compose surface, and Transformer for the clip

@@ -335,12 +335,33 @@ enum class BoostKind(override val wire: String) : WireEnum {
     internal object Serializer : WireEnumSerializer<BoostKind>("BoostKind", BoostKind.entries.toTypedArray(), BoostKind.Unknown)
 }
 
-/** Face verification, behind a provider the server picks. */
+/**
+ * Where a person stands with the face check. [Lapsed]: the main photo changed
+ * after a yes, or while the clip waited. A state this build does not know is
+ * treated like [None], without its button.
+ */
 @Serializable(with = VerificationStatus.Serializer::class)
 enum class VerificationStatus(override val wire: String) : WireEnum {
-    None("none"), Pending("pending"), Approved("approved"), Rejected("rejected"), Unknown("");
+    None("none"), Started("started"), Pending("pending"), Verified("verified"), Refused("refused"), Lapsed("lapsed"), Unknown("");
 
     internal object Serializer : WireEnumSerializer<VerificationStatus>("VerificationStatus", VerificationStatus.entries.toTypedArray(), VerificationStatus.Unknown)
+}
+
+/** A movement the face check asks for; left and right are the person's own. */
+@Serializable(with = VerificationPrompt.Serializer::class)
+enum class VerificationPrompt(override val wire: String) : WireEnum {
+    TurnRight("turn_right"), TurnLeft("turn_left"), Smile("smile"), Blink("blink"), Unknown("");
+
+    internal object Serializer : WireEnumSerializer<VerificationPrompt>("VerificationPrompt", VerificationPrompt.entries.toTypedArray(), VerificationPrompt.Unknown)
+}
+
+/** Why a face check was a no: for a hint or a picture beside the server's own sentence, never instead of it. */
+@Serializable(with = VerificationRefusal.Serializer::class)
+enum class VerificationRefusal(override val wire: String) : WireEnum {
+    NotSamePerson("not_same_person"), PromptsNotFollowed("prompts_not_followed"), Unclear("unclear"),
+    SeveralPeople("several_people"), Unreadable("unreadable"), Other("other"), Unknown("");
+
+    internal object Serializer : WireEnumSerializer<VerificationRefusal>("VerificationRefusal", VerificationRefusal.entries.toTypedArray(), VerificationRefusal.Unknown)
 }
 
 @Serializable(with = TicketStatus.Serializer::class)

@@ -8,6 +8,7 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -81,6 +82,28 @@ abstract class WireEnumSerializer<T>(
 
     private companion object {
         const val UNKNOWN_WIRE = "unknown"
+    }
+}
+
+/**
+ * An object that never fails the document around it: anything but an object,
+ * and one that does not decode (a field of another type), reads as [fallback].
+ * A feature's settings in the configuration travel through this, so a newer
+ * server's shape costs the one feature, not the whole configuration.
+ */
+internal abstract class LenientOr<T : Any>(private val strict: KSerializer<T>, private val fallback: T) : KSerializer<T> {
+    override val descriptor: SerialDescriptor = strict.descriptor
+
+    override fun serialize(encoder: Encoder, value: T) = strict.serialize(encoder, value)
+
+    override fun deserialize(decoder: Decoder): T {
+        val json = decoder as? JsonDecoder ?: return strict.deserialize(decoder)
+        val body = json.decodeJsonElement() as? JsonObject ?: return fallback
+        return try {
+            json.json.decodeFromJsonElement(strict, body)
+        } catch (_: IllegalArgumentException) {
+            fallback
+        }
     }
 }
 

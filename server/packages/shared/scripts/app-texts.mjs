@@ -40,6 +40,10 @@ export const FILE_GROUPS = {
   'strings_bazaar.xml': 'store',
   'strings_support.xml': 'support',
   'strings_poem.xml': 'poem',
+  'strings_verify.xml': 'verify',
+  'strings_hide.xml': 'hide',
+  'strings_hints.xml': 'hints',
+  'strings_invite.xml': 'invite',
 };
 
 /** Resources the panel never offers: registered with the system once (notification channels). */

@@ -233,7 +233,8 @@ fun AppNavHost(config: Config?) {
                 is OpenTarget.FirstMessage -> backStack.openOver(FirstChatKey(requestId = target.requestId))
                 OpenTarget.Chats -> { backStack.backToMain(); tabs.trySend(MainTab.CHATS) }
                 OpenTarget.Likes -> { backStack.backToMain(); tabs.trySend(MainTab.LIKES) }
-                OpenTarget.Profile -> { backStack.backToMain(); tabs.trySend(MainTab.HOME) }
+                // The face check's page is not built yet: its result stands on the own profile.
+                OpenTarget.Profile, OpenTarget.FaceCheck -> { backStack.backToMain(); tabs.trySend(MainTab.HOME) }
 
                 // content
 

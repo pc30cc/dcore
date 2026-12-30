@@ -11,6 +11,12 @@ import app.core.model.CallSwitches
 import app.core.model.Catalog
 import app.core.model.CatalogEntry
 import app.core.model.City
+import app.core.model.CrashReportsConfig
+import app.core.model.HiddenContactsConfig
+import app.core.model.NewsConfig
+import app.core.model.OpenerConfig
+import app.core.model.VerificationConfig
+import app.core.model.VerificationRefusal
 import app.core.model.Config
 import app.core.model.ConsumableProduct
 import app.core.model.DiscoveryPreferences
@@ -314,6 +320,37 @@ internal object SampleData {
      */
     @Volatile var privateTextField: Boolean = false
 
+    /** The server's sentence for a face check's no. */
+    fun verificationRefusal(reason: VerificationRefusal, locale: String): String = when (reason) {
+        VerificationRefusal.NotSamePerson -> localized(
+            locale,
+            "چهره‌ی ویدیو با عکس‌های پروفایلت یکی به نظر نرسید.",
+            "The face in the clip did not look like the one in your profile photos.",
+            "Videodaki yüz, profil fotoğraflarındakiyle aynı görünmedi.",
+        )
+        VerificationRefusal.PromptsNotFollowed -> localized(
+            locale, "حرکت‌هایی که خواسته بودیم توی ویدیو نبود.", "The movements we asked for were not in the clip.", "İstediğimiz hareketler videoda yoktu.",
+        )
+        VerificationRefusal.Unclear -> localized(
+            locale,
+            "ویدیو تاریک یا ناواضح بود. یه جای پرنور دوباره بگیر.",
+            "The clip was too dark or blurry. Try again in good light.",
+            "Video çok karanlık veya bulanıktı. Aydınlık bir yerde yeniden çek.",
+        )
+        VerificationRefusal.SeveralPeople -> localized(
+            locale, "بیشتر از یه نفر توی ویدیو بود. تنها جلوی دوربین باش.", "More than one person was in the clip. Film yourself alone.", "Videoda birden fazla kişi vardı. Kameranın önünde tek başına ol.",
+        )
+        VerificationRefusal.Unreadable -> localized(
+            locale, "ویدیو باز نشد. این بار رو حساب نکردیم؛ دوباره بگیر.", "The clip could not be opened. This one was not counted; film it again.", "Video açılamadı. Bu deneme sayılmadı; yeniden çek.",
+        )
+        VerificationRefusal.Other, VerificationRefusal.Unknown -> localized(
+            locale, "این بار نتونستیم تأییدش کنیم.", "We could not confirm it this time.", "Bu kez doğrulayamadık.",
+        )
+    }
+
+    /** The server's sentence for a text the team refused. */
+    fun textRefused(locale: String): String = localized(locale, "این متن تأیید نشد.", "This text was not approved.", "Bu metin onaylanmadı.")
+
     fun config(store: String, locale: String, version: Long): Config {
         fun t(fa: String, en: String, tr: String) = localized(locale, fa, en, tr)
         return Config(
@@ -330,6 +367,22 @@ internal object SampleData {
             planNames = offer.keys.mapNotNull(::plan).associate { it.key to t(it.names.first, it.names.second, it.names.third) },
             minVersion = MinVersion(required = 1, recommended = 1),
             profileVideo = ProfileVideoConfig(enabled = true, maxSeconds = ProfileVideoConfig.DEFAULT_SECONDS),
+            verification = VerificationConfig(enabled = true),
+            hiddenContacts = HiddenContactsConfig(enabled = true),
+            opener = OpenerConfig(
+                enabled = true,
+                ideas = listOf(
+                    t("بهترین چای زندگیت کجا بود؟", "Where did you have the best tea of your life?", "Hayatının en güzel çayını nerede içtin?"),
+                    t("اگه فردا تعطیل بود، کجا می‌رفتی؟", "If tomorrow were a day off, where would you go?", "Yarın tatil olsa nereye giderdin?"),
+                    t("آخرین آهنگی که هی تکرارش کردی چی بود؟", "Which song did you last play on repeat?", "En son hangi şarkıyı tekrar tekrar dinledin?"),
+                    t("اهل صبح زودی یا آخر شب؟", "Early mornings or late nights?", "Sabahçı mısın, gececi mi?"),
+                    t("کدوم غذا همیشه حالت رو خوب می‌کنه؟", "Which food always cheers you up?", "Hangi yemek keyfini hep yerine getirir?"),
+                    t("این هفته چی از ته دل خندوندت؟", "What really made you laugh this week?", "Bu hafta seni en çok ne güldürdü?"),
+                ),
+            ),
+            // The quiet connection is the Bazaar build's: Play brings its pushes by Google.
+            news = NewsConfig(enabled = true, live = store != "play"),
+            crashReports = CrashReportsConfig(enabled = true),
             auth = AuthOptions(
                 otpLength = CODE.length,
                 methods = if (store == "play") listOf(AuthMethod.Phone, AuthMethod.Google) else listOf(AuthMethod.Phone),

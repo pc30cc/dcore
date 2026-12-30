@@ -114,6 +114,7 @@ object NotificationTags {
         is PushData.NewRequest -> "r:${push.requestId}"
         is PushData.CallMissed -> "call:${push.callId}"
         is PushData.AccountNotice -> "account"
+        PushData.VerificationResult -> "verification"
         is PushData.SupportReply -> "support:${push.ticketId}"
         is PushData.Offer -> "offer:${push.campaignId}"
         is PushData.Social -> push.planId?.let { "plan:$it" } ?: "social:waves"
@@ -178,7 +179,8 @@ class Notifications(private val context: Context) : NotificationSink {
                     is PushData.CallMissed -> NotificationCompat.CATEGORY_MISSED_CALL
                     is PushData.Nudge -> NotificationCompat.CATEGORY_REMINDER
                     is PushData.Offer -> NotificationCompat.CATEGORY_PROMO
-                    is PushData.AccountNotice, is PushData.SupportReply, is PushData.ReportOutcome -> NotificationCompat.CATEGORY_STATUS
+                    is PushData.AccountNotice, PushData.VerificationResult, is PushData.SupportReply, is PushData.ReportOutcome ->
+                        NotificationCompat.CATEGORY_STATUS
                     else -> NotificationCompat.CATEGORY_SOCIAL
                 },
             )

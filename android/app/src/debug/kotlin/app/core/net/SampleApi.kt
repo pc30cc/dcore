@@ -71,6 +71,7 @@ import app.core.model.ConversationPeer
 import app.core.model.ConversationSource
 import app.core.model.ConversationState
 import app.core.model.ConversationsPage
+import app.core.model.CrashReport
 import app.core.model.DeckPage
 import app.core.model.DeckSuggestion
 import app.core.model.DeletionPreflight
@@ -91,6 +92,7 @@ import app.core.model.Gender
 import app.core.model.HelpTopicKind
 import app.core.model.HelpTopic
 import app.core.model.HelpDocument
+import app.core.model.HiddenContact
 import app.core.model.HelpArticle
 import app.core.model.GoogleNonce
 import app.core.model.QuickPassItem
@@ -123,6 +125,8 @@ import app.core.model.NotificationPrefsPatch
 import app.core.model.OtpChallenge
 import app.core.model.OtpChannel
 import app.core.model.OtpStartRequest
+import app.core.model.Opener
+import app.core.model.OwnOpener
 import app.core.model.OwnPhoto
 import app.core.model.OwnPrompt
 import app.core.model.OwnProfile
@@ -194,9 +198,8 @@ import app.core.model.TravelUpdate
 import app.core.model.UploadTarget
 import app.core.model.VoicePromptTicket
 import app.core.model.VoicePromptUpload
-import app.core.model.VerificationSession
-import app.core.model.VerificationState
-import app.core.model.VerificationStatus
+import app.core.model.Verification
+import app.core.model.VerificationTicket
 import app.core.model.ViewItem
 import app.core.model.ViewsPage
 import app.core.model.Wallet
@@ -210,6 +213,8 @@ import app.core.model.MyPlans
 import app.core.model.MyReport
 import app.core.model.MyReports
 import app.core.model.NewPlanBody
+import app.core.model.NewsPage
+import app.core.model.NewsToken
 import app.core.model.Photo
 import app.core.model.PlanLimits
 import app.core.model.PlanRequest
@@ -389,8 +394,12 @@ class SampleApi(
     /** Countries where sign-up is closed (the panel's `signup.countries`). */
     private val closedCountries = mutableSetOf<String>()
 
-    private var verification = VerificationState(VerificationStatus.None)
-    private var verificationSubmittedAt: Long? = null
+    /** The face check, hidden numbers, opening questions, news and crash reports (`SampleParts.kt`): what a test or a picture sets. */
+    internal val faceCheck = SampleFaceCheck(clock, ::nextId)
+    internal val hiddenFrom = SampleHiddenContacts(clock, ::nextId)
+    internal val openers = SampleOpeners(clock)
+    internal val newsBox = SampleNews(clock, ::nextId)
+    internal val crashes = SampleCrashes()
 
     private class Ticket(var ticket: SupportTicket, val messages: MutableList<SupportMessage>)
     private val tickets = linkedMapOf<Id, Ticket>()
@@ -1258,10 +1267,11 @@ class SampleApi(
             reviewSince = null
             bumpMe()
         }
-        val submitted = verificationSubmittedAt
-        if (submitted != null && nowMs() - submitted >= VERIFICATION_MS) {
-            verification = VerificationState(VerificationStatus.Approved)
-            verificationSubmittedAt = null
+        val said = faceCheck.decide({ SampleData.verificationRefusal(it, language()) }) {
+            entitlements = entitlements.copy(wallet = entitlements.wallet.copy(superlike = entitlements.wallet.superlike + 1))
+            bumpEntitlements()
+        }
+        if (said) {
             profile = profile.copy(verified = true)
             bumpMe()
         }
@@ -1655,6 +1665,17 @@ class SampleApi(
             }
             return
         }
+        if (target.url.contains(SampleFaceCheck.PATH)) {
+            for (step in 1..UPLOAD_STEPS) {
+                kotlinx.coroutines.delay(UPLOAD_STEP_MS)
+                onProgress(step.toFloat() / UPLOAD_STEPS)
+            }
+            lock.withLock {
+                if (target.expiresAt != null && now() > target.expiresAt) refuseUpload()
+                faceCheck.put(target.url.substringAfter(SampleFaceCheck.PATH).substringBefore('?'), body.size, contentType)
+            }
+            return
+        }
         if (target.url.contains("/m/") || target.url.contains("/vu/")) {
             // A recording or a chat photo: the size and type its ticket was asked for, before it expires.
             val id = target.url.substringAfterLast('/').substringBefore('?')
@@ -1758,9 +1779,20 @@ class SampleApi(
             fail(422, ProblemCodes.FIELD_INVALID)
         }
         val byId = profile.photos.associateBy { it.id }
+        val main = mainPhoto()
         profile = profile.copy(photos = photoIds.mapIndexed { index, id -> byId.getValue(id).copy(position = index) })
+        mainPhotoWas(main)
         bumpMe()
         profile
+    }
+
+    private fun mainPhoto(): Id? = profile.photos.minByOrNull { it.position }?.id
+
+    /** As the server: another main photo takes the badge away, and gives up a clip that waits. */
+    private fun mainPhotoWas(before: Id?) {
+        if (mainPhoto() == before) return
+        faceCheck.mainPhotoChanged()
+        profile = profile.copy(verified = false)
     }
 
     override suspend fun deletePhoto(photoId: Id) = route("me.photos.delete") {
@@ -1768,7 +1800,9 @@ class SampleApi(
         if (profile.photos.none { it.id == photoId }) fail(404, ProblemCodes.NOT_FOUND)
         // During sign-up photos come and go freely; a shown profile keeps the minimum.
         if (user().status != AccountStatus.Onboarding && profile.photos.size <= LIMITS_PHOTOS_MIN) fail(422, ProblemCodes.PHOTO_MIN)
+        val main = mainPhoto()
         profile = profile.copy(photos = profile.photos.filterNot { it.id == photoId })
+        mainPhotoWas(main)
         processingSince.remove(photoId)
         toReject.remove(photoId)
         bumpMe()
@@ -1788,22 +1822,79 @@ class SampleApi(
         spotify = "playlist:37i9dQZF1DXcBWIGoYBM5M",
     )
 
-    override suspend fun startVerification(): VerificationSession = route("verification.start") {
+    // MARK: - The face check
+
+    /** A feature the configuration has off answers like a path that does not exist, or with its own code. */
+    private fun offered(on: Config.() -> Boolean, status: Int, code: String) {
         full()
-        VerificationSession(nextId(), provider = "sample", expiresAt = now().plusSeconds(600), params = mapOf("mode" to "selfie"))
+        if (!configNow(language()).on()) fail(status, code)
     }
 
-    override suspend fun submitVerification(sessionId: Id): VerificationState = route("verification.submit") {
-        full()
-        verification = VerificationState(VerificationStatus.Pending)
-        verificationSubmittedAt = nowMs()
-        verification
-    }
-
-    override suspend fun verificationStatus(): VerificationState = route("verification.status") {
-        full()
+    override suspend fun verification(): Verification = route("me.verification") {
+        offered({ verification.enabled }, 404, ProblemCodes.NOT_FOUND)
         advanceBackground()
-        verification
+        faceCheck.state()
+    }
+
+    override suspend fun startVerification(): VerificationTicket = route("me.verification.start") {
+        offered({ verification.enabled }, 404, ProblemCodes.NOT_FOUND)
+        advanceBackground()
+        faceCheck.start(mainPhotoApproved = profile.photos.minByOrNull { it.position }?.status == PhotoStatus.Approved)
+    }
+
+    override suspend fun verificationUpload(checkId: Id, bytes: Long): UploadTarget = route("me.verification.upload") {
+        offered({ verification.enabled }, 404, ProblemCodes.NOT_FOUND)
+        faceCheck.link(checkId, bytes)
+    }
+
+    override suspend fun submitVerification(checkId: Id): Verification = route("me.verification.submit") {
+        offered({ verification.enabled }, 404, ProblemCodes.NOT_FOUND)
+        faceCheck.submit(checkId)
+    }
+
+    // MARK: - Hidden from people I know
+
+    override suspend fun hiddenContacts(): List<HiddenContact> = route("me.hidden") {
+        offered({ hiddenContacts.enabled }, 403, ProblemCodes.HIDDEN_CONTACTS_OFF)
+        hiddenFrom.list()
+    }
+
+    override suspend fun hideContact(phone: String): HiddenContact = route("me.hidden.add") {
+        offered({ hiddenContacts.enabled }, 403, ProblemCodes.HIDDEN_CONTACTS_OFF)
+        hiddenFrom.add(phone, own = accountPhone, config = configNow(language()).hiddenContacts)
+    }
+
+    override suspend fun unhideContact(id: Id) = route("me.hidden.remove") {
+        offered({ hiddenContacts.enabled }, 403, ProblemCodes.HIDDEN_CONTACTS_OFF)
+        hiddenFrom.remove(id)
+    }
+
+    override suspend fun unhideAllContacts() = route("me.hidden.clear") {
+        offered({ hiddenContacts.enabled }, 403, ProblemCodes.HIDDEN_CONTACTS_OFF)
+        hiddenFrom.clear()
+    }
+
+    // MARK: - The opening question
+
+    override suspend fun ownOpener(): OwnOpener? = route("me.opener") {
+        offered({ opener.enabled }, 403, ProblemCodes.OPENER_OFF)
+        openers.own()
+    }
+
+    override suspend fun setOpener(text: String): OwnOpener? = route("me.opener.set") {
+        offered({ opener.enabled }, 403, ProblemCodes.OPENER_OFF)
+        openers.put(text, REFUSED, SampleData.textRefused(language()))
+    }
+
+    override suspend fun deleteOpener() = route("me.opener.delete") {
+        full()
+        openers.delete()
+    }
+
+    override suspend fun openerOf(id: PublicUid): Opener? = route("profiles.opener") {
+        offered({ opener.enabled }, 403, ProblemCodes.OPENER_OFF)
+        if (visible(id) == null) fail(404, ProblemCodes.NOT_FOUND)
+        openers.of(id)
     }
 
     // MARK: - Devices
@@ -1811,6 +1902,15 @@ class SampleApi(
     override suspend fun updateDevice(update: DeviceUpdate) = route("devices.current") {
         user()
         device = update
+    }
+
+    override suspend fun news(after: Id?): NewsPage = route("devices.news") {
+        user()
+        newsBox.page(after, configNow(language()).news)
+    }
+
+    override suspend fun newsToken(): NewsToken = route("devices.news.token") {
+        newsBox.token(full().id, configNow(language()).news)
     }
 
     // MARK: - Deck and swipes
@@ -3060,6 +3160,11 @@ class SampleApi(
         eventsReceived += events.size
     }
 
+    override suspend fun sendCrash(report: CrashReport) = route("events.crash") {
+        if (!configNow(language()).crashReports.enabled) fail(403, ProblemCodes.CRASH_REPORTS_OFF)
+        crashes.received += report
+    }
+
     /** How many analytics events arrived, for tests. */
     val eventsCount: Int get() = eventsReceived
 
@@ -3652,7 +3757,6 @@ class SampleApi(
         private const val VIDEO_BLURHASH = "LEHV6nWB2yk8pyo0adR*.7kCMdnj"
         private const val REJECT_VIDEO_EVERY = 3
         private const val VIDEO_REJECT_REASON = "The video shows someone other than you."
-        private const val VERIFICATION_MS = 10_000L
         private const val MAX_PHOTO_BYTES = 15L * 1024 * 1024
         private const val LIMITS_PHOTOS = 9
         private const val TEHRAN = 112931
