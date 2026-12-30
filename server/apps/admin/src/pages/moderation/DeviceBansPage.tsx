@@ -228,8 +228,8 @@ export function DeviceBansPage() {
                 aria-describedby={phoneError ? lookupErrorId : undefined}
                 autoComplete="off"
                 className={cn(
-                  "h-10 pl-9 text-left",
-                  found !== null ? "pr-32" : "pr-24",
+                  "h-10 pl-9 text-left max-sm:h-12",
+                  found !== null ? "pr-32 max-sm:pr-36" : "pr-24 max-sm:pr-28",
                 )}
               />
               <span

@@ -164,7 +164,7 @@ describe.skipIf(!hasInfrastructure)('admin: the picture library', () => {
     const seasons = { enabled: true, list: [{ ...SEASONS_DEFAULT.list[0]!, picture: picture.path }] };
     const put = async (value: unknown) => {
       const read = await admin(h, '/v1/admin/config?keys=app.seasons', undefined, { token: owner.accessToken });
-      const baseVersion = (read.json() as { items: { version: string }[] }).items[0]!.version;
+      const baseVersion = read.json<{ items: { version: string }[] }>().items[0]!.version;
       return admin(h, '/v1/admin/config/app.seasons', { value, baseVersion }, { token: owner.accessToken, method: 'PUT' });
     };
     const shown = await put(seasons);
@@ -184,7 +184,7 @@ describe.skipIf(!hasInfrastructure)('admin: the picture library', () => {
   it('reaches the app with the season that shows it', async () => {
     const picture = await add('بهار', '#77cc33');
     const read = await admin(h, '/v1/admin/config?keys=app.seasons', undefined, { token: owner.accessToken });
-    const baseVersion = (read.json() as { items: { version: string }[] }).items[0]!.version;
+    const baseVersion = read.json<{ items: { version: string }[] }>().items[0]!.version;
     const nowruz = SEASONS_DEFAULT.list.find((season) => season.id === 'nowruz')!;
     const saved = await admin(h, '/v1/admin/config/app.seasons', { value: { enabled: true, list: [{ ...nowruz, picture: picture.path }] }, baseVersion }, { token: owner.accessToken, method: 'PUT' });
     expect(saved.statusCode, saved.body).toBe(200);

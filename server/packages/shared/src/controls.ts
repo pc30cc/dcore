@@ -281,7 +281,7 @@ function wholeOrder(control: OrderControl, value: { order: string[]; off: string
 }
 
 /** What each control says now: the panel's word where there is one, else the app's own. */
-export type ControlValues = { readonly [K in ControlId]: ControlValue | null };
+export type ControlValues = Readonly<Record<ControlId, ControlValue | null>>;
 
 /**
  * One control's value in its row (`undefined`: there is no such row), made

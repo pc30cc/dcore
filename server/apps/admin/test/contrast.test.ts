@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buttonVariants } from '@/components/ui/button';
+import { panelColors } from '../src/lib/brandStyle';
 
 /**
  * The filled destructive button keeps white text readable (WCAG AA, 4.5:1
@@ -97,6 +98,8 @@ describe('the chart colours', () => {
 const brandJson = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../../brands/_template/brand.json'), 'utf8')) as {
   colors: Record<string, { light: string; dark: string }>;
 };
+/** What the panel wears of them, as the app does. */
+const colors = panelColors(brandJson.colors);
 
 type Rgb = [number, number, number];
 const contrastOf = (a: Rgb, b: Rgb) => {
@@ -186,7 +189,7 @@ describe('the calm design’s colours (WCAG AA in both themes)', () => {
     for (const [block, theme] of THEMES) {
       for (const surface of ['card', 'background', 'popover']) expect(contrastOf(at(block, 'input'), at(block, surface)), `${theme} input on ${surface}`).toBeGreaterThanOrEqual(3);
       for (const dot of ['success-dot', 'destructive-dot', 'info-dot', 'warning-dot']) expect(contrastOf(at(block, dot), at(block, 'card')), `${theme} ${dot}`).toBeGreaterThanOrEqual(3);
-      const ring = hexLinear(brandJson.colors.brand![theme]);
+      const ring = hexLinear(colors.brand![theme]);
       // The ring sits on the gap (the card) and on the page.
       expect(contrastOf(ring, at(block, 'card')), `${theme} ring`).toBeGreaterThanOrEqual(3);
       expect(contrastOf(ring, at(block, 'background')), `${theme} ring on the page`).toBeGreaterThanOrEqual(3);
@@ -195,8 +198,8 @@ describe('the calm design’s colours (WCAG AA in both themes)', () => {
 
   it('keeps the brand’s accent readable as text, as a fill, and on its own soft tint (the selected item, a default badge)', () => {
     for (const [block, theme] of THEMES) {
-      const primary = hexLinear(brandJson.colors.brand![theme]);
-      const onPrimary = hexLinear(brandJson.colors.onBrand![theme]);
+      const primary = hexLinear(colors.brand![theme]);
+      const onPrimary = hexLinear(colors.onBrand![theme]);
       const card = at(block, 'card');
       expect(contrastOf(primary, card), `${theme} accent on the card`).toBeGreaterThanOrEqual(4.5);
       expect(contrastOf(primary, at(block, 'background')), `${theme} accent on the page`).toBeGreaterThanOrEqual(4.5);
@@ -212,7 +215,7 @@ describe('the calm design’s colours (WCAG AA in both themes)', () => {
 
   it('puts white text only on gradient stops it reads on (4.5:1)', async () => {
     const { gradientVars } = await import('../src/lib/brandStyle');
-    const vars = gradientVars(brandJson.colors);
+    const vars = gradientVars(colors);
     expect(vars.filter((v) => v.startsWith('--grad-'))).toHaveLength(6);
     for (const v of vars.filter((each) => each.startsWith('--grad-'))) {
       const hex = v.split(':')[1]!;
@@ -223,7 +226,7 @@ describe('the calm design’s colours (WCAG AA in both themes)', () => {
   it('keeps white text 4.5:1 on a hovered gradient button and where the hero’s rings pass behind a label', async () => {
     const { gradientVars } = await import('../src/lib/brandStyle');
     const { HERO_RING } = await import('../src/components/ui/tile');
-    const stops = gradientVars(brandJson.colors)
+    const stops = gradientVars(colors)
       .filter((v) => v.startsWith('--grad-'))
       .map((v) => hexLinear(v.split(':')[1]!));
     // Hover changes the brightness: only a darkening one keeps white text at its resting contrast or above.
@@ -286,7 +289,7 @@ describe('the neutral fills of controls (each state a visible step from the one 
   it('marks the chosen segment apart from its track in the dark theme, where its shadow does not show', async () => {
     const { SEGMENT_CHOSEN } = await import('../src/components/ui/segmented');
     const classes = SEGMENT_CHOSEN.split(/\s+/);
-    const primary = hexLinear(brandJson.colors.brand!.dark);
+    const primary = hexLinear(colors.brand!.dark);
     const card = at('.dark', 'card');
     const track = at('.dark', 'muted');
     // The fill alone (the soft tint over the card) against the track, as it was before --muted rose a step: 1.1:1.

@@ -160,7 +160,7 @@ export function PurchasesPage() {
                 {...hint.description}
                 autoComplete="off"
                 spellCheck={false}
-                className={cn('h-10 ps-9', results !== null ? 'pe-32' : 'pe-24')}
+                className={cn('h-10 ps-9 max-sm:h-12', results !== null ? 'pe-32 max-sm:pe-36' : 'pe-24 max-sm:pe-28')}
               />
               <span className="absolute inset-y-1 end-1 flex items-center gap-1">
                 {results !== null && (

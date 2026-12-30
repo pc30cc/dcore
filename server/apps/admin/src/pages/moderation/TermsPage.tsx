@@ -138,7 +138,7 @@ export function TermsPage() {
               placeholder={hint.placeholder}
               aria-label={hint.full}
               autoComplete="off"
-              className={cn('h-10 ps-9', q ? 'pe-32' : 'pe-24')}
+              className={cn('h-10 ps-9 max-sm:h-12', q ? 'pe-32 max-sm:pe-36' : 'pe-24 max-sm:pe-28')}
             />
             <span className="absolute inset-y-1 end-1 flex items-center gap-1">
               {q && (

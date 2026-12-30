@@ -33,6 +33,24 @@ export function whiteContrast(hex: string): number {
   return 1.05 / (luminance + 0.05);
 }
 
+/** The light colours the app's design was drawn for (brands/_template), and what its white template wears for them (Android's `WhiteAccent.Design`). */
+const DESIGN = { brand: '#6A1FF0', gradientStart: '#7B2BFF', gradientMid: '#C21FD0', gradientEnd: '#E0157A' } as const;
+const WORN = { brand: '#5B2FD9', gradientStart: '#5B2FD9', gradientMid: '#9A2EC4', gradientEnd: '#D12E8C' } as const;
+
+/**
+ * The brand's colours as the app shows them, so a control in the panel and
+ * the phone beside it wear one violet: a brand that keeps the design's light
+ * colours gets the white template's calmer ones, as the app does
+ * (`WhiteAccent.isDesign`); any other brand keeps its own.
+ */
+export function panelColors<C>(colors: C): C {
+  const record = (colors ?? {}) as Record<string, Record<string, unknown> | undefined>;
+  const names = Object.keys(DESIGN) as (keyof typeof DESIGN)[];
+  const isDesign = names.every((name) => String(record[name]?.['light']).toUpperCase() === DESIGN[name]);
+  if (!isDesign) return colors;
+  return { ...record, ...Object.fromEntries(names.map((name) => [name, { ...record[name], light: WORN[name] }])) } as C;
+}
+
 const STOPS = [
   ['gradientStart', 'start'],
   ['gradientMid', 'mid'],
