@@ -116,7 +116,7 @@ export function Flow({ className, style, children }: { className?: string; style
   useLayoutEffect(() => {
     const was = places.current;
     const now = new Map<string, { x: number; y: number }>();
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches || Boolean(box.current?.closest('[data-effects="still"]'));
     for (const child of box.current?.querySelectorAll<HTMLElement>(':scope > [data-flow]') ?? []) {
       const key = child.dataset['flow'] ?? '';
       const at = { x: child.offsetLeft, y: child.offsetTop };

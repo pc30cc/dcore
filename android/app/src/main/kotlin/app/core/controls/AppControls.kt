@@ -6,11 +6,14 @@ import app.core.feature.card.PhotoWords
 import app.core.feature.home.HomePart
 import app.core.feature.main.MainTab
 import app.core.feature.paywall.Benefit
+import app.core.feature.settings.BrandPage
 import app.core.model.ChoiceControl
 import app.core.model.Control
+import app.core.model.LinksControl
 import app.core.model.NumberControl
 import app.core.model.OrderControl
 import app.core.model.SwitchControl
+import app.core.ui.theme.Effects
 
 /**
  * Every control this build follows, each read where its place is drawn
@@ -26,6 +29,15 @@ object AppControls {
 
     /** The tab the app opens with; one that is not in the bar gives way to the bar's first. */
     val TabsFirst = ChoiceControl("tabs.first", MainTab.HOME, MainTab.entries - MainTab.SETTINGS, later = true)
+
+    /** How much moves and shines; a phone whose own motion is off, or that is too weak for glass, stays that way. */
+    val LookEffects = ChoiceControl("look.effects", Effects.Full, Effects.entries, later = true)
+
+    /** The quiet question for a rating after something good; its row under Help stays. */
+    val RatingAsk = SwitchControl("rating.ask", own = true)
+
+    /** The brand's own pages elsewhere, at the foot of Settings. */
+    val BrandLinks = LinksControl("brand.links", BrandPage.entries)
 
     /** What stands between the pass and the like; read through [app.core.feature.card.rememberMiddle], which leaves everyone what they paid for. */
     val DiscoverButtons = ChoiceControl("discover.buttons", MiddleChoice.Message, MiddleChoice.entries, later = true)
@@ -51,7 +63,7 @@ object AppControls {
     val HomeParts = OrderControl("home.parts", HomePart.entries, later = true)
 
     val all: List<Control<*>> = listOf(
-        TabsOrder, TabsFirst,
+        TabsOrder, TabsFirst, LookEffects, RatingAsk, BrandLinks,
         DiscoverButtons, DiscoverBigMiddle, DiscoverRewind, DiscoverBoost, CardLine, CardFacts, CardChips,
         PaidBenefits,
         HomeParts,

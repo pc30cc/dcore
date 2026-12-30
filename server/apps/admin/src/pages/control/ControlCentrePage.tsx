@@ -7,7 +7,7 @@ import { screenIcons } from '@/components/control/icons';
 import { ReviewDialog } from '@/components/control/ReviewDialog';
 import { rowId } from '@/components/control/row';
 import { SaveCapsule } from '@/components/control/SaveCapsule';
-import { controlHint, controlTitle, partName, screenName } from '@/components/control/words';
+import { controlHint, controlTitle, partName, partsOf, screenName } from '@/components/control/words';
 import { PageHeader } from '@/components/layout/PageHeader';
 import type { Looked } from '@/components/preview/looked';
 import { LoadError } from '@/components/QueryState';
@@ -86,9 +86,7 @@ export function ControlCentrePage() {
   const phone = looked !== null && everywhere ? controlOf(looked.id).screen : everywhere ? (places[0] ?? place) : place;
 
   function wordsOf(id: ControlId): string[] {
-    const control = controlOf(id);
-    const parts = control.kind === 'order' ? control.parts : control.kind === 'choice' ? control.options : [];
-    return [controlTitle(t, id), controlHint(t, id), screenName(t, control.screen), id, ...parts.map((part) => partName(t, id, part))];
+    return [controlTitle(t, id), controlHint(t, id), screenName(t, controlOf(id).screen), id, ...partsOf(id).map((part) => partName(t, id, part))];
   }
 
   function open(next: ControlScreen, id?: ControlId) {

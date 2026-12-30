@@ -144,6 +144,22 @@ internal object PageIcons {
         )
     }
 
+    // The brand's own pages elsewhere: simple shapes people know them by, in the app's own line.
+
+    val Instagram: ImageVector by lazy {
+        icon("instagram", "M8.2,3.8h7.6a4.4,4.4 0 0,1 4.4,4.4v7.6a4.4,4.4 0 0,1 -4.4,4.4H8.2a4.4,4.4 0 0,1 -4.4,-4.4V8.2a4.4,4.4 0 0,1 4.4,-4.4z", circle(12f, 12f, 3.7f), "M16.6,7.4v0.01")
+    }
+    val Telegram: ImageVector by lazy { icon("telegram", "M20.6,4.3L3.6,11l5.3,1.9l1.9,5.8l2.9,-3.4l4.2,3z", "M8.9,12.9l7,-4.6l-4.6,6.2") }
+    val Bale: ImageVector by lazy {
+        icon("bale", "M12,3.8c4.9,0 8.6,3.3 8.6,7.5s-3.7,7.5 -8.6,7.5c-0.9,0 -1.8,-0.1 -2.6,-0.3L5.2,20.4l0.7,-3.4c-1.6,-1.4 -2.5,-3.4 -2.5,-5.7C3.4,7.1 7.1,3.8 12,3.8z", "M8.3,11.4l2.6,2.6l4.9,-5.1")
+    }
+    val Eitaa: ImageVector by lazy { icon("eitaa", "M5.4,12.4h13.2a6.6,6.6 0 1,0 -2.1,5") }
+    val Rubika: ImageVector by lazy { icon("rubika", "M12,3.4l7.4,4.3v8.6L12,20.6l-7.4,-4.3V7.7z", "M4.9,7.9L12,12l7.1,-4.1", "M12,12v8.3") }
+    val X: ImageVector by lazy { icon("x", "M4.8,4.6h3.5L19.2,19.4h-3.5z", "M18.6,4.6l-5.5,6.1", "M10.7,13.4l-5.3,6") }
+    val Aparat: ImageVector by lazy {
+        icon("aparat", circle(12f, 12f, 8.6f), circle(12f, 7.9f, 1.6f), circle(16.1f, 12f, 1.6f), circle(12f, 16.1f, 1.6f), circle(7.9f, 12f, 1.6f), "M12,12v0.01")
+    }
+
     private const val LINE = 1.8f
 
     /** A circle as path data. */

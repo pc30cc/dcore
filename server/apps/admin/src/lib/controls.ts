@@ -1,4 +1,4 @@
-import { controlIds, controlOf, ownValue, type AdminControl, type AdminControlChange, type AdminControlList, type ControlId, type ControlValue, type ControlValues } from '@app/shared';
+import { controlIds, controlOf, ownValue, type AdminControl, type AdminControlChange, type AdminControlList, type ControlId, type ControlValue, type ControlValues, type LinksValue, type OrderValue } from '@app/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { apiRequest } from './api';
@@ -25,12 +25,15 @@ export function useControls(enabled = true) {
 // ─── Values ─────────────────────────────────────────────────────────────────
 
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((item, i) => item === b[i]);
+const isOrder = (value: OrderValue | LinksValue): value is OrderValue => Array.isArray(value['order']);
 
 /** Whether two values of a control say the same (the parts left out have no order of their own). */
 export function sameControl(a: ControlValue | null, b: ControlValue | null): boolean {
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
   if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && sameList(a, b);
-  return sameList(a.order, b.order) && sameList([...a.off].sort(), [...b.off].sort());
+  if (isOrder(a) && isOrder(b)) return sameList(a.order, b.order) && sameList([...a.off].sort(), [...b.off].sort());
+  const [one, other] = [Object.entries(a), new Map(Object.entries(b))];
+  return one.length === other.size && one.every(([page, address]) => other.get(page) === address);
 }
 
 /** Whether a value is what the app does by itself. */

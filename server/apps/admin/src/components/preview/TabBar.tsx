@@ -4,6 +4,7 @@ import type { GlyphName } from './glyphs';
 import type { LookName } from './look';
 import { Flow, Glyph, Spot, Words } from './pieces';
 import { app, digits } from './words';
+import { effectsOf } from './effects';
 
 export type Tab = 'home' | 'discover' | 'likes' | 'chats' | 'settings';
 
@@ -15,12 +16,15 @@ const tabs: Readonly<Record<Tab, { name: string; glyph: GlyphName; solid: GlyphN
   settings: { name: app.tab_settings, glyph: 'settings', solid: 'settingsSolid' },
 };
 
-/** The app's bottom bar in the order the panel gives it, glass over a photo and light over a page. */
+/** The app's bottom bar in the order the panel gives it, glass over a photo and light over a page; where the panel wants less shine it is plain, as on the phones that cannot blur. */
 export function TabBar({ values, look, at, overPhoto = false }: { values: ControlValues; look: LookName; at: Tab; overPhoto?: boolean }) {
   const order = shownParts((values['tabs.order'] ?? ownValue('tabs.order')) as OrderValue);
+  const glass = effectsOf(values) === 'full';
+  const blur = glass ? 'blur(14px) saturate(1.2)' : undefined;
   return (
     <Spot
       id="tabs.order"
+      also={{ id: 'look.effects' }}
       round={32}
       reach={4}
       className="absolute inset-x-3.5 bottom-3.5 z-10"
@@ -28,10 +32,9 @@ export function TabBar({ values, look, at, overPhoto = false }: { values: Contro
         height: 'var(--l-tabbarh)',
         borderRadius: 'var(--l-tabbarr)',
         padding: 'var(--l-tabbarpad)',
-        background: overPhoto ? 'var(--l-tabbarfillphoto)' : 'var(--l-tabbarfill)',
+        background: overPhoto ? (glass ? 'var(--l-tabbarfillphoto)' : 'var(--l-photochipfill)') : glass ? 'color-mix(in srgb, var(--l-tabbarfill) 80%, transparent)' : 'var(--l-tabbarfill)',
         boxShadow: overPhoto ? 'inset 0 0 0 1px var(--l-glassline)' : 'inset 0 0 0 1px var(--l-tabbarline), var(--l-tabbarshadow)',
-        backdropFilter: 'blur(14px) saturate(1.2)',
-        WebkitBackdropFilter: 'blur(14px) saturate(1.2)',
+        ...(blur !== undefined && { backdropFilter: blur, WebkitBackdropFilter: blur }),
       }}
     >
       <Flow className="relative flex size-full">

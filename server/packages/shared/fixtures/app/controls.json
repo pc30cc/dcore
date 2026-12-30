@@ -28,6 +28,35 @@
       "chats"
     ]
   },
+  "look.effects": {
+    "kind": "choice",
+    "takes": "later",
+    "own": "full",
+    "options": [
+      "full",
+      "light",
+      "still"
+    ]
+  },
+  "rating.ask": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  },
+  "brand.links": {
+    "kind": "links",
+    "takes": "now",
+    "pages": [
+      "instagram",
+      "telegram",
+      "bale",
+      "eitaa",
+      "rubika",
+      "x",
+      "aparat",
+      "website"
+    ]
+  },
   "discover.buttons": {
     "kind": "choice",
     "takes": "later",

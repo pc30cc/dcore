@@ -1,9 +1,10 @@
 import { ownValue, type ControlId, type ControlScreen, type ControlValues } from '@app/shared';
-import { useEffect, useRef, type MouseEvent } from 'react';
+import { useContext, useEffect, useRef, type MouseEvent } from 'react';
 import { amount as amountOf, screenName } from '@/components/control/words';
 import { Segmented } from '@/components/ui/segmented';
 import { useI18n } from '@/i18n/useI18n';
 import { cn } from '@/lib/utils';
+import { effectsOf } from './effects';
 import { lookStyle, type LookName } from './look';
 import { LookedContext, type Looked } from './looked';
 import './preview.css';
@@ -13,6 +14,7 @@ import { HomeScene } from './screens/HomeScene';
 import { LikesScene } from './screens/LikesScene';
 import { MoneyScene } from './screens/MoneyScene';
 import { ProfileScene } from './screens/ProfileScene';
+import { RatePrompt, SettingsScene } from './screens/SettingsScene';
 import { SignupScene } from './screens/SignupScene';
 
 /** The app's own measure of a screen; how much of it there is room for is `--phone`, less in a low window. */
@@ -73,11 +75,11 @@ export function PhonePreview({ screen, values, looked, look, onLook, onPick, cla
             className="relative overflow-hidden rounded-[31px]"
             style={{ width: `calc(${WIDTH}px * var(--phone))`, height: `calc(${HEIGHT}px * var(--phone))` }}
           >
-            <div ref={glass} lang="fa" dir="rtl" onClick={pick} data-screen={screen} className="absolute top-0 right-0 overflow-hidden text-start select-none" style={{ ...lookStyle(look), width: WIDTH, height: HEIGHT, transform: 'scale(var(--phone))', transformOrigin: 'top right', background: 'var(--l-bg)' }}>
+            <div ref={glass} lang="fa" dir="rtl" onClick={pick} data-screen={screen} data-effects={effectsOf(values)} className="absolute top-0 right-0 overflow-hidden text-start select-none" style={{ ...lookStyle(look), width: WIDTH, height: HEIGHT, transform: 'scale(var(--phone))', transformOrigin: 'top right', background: 'var(--l-bg)' }}>
               <LookedContext value={looked}>
                 <Scene screen={screen} values={values} look={look} amount={(id) => amountOf(t, id, numberOf(values, id))} />
               </LookedContext>
-              <StatusBar light={screen === 'discover' || screen === 'profile' || screen === 'money' || (screen === 'everywhere' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
+              <StatusBar light={screen === 'discover' || screen === 'profile' || screen === 'money' || (screen === 'everywhere' && looked?.id !== 'brand.links' && (values['tabs.first'] ?? ownValue('tabs.first')) === 'discover')} />
             </div>
           </div>
         </div>
@@ -112,11 +114,23 @@ function Scene({ screen, values, look, amount }: { screen: ControlScreen; values
     case 'money':
       return <MoneyScene values={values} look={look} />;
     case 'everywhere':
-      return <FirstScene values={values} look={look} />;
+      return <WholeApp values={values} look={look} />;
   }
 }
 
-/** The screen the app opens with, for what belongs to the whole of it. */
+/** What belongs to the whole of the app, where it is met: at the foot of Settings, over a page, or in every one of them. */
+function WholeApp({ values, look }: { values: ControlValues; look: LookName }) {
+  const looked = useContext(LookedContext)?.id;
+  if (looked === 'brand.links') return <SettingsScene values={values} look={look} />;
+  return (
+    <>
+      <FirstScene values={values} look={look} />
+      {looked === 'rating.ask' && (values['rating.ask'] ?? ownValue('rating.ask')) === true && <RatePrompt />}
+    </>
+  );
+}
+
+/** The screen the app opens with. */
 function FirstScene({ values, look }: { values: ControlValues; look: LookName }) {
   switch (values['tabs.first'] ?? ownValue('tabs.first')) {
     case 'discover':

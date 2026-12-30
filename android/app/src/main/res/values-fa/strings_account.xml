@@ -59,6 +59,15 @@
     <string name="settings_legal">قوانین و حریم خصوصی</string>
     <string name="settings_restore_purchases">بازیابی خریدها</string>
     <string name="settings_delete">حذف حساب</string>
+    <string name="settings_follow">ما رو دنبال کن</string>
+    <string name="settings_page_instagram">اینستاگرام</string>
+    <string name="settings_page_telegram">تلگرام</string>
+    <string name="settings_page_bale">بله</string>
+    <string name="settings_page_eitaa">ایتا</string>
+    <string name="settings_page_rubika">روبیکا</string>
+    <string name="settings_page_x">ایکس</string>
+    <string name="settings_page_aparat">آپارات</string>
+    <string name="settings_page_website">سایت ما</string>
     <string name="settings_incognito">حالت نامرئی</string>
     <string name="settings_show_online">آنلاین بودنم دیده بشه</string>
     <string name="settings_snooze">توقف موقت پروفایل</string>

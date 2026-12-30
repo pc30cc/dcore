@@ -434,6 +434,13 @@ const SAME_AS_ENGLISH: Readonly<Record<'fa' | 'tr', readonly MessageKey[]>> = {
     'providers.gif.tenor',
     'appConfig.profileLinks.instagram',
     'appConfig.profileLinks.spotify',
+    'control.brand.links.part.instagram',
+    'control.brand.links.part.telegram',
+    'control.brand.links.part.bale',
+    'control.brand.links.part.eitaa',
+    'control.brand.links.part.rubika',
+    'control.brand.links.part.x',
+    'control.brand.links.part.aparat',
   ],
 };
 
@@ -539,7 +546,7 @@ function sourceFiles(dir: string): string[] {
  */
 const CODE_ATTRIBUTES = new Set([
   'className', 'id', 'key', 'type', 'variant', 'size', 'dir', 'lang', 'href', 'to', 'role', 'htmlFor', 'name', 'value', 'defaultValue',
-  'autoComplete', 'inputMode', 'enterKeyHint', 'pattern', 'accept', 'method', 'target', 'rel', 'src', 'srcSet', 'sizes', 'loading', 'decoding',
+  'autoComplete', 'autoCapitalize', 'autoCorrect', 'inputMode', 'enterKeyHint', 'pattern', 'accept', 'method', 'target', 'rel', 'src', 'srcSet', 'sizes', 'loading', 'decoding',
   'preload', 'titleId', 'options', 'kind', 'permission', 'labelKey', 'level', 'bgColor', 'fgColor', 'side', 'align', 'orientation', 'mode', 'tone', 'icon', 'form', 'viewBox', 'fill', 'stroke',
   'd', 'xmlns', 'width', 'height', 'step', 'min', 'max', 'minLength', 'maxLength', 'spellCheck', 'tabIndex', 'download', 'crossOrigin', 'referrerPolicy',
   'aria-hidden', 'aria-live', 'aria-describedby', 'aria-labelledby', 'aria-controls', 'aria-current', 'aria-expanded', 'aria-haspopup', 'aria-invalid',

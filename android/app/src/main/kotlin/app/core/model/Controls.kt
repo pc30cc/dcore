@@ -76,6 +76,15 @@ class SentencesControl(id: String, later: Boolean = false) : Control<List<String
     override fun read(json: JsonElement): List<String>? = (json as? JsonArray)?.mapNotNull(::text)?.filter { it.isNotBlank() }
 }
 
+/** The app's own pages elsewhere, each with its address; one the panel does not give is not here, one this build does not know is passed over. None: nothing is said of them. */
+class LinksControl<T>(id: String, val pages: List<T>, later: Boolean = false) : Control<Map<T, String>>(id, emptyMap(), later) where T : WireEnum {
+    override fun read(json: JsonElement): Map<T, String>? = (json as? JsonObject)?.let { said ->
+        buildMap {
+            for (page in pages) said[page.wire]?.let(::text)?.takeIf { it.startsWith("https://") }?.let { put(page, it) }
+        }
+    }
+}
+
 private fun text(json: JsonElement): String? = (json as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 /**

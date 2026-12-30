@@ -98,7 +98,14 @@ export interface SentencesControl extends ControlBase {
   readonly length: number;
 }
 
-export type ControlDefinition = SwitchControl | NumberControl | ChoiceControl | OrderControl | PictureControl | SentencesControl;
+/** Pages of the app's own elsewhere (its Instagram, its channel), each under a name; none stored: nothing is said of them. */
+export interface LinksControl extends ControlBase {
+  readonly kind: 'links';
+  /** Each page and the hosts its address lies on, the one a bare name goes to first; none: any host. */
+  readonly pages: Readonly<Record<string, readonly string[]>>;
+}
+
+export type ControlDefinition = SwitchControl | NumberControl | ChoiceControl | OrderControl | PictureControl | SentencesControl | LinksControl;
 export type ControlKind = ControlDefinition['kind'];
 
 /** An order as it is stored and sent: every part once, and those left out. */
@@ -107,7 +114,10 @@ export interface OrderValue {
   off: string[];
 }
 
-export type ControlValue = boolean | number | string | OrderValue | string[];
+/** The app's pages elsewhere: each one's address under its name, only those there are. */
+export type LinksValue = Record<string, string>;
+
+export type ControlValue = boolean | number | string | OrderValue | string[] | LinksValue;
 
 export const controls = {
   // ─── Everywhere ──────────────────────────────────────────────────────────
@@ -115,6 +125,31 @@ export const controls = {
   'tabs.order': { kind: 'order', screen: 'everywhere', takes: 'later', parts: ['home', 'discover', 'likes', 'chats', 'settings'], min: 4, keep: ['home', 'discover', 'chats', 'settings'] },
   /** The tab the app opens with; one that is not in the bar gives way to the bar's first. */
   'tabs.first': { kind: 'choice', screen: 'everywhere', takes: 'later', own: 'home', options: ['home', 'discover', 'likes', 'chats'] },
+  /**
+   * How much moves and shines. `light` is what weak phones do by themselves:
+   * no live blur, nothing drifting behind. `still` leaves only short fades. It
+   * never brings motion back for somebody whose phone has it off.
+   */
+  'look.effects': { kind: 'choice', screen: 'everywhere', takes: 'later', own: 'full', options: ['full', 'light', 'still'] },
+  /** The quiet question for a rating in the store, after something good. Its row in Settings stays. */
+  'rating.ask': { kind: 'switch', screen: 'everywhere', takes: 'now', own: true },
+  /** The app's own pages, at the foot of Settings. */
+  'brand.links': {
+    kind: 'links',
+    screen: 'everywhere',
+    takes: 'now',
+    content: true,
+    pages: {
+      instagram: ['www.instagram.com', 'instagram.com'],
+      telegram: ['t.me', 'telegram.me'],
+      bale: ['ble.ir'],
+      eitaa: ['eitaa.com'],
+      rubika: ['rubika.ir'],
+      x: ['x.com', 'twitter.com'],
+      aparat: ['www.aparat.com', 'aparat.com'],
+      website: [],
+    },
+  },
 
   // ─── Discover ────────────────────────────────────────────────────────────
   /**
@@ -213,7 +248,7 @@ export function controlOfKey(key: string): ControlId | null {
 /** The controls the app reads in `controls`: those that are no part of another setting. */
 export const appControlIds = controlIds.filter((id) => controlOf(id).setting === undefined);
 
-/** What the app does with a control nobody touched; null: its own picture, its own sentences. */
+/** What the app does with a control nobody touched; null: its own picture, its own sentences, no page elsewhere. */
 export function ownValue(id: ControlId): ControlValue | null {
   const control = controlOf(id);
   switch (control.kind) {
@@ -225,6 +260,7 @@ export function ownValue(id: ControlId): ControlValue | null {
       return { order: [...control.parts], off: [...(control.off ?? [])] };
     case 'picture':
     case 'sentences':
+    case 'links':
       return null;
   }
 }
@@ -242,7 +278,9 @@ export type ControlProblem =
   /** Too little left of what fills the place. */
   | { readonly code: 'too_empty'; readonly of: readonly string[]; readonly least: number }
   /** The sentence at `at` is empty, too long, or there twice. */
-  | { readonly code: 'sentence'; readonly at: number; readonly max: number };
+  | { readonly code: 'sentence'; readonly at: number; readonly max: number }
+  /** The address of this page does not lead to it. */
+  | { readonly code: 'link'; readonly page: string };
 
 const INVALID: ControlProblem = { code: 'invalid' };
 const PICTURE = /^\/v1\/pictures\/[0-9a-f]{32}\.webp$/;
@@ -271,7 +309,50 @@ export function controlProblem(id: ControlId, value: unknown): ControlProblem | 
       const at = value.findIndex((item, i) => item.trim() !== item || item === '' || [...item].length > control.length || /\p{Cc}/u.test(item) || value.indexOf(item) !== i);
       return at < 0 ? null : { code: 'sentence', at, max: control.length };
     }
+    case 'links': {
+      if (!isLinksValue(value) || !Object.keys(value).every((page) => Object.hasOwn(control.pages, page))) return INVALID;
+      const page = Object.keys(value).find((it) => !leadsTo(control.pages[it] ?? [], value[it] ?? ''));
+      return page === undefined ? null : { code: 'link', page };
+    }
   }
+}
+
+/** The longest address of a page. */
+export const LINK_MAX = 200;
+
+function isLinksValue(value: unknown): value is LinksValue {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length > 0 && Object.values(value).every((it) => typeof it === 'string');
+}
+
+/** Whether an address opens a page on one of `hosts` (none: on any), over https and nothing hidden in it. */
+function leadsTo(hosts: readonly string[], address: string): boolean {
+  if (address.length > LINK_MAX || !/^https:\/\/[^\s@\\]+$/.test(address)) return false;
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return false;
+  }
+  if (url.port !== '') return false;
+  // A network's own front page is nobody's page.
+  return hosts.length === 0 ? url.hostname.includes('.') : hosts.includes(url.hostname) && url.pathname.length > 1;
+}
+
+/** The whole address of what somebody typed for a page: its name alone (`@name`), an address without its start, or all of it. */
+export function linkAddress(control: LinksControl, page: string, typed: string): string {
+  const text = typed.trim();
+  const [host] = control.pages[page] ?? [];
+  if (text === '') return '';
+  if (/^https?:\/\//i.test(text)) return text.replace(/^https?/i, 'https');
+  if (host !== undefined && /^@?[^\s/@]+$/.test(text) && control.pages[page]?.includes(text) !== true) return `https://${host}/${text.replace(/^@/, '')}`;
+  return `https://${text}`;
+}
+
+/** The other way round, what is enough to say of an address: the page's name (`@name`) where it has one there, else the address without its start. */
+export function linkName(control: LinksControl, page: string, address: string): string {
+  const [, host = '', name = ''] = /^https:\/\/([^/]+)\/([\w.-]+)\/?$/.exec(address) ?? [];
+  if (control.pages[page]?.includes(host) === true) return `@${name}`;
+  return address.replace(/^https:\/\//, '').replace(/^([^/]+)\/$/, '$1');
 }
 
 function orderProblem(control: OrderControl, value: unknown): ControlProblem | null {
@@ -320,6 +401,11 @@ function wholeOrder(control: OrderControl, value: { order: string[]; off: string
   return { order, off: order.filter((part) => off.has(part)) };
 }
 
+/** Pages stored by another build: one this build does not know falls out. */
+function knownLinks(control: LinksControl, value: LinksValue): LinksValue {
+  return Object.fromEntries(Object.keys(control.pages).flatMap((page) => (value[page] === undefined ? [] : [[page, value[page]]])));
+}
+
 /** What each control says now: the panel's word where there is one, else the app's own. */
 export type ControlValues = Readonly<Record<ControlId, ControlValue | null>>;
 
@@ -333,6 +419,7 @@ function stored(id: ControlId, row: unknown): { readonly value: ControlValue } |
   let value = row;
   if (at !== undefined) value = row !== null && typeof row === 'object' ? (row as Record<string, unknown>)[at] : undefined;
   if (control.kind === 'order' && isOrderValue(value)) value = wholeOrder(control, value);
+  if (control.kind === 'links' && isLinksValue(value)) value = knownLinks(control, value);
   return controlProblem(id, value) === null ? { value: value as ControlValue } : null;
 }
 
@@ -354,7 +441,7 @@ export function readControls(rows: Readonly<Record<string, unknown>>, ids: reado
   return { values: Object.fromEntries(values) as unknown as ControlValues, refused };
 }
 
-/** What the configuration carries for the app: every control of its own that says something (none: the app's own picture or sentences). */
+/** What the configuration carries for the app: every control of its own that says something (none: the app's own picture or sentences, no page elsewhere). */
 export function controlsForApp(values: ControlValues): Record<string, ControlValue> {
   return Object.fromEntries(appControlIds.flatMap((id) => (values[id] === null ? [] : [[id, values[id]]])));
 }

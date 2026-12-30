@@ -10,6 +10,12 @@
   font-display: swap;
 }
 
+/* What drifts by itself stands still where the panel wants less of it. */
+[data-effects="light"] [data-drifts],
+[data-effects="still"] [data-drifts] {
+  animation: none !important;
+}
+
 /* The app's small sun turns once a minute, as it does in the app. */
 @keyframes phone-turn {
   to {

@@ -3,6 +3,7 @@ package app.core.controls
 import app.core.model.ChoiceControl
 import app.core.model.Control
 import app.core.model.Controls
+import app.core.model.LinksControl
 import app.core.model.NumberControl
 import app.core.model.OrderControl
 import app.core.model.PictureControl
@@ -52,6 +53,7 @@ class AppControlsTest {
             is OrderControl<*> -> "order"
             is PictureControl -> "picture"
             is SentencesControl -> "sentences"
+            is LinksControl<*> -> "links"
         }
         put("kind", text(kind))
         put("takes", text(if (control.later) "later" else "now"))
@@ -72,6 +74,7 @@ class AppControlsTest {
                 put("keep", wires(control.parts.filter { it in control.keep }))
             }
             is PictureControl -> put("ratio", JsonArray(control.ratio.toList().map(::JsonPrimitive)))
+            is LinksControl<*> -> put("pages", wires(control.pages))
             is SentencesControl -> Unit
         }
     }
@@ -118,6 +121,16 @@ class AppControlsTest {
         assertEquals("/v1/pictures/5b1f8f6f4a3c4d2e9b7a6c5d4e3f2a1b.webp", controls[picture])
         assertEquals(listOf("سلام"), controls[openers])
         assertNull(said("p" to "\"https://example.com/x.webp\"")[picture])
+    }
+
+    @Test
+    fun `the brand's pages are those the panel gives an address`() {
+        val pages = LinksControl("l", Part.entries)
+        assertEquals(emptyMap<Part, String>(), Controls.Own[pages])
+        val read = said("l" to "{\"c\":\"https://t.me/app\",\"a\":\"https://ble.ir/app\",\"of_tomorrow\":\"https://app.example\",\"b\":\"http://app.example\",\"d\":7}")[pages]
+        // In the app's own order; what is not an address over https, or not a page of this build, is left out.
+        assertEquals(listOf(Part.A to "https://ble.ir/app", Part.C to "https://t.me/app"), read.toList())
+        for (bad in listOf("[]", "7", "\"https://t.me/app\"")) assertEquals(bad, emptyMap<Part, String>(), said("l" to bad)[pages])
     }
 
     @Test

@@ -48,6 +48,8 @@ import app.core.BuildConfig
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.brand.AppBrand
+import app.core.controls.AppControls
+import app.core.controls.rememberControl
 import app.core.feature.auth.PhoneNumbers
 import app.core.feature.call.openNotificationSettings
 import app.core.feature.card.UnitChoice
@@ -118,7 +120,8 @@ private enum class SettingsSheet { Template, Language, Location, Units, HomeCity
  * (the city, or the trip's), «واحدها» (automatic, kilometres or miles),
  * «اعلان‌ها», «حریم خصوصی و ایمنی»; «حساب», «اشتراک» (with the plan), «بازیابی
  * خریدها» ([RestorePurchasesRow]); «کمک و پشتیبانی», «قوانین و حریم خصوصی»;
- * last and quiet «خروج از حساب» and «حذف حساب»; the version under them. Each
+ * last and quiet «خروج از حساب» and «حذف حساب»; under them the brand's own
+ * pages elsewhere, where the panel names any ([BrandPages]), and the version. Each
  * row has its icon on a tile of its own tint, and opens a sheet (or the
  * plans, or [SettingsLinks.onDelete]). The title stays small at the top once
  * it has scrolled away ([ScrolledTitle]).
@@ -322,6 +325,7 @@ private fun SettingsPage(links: SettingsLinks, snackbar: SnackbarHostState) {
                     SettingsRow(brandString(R.string.action_sign_out), icon = AppIcons.SignOut, tint = quiet, end = RowEnd.None, minHeight = SettingsLayout.row, onClick = { confirmSignOut = false })
                     SettingsRow(brandString(R.string.settings_delete), icon = AppIcons.Trash, tint = quiet, end = RowEnd.None, danger = true, divider = true, minHeight = SettingsLayout.row, onClick = onDelete)
                 }
+                BrandPages(rememberControl(AppControls.BrandLinks), onOpen = { address -> runCatching { uri.openUri(address) } })
                 Text(
                     brandString(R.string.settings_version, versionLabel(BuildConfig.VERSION_NAME, language)),
                     style = t.type.caption,

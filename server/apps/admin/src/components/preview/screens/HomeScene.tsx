@@ -197,7 +197,7 @@ function Sun() {
   const petals = Array.from({ length: 16 }, (_, i) => i * 22.5);
   return (
     <span aria-hidden="true" className="absolute end-[-58px] top-1/2 size-58 -translate-y-[44%]" style={{ background: 'radial-gradient(circle, rgb(255 217 138 / .5), rgb(245 166 35 / .14) 52%, transparent 70%)' }}>
-      <svg viewBox="-100 -100 200 200" className="size-full animate-[phone-turn_60s_linear_infinite]">
+      <svg viewBox="-100 -100 200 200" data-drifts="" className="size-full animate-[phone-turn_60s_linear_infinite]">
         <defs>
           <linearGradient id={gold} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor="#FFF0C4" />

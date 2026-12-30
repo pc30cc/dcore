@@ -1,3 +1,5 @@
+import type { controls } from '@app/shared';
+
 /**
  * The app's own drawn icons (its `AppIcons`), as SVG path data on a 24 grid:
  * `line` parts are stroked at 1.8, `fill` parts are filled, `mirror` ones
@@ -93,6 +95,30 @@ export const glyphs = {
   note: { line: ['M9,17.6V6.2l10,-2v11.4', circle(6.6, 17.6, 2.4), circle(16.6, 15.6, 2.4)] },
   bell: { line: ['M6,16.5V11a6,6 0 0,1 12,0v5.5l1.5,1.5h-15z', 'M10,20.5a2,2 0 0,0 4,0'] },
   diamond: { fill: ['M6.8,5h10.4l3.6,5L12,20.2L3.2,10z'] },
+  profile: { line: [circle(12, 8, 4), 'M4.5,20.5c0.8,-3.8 3.9,-6 7.5,-6s6.7,2.2 7.5,6'] },
+  question: { line: [circle(12, 12, 8.5), 'M9.6,9.6a2.45,2.45 0 1,1 3.7,2.1c-0.85,0.5 -1.3,0.95 -1.3,1.8', 'M12,16.4v0.01'] },
+  paper: { line: ['M7,3h7l4.5,4.5v12a1.5,1.5 0 0,1 -1.5,1.5H7a1.5,1.5 0 0,1 -1.5,-1.5v-15A1.5,1.5 0 0,1 7,3z', 'M14,3v4.5h4.5', 'M9,12.5h6', 'M9,16.3h6'] },
+  signOut: { line: ['M13.5,4H7a2,2 0 0,0 -2,2v12a2,2 0 0,0 2,2h6.5', 'M10.5,12H20M16.5,8.5L20,12l-3.5,3.5'], mirror: true },
+  trash: { line: ['M4.5,6.5h15', 'M9.5,6.5v-2h5v2', 'M6.5,6.5l1,13h9l1,-13', 'M10.5,10.5v5.5', 'M13.5,10.5v5.5'] },
+  instagram: { line: ['M8.2,3.8h7.6a4.4,4.4 0 0,1 4.4,4.4v7.6a4.4,4.4 0 0,1 -4.4,4.4H8.2a4.4,4.4 0 0,1 -4.4,-4.4V8.2a4.4,4.4 0 0,1 4.4,-4.4z', circle(12, 12, 3.7), 'M16.6,7.4v0.01'] },
+  telegram: { line: ['M20.6,4.3L3.6,11l5.3,1.9l1.9,5.8l2.9,-3.4l4.2,3z', 'M8.9,12.9l7,-4.6l-4.6,6.2'] },
+  bale: { line: ['M12,3.8c4.9,0 8.6,3.3 8.6,7.5s-3.7,7.5 -8.6,7.5c-0.9,0 -1.8,-0.1 -2.6,-0.3L5.2,20.4l0.7,-3.4c-1.6,-1.4 -2.5,-3.4 -2.5,-5.7C3.4,7.1 7.1,3.8 12,3.8z', 'M8.3,11.4l2.6,2.6l4.9,-5.1'] },
+  eitaa: { line: ['M5.4,12.4h13.2a6.6,6.6 0 1,0 -2.1,5'] },
+  rubika: { line: ['M12,3.4l7.4,4.3v8.6L12,20.6l-7.4,-4.3V7.7z', 'M4.9,7.9L12,12l7.1,-4.1', 'M12,12v8.3'] },
+  x: { line: ['M4.8,4.6h3.5L19.2,19.4h-3.5z', 'M18.6,4.6l-5.5,6.1', 'M10.7,13.4l-5.3,6'] },
+  aparat: { line: [circle(12, 12, 8.6), circle(12, 7.9, 1.6), circle(16.1, 12, 1.6), circle(12, 16.1, 1.6), circle(7.9, 12, 1.6), 'M12,12v0.01'] },
 } as const satisfies Record<string, GlyphShape>;
 
 export type GlyphName = keyof typeof glyphs;
+
+/** The app's own pages elsewhere, each with the icon it has at the foot of Settings. */
+export const pageGlyphs: Readonly<Record<keyof (typeof controls)['brand.links']['pages'], GlyphName>> = {
+  instagram: 'instagram',
+  telegram: 'telegram',
+  bale: 'bale',
+  eitaa: 'eitaa',
+  rubika: 'rubika',
+  x: 'x',
+  aparat: 'aparat',
+  website: 'globe',
+};

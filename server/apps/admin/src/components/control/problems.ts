@@ -20,5 +20,7 @@ export function problemWords(t: Translate, locale: Locale, id: ControlId, proble
       return t('controls.problem.tooEmpty', { n: problem.least, names: listOf(problem.of.map((part) => partName(t, id, part)), locale) });
     case 'sentence':
       return t('controls.problem.sentence', { place: problem.at + 1, max: problem.max });
+    case 'link':
+      return t('controls.problem.link', { name: partName(t, id, problem.page) });
   }
 }

@@ -1,7 +1,7 @@
 import { controlIds, controlOf, type AdminUserSearchResult, type ControlId } from '@app/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { controlHint, controlTitle, partName, screenName } from '@/components/control/words';
+import { controlHint, controlTitle, partName, partsOf, screenName } from '@/components/control/words';
 import { hasMessage, type Translate } from '@/i18n/translate';
 import { apiRequest } from './api';
 import { foldText } from './palette';
@@ -56,13 +56,12 @@ export function entriesOf(places: readonly Place[], t: Translate, withControls: 
   );
   if (!withControls) return pages;
   const controls = controlIds.map((id): Entry => {
-    const { screen, ...control } = controlOf(id);
+    const { screen } = controlOf(id);
     const name = controlTitle(t, id);
-    const parts = control.kind === 'order' ? control.parts : control.kind === 'choice' ? control.options : [];
     return {
       found: { kind: 'control', key: `control-${id}`, id, to: `/control/${screen}#${id}`, name, under: screenName(t, screen) },
       names: [name],
-      words: [screenName(t, screen), ...controlWords(t, id), ...parts.map((part) => partName(t, id, part)), controlHint(t, id)],
+      words: [screenName(t, screen), ...controlWords(t, id), ...partsOf(id).map((part) => partName(t, id, part)), controlHint(t, id)],
     };
   });
   return [...pages, ...controls];

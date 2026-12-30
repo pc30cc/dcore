@@ -17,7 +17,13 @@ import app.core.model.NewsConfig
 import app.core.model.OpenerConfig
 import app.core.model.VerificationConfig
 import app.core.model.VerificationRefusal
+import app.core.controls.AppControls
+import app.core.feature.settings.BrandPage
 import app.core.model.Config
+import app.core.model.Controls
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import app.core.model.ConsumableProduct
 import app.core.model.DiscoveryPreferences
 import app.core.model.Distance
@@ -383,6 +389,16 @@ internal object SampleData {
             // The quiet connection is the Bazaar build's: Play brings its pushes by Google.
             news = NewsConfig(enabled = true, live = store != "play"),
             crashReports = CrashReportsConfig(enabled = true),
+            // Three pages of the brand's own, at the foot of Settings; every other control says nothing.
+            controls = Controls(
+                buildJsonObject {
+                    putJsonObject(AppControls.BrandLinks.id) {
+                        put(BrandPage.Instagram.wire, "https://www.instagram.com/example.app")
+                        put(BrandPage.Telegram.wire, "https://t.me/example_app")
+                        put(BrandPage.Bale.wire, "https://ble.ir/example_app")
+                    }
+                },
+            ),
             auth = AuthOptions(
                 otpLength = CODE.length,
                 methods = if (store == "play") listOf(AuthMethod.Phone, AuthMethod.Google) else listOf(AuthMethod.Phone),

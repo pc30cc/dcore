@@ -13,11 +13,14 @@ import {
   controlsForApp,
   isAdminConfigKey,
   isControlId,
+  linkAddress,
+  linkName,
   ownValue,
   readControls,
   shownParts,
   type ControlDefinition,
   type ControlId,
+  type LinksControl,
   type OrderValue,
 } from '../src/index.js';
 
@@ -97,6 +100,8 @@ function heldByTheApp(control: ControlDefinition): object {
       return { kind, takes, ratio: control.ratio };
     case 'sentences':
       return { kind, takes };
+    case 'links':
+      return { kind, takes, pages: Object.keys(control.pages) };
   }
 }
 
@@ -128,6 +133,61 @@ describe('a control’s value', () => {
     expect(controlProblem('home.parts', { order: home.order, off: home.order.slice(1) })).toEqual({ code: 'too_few', min: 2 });
     expect(controlProblem('home.parts', { order: home.order, off: ['poster', 'interests', 'shelf'] })).toEqual({ code: 'too_empty', of: ['poster', 'interests', 'shelf', 'store'], least: 2 });
     expect(shownParts({ order: ['a', 'b', 'c'], off: ['b'] })).toEqual(['a', 'c']);
+  });
+
+  it('a page elsewhere is known by its name, and only its own address leads to it', () => {
+    const problem = (value: unknown) => controlProblem('brand.links', value);
+    expect(problem({ instagram: 'https://www.instagram.com/app.ir', bale: 'https://ble.ir/app' })).toBeNull();
+    expect(problem({ website: 'https://app.example' })).toBeNull();
+    for (const bad of [{}, [], 'https://t.me/app', { myspace: 'https://t.me/app' }, { telegram: 5 }]) expect(problem(bad)).toEqual({ code: 'invalid' });
+    for (const [page, address] of [
+      ['telegram', 'https://www.instagram.com/app'],
+      ['telegram', 'http://t.me/app'],
+      ['telegram', 'https://t.me/'],
+      ['telegram', 'https://t.me.example/app'],
+      ['telegram', 'https://someone@t.me/app'],
+      ['telegram', 'https://t.me:8443/app'],
+      ['telegram', 'https://t.me/کانال ما'],
+      ['website', 'https://localhost'],
+      ['website', 'javascript:alert(1)'],
+      ['website', `https://app.example/${'a'.repeat(200)}`],
+    ] as const) expect(problem({ instagram: 'https://instagram.com/app', [page]: address }), address).toEqual({ code: 'link', page });
+  });
+
+  it('a page’s address is whole whatever was typed for it', () => {
+    const control = controls['brand.links'] as LinksControl;
+    const whole = (page: string, typed: string) => linkAddress(control, page, typed);
+    expect(whole('instagram', ' @app.ir ')).toBe('https://www.instagram.com/app.ir');
+    expect(whole('telegram', 'app_fa')).toBe('https://t.me/app_fa');
+    expect(whole('telegram', 't.me/app_fa')).toBe('https://t.me/app_fa');
+    expect(whole('telegram', 'http://t.me/app_fa')).toBe('https://t.me/app_fa');
+    expect(whole('website', 'app.example')).toBe('https://app.example');
+    expect(whole('website', '')).toBe('');
+    // A host typed alone is no name, and what cannot be an address stays as it is: the check names it.
+    expect(controlProblem('brand.links', { telegram: whole('telegram', 't.me') })).toEqual({ code: 'link', page: 'telegram' });
+    expect(controlProblem('brand.links', { telegram: whole('telegram', 'کانال ما') })).toEqual({ code: 'link', page: 'telegram' });
+  });
+
+  it('and is said by its name alone where it has one, in words that lead back to it', () => {
+    const control = controls['brand.links'] as LinksControl;
+    const said = (page: string, address: string) => linkName(control, page, address);
+    for (const [page, address, name] of [
+      ['instagram', 'https://www.instagram.com/app.ir', '@app.ir'],
+      ['aparat', 'https://www.aparat.com/app-ir', '@app-ir'],
+      // An invitation, a page of a page, an address with a question: no names.
+      ['telegram', 'https://t.me/+AbC_d3', 't.me/+AbC_d3'],
+      ['aparat', 'https://www.aparat.com/v/abc12', 'www.aparat.com/v/abc12'],
+      ['instagram', 'https://www.instagram.com/app?x=1', 'www.instagram.com/app?x=1'],
+      ['website', 'https://app.example', 'app.example'],
+      ['website', 'https://app.example/fa', 'app.example/fa'],
+    ] as const) {
+      expect(said(page, address), address).toBe(name);
+      expect(linkAddress(control, page, name), name).toBe(address);
+    }
+    expect(said('instagram', 'https://www.instagram.com/app.ir/')).toBe('@app.ir');
+    expect(said('website', 'https://app.example/')).toBe('app.example');
+    // One that belongs elsewhere is not made to look like a name.
+    expect(said('eitaa', 'https://instagram.com/app')).toBe('instagram.com/app');
   });
 });
 

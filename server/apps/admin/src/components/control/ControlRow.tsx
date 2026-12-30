@@ -1,4 +1,4 @@
-import { controlOf, controlProblem, shownParts, type AdminControl, type ControlId, type ControlValue, type ControlValues, type OrderValue } from '@app/shared';
+import { controlOf, controlProblem, shownParts, type AdminControl, type ControlId, type ControlValue, type ControlValues, type LinksValue, type OrderValue } from '@app/shared';
 import { ArrowRight, Lock, RotateCcw } from 'lucide-react';
 import { lazy, Suspense, useId } from 'react';
 import { PictureField } from '@/components/form/PictureField';
@@ -10,6 +10,7 @@ import { drafted, isOwn, switchedOffAbove, type ControlDraft } from '@/lib/contr
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { controlIcons } from './icons';
+import { LinksPart } from './LinksPart';
 import { NumberPart } from './NumberPart';
 import { problemWords } from './problems';
 import { rowId } from './row';
@@ -94,6 +95,8 @@ export function ControlRow({
         return <PictureField id={handId} value={value as string | null} onChange={onChange} ratio={`${control.ratio[0]} / ${control.ratio[1]}`} />;
       case 'sentences':
         return <SentencesPart title={title} control={control} value={value as string[] | null} problem={problem} onChange={onChange} disabled={false} />;
+      case 'links':
+        return <LinksPart id={id} control={control} value={value as LinksValue | null} problem={problem} onChange={onChange} />;
     }
   };
 

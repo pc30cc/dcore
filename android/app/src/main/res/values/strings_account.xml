@@ -64,6 +64,16 @@
     <string name="settings_legal">Terms and privacy</string>
     <string name="settings_restore_purchases">Restore purchases</string>
     <string name="settings_delete">Delete account</string>
+    <!-- The brand’s own pages elsewhere, at the foot of Settings: buttons, each opens its page. -->
+    <string name="settings_follow">Follow us</string>
+    <string name="settings_page_instagram">Instagram</string>
+    <string name="settings_page_telegram">Telegram</string>
+    <string name="settings_page_bale">Bale</string>
+    <string name="settings_page_eitaa">Eitaa</string>
+    <string name="settings_page_rubika">Rubika</string>
+    <string name="settings_page_x">X</string>
+    <string name="settings_page_aparat">Aparat</string>
+    <string name="settings_page_website">Our website</string>
     <string name="settings_incognito">Incognito</string>
     <string name="settings_show_online">Show when I’m online</string>
     <string name="settings_snooze">Pause my profile</string>

@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.core.brand.AppBrand
+import app.core.controls.AppControls
 import app.core.controls.LocalControls
 import app.core.controls.rememberControls
 import app.core.feature.call.CallActivityHooks
@@ -101,11 +102,13 @@ class MainActivity : ComponentActivity() {
             val season = rememberSeason(config?.seasons.orEmpty(), graph.clock)
             // What the panel's control centre says about the app's order, buttons, pictures and ways.
             val controls = rememberControls(config?.controls, graph.clock)
+            // Taken over when the app is opened anew: nothing changes its way of moving while it moves.
+            val effects = remember(controls.turn) { controls.now[AppControls.LookEffects] }
 
             // What open profiles compare interests with: the account's profile as stored on the phone.
             val ownProfile: suspend () -> OwnProfile? = remember(graph) { { graph.api.cachedMe()?.profile } }
 
-            AppTheme(template = template) {
+            AppTheme(template, effects) {
                 CompositionLocalProvider(
                     LocalAppGraph provides graph,
                     LocalAppName provides appName,

@@ -95,6 +95,8 @@ import app.core.CoreApp
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.brand.AppBrand
+import app.core.controls.LocalControls
+import app.core.controls.rememberControls
 import app.core.feature.announce.BANNER_TAG as ANNOUNCE_BANNER
 import app.core.feature.announce.CLOSE_TAG as ANNOUNCE_CLOSE
 import app.core.feature.call.CallActivityHooks
@@ -2893,7 +2895,8 @@ class ScreenTourTest {
                     // Robolectric's resources are only safe to read on the main thread (a raw file read on the IO
                     // pool sometimes never returns there).
                     LocalIoDispatcher provides Dispatchers.Main,
-                    LocalOwnProfile provides { graph.api.cachedMe()?.profile },
+                    // The app as the panel has it (the sample's says nothing but where else the brand is).
+                    LocalControls provides rememberControls(config?.controls, graph.clock),
                 ) {
                     if (calls) {
                         // As MainActivity draws it: the call over everything.

@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { controlIcons, screenIcons } from '../src/components/control/icons';
 import { rowId } from '../src/components/control/row';
-import { amount, controlHint, controlTitle, partName, screenName, valueText, type NumberControlId } from '../src/components/control/words';
+import { amount, controlHint, controlTitle, partName, partsOf, screenName, valueText, type NumberControlId } from '../src/components/control/words';
 import type { Looked } from '../src/components/preview/looked';
 import { PhonePreview } from '../src/components/preview/PhonePreview';
 import { I18nProvider } from '../src/i18n/I18nProvider';
@@ -234,6 +234,47 @@ describe('the hands of the controls', () => {
     fireEvent.keyDown(grip, { code: 'Space' });
     await waitFor(() => expect(controlDraft().get('tabs.order')).toMatchObject({ order: ['discover', 'home', 'likes', 'chats', 'settings'] }));
   });
+
+  it('take a page of the app by its name alone, say which address leads nowhere, and forget one that is emptied', async () => {
+    const api = controlsApi();
+    renderPanel('/control/everywhere', api);
+    await loaded('brand.links');
+    const field = (name: string) => row('brand.links').getByRole<HTMLInputElement>('textbox', { name });
+    fireEvent.change(field('Instagram'), { target: { value: '@app.ir' } });
+    // As it is typed until the field is left; the draft has the address already.
+    expect(field('Instagram').value).toBe('@app.ir');
+    expect(controlDraft().get('brand.links')).toEqual({ instagram: 'https://www.instagram.com/app.ir' });
+    fireEvent.blur(field('Instagram'));
+    expect(field('Instagram').value).toBe('@app.ir');
+    expect(row('brand.links').getByRole('link', { name: 'Open Instagram' }).getAttribute('href')).toBe('https://www.instagram.com/app.ir');
+
+    fireEvent.change(field('Telegram'), { target: { value: 'https://instagram.com/app' } });
+    // Not a mistake while it is being typed.
+    expect(row('brand.links').queryByRole('status')).toBeNull();
+    fireEvent.blur(field('Telegram'));
+    expect(row('brand.links').getByRole('status').textContent).toContain('The address of Telegram is not right.');
+    expect(field('Telegram').getAttribute('aria-invalid')).toBe('true');
+    expect(row('brand.links').queryByRole('link', { name: 'Open Telegram' })).toBeNull();
+    const wrong = await review();
+    expect(wrong.getByText('The address of Telegram is not right.')).toBeTruthy();
+    expect(pressable(wrong.getByRole('button', { name: 'Publish' }))).toBe(false);
+    fireEvent.click(wrong.getByRole('button', { name: 'Not yet' }));
+
+    fireEvent.change(field('Telegram'), { target: { value: 't.me/app_fa' } });
+    fireEvent.keyDown(field('Telegram'), { key: 'Enter' });
+    fireEvent.blur(field('Telegram'));
+    expect(row('brand.links').queryByRole('status')).toBeNull();
+    const dialog = await review();
+    expect(dialog.getByText('Instagram \u2066@app.ir\u2069 and Telegram \u2066@app_fa\u2069')).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(api.sent()).toEqual([[{ id: 'brand.links', value: { instagram: 'https://www.instagram.com/app.ir', telegram: 'https://t.me/app_fa' }, baseVersion: 'v1-brand.links' }]]));
+
+    for (const name of ['Instagram', 'Telegram']) {
+      fireEvent.change(field(name), { target: { value: '' } });
+      fireEvent.blur(field(name));
+    }
+    expect(controlDraft().get('brand.links')).toBeNull();
+  });
 });
 
 describe('finding a control', () => {
@@ -330,7 +371,7 @@ describe('the phone beside the page', () => {
 
   it.each(controlIds.filter((id) => controlOf(id).kind === 'switch'))('looks different with %s off', (id) => {
     const { screen: shown } = controlOf(id);
-    const looked: Looked | null = id === 'chat.nudge' ? { id } : null;
+    const looked: Looked | null = id === 'chat.nudge' || id === 'rating.ask' ? { id } : null;
     const seen = (value: boolean) => {
       const view = phone(shown, { 'profile.video': true, [id]: value }, looked);
       const { innerHTML } = view.container;
@@ -344,6 +385,32 @@ describe('the phone beside the page', () => {
     const first = phone('everywhere', { 'tabs.first': 'discover', 'tabs.order': { order: ['discover', 'home', 'chats', 'likes', 'settings'], off: ['likes'] } }, null);
     const tabs = [...first.container.querySelectorAll('[data-control="tabs.order"][data-part]')].map((tab) => tab.getAttribute('data-part'));
     expect(tabs).toEqual(['discover', 'home', 'chats', 'settings']);
+  });
+
+  it('has no glass and nothing drifting where the panel wants less of it', () => {
+    const blurred = (value: string) => {
+      const view = phone('everywhere', { 'look.effects': value }, null);
+      const bar = view.container.querySelector<HTMLElement>('[data-control="tabs.order"]')!;
+      const effects = view.container.querySelector<HTMLElement>('[data-screen]')!.dataset['effects'];
+      const style = bar.getAttribute('style') ?? '';
+      view.unmount();
+      return [effects, style.includes('blur(')];
+    };
+    expect(blurred('full')).toEqual(['full', true]);
+    expect(blurred('light')).toEqual(['light', false]);
+    expect(blurred('still')).toEqual(['still', false]);
+  });
+
+  it('shows the foot of Settings while the app’s own pages are looked at, each one that is given', () => {
+    const values = { 'tabs.first': 'discover', 'brand.links': { telegram: 'https://t.me/app', website: 'https://app.example' } };
+    const named = (looked: Looked | null) => {
+      const view = phone('everywhere', values, looked);
+      const { textContent } = view.container;
+      view.unmount();
+      return ['ما رو دنبال کن', 'تلگرام', 'سایت ما', 'اینستاگرام'].filter((it) => textContent.includes(it));
+    };
+    expect(named({ id: 'brand.links' })).toEqual(['ما رو دنبال کن', 'تلگرام', 'سایت ما']);
+    expect(named({ id: 'tabs.order' })).toEqual([]);
   });
 });
 
@@ -359,7 +426,7 @@ describe('the words of the controls', () => {
       has(`control.${id}.title`);
       has(`control.${id}.hint`);
       if (control.kind === 'number') has(`control.${id}.value`);
-      for (const part of control.kind === 'order' ? control.parts : control.kind === 'choice' ? control.options : []) has(`control.${id}.part.${part}`);
+      for (const part of partsOf(id)) has(`control.${id}.part.${part}`);
       // Each says something of its own, and shows in a review.
       expect(controlTitle(t, id)).not.toBe(controlHint(t, id));
       expect(valueText(t, locale, id, ownValue(id))).not.toContain('control.');

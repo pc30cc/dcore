@@ -79,6 +79,24 @@ export const app = {
   paywall_restore: 'بازیابی خرید',
   paywall_terms: 'قوانین',
   paywall_privacy: 'حریم خصوصی',
+  settings_title: 'تنظیمات',
+  settings_account: 'حساب',
+  me_plan: 'اشتراک',
+  settings_restore_purchases: 'بازیابی خریدها',
+  settings_help: 'کمک و پشتیبانی',
+  settings_legal: 'قوانین و حریم خصوصی',
+  action_sign_out: 'خروج از حساب',
+  settings_delete: 'حذف حساب',
+  settings_follow: 'ما رو دنبال کن',
+  settings_page_instagram: 'اینستاگرام',
+  settings_page_telegram: 'تلگرام',
+  settings_page_bale: 'بله',
+  settings_page_eitaa: 'ایتا',
+  settings_page_rubika: 'روبیکا',
+  settings_page_x: 'ایکس',
+  settings_page_aparat: 'آپارات',
+  settings_page_website: 'سایت ما',
+  rating_prompt_action: 'امتیاز بده',
 } as const;
 
 /** The same, with a place in them. */
@@ -98,9 +116,14 @@ export const said = {
   paywall_benefit_superlikes: (n: number) => `${digits(n)} سوپرلایک در هفته`,
   paywall_benefit_boosts: (n: number) => `${digits(n)} بوست در ماه`,
   chat_matches: 'مچ‌های تازه',
+  settings_version: (version: string) => `نسخه‌ی ${version}`,
+  rating_prompt: (store: string) => `یه امتیاز تو ${store} بهمون می‌دی؟`,
 } as const;
 
 export const sample = {
+  store: 'کافه‌بازار',
+  version: '۱.۰',
+  plan: 'رایگان',
   me: 'نرگس',
   meAge: 27,
   meCity: 'تهران، طراح صنعتی',
