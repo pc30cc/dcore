@@ -1,6 +1,7 @@
 import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -78,6 +79,28 @@ describe.skipIf(!hasDatabase)('migration 0084: profile_openers', () => {
       return undefined;
     } catch (error) {
       return (error as { constraint?: string }).constraint ?? (error as Error).message;
+    }
+  }
+
+  /** Runs `write` while `held` keeps its locks, lets `held` go on once the write waits for one of them, and answers the write. */
+  async function meanwhile<T>(held: () => Promise<unknown>, write: () => Promise<T>, then: () => Promise<unknown> = () => Promise.resolve()): Promise<T> {
+    await client.query('BEGIN');
+    try {
+      await held();
+      const writing = write();
+      // Looked at below; a write that fails early must not be an unhandled rejection meanwhile.
+      writing.catch(() => undefined);
+      const deadline = Date.now() + 10_000;
+      while (!(await value<boolean>(`SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid)))`))) {
+        if (Date.now() > deadline) throw new Error('the write never waited');
+        await sleep(10);
+      }
+      await then();
+      await client.query('COMMIT');
+      return await writing;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
     }
   }
 
@@ -219,10 +242,38 @@ describe.skipIf(!hasDatabase)('migration 0084: profile_openers', () => {
     expect(await ownOpener(pool, uid)).toBeNull();
   });
 
+  it('waits for a decision on the same profile, and never blocks it from behind', async (ctx) => {
+    if (!ready) ctx.skip();
+    // As profile_text_decide() goes: the profile first, then the question.
+    const deciding = (uid: string) => [
+      () => client.query(`SELECT 1 FROM profiles WHERE user_id = $1 FOR UPDATE`, [uid]),
+      () => client.query(`UPDATE profile_openers SET status = 2 WHERE user_id = $1`, [uid]),
+    ] as const;
+    const changed = await person({ opener: QUESTION, status: 1 });
+    const [lock, decide] = deciding(changed);
+    expect(await meanwhile(lock, () => saveOpener(pool, changed, 'سؤال دوم؟', 1), decide)).toEqual({ text: 'سؤال دوم؟', status: 1, rejectReason: null });
+    expect(await ownOpener(pool, changed)).toMatchObject({ text: 'سؤال دوم؟', status: 1 });
+
+    const removed = await person({ opener: QUESTION, status: 1 });
+    const [hold, approve] = deciding(removed);
+    expect(await meanwhile(hold, () => deleteOpener(pool, removed), approve)).toBe(true);
+    expect(await ownOpener(pool, removed)).toBeNull();
+  });
+
+  it('answers what was saved when the same question arrives twice at once', async (ctx) => {
+    if (!ready) ctx.skip();
+    const uid = await person({ opener: QUESTION, status: 2 });
+    const first = () => client.query(`UPDATE profile_openers SET text = 'سؤال دوم؟', status = 1 WHERE user_id = $1`, [uid]);
+    expect(await meanwhile(first, () => saveOpener(pool, uid, 'سؤال دوم؟', 1))).toEqual({ text: 'سؤال دوم؟', status: 1, rejectReason: null });
+    const fresh = await person();
+    const insert = () => client.query(`INSERT INTO profile_openers (user_id, text, status) VALUES ($1, $2, 1)`, [fresh, QUESTION]);
+    expect(await meanwhile(insert, () => saveOpener(pool, fresh, QUESTION, 1))).toEqual({ text: QUESTION, status: 1, rejectReason: null });
+  });
+
   it('shows an approved question to whoever may open the profile, and to nobody else', async (ctx) => {
     if (!ready) ctx.skip();
     const viewer = await person();
-    const ask = (target: string, from = viewer) => openerFor(pool, from, target, 30);
+    const ask = (target: string, matchesOnly = false) => openerFor(pool, viewer, target, 30, matchesOnly);
     const match = (a: string, b: string) =>
       client.query(`INSERT INTO matches (id, user_lo, user_hi, source) VALUES (id_next(), least($1::bigint, $2::bigint), greatest($1::bigint, $2::bigint), 1)`, [a, b]);
 
@@ -238,6 +289,9 @@ describe.skipIf(!hasDatabase)('migration 0084: profile_openers', () => {
     expect(await ask(hidden)).toEqual({ visible: false, text: null });
     await match(viewer, hidden);
     expect(await ask(hidden)).toEqual({ visible: true, text: QUESTION });
+    // A viewer who paused keeps their matches and loses everybody else.
+    expect(await ask(hidden, true)).toEqual({ visible: true, text: QUESTION });
+    expect(await ask(approved, true)).toEqual({ visible: false, text: null });
     await client.query(`UPDATE matches SET state = 2, ended_at = now(), ended_by = 1 WHERE user_lo = least($1::bigint, $2::bigint) AND user_hi = greatest($1::bigint, $2::bigint)`, [viewer, hidden]);
     expect(await ask(hidden)).toEqual({ visible: false, text: null });
 
