@@ -252,14 +252,17 @@ class OnboardingViewModel(
                 val opening = first
                 // The first answer there is starts the plan, also when the opening read found no network and a resume brings it.
                 val adoptAsFirst = opening || me == null
-                read.onSuccess { fetched -> if (adoptAsFirst || fetched.changed) adopt(fetched.value, initial = adoptAsFirst, takeDraft(fetched.value)) }
-                    .onFailure { e ->
-                        if (opening) {
-                            _state.update { it.copy(loading = false, loadError = if (e is ApiError.Network) StepError.Offline else StepError.Failed) }
-                        } else if (!quiet) {
-                            diag.info(AREA, "refresh failed: ${e.javaClass.simpleName}")
-                        }
+                read.onSuccess { fetched ->
+                    // What a step says stays until the person does something about it; only «no network» is over with any answer.
+                    _state.update { if (it.error == StepError.Offline) it.copy(error = null) else it }
+                    if (adoptAsFirst || fetched.changed) adopt(fetched.value, initial = adoptAsFirst, takeDraft(fetched.value))
+                }.onFailure { e ->
+                    if (opening) {
+                        _state.update { it.copy(loading = false, loadError = if (e is ApiError.Network) StepError.Offline else StepError.Failed) }
+                    } else if (!quiet) {
+                        diag.info(AREA, "refresh failed: ${e.javaClass.simpleName}")
                     }
+                }
                 if (read.isSuccess) first = false
             } while (readAgain && _state.value.done == null)
         }
@@ -336,7 +339,9 @@ class OnboardingViewModel(
         step ?: return
         val f = facts()
         val (position, count) = OnboardingPlan.progress(step, f)
-        _state.update { it.copy(step = step, position = position, count = count, canGoBack = OnboardingPlan.previous(step, f) != null, error = null) }
+        _state.update {
+            it.copy(step = step, position = position, count = count, canGoBack = OnboardingPlan.previous(step, f) != null, error = it.error.takeIf { _ -> it.step == step })
+        }
     }
 
     fun back(): Boolean {
@@ -744,11 +749,10 @@ class OnboardingViewModel(
         citySearch = viewModelScope.launch {
             delay(CITY_DEBOUNCE_MS)
             _state.update { it.copy(citySearching = true) }
-            val results = runCatchingUnlessCancelled { api.cities(q) }.getOrElse { e ->
-                _state.update { it.copy(error = if (e is ApiError.Network) StepError.Offline else StepError.Failed) }
-                emptyList()
-            }
-            _state.update { it.copy(cityResults = results.take(CITY_RESULTS), citySearching = false) }
+            val found = runCatchingUnlessCancelled { api.cities(q) }
+            // What the last search said (no network) goes with the answer to this one.
+            val error = found.exceptionOrNull()?.let { if (it is ApiError.Network) StepError.Offline else StepError.Failed }
+            _state.update { it.copy(cityResults = found.getOrDefault(emptyList()).take(CITY_RESULTS), citySearching = false, error = error) }
         }
     }
 
@@ -805,8 +809,9 @@ class OnboardingViewModel(
                 me = fresh
                 if (fresh.status == AccountStatus.Onboarding) {
                     // Accepted, yet not finished: show what the plan still finds missing.
-                    _state.update { it.copy(finishing = false, error = StepError.Incomplete) }
+                    photos.sync(fresh.profile?.photos.orEmpty())
                     goTo(OnboardingPlan.resume(facts()) ?: OnboardingStep.Guidelines)
+                    _state.update { it.copy(finishing = false, error = StepError.Incomplete) }
                 } else {
                     // Nothing more to wait for here: a photo still in review is the app's to follow from now on.
                     poll?.cancel()
