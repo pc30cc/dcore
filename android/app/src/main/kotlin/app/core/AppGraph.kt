@@ -316,7 +316,9 @@ class AppGraph(private val app: Application) {
     val faceClips: FaceClips by lazy { FaceClips(java.io.File(app.cacheDir, FaceClips.FOLDER), appScope, diag) }
 
     /** Where the person stands with the face check, for its page and every way to it (feature/verify). */
-    val faceCheck: OwnFaceCheck by lazy { OwnFaceCheck(api, FaceMarks(secureStore), clock).also { it.follow(realtime.events, appScope) } }
+    val faceCheck: OwnFaceCheck by lazy {
+        OwnFaceCheck(api, FaceMarks(secureStore), clock, onSwitchedOff = { appScope.launch { config.refresh() } }).also { it.follow(realtime.events, appScope) }
+    }
 
     /** Takes that film to the team. */
     val faceSender: FaceSender by lazy { FaceSender(api, blobs, clock, diag) }

@@ -86,6 +86,15 @@ sealed interface FacePlace {
     data object Closed : FacePlace
 }
 
+/** The film that is in hand there: to look at, on its way, or waiting for another try. */
+internal val FacePlace.held: File?
+    get() = when (this) {
+        is FacePlace.Looking -> film
+        is FacePlace.Sending -> film
+        is FacePlace.Held -> film
+        else -> null
+    }
+
 /** How the main photo stands, which the film is compared with. */
 enum class MainPhoto { Unknown, Approved, InReview, Missing }
 
@@ -160,19 +169,24 @@ sealed interface FacePage {
 /** What stands on the page at [now]. */
 internal fun FaceCheckUi.page(now: Instant): FacePage {
     val answer = said ?: return trouble?.let(FacePage::Unread) ?: FacePage.Reading
-    val until = listOfNotNull(answer.nextStartAt, until).maxOrNull()?.takeIf { it.isAfter(now) && !underWay }
     return when (answer.state) {
         VerificationStatus.Verified -> FacePage.Yes(joy)
         VerificationStatus.Pending -> FacePage.Waiting(justSent)
-        VerificationStatus.Refused -> FacePage.No(answer.reason ?: VerificationRefusal.Unknown, answer.reasonText, until)
-        VerificationStatus.Lapsed -> FacePage.Lapsed(until)
-        VerificationStatus.None, VerificationStatus.Started -> when {
-            answer.expiredAt != null -> FacePage.Unseen(until)
-            until != null -> FacePage.TooMany(until)
-            mainPhoto == MainPhoto.Missing || mainPhoto == MainPhoto.InReview -> FacePage.NoPhoto(waiting = mainPhoto == MainPhoto.InReview)
-            answer.state == VerificationStatus.Started -> FacePage.Half
-            else -> FacePage.Why(answer.superLike)
-        }
         VerificationStatus.Unknown -> FacePage.Other(answer.reasonText)
+        VerificationStatus.Refused, VerificationStatus.Lapsed, VerificationStatus.None, VerificationStatus.Started -> next(answer, now)
+    }
+}
+
+/** What there is to do after [answer]: a film, once it may be made and there is a photo to compare it with. */
+private fun FaceCheckUi.next(answer: Verification, now: Instant): FacePage {
+    val until = listOfNotNull(answer.nextStartAt, until).maxOrNull()?.takeIf { it.isAfter(now) && !underWay }
+    return when {
+        until == null && (mainPhoto == MainPhoto.Missing || mainPhoto == MainPhoto.InReview) -> FacePage.NoPhoto(waiting = mainPhoto == MainPhoto.InReview)
+        answer.state == VerificationStatus.Refused -> FacePage.No(answer.reason ?: VerificationRefusal.Unknown, answer.reasonText, until)
+        answer.state == VerificationStatus.Lapsed -> FacePage.Lapsed(until)
+        answer.expiredAt != null -> FacePage.Unseen(until)
+        until != null -> FacePage.TooMany(until)
+        answer.state == VerificationStatus.Started -> FacePage.Half
+        else -> FacePage.Why(answer.superLike)
     }
 }

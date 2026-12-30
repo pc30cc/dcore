@@ -53,8 +53,6 @@ class FaceCheckModel(
     private val films: FaceClips,
     private val clock: Clock,
     saved: SavedStateHandle,
-    /** Reads the configuration again: the server says it has no face check. */
-    private val switchedOff: suspend () -> Unit,
 ) : ViewModel() {
     private val notes = FaceNotes(saved)
     private val _ui = MutableStateFlow(FaceCheckUi(light = notes.light))
@@ -68,7 +66,7 @@ class FaceCheckModel(
 
     /** The movements that were given, and until when their film may be sent. */
     private var ticket: HeldTicket?
-        get() = notes.ticket
+        get() = notes.ticket ?: own.ticket
         set(value) {
             notes.ticket = value
             own.ticket = value
@@ -156,11 +154,11 @@ class FaceCheckModel(
         return false
     }
 
-    /** The camera may be used: in front of it. */
+    /** The camera may be used: in front of it. Who stands there already (the system asked them only then) still reads why they film again. */
     fun toCamera() {
         refusals = 0
         notes.filming = true
-        _ui.update { it.copy(place = FacePlace.Filming(), trouble = null) }
+        _ui.update { if (it.place is FacePlace.Filming) it else it.copy(place = FacePlace.Filming(), trouble = null) }
     }
 
     /**
@@ -181,17 +179,17 @@ class FaceCheckModel(
         if (underWay()) return roll(here)
         _ui.update { it.copy(place = here.copy(shot = Shot.Asking), trouble = null) }
         viewModelScope.launch {
-            runCatchingUnlessCancelled { api.startVerification() }.onSuccess(::began).onFailure { notBegun(it) }
+            runCatchingUnlessCancelled { own.begin() }.onSuccess(::began).onFailure { notBegun(it) }
         }
     }
 
-    private fun began(ticket: VerificationTicket) {
-        if (!ticket.isKnown) {
+    private fun began(given: HeldTicket?) {
+        if (given == null) {
             notes.filming = false
             _ui.update { it.copy(place = FacePlace.OldApp) }
             return
         }
-        this.ticket = HeldTicket.of(ticket, clock)
+        ticket = given
         _ui.update { it.copy(underWay = true) }
         // The person may have gone back meanwhile: the movements wait for them.
         (_ui.value.place as? FacePlace.Filming)?.takeIf { it.shot == Shot.Asking }?.let(::roll)
@@ -203,7 +201,7 @@ class FaceCheckModel(
     private suspend fun notBegun(e: Throwable) {
         val problem = (e as? ApiError.Http)?.problem
         when ((e as? ApiError)?.code) {
-            ProblemCodes.MAIN_PHOTO_REQUIRED -> stand(FacePlace.NoPhoto)
+            ProblemCodes.MAIN_PHOTO_REQUIRED -> noPhoto()
             ProblemCodes.QUOTA_EXCEEDED -> {
                 _ui.update { it.copy(until = problem?.resetsAt ?: clock.now().plus(DAY)) }
                 standAgain()
@@ -218,6 +216,13 @@ class FaceCheckModel(
         }
     }
 
+    /** There is no approved main photo, or it is not that any more. How it stands is read first: the page says to add one, or that the team is looking at it. */
+    private suspend fun noPhoto() {
+        readMe()
+        dropFilm()
+        stand(FacePlace.NoPhoto)
+    }
+
     /**
      * Films one take with [camera]: 3, 2, 1, then each movement in the
      * server's order for [seconds], and the end. The movements start with the
@@ -225,6 +230,7 @@ class FaceCheckModel(
      */
     fun film(camera: FaceCamera, seconds: Int) {
         val ticket = ticket ?: return
+        if ((_ui.value.place as? FacePlace.Filming)?.shot !is Shot.Counting) return
         filming?.cancel()
         filming = viewModelScope.launch {
             val file = films.fresh()
@@ -252,9 +258,9 @@ class FaceCheckModel(
         }
     }
 
-    /** The camera's page went out of sight: what was being filmed is no film. */
+    /** The page went out of sight: what was being filmed is no film, and one that was only asked for waits for another «آماده‌ام». */
     fun cut() {
-        if (filming?.isActive != true) return
+        if (filming?.isActive != true) return shot(Shot.Framing)
         filming?.cancel()
         filmed(null, FilmEnd.Broken)
     }
@@ -305,11 +311,8 @@ class FaceCheckModel(
                 is Sent.Arrived -> arrived(sent.said)
                 is Sent.FilmAgain -> filmAgain(sent.why)
                 is Sent.Held -> _ui.update { it.copy(place = FacePlace.Held(film), trouble = sent.why) }
-                Sent.NoPhoto -> {
-                    dropFilm()
-                    dropTicket()
-                    stand(FacePlace.NoPhoto)
-                }
+                // The check lives on: its movements are there once the photo is.
+                Sent.NoPhoto -> noPhoto()
                 Sent.Over -> over(film)
             }
         }
@@ -365,11 +368,10 @@ class FaceCheckModel(
         stand(FacePlace.Standing)
     }
 
-    private suspend fun close() {
+    private fun close() {
         dropFilm()
         dropTicket()
         stand(FacePlace.Closed)
-        switchedOff()
     }
 
     private fun stand(place: FacePlace) {

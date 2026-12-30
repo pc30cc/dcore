@@ -66,41 +66,66 @@ import java.time.Instant
  * photo editor, for who has no approved main photo to compare with.
  *
  * The camera's permission is asked for only behind «شروع», where the page
- * has said what for; refused for good, the way to the phone's settings
- * stands there, and coming back with it given goes on by itself.
+ * has said what for, and behind another film where it was given for one time
+ * only; refused for good, the way to the phone's settings stands there, and
+ * coming back with it given goes on by itself.
  */
 @Composable
-fun FaceCheckRoute(onBack: () -> Unit, onPhotos: () -> Unit) {
+fun FaceCheckRoute(
+    onBack: () -> Unit,
+    onPhotos: () -> Unit,
+    camera: @Composable (bitRate: Int, allowed: Boolean) -> FaceCamera = { bitRate, allowed -> rememberFrontCamera(bitRate, allowed) },
+) {
     val graph = LocalAppGraph.current
     val context = LocalContext.current
     val activity = LocalActivity.current
     val seconds = rememberControl(AppControls.FaceSeconds)
     val model = viewModel {
-        FaceCheckModel(graph.api, graph.faceCheck, graph.faceSender, graph.faceClips, graph.clock, createSavedStateHandle()) { graph.config.refresh() }
+        FaceCheckModel(graph.api, graph.faceCheck, graph.faceSender, graph.faceClips, graph.clock, createSavedStateHandle())
     }
     val ui by model.ui.collectAsStateWithLifecycle()
+    var allowed by remember { mutableStateOf(context.mayUseCamera()) }
+    // When the system was asked for the camera; 0 once it has answered.
     var askedAt by rememberSaveable { mutableLongStateOf(0L) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { given ->
+        val waited = SystemClock.uptimeMillis() - askedAt
+        askedAt = 0
+        allowed = given
         if (given) {
             model.toCamera()
         } else {
-            model.cameraRefused(
-                explain = activity?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == true,
-                waited = SystemClock.uptimeMillis() - askedAt,
-            )
+            model.cameraRefused(explain = activity?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == true, waited = waited)
+        }
+    }
+    // In front of the camera, past the system's question where it has to be put. A slow phone takes its time to
+    // show it, and answers a second one with a no of its own: tapped again meanwhile, nothing more is asked.
+    val toCamera = {
+        allowed = context.mayUseCamera()
+        val now = SystemClock.uptimeMillis()
+        when {
+            allowed -> model.toCamera()
+            askedAt != 0L && now - askedAt in 0 until ASKS_AGAIN_MS -> Unit
+            else -> {
+                askedAt = now
+                ask.launch(Manifest.permission.CAMERA)
+            }
         }
     }
     LifecycleStartEffect(model) {
         graph.push.notifications.clearVerification()
+        allowed = context.mayUseCamera()
         when (model.ui.value.place) {
             // Back from the phone's settings.
-            is FacePlace.NoCamera -> if (context.mayUseCamera()) model.toCamera()
+            is FacePlace.NoCamera -> if (allowed) model.toCamera()
             // Taken away meanwhile: the system ends the process then, and the page came back without it.
-            is FacePlace.Filming -> if (!context.mayUseCamera()) model.back()
+            is FacePlace.Filming -> if (!allowed) model.back()
             else -> model.look()
         }
         onStopOrDispose { model.cut() }
     }
+    // Another film, and the permission was for one time only.
+    val filming = ui.place is FacePlace.Filming
+    LaunchedEffect(filming) { if (filming && model.ui.value.place is FacePlace.Filming && !context.mayUseCamera()) toCamera() }
     // The super like that came with the yes counts at once.
     LaunchedEffect(ui.joy) { if (ui.joy?.superLike == true) graph.entitlements.refresh() }
     SystemBarsOverride(BarIcons(lightStatus = true, lightNavigation = true))
@@ -108,20 +133,11 @@ fun FaceCheckRoute(onBack: () -> Unit, onPhotos: () -> Unit) {
         ui = ui,
         now = rememberNow(graph.clock, listOfNotNull(ui.said?.nextStartAt, ui.until).maxOrNull()),
         muted = notificationsBlocked(),
-        tools = StageTools(camera = { rememberFrontCamera(FaceCheckModel.bitRate(seconds, ui.light)) }),
-        onFilm = { camera -> model.film(camera, seconds) },
+        tools = StageTools(camera = { camera(FaceCheckModel.bitRate(seconds, ui.light), allowed) }),
+        onFilm = { model.film(it, seconds) },
         actions = FaceActions(
             onLeave = onBack,
-            onStart = {
-                when {
-                    !model.mayFilm() -> Unit
-                    context.mayUseCamera() -> model.toCamera()
-                    else -> {
-                        askedAt = SystemClock.uptimeMillis()
-                        ask.launch(Manifest.permission.CAMERA)
-                    }
-                }
-            },
+            onStart = { if (model.mayFilm()) toCamera() },
             onLater = {
                 model.later()
                 onBack()
@@ -150,7 +166,8 @@ internal fun FaceCheckScreen(
     modifier: Modifier = Modifier,
     muted: Boolean = false,
 ) {
-    val film = ui.place.hasFilm
+    // Leaving would delete it.
+    val film = ui.place.held != null
     var leaving by rememberSaveable { mutableStateOf(false) }
     val back = {
         when {
@@ -233,12 +250,11 @@ private class Scene(val ui: FaceCheckUi, val page: FacePage) {
         // The oval stays where it is from the camera to the last byte.
         is FacePlace.Filming, is FacePlace.Looking, is FacePlace.Sending, is FacePlace.Held -> "stage"
         FacePlace.Standing -> page::class
+        // The same page, whoever said that the photo is missing.
+        FacePlace.NoPhoto -> FacePage.NoPhoto::class
         else -> ui.place::class
     }
 }
-
-/** Whether there is a film that leaving would delete. */
-private val FacePlace.hasFilm: Boolean get() = this is FacePlace.Looking || this is FacePlace.Sending || this is FacePlace.Held
 
 /** Now; once more when the page is come back to, and when [until] is over and the next film may be made. */
 @Composable
@@ -256,5 +272,8 @@ private fun rememberNow(clock: Clock, until: Instant?): Instant {
     }
     return now
 }
+
+/** A question of the system that has not come up after this long may be put again. */
+private const val ASKS_AGAIN_MS = 3_000L
 
 private fun Context.mayUseCamera(): Boolean = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED

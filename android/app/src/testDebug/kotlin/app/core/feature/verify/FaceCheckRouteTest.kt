@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.ActivityManager
 import android.app.LocaleManager
 import android.os.LocaleList
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -54,6 +55,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.Duration
 
 /**
  * The face check on the app's own graph and the sample server: the push of
@@ -141,6 +143,10 @@ class FaceCheckRouteTest {
         assertEquals("not before they know what for", emptyList<Any?>(), question.asked)
 
         press(R.string.verify_start)
+        press(R.string.verify_start)
+        SystemClock.sleep(1_000)
+        press(R.string.verify_start)
+        assertEquals("a phone that takes its time to show it, and a finger that does not wait", 1, question.asked.size)
         refuse(again = true)
         waitFor(R.string.verify_camera_asks)
         press(R.string.verify_camera_allow)
@@ -159,6 +165,47 @@ class FaceCheckRouteTest {
 
         assertTrue(left.isEmpty())
         assertFalse("none of it costs one of the day's three", "me.verification.start" in api.requestLog)
+    }
+
+    /** Waits for the words of [id], while the time of the page's own waits goes by: the count, the movements. */
+    private fun watch(@StringRes id: Int) = compose.waitUntil(20_000) {
+        there(id).also { if (!it) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500)) }
+    }
+
+    @Test
+    fun aPermissionThatWasGivenForOneTimeIsAskedForAgainAtTheNextFilm() {
+        val camera = FakeCamera()
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+        open { FaceCheckRoute(onBack = {}, onPhotos = {}, camera = { _, _ -> camera }) }
+        waitFor(R.string.verify_start)
+        press(R.string.verify_start)
+        press(R.string.verify_ready)
+        watch(R.string.verify_look_title)
+        assertEquals(1, camera.films.size)
+        assertEquals("it was there already", emptyList<Any?>(), question.asked)
+
+        // «Only this time» is over, and the person wants another film.
+        shadowOf(app).denyPermissions(Manifest.permission.CAMERA)
+        press(R.string.verify_retake)
+        assertEquals("nobody waits for a picture that cannot come", listOf<Any?>(Manifest.permission.CAMERA), question.asked)
+        refuse(again = true)
+        waitFor(R.string.verify_camera_asks)
+
+        press(R.string.verify_camera_allow)
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+        compose.runOnUiThread { question.answer(given = true) }
+        compose.waitForIdle()
+        press(R.string.verify_ready)
+        watch(R.string.verify_look_title)
+        assertEquals(2, camera.films.size)
+        assertEquals("both films show the movements of the one start", 1, api.requestLog.count { it == "me.verification.start" })
+    }
+
+    @Test
+    fun homeReadsWhatThisPhoneKnowsWithThePageAndNotAfterTheProfile() {
+        open { rememberFaceOffer(profile = null) }
+        // Read only once the profile is there, the strip would come in after it and push the page down.
+        compose.waitUntil(5_000) { app.appGraph.faceCheck.kept.value != null }
     }
 
     @Test

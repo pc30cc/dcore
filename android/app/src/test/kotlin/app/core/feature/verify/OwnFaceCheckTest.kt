@@ -2,13 +2,19 @@ package app.core.feature.verify
 
 import app.core.common.FakeClock
 import app.core.feature.verify.FaceApi.Companion.offline
+import app.core.feature.verify.FaceApi.Companion.refusal
+import app.core.model.ProblemCodes
 import app.core.model.ProfileEvent
 import app.core.model.RealtimeEvent
 import app.core.model.Verification
 import app.core.model.VerificationStatus
 import app.core.storage.MemorySecretStore
 import app.core.storage.SecretStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -76,6 +82,22 @@ class OwnFaceCheckTest {
     }
 
     @Test
+    fun aServerThatHasNoFaceCheckIsAskedWhatElseChangedWhoeverFindsOut() = runTest {
+        var told = 0
+        val own = OwnFaceCheck(api, FaceMarks(store), clock) { told++ }
+        own.took(pending())
+        api.refuse("read", refusal(404, ProblemCodes.NOT_FOUND))
+        own.wonder()
+        assertEquals("Home, which only asked about a film that waits", 1, told)
+        api.refuse("read", refusal(404, ProblemCodes.NOT_FOUND))
+        assertTrue("the card in the editor", runCatching { own.read() }.isFailure)
+        assertEquals(2, told)
+        api.refuse("read", offline())
+        own.wonder()
+        assertEquals("a lost network says nothing of the switch", 2, told)
+    }
+
+    @Test
     fun aYesNobodySawIsStillNewsAfterARestart() = runTest {
         started().took(pending())
         val own = started()
@@ -118,6 +140,26 @@ class OwnFaceCheckTest {
         // The yes itself says nothing of a gift: what was promised before it counts.
         api.stands = yes()
         assertEquals(OwnFaceCheck.Joy(superLike = true), started().run { celebrate(read()) })
+    }
+
+    @Test
+    fun oneYesSeenFromTwoSidesAtOnceIsOneCelebrationWithItsGift() = runTest {
+        val slow = object : SecretStore by store {
+            override suspend fun read(name: String): String? {
+                delay(5)
+                return store.read(name)
+            }
+
+            override suspend fun write(name: String, value: String) {
+                delay(5)
+                store.write(name, value)
+            }
+        }
+        val own = OwnFaceCheck(api, FaceMarks(slow), clock)
+        own.took(Verification(VerificationStatus.None, superLike = true))
+        own.took(yes())
+        val seen = listOf(async { own.celebrate(yes()) }, async { own.celebrate(yes()) }).awaitAll()
+        assertEquals(listOf(OwnFaceCheck.Joy(superLike = true)), seen.filterNotNull())
     }
 
     @Test
@@ -183,6 +225,18 @@ class OwnFaceCheckTest {
         assertNull(own.ticket)
         assertEquals(OwnFaceCheck.Kept(), own.remember())
         assertEquals(OwnFaceCheck.Kept(), started().remember())
+    }
+
+    @Test
+    fun aStartThatIsAnsweredAfterTheSignOutIsNotTheNextAccounts() = runTest {
+        api.slowStart = CompletableDeferred()
+        val own = started()
+        val start = async { own.begin() }
+        testScheduler.runCurrent()
+        own.clear()
+        api.slowStart?.complete(Unit)
+        assertEquals("c1", start.await()?.checkId)
+        assertNull(own.ticket)
     }
 
     @Test

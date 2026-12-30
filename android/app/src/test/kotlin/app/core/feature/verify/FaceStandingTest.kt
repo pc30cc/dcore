@@ -45,6 +45,16 @@ class FaceStandingTest {
     }
 
     @Test
+    fun aNewMainPhotoTheTeamHasNotSeenComesBeforeAStartThatWouldBeRefused() {
+        // The usual way there: another photo came first, the badge went, and the team looks at the photo.
+        assertEquals(FacePage.NoPhoto(waiting = true), page(VerificationStatus.Lapsed, { copy(mainPhoto = MainPhoto.InReview) }))
+        assertEquals(FacePage.NoPhoto(waiting = false), page(VerificationStatus.Lapsed, { copy(mainPhoto = MainPhoto.Missing) }))
+        // Or a no, and the photo they put there because of it.
+        assertEquals(FacePage.NoPhoto(waiting = true), page(VerificationStatus.Refused, { copy(mainPhoto = MainPhoto.InReview) }) { copy(reason = VerificationRefusal.NotSamePerson, reasonText = "not alike") })
+        assertEquals("from when on it can be done comes first", FacePage.Lapsed(until = later), page(VerificationStatus.Lapsed, { copy(mainPhoto = MainPhoto.InReview) }) { copy(nextStartAt = later) })
+    }
+
+    @Test
     fun movementsThatWereGivenCanBeFilmedThoughTheDayIsUsedUp() {
         assertEquals(FacePage.Half, page(VerificationStatus.Started, { copy(underWay = true) }) { copy(nextStartAt = later) })
         assertEquals(FacePage.TooMany(later), page(VerificationStatus.Started) { copy(nextStartAt = later) })

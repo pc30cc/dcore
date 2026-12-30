@@ -62,7 +62,7 @@ class FaceCheckSampleTest {
         FaceClips(dir, backgroundScope, Diag.Silent, io = EmptyCoroutineContext),
         clock,
         SavedStateHandle(),
-    ) {}.also { advanceUntilIdle() }
+    ).also { advanceUntilIdle() }
 
     private fun TestScope.filmAndSend(model: FaceCheckModel) {
         model.toCamera()

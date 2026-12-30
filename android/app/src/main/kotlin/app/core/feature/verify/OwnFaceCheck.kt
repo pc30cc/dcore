@@ -2,17 +2,24 @@ package app.core.feature.verify
 
 import app.core.common.Clock
 import app.core.common.runCatchingUnlessCancelled
+import app.core.model.ProblemCodes
 import app.core.model.RealtimeEvent
 import app.core.model.Verification
 import app.core.model.VerificationStatus
+import app.core.net.ApiError
 import app.core.net.ServerApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.Duration
 
 /**
@@ -29,6 +36,8 @@ class OwnFaceCheck(
     private val api: ServerApi,
     private val marks: FaceMarks,
     private val clock: Clock,
+    /** The server says it has no face check: the configuration is to be read again, and every way to it goes. */
+    private val onSwitchedOff: () -> Unit = {},
 ) {
     private val _said = MutableStateFlow<Verification?>(null)
 
@@ -47,6 +56,9 @@ class OwnFaceCheck(
      */
     internal var ticket: HeldTicket? = null
 
+    /** The start that is on its way. */
+    private var starting: CompletableDeferred<HeldTicket?>? = null
+    private val celebrating = Mutex()
     private var askedAt = 0L
 
     /** A film on its way through the team since [sentAt], put off since [laterAt] (this phone's time), and a yes nobody has seen yet ([news]). */
@@ -58,15 +70,48 @@ class OwnFaceCheck(
         fun putOff(now: Long, days: Int): Boolean = laterAt != null && now - laterAt in 0 until Duration.ofDays(days.toLong()).toMillis()
     }
 
-    /** Asks the server. Throws [app.core.net.ApiError]. */
+    /** Asks the server. Throws [ApiError]. */
     suspend fun read(): Verification {
-        val answer = api.verification()
+        val answer = noticingTheSwitch { api.verification() }
         askedAt = clock.nowMillis()
         took(answer)
         // The badge is on the profile too: where the two disagree the account is read again, for every place that draws it.
         val badge = runCatchingUnlessCancelled { api.cachedMe() }.getOrNull()?.profile?.verified
         if (badge != null && badge != (answer.state == VerificationStatus.Verified)) runCatchingUnlessCancelled { api.me() }
         return answer
+    }
+
+    /**
+     * The movements of a check: those that can still be filmed, or new ones,
+     * which cost one of the day's three starts. So one start is on its way at
+     * a time and answers everybody who asks meanwhile, and it is seen through:
+     * the movements of a page that was left wait in [ticket]. Null when this
+     * build does not know them. Throws [ApiError].
+     */
+    internal suspend fun begin(): HeldTicket? {
+        ticket?.takeIf { it.lives(clock) }?.let { return it }
+        starting?.let { return it.await() }
+        val mine = CompletableDeferred<HeldTicket?>()
+        starting = mine
+        withContext(NonCancellable) {
+            val given = runCatching {
+                noticingTheSwitch { api.startVerification() }.takeIf { it.isKnown }?.let { HeldTicket.of(it, clock) }
+            }
+            // Unless the person signed out meanwhile.
+            if (starting === mine) {
+                starting = null
+                ticket = given.getOrNull()
+            }
+            given.fold(mine::complete, mine::completeExceptionally)
+        }
+        return mine.await()
+    }
+
+    private suspend fun <T> noticingTheSwitch(ask: suspend () -> T): T = try {
+        ask()
+    } catch (e: ApiError) {
+        if (e.code == ProblemCodes.NOT_FOUND) onSwitchedOff()
+        throw e
     }
 
     /** An answer that came another way (what a submit returned). */
@@ -101,13 +146,13 @@ class OwnFaceCheck(
         _kept.update { (it ?: before).copy(laterAt = now) }
     }
 
-    /** What there is to celebrate in this [yes], once for each; null for one that was celebrated, or is no news. */
-    suspend fun celebrate(yes: Verification): Joy? {
+    /** What there is to celebrate in this [yes], once for each, however many saw it at once; null for one that was celebrated, or is no news. */
+    suspend fun celebrate(yes: Verification): Joy? = celebrating.withLock {
         val at = newsAt(yes) ?: return null
         marks.setCelebrated(at)
         marks.setSentAt(null)
         _kept.update { it?.copy(news = false) }
-        return Joy(superLike = marks.gift()).also { marks.setGift(false) }
+        Joy(superLike = marks.gift()).also { marks.setGift(false) }
     }
 
     /** The time of a yes that is still news here: not celebrated, and not old (a new phone, a badge from before). */
@@ -132,6 +177,7 @@ class OwnFaceCheck(
         _said.value = null
         _kept.value = Kept()
         ticket = null
+        starting = null
         askedAt = 0
         marks.clear()
     }
