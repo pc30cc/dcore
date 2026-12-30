@@ -59,6 +59,7 @@ import app.core.feature.poem.PoetCouplet
 import app.core.feature.poem.SharedCoupletCard
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
+import app.core.media.PhotoUse
 import app.core.model.Catalog
 import app.core.model.FieldDef
 import app.core.model.Intention
@@ -189,7 +190,7 @@ internal fun FirstStart(state: ChatUiState, onProfile: () -> Unit, modifier: Mod
     val photo = state.conversation?.peer?.photo
     Column(modifier.fillMaxWidth().padding(vertical = StartLayout.edge), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.clearAndSetSemantics { }.outerShadow(CircleShape, t.shadows.raisedShadow).background(threadInk().ground, CircleShape).padding(StartLayout.ring)) {
-            Avatar(StartLayout.face, photo = photo?.let { { PhotoImage(it, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } })
+            Avatar(StartLayout.face, photo = photo?.let { { PhotoImage(it, null, Modifier.fillMaxSize(), alignment = AvatarFocus, use = PhotoUse.Face) } })
         }
         Text(
             brandString(R.string.first_not_matched),
@@ -218,7 +219,7 @@ internal fun TwoFaces(state: ChatUiState, face: Dp, modifier: Modifier = Modifie
             for (photo in listOf(own, state.conversation?.peer?.photo)) {
                 val ground = threadInk().ground
                 Box(Modifier.background(ground, CircleShape).padding(StartLayout.ring)) {
-                    Avatar(face, photo = photo?.let { { PhotoImage(it, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } })
+                    Avatar(face, photo = photo?.let { { PhotoImage(it, null, Modifier.fillMaxSize(), alignment = AvatarFocus, use = PhotoUse.Face) } })
                 }
             }
         }

@@ -137,12 +137,20 @@ object ImageLoading {
     private fun lowMemory(context: Context): Boolean =
         lowMemory ?: (context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true).also { lowMemory = it }
 
-    /** The request for [photo] where it is drawn; until it is there, a smaller copy already in memory stands in. */
+    /** The request for [photo] where it is drawn; until it is there, another copy already in memory stands in. */
     fun request(context: Context, photo: Photo, use: PhotoUse, crossfade: Boolean = false): ImageRequest {
         val url = variant(context, photo, use)
-        val stand = listOfNotNull(photo.small, photo.thumb).firstOrNull { it != url && inMemory(context, it) }
+        val stand = standIn(photo, url) { inMemory(context, it) }
         return request(context, url, crossfade).let { if (stand == null) it else it.newBuilder().placeholderMemoryCacheKey(cacheKey(stand)).build() }
     }
+
+    /**
+     * What is drawn while [wanted] is on its way: the photo in another width,
+     * the nearest first. A letter over an open card has their face at once,
+     * from the card's own copy, and a card opened from a list from the list's.
+     */
+    internal fun standIn(photo: Photo, wanted: String, inMemory: (String) -> Boolean): String? =
+        listOfNotNull(photo.small, photo.url, photo.thumb).firstOrNull { it != wanted && inMemory(it) }
 
     private fun inMemory(context: Context, url: String): Boolean = loader(context).memoryCache?.get(MemoryCache.Key(cacheKey(url))) != null
 

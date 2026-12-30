@@ -2,6 +2,7 @@ package app.core.media
 
 import app.core.model.Photo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** Which of the server's three widths a photo is fetched in, by where it is drawn and on what phone. */
@@ -30,6 +31,18 @@ class PhotoVariantTest {
     @Test
     fun aPhoneShortOfMemoryNeverDecodesTheLargest() {
         assertEquals("small", pick(PhotoUse.Screen, 1080, lowMemory = true))
+    }
+
+    @Test
+    fun whatIsInMemoryStandsInAtOnce() {
+        val all = { _: String -> true }
+        assertEquals("a face over an open card", "full", ImageLoading.standIn(photo, "thumb") { it == "full" })
+        assertEquals("a card opened from a list", "thumb", ImageLoading.standIn(photo, "full") { it == "thumb" })
+        assertEquals("the nearest in width wins", "small", ImageLoading.standIn(photo, "full", all))
+        assertEquals("small", ImageLoading.standIn(photo, "thumb", all))
+        assertEquals("full", ImageLoading.standIn(photo, "small", all))
+        assertNull("never the one that is fetched anyway", ImageLoading.standIn(photo, "full") { it == "full" })
+        assertNull(ImageLoading.standIn(Photo(id = "1", url = "full"), "full", all))
     }
 
     @Test

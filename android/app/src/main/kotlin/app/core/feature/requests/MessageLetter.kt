@@ -81,6 +81,7 @@ import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
+import app.core.media.PhotoUse
 import app.core.model.Id
 import app.core.model.ProfileCard
 import app.core.model.WalletItem
@@ -452,7 +453,7 @@ private fun Heading(card: ProfileCard, title: String, fact: String?, showPhoto: 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(LetterLayout.photoGap),
     ) {
-        if (showPhoto) Avatar(LetterLayout.photo, photo = card.photos.firstOrNull()?.let { photo -> { PhotoImage(photo, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } })
+        if (showPhoto) Avatar(LetterLayout.photo, photo = card.photos.firstOrNull()?.let { photo -> { PhotoImage(photo, null, Modifier.fillMaxSize(), alignment = AvatarFocus, use = PhotoUse.Face) } })
         Column(Modifier.weight(1f)) {
             WholeWords(title, t.type.h2, t.colors.onPhoto, Modifier.semantics { heading() }, lines = 2)
             if (fact != null) WholeWords(fact, t.type.bodySm, t.colors.onPhoto2)

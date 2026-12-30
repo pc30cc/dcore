@@ -65,6 +65,7 @@ import app.core.feature.match.MatchPhoto
 import app.core.feature.onboarding.LocalPreview
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
+import app.core.media.PhotoUse
 import app.core.model.DeckSuggestion
 import app.core.sync.DeckBlock
 import app.core.sync.DeckStatus
@@ -294,7 +295,7 @@ private fun BoxScope.OwnFace(photo: MatchPhoto?) {
     val empty: @Composable BoxScope.() -> Unit = { PersonSilhouette(PaneLayout.face, Modifier.align(Alignment.Center)) }
     when (photo) {
         is MatchPhoto.PhoneCopy -> LocalPreview(photo.file, Modifier.fillMaxSize(), placeholder = empty)
-        is MatchPhoto.Remote -> PhotoImage(photo.photo, contentDescription = null, modifier = Modifier.fillMaxSize(), placeholder = empty)
+        is MatchPhoto.Remote -> PhotoImage(photo.photo, contentDescription = null, modifier = Modifier.fillMaxSize(), use = PhotoUse.Face, placeholder = empty)
         null -> empty()
     }
 }

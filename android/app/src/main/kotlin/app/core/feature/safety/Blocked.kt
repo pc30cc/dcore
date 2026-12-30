@@ -48,6 +48,7 @@ import app.core.feature.support.PageNote
 import app.core.feature.support.SupportLayout
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
+import app.core.media.PhotoUse
 import app.core.model.BlockedUser
 import app.core.model.PublicUid
 import app.core.net.ApiError
@@ -265,7 +266,7 @@ private fun PersonRow(blocked: BlockedUser, since: String, enabled: Boolean, div
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.md),
     ) {
-        Avatar(BlockedLayout.face, photo = blocked.user.photo?.let { photo -> { PhotoImage(photo, null, Modifier.fillMaxSize(), alignment = AvatarFocus) } })
+        Avatar(BlockedLayout.face, photo = blocked.user.photo?.let { photo -> { PhotoImage(photo, null, Modifier.fillMaxSize(), alignment = AvatarFocus, use = PhotoUse.Face) } })
         Column(Modifier.weight(1f)) {
             Text(
                 blocked.user.name,
