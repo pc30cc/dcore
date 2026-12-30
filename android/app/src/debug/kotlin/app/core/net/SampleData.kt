@@ -11,7 +11,19 @@ import app.core.model.CallSwitches
 import app.core.model.Catalog
 import app.core.model.CatalogEntry
 import app.core.model.City
+import app.core.model.CrashReportsConfig
+import app.core.model.HiddenContactsConfig
+import app.core.model.NewsConfig
+import app.core.model.OpenerConfig
+import app.core.model.VerificationConfig
+import app.core.model.VerificationRefusal
+import app.core.controls.AppControls
+import app.core.feature.settings.BrandPage
 import app.core.model.Config
+import app.core.model.Controls
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import app.core.model.ConsumableProduct
 import app.core.model.DiscoveryPreferences
 import app.core.model.Distance
@@ -204,12 +216,13 @@ internal object SampleData {
         // the match screen offers to open with.
         card(
             "mroya4gh7jkle", "مهسا", 27, Gender.Woman, 112931, 4, 9111, 4, about = "", likesYou = true,
-            verified = true, activeRecently = true,
+            verified = true, activeRecently = true, intention = Intention.Serious,
             prompts = listOf(
                 ProfilePrompt(1, "دماوند، تابستون پارسال"),
                 ProfilePrompt(5, "عکاسی با فیلم هنوز بهتره"),
                 ProfilePrompt(4, "چای و نون سنگک"),
             ),
+            fields = listOf(ProfileFieldValue(1, number = 170), ProfileFieldValue(8, options = listOf(81, 84, 85, 86))),
         ),
         // Further away: a deck within 50 km runs out, and widening the distance brings these in.
         card(
@@ -225,6 +238,7 @@ internal object SampleData {
                 ProfileFieldValue(5, option = 53),
                 ProfileFieldValue(3, options = listOf(31, 33)),
                 ProfileFieldValue(2, option = 21),
+                ProfileFieldValue(8, options = listOf(82, 83, 86, 87)),
             ),
         ),
         card("oleyla6mw3pzb", "Leyla", 29, Gender.Woman, 113646, 86, 9131, 3, intention = Intention.Serious, job = "Mimar"),
@@ -275,7 +289,7 @@ internal object SampleData {
             OwnPrompt(1, position = 0, answer = "A night train with a good book", status = TextState.Approved),
             OwnPrompt(4, position = 1, answer = "Sunday pancakes", status = TextState.Checking),
         ),
-        fields = listOf(ProfileFieldValue(1, number = 181), ProfileFieldValue(2, option = 22), ProfileFieldValue(3, options = listOf(31, 33))),
+        fields = listOf(ProfileFieldValue(1, number = 181), ProfileFieldValue(2, option = 22), ProfileFieldValue(3, options = listOf(31, 33)), ProfileFieldValue(8, options = listOf(83, 84))),
         completeness = 78,
         birthDate = LocalDate.of(1996, 9, 14),
         settings = Settings(acceptCalls = true, template = "default"),
@@ -312,6 +326,37 @@ internal object SampleData {
      */
     @Volatile var privateTextField: Boolean = false
 
+    /** The server's sentence for a face check's no. */
+    fun verificationRefusal(reason: VerificationRefusal, locale: String): String = when (reason) {
+        VerificationRefusal.NotSamePerson -> localized(
+            locale,
+            "چهره‌ی ویدیو با عکس‌های پروفایلت یکی به نظر نرسید.",
+            "The face in the clip did not look like the one in your profile photos.",
+            "Videodaki yüz, profil fotoğraflarındakiyle aynı görünmedi.",
+        )
+        VerificationRefusal.PromptsNotFollowed -> localized(
+            locale, "حرکت‌هایی که خواسته بودیم توی ویدیو نبود.", "The movements we asked for were not in the clip.", "İstediğimiz hareketler videoda yoktu.",
+        )
+        VerificationRefusal.Unclear -> localized(
+            locale,
+            "ویدیو تاریک یا ناواضح بود. یه جای پرنور دوباره بگیر.",
+            "The clip was too dark or blurry. Try again in good light.",
+            "Video çok karanlık veya bulanıktı. Aydınlık bir yerde yeniden çek.",
+        )
+        VerificationRefusal.SeveralPeople -> localized(
+            locale, "بیشتر از یه نفر توی ویدیو بود. تنها جلوی دوربین باش.", "More than one person was in the clip. Film yourself alone.", "Videoda birden fazla kişi vardı. Kameranın önünde tek başına ol.",
+        )
+        VerificationRefusal.Unreadable -> localized(
+            locale, "ویدیو باز نشد. این بار رو حساب نکردیم؛ دوباره بگیر.", "The clip could not be opened. This one was not counted; film it again.", "Video açılamadı. Bu deneme sayılmadı; yeniden çek.",
+        )
+        VerificationRefusal.Other, VerificationRefusal.Unknown -> localized(
+            locale, "این بار نتونستیم تأییدش کنیم.", "We could not confirm it this time.", "Bu kez doğrulayamadık.",
+        )
+    }
+
+    /** The server's sentence for a text the team refused. */
+    fun textRefused(locale: String): String = localized(locale, "این متن تأیید نشد.", "This text was not approved.", "Bu metin onaylanmadı.")
+
     fun config(store: String, locale: String, version: Long): Config {
         fun t(fa: String, en: String, tr: String) = localized(locale, fa, en, tr)
         return Config(
@@ -328,6 +373,32 @@ internal object SampleData {
             planNames = offer.keys.mapNotNull(::plan).associate { it.key to t(it.names.first, it.names.second, it.names.third) },
             minVersion = MinVersion(required = 1, recommended = 1),
             profileVideo = ProfileVideoConfig(enabled = true, maxSeconds = ProfileVideoConfig.DEFAULT_SECONDS),
+            verification = VerificationConfig(enabled = true),
+            hiddenContacts = HiddenContactsConfig(enabled = true),
+            opener = OpenerConfig(
+                enabled = true,
+                ideas = listOf(
+                    t("بهترین چای زندگیت کجا بود؟", "Where did you have the best tea of your life?", "Hayatının en güzel çayını nerede içtin?"),
+                    t("اگه فردا تعطیل بود، کجا می‌رفتی؟", "If tomorrow were a day off, where would you go?", "Yarın tatil olsa nereye giderdin?"),
+                    t("آخرین آهنگی که هی تکرارش کردی چی بود؟", "Which song did you last play on repeat?", "En son hangi şarkıyı tekrar tekrar dinledin?"),
+                    t("اهل صبح زودی یا آخر شب؟", "Early mornings or late nights?", "Sabahçı mısın, gececi mi?"),
+                    t("کدوم غذا همیشه حالت رو خوب می‌کنه؟", "Which food always cheers you up?", "Hangi yemek keyfini hep yerine getirir?"),
+                    t("این هفته چی از ته دل خندوندت؟", "What really made you laugh this week?", "Bu hafta seni en çok ne güldürdü?"),
+                ),
+            ),
+            // The quiet connection is the Bazaar build's: Play brings its pushes by Google.
+            news = NewsConfig(enabled = true, live = store != "play"),
+            crashReports = CrashReportsConfig(enabled = true),
+            // Three pages of the brand's own, at the foot of Settings; every other control says nothing.
+            controls = Controls(
+                buildJsonObject {
+                    putJsonObject(AppControls.BrandLinks.id) {
+                        put(BrandPage.Instagram.wire, "https://www.instagram.com/example.app")
+                        put(BrandPage.Telegram.wire, "https://t.me/example_app")
+                        put(BrandPage.Bale.wire, "https://ble.ir/example_app")
+                    }
+                },
+            ),
             auth = AuthOptions(
                 otpLength = CODE.length,
                 methods = if (store == "play") listOf(AuthMethod.Phone, AuthMethod.Google) else listOf(AuthMethod.Phone),
@@ -367,6 +438,20 @@ internal object SampleData {
                         maxChoices = 3,
                     ),
                     FieldDef(4, "religion", t("دین", "Religion", "Din"), "text", isPrivate = true, sensitive = true),
+                    FieldDef(
+                        8, "interests", t("علاقه‌مندی‌ها", "Interests", "İlgi alanları"), "multi",
+                        options = listOf(
+                            FieldOption(81, t("سفر", "Travel", "Seyahat")),
+                            FieldOption(82, t("موسیقی", "Music", "Müzik")),
+                            FieldOption(83, t("کتاب", "Books", "Kitap")),
+                            FieldOption(84, t("قهوه", "Coffee", "Kahve")),
+                            FieldOption(85, t("عکاسی", "Photography", "Fotoğrafçılık")),
+                            FieldOption(86, t("طبیعت", "Nature", "Doğa")),
+                            FieldOption(87, t("آشپزی", "Cooking", "Yemek yapmak")),
+                        ),
+                        maxChoices = 10,
+                    ),
+                    FieldDef(9, "origin", t("اصالتاً اهل", "Originally from", "Memleketi"), "place"),
                 ) + listOfNotNull(
                     FieldDef(6, "workplace", t("محل کار", "Workplace", "İş yeri"), "text", isPrivate = true).takeIf { privateTextField },
                 ),
@@ -386,29 +471,29 @@ internal object SampleData {
                 ),
                 reportReasons = listOf(
                     CatalogEntry("fake", t("پروفایل جعلی", "Fake profile", "Sahte profil")),
-                    CatalogEntry("harassment", t("آزار", "Harassment", "Taciz")),
-                    CatalogEntry("inappropriate", t("محتوای نامناسب", "Inappropriate content", "Uygunsuz içerik")),
-                    CatalogEntry("scam", t("کلاهبرداری", "Scam", "Dolandırıcılık")),
-                    CatalogEntry("under_18", t("زیر ۱۸ سال", "Under 18", "18 yaş altı")),
-                    CatalogEntry("threat", t("تهدید", "Threat", "Tehdit")),
-                    CatalogEntry("spam", t("هرزنامه", "Spam", "Spam")),
-                    CatalogEntry("child_safety", t("ایمنی کودکان", "Child safety", "Çocuk güvenliği")),
-                    CatalogEntry("other", t("دیگر", "Other", "Diğer")),
+                    CatalogEntry("harassment", t("آزار یا مزاحمت", "Harassment", "Taciz")),
+                    CatalogEntry("inappropriate", t("پیام یا عکس نامناسب", "Inappropriate content", "Uygunsuz içerik")),
+                    CatalogEntry("scam", t("کلاه‌برداری یا درخواست پول", "Scam", "Dolandırıcılık")),
+                    CatalogEntry("under_18", t("به نظر زیر ۱۸ ساله", "Under 18", "18 yaş altı")),
+                    CatalogEntry("threat", t("تهدید یا خشونت", "Threat", "Tehdit")),
+                    CatalogEntry("spam", t("تبلیغ یا پیام تکراری", "Spam", "Spam")),
+                    CatalogEntry("child_safety", t("یه بچه ممکنه در خطر باشه", "Child safety", "Çocuk güvenliği")),
+                    CatalogEntry("other", t("یه موضوع دیگه", "Other", "Diğer")),
                 ),
                 deletionReasons = listOf(
-                    CatalogEntry("found_someone", t("کسی را پیدا کردم", "I met someone", "Birini buldum")),
-                    CatalogEntry("break", t("به استراحت نیاز دارم", "I need a break", "Ara vermek istiyorum")),
-                    CatalogEntry("other", t("دیگر", "Other", "Diğer")),
+                    CatalogEntry("found_someone", t("با کسی آشنا شدم", "I met someone", "Birini buldum")),
+                    CatalogEntry("break", t("یه مدت استراحت می‌خوام", "I need a break", "Ara vermek istiyorum")),
+                    CatalogEntry("other", t("یه دلیل دیگه", "Other", "Diğer")),
                 ),
                 // As the server's default labels (`labels.ts`), in code order.
                 supportCategories = listOf(
-                    CatalogEntry("account", t("حساب کاربری", "Account", "Hesap")),
+                    CatalogEntry("account", t("حسابم", "Account", "Hesap")),
                     CatalogEntry("billing", t("پرداخت و اشتراک", "Payments and subscriptions", "Ödemeler ve abonelik")),
-                    CatalogEntry("safety", t("ایمنی", "Safety", "Güvenlik")),
-                    CatalogEntry("bug", t("مشکل در اپ", "A problem in the app", "Uygulamada bir sorun")),
+                    CatalogEntry("safety", t("امنیت و مزاحمت", "Safety", "Güvenlik")),
+                    CatalogEntry("bug", t("یه مشکل توی اپ", "A problem in the app", "Uygulamada bir sorun")),
                     CatalogEntry("privacy", t("حریم خصوصی و اطلاعاتم", "Privacy and my data", "Gizlilik ve verilerim")),
-                    CatalogEntry("feedback", t("پیشنهاد و نظر", "Feedback", "Geri bildirim")),
-                    CatalogEntry("other", t("موضوعی دیگر", "Something else", "Başka bir konu")),
+                    CatalogEntry("feedback", t("نظر و پیشنهاد", "Feedback", "Geri bildirim")),
+                    CatalogEntry("other", t("یه موضوع دیگه", "Something else", "Başka bir konu")),
                 ),
             ),
             limits = Limits(messageMax = 2000, quickPassMs = 1500),

@@ -1,9 +1,8 @@
 package app.core.feature.onboarding
 
-import app.core.ui.components.keepTyped
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.core.brand.Market
 import app.core.common.Clock
 import app.core.common.Diag
 import app.core.common.runCatchingUnlessCancelled
@@ -36,18 +35,28 @@ import app.core.model.ProfilePatch
 import app.core.model.PromptEdit
 import app.core.net.ApiError
 import app.core.net.ServerApi
+import app.core.ui.components.keepTyped
+import java.time.LocalDate
+import java.time.Period
+import java.time.ZoneId
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.Period
-import java.time.ZoneId
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 
 /** What went wrong with a step, in the terms the step shows. */
 sealed interface StepError {
@@ -68,9 +77,11 @@ sealed interface StepError {
 }
 
 /** A prompt the person picked and what they wrote. */
+@Serializable
 data class PromptAnswer(val promptId: Int, val answer: String)
 
 /** An answer to a catalogue field: one of the four, by the field's kind. */
+@Serializable
 data class FieldAnswer(val option: Int? = null, val options: Set<Int> = emptySet(), val number: Int? = null, val text: String = "") {
     fun isEmpty(): Boolean = option == null && options.isEmpty() && number == null && text.isBlank()
 }
@@ -82,6 +93,9 @@ sealed interface LocationPhase {
 
     /** The phone could not tell (no provider, no fix in time): the city list is the way. */
     data object Unavailable : LocationPhase
+
+    /** The phone is outside the one country the app is for (somebody abroad): the list of its cities is the way. */
+    data object Outside : LocationPhase
     data object Saving : LocationPhase
     data class Set(val city: City?, val country: String?) : LocationPhase
 }
@@ -90,7 +104,8 @@ data class OnboardingUiState(
     val loading: Boolean = true,
     /** The account could not be read: [StepError.Offline] or [StepError.Failed], with a retry. */
     val loadError: StepError? = null,
-    val step: OnboardingStep? = null,
+    /** The step in front; null while the account is read, and while sign-up is finished after a guest's step. */
+    val step: SignUpStop? = null,
     val position: Int = 0,
     val count: Int = 0,
     val canGoBack: Boolean = false,
@@ -124,8 +139,11 @@ data class OnboardingUiState(
  * Sign-up, step by step, carried on from wherever the server's account says
  * (another phone included): [OnboardingPlan] picks the step from `GET /v1/me`,
  * and every step writes its answer together with the step reached
- * (`onboardingStep`). The last step finishes sign-up; the server then moves
- * the account to `active` (or `pending_review`), and [AuthGate] moves the app.
+ * (`onboardingStep`). What is typed or chosen and not sent yet is kept on
+ * this phone with the step it belongs to ([SignUpDrafts]), so somebody who
+ * leaves in the middle finds it as they left it. The last step finishes
+ * sign-up; the server then moves the account to `active` (or
+ * `pending_review`), and [AuthGate] moves the app.
  */
 class OnboardingViewModel(
     private val api: ServerApi,
@@ -133,7 +151,7 @@ class OnboardingViewModel(
     private val legal: LegalAcceptance,
     private val clock: Clock,
     private val diag: Diag,
-    private val saved: SavedStateHandle,
+    private val drafts: SignUpDrafts,
     private val config: () -> Config?,
     uploader: PhotoUploader,
     photoCache: LocalPhotoCache,
@@ -142,6 +160,11 @@ class OnboardingViewModel(
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
     /** Reads `GET /v1/config` again (a field the panel made required since the copy in [config] was read). */
     private val refreshConfig: suspend () -> Unit = {},
+    /** The steps from other parts of the app that are on ([guestsAre] tells of a change). */
+    private var guests: List<GuestStop> = emptyList(),
+    /** Where the pictures' copies on this phone are read and removed. */
+    io: CoroutineContext = Dispatchers.IO,
+    private val market: Market = Market.ofBuild,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(OnboardingUiState())
@@ -155,11 +178,16 @@ class OnboardingViewModel(
         diag = diag,
         onProfile = ::profileChanged,
         onChanged = { changedHere() },
+        io = io,
     )
 
     private var me: Me? = null
     private var storedStep = 0
     private var privacyAccepted = false
+    private var guestsPassed = emptySet<String>()
+
+    /** What was left on this phone has been taken up: from then on this model is the one that knows. */
+    private var draftTaken = false
     private var poll: Job? = null
     private var citySearch: Job? = null
 
@@ -170,7 +198,11 @@ class OnboardingViewModel(
     /** An upload or a delete finished while [reading] was out: its answer may predate that, so it reads once more. */
     private var readAgain = false
 
+    /** Writes the draft while there is something to keep ([keepDraft]). */
+    private val keeper: Job
+
     init {
+        keeper = keepDraft()
         load()
     }
 
@@ -222,15 +254,20 @@ class OnboardingViewModel(
             do {
                 readAgain = false
                 val read = runCatchingUnlessCancelled { api.me() }
-                val adoptAsFirst = first
-                read.onSuccess { fetched -> if (adoptAsFirst || fetched.changed || me == null) adopt(fetched.value, initial = adoptAsFirst) }
-                    .onFailure { e ->
-                        if (adoptAsFirst) {
-                            _state.update { it.copy(loading = false, loadError = if (e is ApiError.Network) StepError.Offline else StepError.Failed) }
-                        } else if (!quiet) {
-                            diag.info(AREA, "refresh failed: ${e.javaClass.simpleName}")
-                        }
+                val opening = first
+                // The first answer there is starts the plan, also when the opening read found no network and a resume brings it.
+                val adoptAsFirst = opening || me == null
+                read.onSuccess { fetched ->
+                    // What a step says stays until the person does something about it; only «no network» is over with any answer.
+                    _state.update { if (it.error == StepError.Offline) it.copy(error = null) else it }
+                    if (adoptAsFirst || fetched.changed) adopt(fetched.value, initial = adoptAsFirst, takeDraft(fetched.value))
+                }.onFailure { e ->
+                    if (opening) {
+                        _state.update { it.copy(loading = false, loadError = if (e is ApiError.Network) StepError.Offline else StepError.Failed) }
+                    } else if (!quiet) {
+                        diag.info(AREA, "refresh failed: ${e.javaClass.simpleName}")
                     }
+                }
                 if (read.isSuccess) first = false
             } while (readAgain && _state.value.done == null)
         }
@@ -243,17 +280,27 @@ class OnboardingViewModel(
     private fun facts(): OnboardingFacts {
         val account = me ?: return emptyFacts()
         return OnboardingFacts.from(account.copy(onboardingStep = maxOf(account.onboardingStep, storedStep)), config(), privacyAccepted, notificationsAskable())
+            .copy(guests = guests, guestsPassed = guestsPassed)
     }
 
     private fun emptyFacts() = OnboardingFacts(0, "", false, Gender.Unknown, emptyList(), null, 0, 2, false, false, true, privacyAccepted, notificationsAskable(), false, false)
 
-    private fun adopt(fresh: Me, initial: Boolean) {
+    /** What [account] left here unsent, the first time only. */
+    private suspend fun takeDraft(account: Me): SignUpDraft? {
+        if (draftTaken) return null
+        draftTaken = true
+        return runCatchingUnlessCancelled { drafts.of(account.id) }.getOrNull()
+    }
+
+    private suspend fun adopt(fresh: Me, initial: Boolean, draft: SignUpDraft?) {
         // Finished: the done screen stays until the person moves on (a late read never moves the app under it).
         if (_state.value.done != null) return
         me = fresh
-        storedStep = maxOf(storedStep, fresh.onboardingStep)
+        storedStep = maxOf(storedStep, fresh.onboardingStep, draft?.passed ?: 0)
+        guestsPassed = guestsPassed + draft?.guestsPassed.orEmpty()
         if (fresh.status != AccountStatus.Onboarding && fresh.status != AccountStatus.Unknown) {
             // Finished elsewhere, or the account's state changed: the gate moves the app.
+            forgetDraft()
             gate.accountChanged(AuthUser(fresh.id, fresh.status, fresh.onboardingStep))
             return
         }
@@ -261,6 +308,7 @@ class OnboardingViewModel(
         val limits = cfg?.limits
         photos.limits(min = limits?.photosMin ?: 2, max = limits?.photosMax ?: 9)
         photos.sync(fresh.profile?.photos.orEmpty())
+        draft?.photos?.let(photos::carryOn)
         val profile = fresh.profile
         _state.update { s ->
             s.copy(
@@ -270,39 +318,35 @@ class OnboardingViewModel(
                 legalVersions = cfg?.legal?.versions ?: LegalVersions(),
                 // Drafts start from the server's answers, once; typing is never overwritten by a refresh.
                 name = if (initial || s.name.isEmpty()) profile?.name.orEmpty() else s.name,
-                birthDate = profile?.birthDate ?: s.birthDate ?: saved.get<String>(KEY_BIRTH)?.let(LocalDate::parse),
+                birthDate = profile?.birthDate ?: s.birthDate,
                 gender = profile?.gender?.takeIf { it != Gender.Unknown } ?: s.gender,
-                interestedIn = if (initial) fresh.preferences?.interestedIn.orEmpty().filter { it != Gender.Unknown }.toSet() else s.interestedIn,
+                interestedIn = if (initial) fresh.interests() else s.interestedIn,
                 intention = if (initial) profile?.intention?.takeIf { it != Intention.Unknown } else s.intention ?: profile?.intention,
-                prompts = if (initial) profile?.prompts.orEmpty().filter { !it.answer.isNullOrBlank() }.sortedBy { it.position ?: 0 }
-                    .map { PromptAnswer(it.promptId, it.answer.orEmpty()) } else s.prompts,
-                fields = if (initial) profile?.fields.orEmpty().associate { it.fieldId to FieldAnswer(it.option, it.options.orEmpty().toSet(), it.number, it.text.orEmpty()) } else s.fields,
+                prompts = if (initial) profile.promptAnswers() else s.prompts,
+                fields = if (initial) profile.fieldAnswers() else s.fields,
                 location = when {
                     s.location is LocationPhase.Set || fresh.location?.city != null -> LocationPhase.Set(fresh.location?.city, fresh.location?.country)
                     else -> s.location
                 },
-            )
+            ).with(draft)
         }
-        if (initial || _state.value.step == null) goTo(OnboardingPlan.resume(facts()))
+        if (initial || _state.value.step == null) goTo(draft?.let(::leftAt) ?: OnboardingPlan.resume(facts()))
         else placeProgress(_state.value.step)
         watchProcessing()
     }
 
-    private fun goTo(step: OnboardingStep?) {
-        if (step == null) {
-            // Everything is there: the finish was not recorded (an app closed at the last moment).
-            finish()
-            return
-        }
-        saved[KEY_STEP] = step.name
-        placeProgress(step)
+    private fun goTo(step: SignUpStop?) {
+        // Everything is there: the finish was not recorded (an app closed at the last moment), or a guest was the last to ask.
+        if (step == null) finish() else placeProgress(step)
     }
 
-    private fun placeProgress(step: OnboardingStep?) {
+    private fun placeProgress(step: SignUpStop?) {
         step ?: return
         val f = facts()
         val (position, count) = OnboardingPlan.progress(step, f)
-        _state.update { it.copy(step = step, position = position, count = count, canGoBack = OnboardingPlan.previous(step, f) != null, error = null) }
+        _state.update {
+            it.copy(step = step, position = position, count = count, canGoBack = OnboardingPlan.previous(step, f) != null, error = it.error.takeIf { _ -> it.step == step })
+        }
     }
 
     fun back(): Boolean {
@@ -318,6 +362,107 @@ class OnboardingViewModel(
         goTo(OnboardingPlan.next(from, facts()))
     }
 
+    // MARK: - What was left on this phone
+
+    /** The person's own last word over the server's answers; what is set once is the server's when it has it. */
+    private fun OnboardingUiState.with(draft: SignUpDraft?): OnboardingUiState = if (draft == null) this else copy(
+        name = draft.name ?: name,
+        birthDate = birthDate ?: draft.birthDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+        gender = gender ?: draft.gender?.takeIf { it != Gender.Unknown },
+        interestedIn = draft.interestedIn?.minus(Gender.Unknown) ?: interestedIn,
+        intention = draft.intention?.takeIf { it != Intention.Unknown } ?: intention,
+        prompts = draft.prompts ?: prompts,
+        fields = draft.fields ?: fields,
+    )
+
+    /** The step the person left from, where they can carry on right there; null leaves it to the plan. */
+    private fun leftAt(draft: SignUpDraft): SignUpStop? {
+        val stop = guests.firstOrNull { it.id == draft.guest } ?: OnboardingStep.entries.firstOrNull { it.name == draft.step } ?: return null
+        // The birth date waits here for the gender: the two go to the server together.
+        val kept = if (_state.value.birthDate != null) setOf(OnboardingStep.BirthDate) else emptySet()
+        return stop.takeIf { OnboardingPlan.canStandAt(it, facts(), kept) }
+    }
+
+    /** What the server has not heard of [state], with the step in front. */
+    private fun draftOf(state: OnboardingUiState, account: Me): SignUpDraft {
+        val profile = account.profile
+        return SignUpDraft(
+            account = account.id,
+            step = (state.step as? OnboardingStep)?.name,
+            guest = (state.step as? GuestStop)?.id,
+            passed = storedStep,
+            guestsPassed = guestsPassed,
+            name = state.name.takeIf { it != profile?.name.orEmpty() },
+            birthDate = state.birthDate?.takeIf { profile?.birthDate == null }?.toString(),
+            gender = state.gender?.takeIf { (profile?.gender ?: Gender.Unknown) == Gender.Unknown },
+            interestedIn = state.interestedIn.takeIf { it != account.interests() },
+            intention = state.intention?.takeIf { it != profile?.intention },
+            prompts = state.prompts.takeIf { it != profile.promptAnswers() },
+            fields = state.fields.takeIf { it != profile.fieldAnswers() },
+            photos = photos.waiting(),
+        )
+    }
+
+    /** Keeps the draft from here on, a moment behind the typing; gone once sign-up is finished. */
+    private fun keepDraft() = viewModelScope.launch {
+        val drafted = combine(state, photos.state) { s, _ -> me?.takeIf { !s.loading }?.let { draftOf(s, it) } to (s.done != null) }
+        drafted.distinctUntilChanged().collectLatest { (draft, done) ->
+            if (done) {
+                forgetEverything()
+            } else if (draft != null) {
+                delay(DRAFT_WAIT_MS)
+                runCatchingUnlessCancelled { drafts.keep(draft) }
+            }
+        }
+    }
+
+    /** The app is leaving the screen, maybe for good: what was typed a moment ago is kept now. */
+    fun keepNow() {
+        val s = _state.value
+        val account = me?.takeIf { keeper.isActive && !s.loading && s.done == null } ?: return
+        viewModelScope.launch { runCatchingUnlessCancelled { drafts.keep(draftOf(s, account)) } }
+    }
+
+    /** Sign-up is over for this account: nothing of it stays here, also when the screen (and this model) goes at once. */
+    private suspend fun forgetDraft() {
+        keeper.cancel()
+        withContext(NonCancellable) { forgetEverything() }
+    }
+
+    /** What was typed, and the copies of pictures that were still to be sent. */
+    private suspend fun forgetEverything() {
+        runCatchingUnlessCancelled { drafts.forget() }
+        photos.forgetCopies()
+    }
+
+    // MARK: - Steps from other parts of the app
+
+    /** The guests' steps that are on now: one switched off while it is in front lets the person go on. */
+    fun guestsAre(now: List<GuestStop>) {
+        if (now == guests) return
+        guests = now
+        val front = _state.value.step ?: return
+        if (front is GuestStop && front !in now) leaveGuest(front) else placeProgress(front)
+    }
+
+    /** The guest in front has its answer, or was passed over: it does not ask again, and the way goes on. */
+    fun guestDone(id: String) {
+        val guest = _state.value.step as? GuestStop ?: return
+        if (guest.id != id) return
+        guestsPassed = guestsPassed + id
+        leaveGuest(guest)
+    }
+
+    /** On from [guest]. After the last step its page has nothing more to say: sign-up finishes behind the way itself. */
+    private fun leaveGuest(guest: GuestStop) {
+        val next = OnboardingPlan.next(guest, facts())
+        if (next == null) _state.update { it.copy(step = null) }
+        goTo(next)
+    }
+
+    /** The guest that asks once every step of sign-up's own is done, or null. */
+    private fun lastGuest(): GuestStop? = facts().let { f -> f.guests.firstOrNull { it.before == null && !OnboardingPlan.isDone(it, f) } }
+
     /** Runs [block] for a step with the busy flag and the error mapping; [then] on success. */
     private fun submit(block: suspend () -> Unit, then: () -> Unit) {
         if (_state.value.busy) return
@@ -329,10 +474,11 @@ class OnboardingViewModel(
         }
     }
 
-    private fun failed(e: Throwable) {
+    private suspend fun failed(e: Throwable) {
         val error = when {
             e is ApiError.Network -> StepError.Offline
             e is ApiError.Http && e.code == ProblemCodes.UNDER_AGE -> {
+                forgetDraft()
                 gate.ended(GateNotice.AccountClosed)
                 return
             }
@@ -403,10 +549,7 @@ class OnboardingViewModel(
 
     // MARK: - Birth date and gender (the basics, sent once)
 
-    fun birthDateChanged(date: LocalDate?) {
-        saved[KEY_BIRTH] = date?.toString()
-        _state.update { it.copy(birthDate = date, error = null) }
-    }
+    fun birthDateChanged(date: LocalDate?) = _state.update { it.copy(birthDate = date, error = null) }
 
     /** The birth date is kept here until the gender is picked: the basics go together, once. */
     fun submitBirthDate() {
@@ -425,12 +568,10 @@ class OnboardingViewModel(
                 ?: throw ApiError.Http(403, app.core.model.Problem.of(403, ProblemCodes.CONSENT_REQUIRED))
             val profile = api.setBasics(birth, gender, consents)
             profileChanged(profile)
-            me = me?.copy(profile = profile)
+            // The notice went along: from here on its acceptance is the server's record.
+            me = me?.copy(consentsDue = me?.consentsDue.orEmpty() - ConsentKind.Terms - ConsentKind.Privacy)
             writeStep(OnboardingStep.Gender.passedCode)
-        }) {
-            saved.remove<String>(KEY_BIRTH)
-            advance(OnboardingStep.Gender)
-        }
+        }) { advance(OnboardingStep.Gender) }
     }
 
     // MARK: - Interested in
@@ -535,7 +676,7 @@ class OnboardingViewModel(
         if (!skip && !fieldsComplete()) return
         val defs = offeredFields().associateBy { it.id }
         // What the server already holds is not sent again (an answer holding an option no longer on offer stays).
-        val stored = me?.profile?.fields.orEmpty().associate { it.fieldId to FieldAnswer(it.option, it.options.orEmpty().toSet(), it.number, it.text.orEmpty()) }
+        val stored = me?.profile.fieldAnswers()
         val edits = if (skip) emptyList() else _state.value.fields.filterKeys { it in defs }
             .filter { (id, a) -> stored[id] != a && !(a.isEmpty() && id !in stored) }
             .mapNotNull { (id, a) -> defs.getValue(id).editFor(a) }
@@ -590,14 +731,16 @@ class OnboardingViewModel(
                 .onFailure { e ->
                     // A refusal puts the step back where it was (a device fix that failed: the city list). A fix the
                     // server placed in a country closed to sign-up was found: the step says so, no city list opens.
+                    // An app for one country says nothing of countries: its own cities are offered instead.
                     val closed = e is ApiError.Http && e.code == ProblemCodes.COUNTRY_NOT_SUPPORTED
-                    val back = when (before) {
-                        is LocationPhase.Set -> before
-                        LocationPhase.Locating -> if (closed) LocationPhase.Idle else LocationPhase.Unavailable
-                        else -> before
+                    val back = when {
+                        before != LocationPhase.Locating -> before
+                        !closed -> LocationPhase.Unavailable
+                        market.only != null -> LocationPhase.Outside
+                        else -> LocationPhase.Idle
                     }
                     _state.update { it.copy(busy = false, location = back) }
-                    failed(e)
+                    if (back != LocationPhase.Outside) failed(e)
                 }
         }
     }
@@ -613,11 +756,10 @@ class OnboardingViewModel(
         citySearch = viewModelScope.launch {
             delay(CITY_DEBOUNCE_MS)
             _state.update { it.copy(citySearching = true) }
-            val results = runCatchingUnlessCancelled { api.cities(q) }.getOrElse { e ->
-                _state.update { it.copy(error = if (e is ApiError.Network) StepError.Offline else StepError.Failed) }
-                emptyList()
-            }
-            _state.update { it.copy(cityResults = results.take(CITY_RESULTS), citySearching = false) }
+            val found = runCatchingUnlessCancelled { api.cities(q) }
+            // What the last search said (no network) goes with the answer to this one.
+            val error = found.exceptionOrNull()?.let { if (it is ApiError.Network) StepError.Offline else StepError.Failed }
+            _state.update { it.copy(cityResults = found.getOrDefault(emptyList()).take(CITY_RESULTS), citySearching = false, error = error) }
         }
     }
 
@@ -656,7 +798,7 @@ class OnboardingViewModel(
             me = me?.copy(consentsDue = me?.consentsDue.orEmpty() - ConsentKind.Guidelines)
         }) {
             storedStep = maxOf(storedStep, OnboardingStep.Guidelines.passedCode)
-            finish()
+            lastGuest()?.let(::goTo) ?: finish()
         }
     }
 
@@ -674,8 +816,9 @@ class OnboardingViewModel(
                 me = fresh
                 if (fresh.status == AccountStatus.Onboarding) {
                     // Accepted, yet not finished: show what the plan still finds missing.
-                    _state.update { it.copy(finishing = false, error = StepError.Incomplete) }
+                    photos.sync(fresh.profile?.photos.orEmpty())
                     goTo(OnboardingPlan.resume(facts()) ?: OnboardingStep.Guidelines)
+                    _state.update { it.copy(finishing = false, error = StepError.Incomplete) }
                 } else {
                     // Nothing more to wait for here: a photo still in review is the app's to follow from now on.
                     poll?.cancel()
@@ -692,27 +835,31 @@ class OnboardingViewModel(
                     goTo(OnboardingPlan.resume(facts()) ?: OnboardingStep.Guidelines)
                     _state.update { it.copy(error = StepError.Incomplete) }
                 } else {
-                    failed(e)
+                    // The last page says what went wrong, and its button tries again.
                     if (_state.value.step == null) goTo(OnboardingStep.Guidelines)
+                    failed(e)
                 }
             }
         }
     }
 
     /**
-     * From the done screen into the app: the account's own place (the deck,
-     * or the review screen while the profile waits for one); [profile] opens
-     * one's own profile there, where there is one.
+     * From the done screen into the app: the account's own place, which is
+     * the first deck ([toDeck] says so to the navigation), or the review
+     * screen while the profile waits for one.
      */
-    fun leave(profile: Boolean = false, openProfile: () -> Unit = {}) {
+    fun leave(toDeck: () -> Unit = {}) {
         val user = _state.value.done ?: return
-        if (profile && Root.of(user) == Root.Main) openProfile()
+        if (Root.of(user) == Root.Main) toDeck()
         gate.signedIn(user)
     }
 
     /** Sign-up left from its first step (back, then «خروج»). */
     fun signOut() {
-        viewModelScope.launch { gate.signOut() }
+        viewModelScope.launch {
+            forgetDraft()
+            gate.signOut()
+        }
     }
 
     companion object {
@@ -722,8 +869,7 @@ class OnboardingViewModel(
         /** A name the server accepts (`displayName` max 40): one kept from an older, longer limit still goes through. */
         const val NAME_ACCEPTED = 40
         private const val AREA = "Onboarding"
-        private const val KEY_STEP = "onboarding.step"
-        private const val KEY_BIRTH = "onboarding.birth"
+        private const val DRAFT_WAIT_MS = 300L
         private const val POLL_FIRST_MS = 2_000L
         private const val POLL_MAX_MS = 15_000L
         private const val POLL_FOR_MS = 180_000L
@@ -731,3 +877,14 @@ class OnboardingViewModel(
         private const val CITY_RESULTS = 20
     }
 }
+
+/** Who the account says it wants to meet. */
+private fun Me.interests(): Set<Gender> = preferences?.interestedIn.orEmpty().filter { it != Gender.Unknown }.toSet()
+
+/** The answers the server holds, as the answers' step shows them. */
+private fun OwnProfile?.promptAnswers(): List<PromptAnswer> =
+    this?.prompts.orEmpty().filter { !it.answer.isNullOrBlank() }.sortedBy { it.position ?: 0 }.map { PromptAnswer(it.promptId, it.answer.orEmpty()) }
+
+/** The catalogue fields the server holds an answer for. */
+private fun OwnProfile?.fieldAnswers(): Map<Int, FieldAnswer> =
+    this?.fields.orEmpty().associate { it.fieldId to FieldAnswer(it.option, it.options.orEmpty().toSet(), it.number, it.text.orEmpty()) }

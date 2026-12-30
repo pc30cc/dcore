@@ -8,8 +8,9 @@ import { hasInfrastructure } from './support.js';
 /**
  * "Active today" (`la:<yyyymmdd>`): a signed-in person's request marks them
  * once per process and UTC day, an admin never, a revoked session or person
- * never, a background route never (push registration, purchases and
- * restore, the token refresh and the sign-out, the ring report); a Valkey failure never changes an answer and
+ * never, a background route never (push registration, a phone's news and
+ * its quiet connection, purchases and restore, the token refresh and the
+ * sign-out, the ring report); a Valkey failure never changes an answer and
  * the next request marks again. And the day counters the API writes:
  * accepted swipes (resends, quota refusals and test accounts left out) and
  * the SMS provider's outcomes.
@@ -72,7 +73,9 @@ describe.skipIf(!hasInfrastructure)('activity marks and day counters', () => {
     const owner = await adminAs(h, 'superadmin');
     expect((await admin(h, '/v1/admin/stats/live', undefined, { token: owner.accessToken })).statusCode).toBe(200);
     const quiet: SeededUser = await seedUser(h, { name: 'Bo' });
-    const background: [string, 'POST' | 'PUT', unknown][] = [
+    const background: [string, 'GET' | 'POST' | 'PUT', unknown][] = [
+      ['/v1/devices/current/news', 'GET', undefined],
+      ['/v1/devices/current/news/token', 'POST', undefined],
       ['/v1/devices/current', 'PUT', { appVersion: 120, locale: 'en', notificationsEnabled: true }],
       ['/v1/store/restore', 'POST', { purchases: [] }],
       ['/v1/store/play/purchases', 'POST', {}],

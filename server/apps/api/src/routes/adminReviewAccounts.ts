@@ -1,5 +1,6 @@
 import { configValueForUpdate, configValueSave, configValues, phoneHeldByPerson } from '@app/db';
 import {
+  onlyCountryOf,
   REVIEW_ACCOUNTS_MAX,
   adminReviewAccountCreateSchema,
   adminReviewAccountListSchema,
@@ -94,7 +95,7 @@ export const adminReviewAccountRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (request, reply) => {
       const body = request.body;
-      const e164 = normalizePhone(body.phone);
+      const e164 = normalizePhone(body.phone, onlyCountryOf(app.brand));
       if (e164 === null) throw fieldInvalid('/phone', 'phone_invalid', 'Enter the number in international form (+ and the country code).');
       const length = app.authSettings.get().otp.length;
       if (body.code.length !== length) throw fieldInvalid('/code', 'invalid', `The code has ${length} digits, as sign-in codes do.`);

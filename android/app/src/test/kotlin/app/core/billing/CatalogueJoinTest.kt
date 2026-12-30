@@ -67,6 +67,48 @@ class CatalogueJoinTest {
         assertEquals(1, mismatches.size)
     }
 
+    /** What a store that sells nothing yet is going to, as the server sends it. */
+    private val coming: StoreProducts by lazy {
+        val file = generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
+            .map { File(it, "server/packages/shared/fixtures/v1/store-preview.json") }
+            .first { it.isFile }
+        Wire.json.decodeFromString(StoreProducts.serializer(), file.readText())
+    }
+
+    @Test
+    fun whatAStoreIsGoingToSellIsShownAtTheServersListPricesWrittenAsTheStoreWritesThem() {
+        val catalogue = CatalogueJoin.preview(Store.BAZAAR, coming)!!
+        assertTrue(catalogue.preview)
+        assertEquals("k7wq2m4zx5p3a", catalogue.billingRef)
+        assertEquals(listOf("plus", "premium"), catalogue.plans.map { it.plan })
+        assertEquals("پلاس", catalogue.plan("plus")!!.name)
+        assertEquals(listOf("sub.plus.1m", "sub.plus.3m"), catalogue.plan("plus")!!.options.map { it.key })
+        // Rials on the price list, toman on the page: the amount the store itself will write.
+        assertEquals(listOf(89_000L, 219_000L), catalogue.plan("plus")!!.options.map { app.core.feature.paywall.StorePrices.toman(it.price) })
+        assertEquals(39_000L, app.core.feature.paywall.StorePrices.toman(catalogue.pack("cons.dm.30")!!.price))
+        assertNull("another store's list", CatalogueJoin.preview(Store.PLAY, coming))
+        assertNull("a server that says nothing of it", CatalogueJoin.preview(Store.PLAY, fixture))
+    }
+
+    @Test
+    fun aListPriceInAnotherCurrencyCarriesItsMicrosAndAnEntryWithoutAPriceIsLeftOut() {
+        val server = StoreProducts(
+            store = app.core.model.StoreName.Play,
+            billingRef = "k7wq2m4zx5p3a",
+            preview = app.core.model.StorePreview(
+                subscriptions = listOf(
+                    app.core.model.SubscriptionProduct("sub.plus", "m1", "plus", BillingPeriod.Month, sort = 1, listPrice = app.core.model.ListPrice(499, "EUR")),
+                    app.core.model.SubscriptionProduct("sub.plus", "m3", "plus", BillingPeriod.ThreeMonths, sort = 2, listPrice = app.core.model.ListPrice(1_200, "JPY")),
+                    app.core.model.SubscriptionProduct("sub.plus", "y1", "plus", BillingPeriod.Year, sort = 3),
+                ),
+            ),
+        )
+        val options = CatalogueJoin.preview(Store.PLAY, server)!!.plan("plus")!!.options
+        assertEquals(listOf("sub.plus:m1", "sub.plus:m3"), options.map { it.key })
+        assertEquals(listOf(4_990_000L, 1_200_000_000L), options.map { it.product.priceMicros })
+        assertEquals(listOf("4.99 EUR", "1200 JPY"), options.map { it.price })
+    }
+
     @Test
     fun anotherStoresCatalogueSellsNothing() {
         val catalogue = CatalogueJoin.join(Store.BAZAAR, fixture, listOf(sub("sub.plus", "m1", "x", "P1M")), emptyList())

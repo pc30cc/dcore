@@ -7,18 +7,16 @@
     <string name="me_complete">Profile completion</string>
     <string name="me_complete_why">More complete profiles are seen more</string>
     <string name="me_next_step">One step to %1$s: %2$s</string>
-    <string name="me_step_about">write a few lines about yourself</string>
-    <string name="me_step_fields">fill in your profile details</string>
-    <string name="me_step_intention">say what you’re looking for</string>
-    <string name="me_step_photo">add another photo</string>
-    <string name="me_step_prompt">answer a prompt</string>
-    <string name="me_step_job">add your job</string>
+    <string name="me_step_about">Write a few lines about yourself</string>
+    <string name="me_step_fields">Fill in your profile details</string>
+    <string name="me_step_intention">Say what you’re looking for</string>
+    <string name="me_step_photo">Add another photo</string>
+    <string name="me_step_prompt">Answer a prompt</string>
+    <string name="me_step_job">Add your job</string>
     <string name="me_plan">Subscription</string>
     <string name="me_plan_renews">Renews %1$s</string>
     <string name="me_plan_ends">Ends %1$s</string>
     <string name="me_free">Free</string>
-    <!-- The store at the top of the profile: the subscription's card, and what is left of each. -->
-    <string name="me_store_line">More messages, and more people to meet</string>
     <string name="me_store_see">See plans</string>
     <string name="me_store_messages">Messages</string>
     <string name="me_unlimited">Unlimited</string>
@@ -26,9 +24,21 @@
     <string name="me_boost_minutes">%1$s min</string>
 
     <!-- Edit profile -->
+    <string name="edit_next_step">One step to %1$s</string>
+    <string name="edit_complete">Your profile is complete</string>
     <string name="edit_photos">Photos</string>
+    <string name="edit_photos_hint">Hold one and drag it to another place</string>
     <string name="edit_prompts">Questions</string>
     <string name="edit_about">About me</string>
+    <string name="edit_meets">Open to meeting</string>
+    <string name="edit_choose">Choose</string>
+    <string name="edit_add">Add</string>
+    <string name="edit_more_facts">You could tell these too</string>
+    <string name="edit_answer_placeholder">Write your answer…</string>
+    <string name="edit_country_search">Type the country’s name</string>
+    <!-- A field with many choices to take one of (the province somebody is from): the same search and list. -->
+    <string name="edit_choice_search">Type a name</string>
+    <string name="edit_choice_none">Nothing by that name.</string>
     <!-- %1$s of %2$s: how many there are, and the most there may be. -->
     <string name="edit_count">%1$s of %2$s</string>
     <string name="edit_work">Work</string>
@@ -48,12 +58,25 @@
     <string name="settings_notify_previews">Show names and messages</string>
     <string name="settings_notify_previews_about">Off: a notification only says there’s something new, even on the lock screen.</string>
     <string name="settings_notifications_offers">Offers</string>
+    <!-- The phone itself keeps the app's notifications away: said over the switches, with the way to its settings. -->
+    <string name="settings_notify_blocked">Notifications are off on your phone</string>
+    <string name="settings_notify_blocked_line">None of these will reach you. Tap to turn them on.</string>
     <string name="settings_privacy">Privacy and safety</string>
     <string name="settings_account">Account</string>
     <string name="settings_help">Help</string>
     <string name="settings_legal">Terms and privacy</string>
     <string name="settings_restore_purchases">Restore purchases</string>
     <string name="settings_delete">Delete account</string>
+    <!-- The brand’s own pages elsewhere, at the foot of Settings: buttons, each opens its page. -->
+    <string name="settings_follow">Follow us</string>
+    <string name="settings_page_instagram">Instagram</string>
+    <string name="settings_page_telegram">Telegram</string>
+    <string name="settings_page_bale">Bale</string>
+    <string name="settings_page_eitaa">Eitaa</string>
+    <string name="settings_page_rubika">Rubika</string>
+    <string name="settings_page_x">X</string>
+    <string name="settings_page_aparat">Aparat</string>
+    <string name="settings_page_website">Our website</string>
     <string name="settings_incognito">Incognito</string>
     <string name="settings_show_online">Show when I’m online</string>
     <string name="settings_snooze">Pause my profile</string>
@@ -75,6 +98,8 @@
     <string name="google_unlink_needs_phone">Add a phone number first, so you can still sign in.</string>
     <string name="google_link_no_account">There’s no Google account on this phone.</string>
     <string name="google_link_failed">That didn’t work. Try again.</string>
+    <string name="phone_change_kicker">New number, same account</string>
+    <string name="phone_add_kicker">One more way in</string>
     <string name="phone_change_title">What’s your new number?</string>
     <string name="phone_change_lead">We’ll send a code to it. Once it’s confirmed, you sign in with it instead of the old one.</string>
     <string name="phone_add_lead">We’ll send a code to it. Once it’s confirmed, you can sign in with it too.</string>
@@ -90,10 +115,10 @@
 
     <!-- Delete account -->
     <string name="delete_title">Delete your account?</string>
-    <string name="delete_now">From now on no one sees your profile, and your matches and chats close.</string>
+    <string name="delete_now">No one sees your profile, and your matches and chats close.</string>
     <!-- %1$s: the last day it can be restored. -->
-    <string name="delete_restore">Until %1$s, just sign in to get everything back.</string>
-    <string name="delete_after">After that, your photos, messages and data are gone for good.</string>
+    <string name="delete_restore">Just sign in to get everything back.</string>
+    <string name="delete_after">Your photos, messages and data are gone for good.</string>
     <string name="delete_sub">Your subscription isn’t cancelled automatically.</string>
     <string name="delete_export">Download my data first</string>
     <string name="delete_stay">No, I’ll stay</string>
@@ -104,7 +129,6 @@
     <!-- %1$s: the date, %2$s: the time of day. -->
     <string name="restricted_until_value">%1$s, %2$s</string>
     <string name="restricted_billing">Your subscription still renews during this time.</string>
-    <string name="edit_bio">Bio</string>
     <string name="edit_links">Links</string>
     <string name="edit_links_note">Only people you\'re chatting with can see these.</string>
     <string name="edit_sensitive">Sensitive details</string>
@@ -142,6 +166,8 @@
     <string name="units_imperial">Miles and feet</string>
     <string name="settings_location_home">My city</string>
     <string name="settings_location_none">Not set</string>
+    <string name="settings_location_follows">Changes when you move to another city.</string>
+    <string name="settings_location_by_hand">You picked it yourself, so it stays.</string>
     <string name="settings_location_finding">Finding you…</string>
     <string name="settings_location_pick">Pick my city</string>
     <string name="settings_location_pick_hint">A city you pick yourself can change once a week.</string>
@@ -175,38 +201,18 @@
     <string name="edit_name_choose">Choose a name</string>
     <string name="edit_not_approved">Not approved: %1$s</string>
     <string name="edit_not_approved_plain">Not approved. Edit it to try again.</string>
-    <string name="edit_text_rejected">Your bio or job wasn’t approved: %1$s. Edit it and we’ll check it again.</string>
-    <string name="edit_text_rejected_plain">Your bio or job wasn’t approved. Edit it and we’ll check it again.</string>
+    <string name="edit_text_rejected">Your text or job wasn’t approved: %1$s. Edit it and we’ll check it again.</string>
+    <string name="edit_text_rejected_plain">Your text or job wasn’t approved. Edit it and we’ll check it again.</string>
     <string name="edit_voice_hint">Answer in your own voice, up to 30 seconds. It shows on your profile once it’s checked.</string>
+    <string name="edit_voice_ready">Ready when you are</string>
+    <string name="edit_voice_recording">Recording…</string>
+    <string name="edit_voice_heard">This is how it sounds</string>
     <string name="edit_voice_record">Record</string>
     <string name="edit_voice_stop">Stop</string>
     <string name="edit_voice_again">Record again</string>
-    <string name="edit_voice_listen">Listen</string>
     <string name="edit_voice_elapsed">%1$s of %2$s</string>
     <string name="edit_voice_too_short">Too short. Record at least a second.</string>
     <string name="edit_voice_mic_refused">To record, allow the microphone in your phone’s settings.</string>
-    <!-- Invite friends (Profile → Invite friends) -->
-    <string name="invite_row">Invite friends</string>
-    <string name="invite_title">Invite friends</string>
-    <string name="invite_reward_both">You both get %1$s</string>
-    <string name="invite_reward_each">You get %1$s, your friend gets %2$s</string>
-    <string name="invite_reward_you">You get %1$s for each friend who joins</string>
-    <string name="invite_how">Share your link. When a friend joins with it and their profile is approved, the reward is added for you both.</string>
-    <string name="invite_share">Share link</string>
-    <string name="invite_copy">Copy link</string>
-    <string name="invite_copied">Copied</string>
-    <string name="invite_share_title">Invite a friend</string>
-    <string name="invite_share_text">Come and join me: %1$s</string>
-    <string name="invite_joined">Friends who joined</string>
-    <string name="invite_rewarded">Rewards received</string>
-    <string name="invite_code_label">Have an invite code?</string>
-    <string name="invite_code_placeholder">For example K7M2Q9TX</string>
-    <string name="invite_code_apply">Apply code</string>
-    <string name="invite_code_unknown">This code isn’t valid.</string>
-    <string name="invite_code_self">That’s your own code.</string>
-    <string name="invite_claimed">Code saved. Your reward comes once your profile is approved.</string>
-    <string name="invite_closed">Invites aren’t open right now.</string>
-    <string name="invite_retry">Try again</string>
     <!-- Profile video (Edit profile) -->
     <string name="edit_video">Video</string>
     <string name="edit_video_add">Add a short video</string>
@@ -223,6 +229,9 @@
     <string name="edit_video_rejected_plain">Not approved. Replace it to try again.</string>
     <string name="edit_video_preparing">Preparing your video…</string>
     <string name="edit_video_uploading">Uploading… %1$s</string>
+    <string name="edit_video_goes_on">You can leave this page. It carries on by itself.</string>
+    <string name="edit_video_after_review">Everyone sees it once it’s approved.</string>
+    <string name="edit_video_on_card">It plays after your first photo, without sound.</string>
     <string name="edit_video_retry">Try again</string>
     <string name="edit_video_discard">Discard</string>
     <string name="edit_video_failed">Your video didn’t upload.</string>
@@ -237,7 +246,7 @@
     <string name="edit_video_delete_title">Delete your video?</string>
     <string name="edit_video_delete_body">It’s removed from your profile.</string>
     <string name="edit_video_trim_title">Choose %1$s seconds</string>
-    <string name="edit_video_trim_body">Your video is longer than %1$s seconds. Slide to choose the part to keep.</string>
+    <string name="edit_video_trim_body">Your video is longer than %1$s seconds. Move the frame to the part you want to keep.</string>
     <string name="edit_video_trim_start">Start of the part</string>
     <string name="edit_video_trim_range">%1$s to %2$s</string>
     <string name="edit_video_trim_use">Use this part</string>
@@ -252,6 +261,28 @@
     <string name="devices_confirm_title">Sign out of %1$s?</string>
     <string name="devices_confirm_body">Your account closes on that phone, and signing in there again needs a code.</string>
     <string name="devices_keep">Keep it</string>
-    <string name="devices_read_failed">Couldn’t open your devices.</string>
     <string name="devices_end_failed">Couldn’t sign it out. Try again.</string>
+    <string name="settings_incognito_about">Only people you like can see you.</string>
+    <!-- The template row's value while it follows the phone's dark mode. -->
+    <string name="settings_template_phone">Like the phone</string>
+    <string name="delete_line">You can still change your mind.</string>
+    <string name="delete_now_when">From now on</string>
+    <string name="delete_restore_when">Until %1$s</string>
+    <string name="delete_after_when">After that</string>
+    <!-- The pages of an account that is not in: a review, a restriction, a deletion. -->
+    <string name="review_step_sent">We have your profile</string>
+    <string name="review_step_look">We’re looking at it now</string>
+    <string name="review_step_look_line">Someone on our team goes through your photos and words.</string>
+    <string name="review_step_open">Then Discover opens for you</string>
+    <string name="review_step_open_line">The answer comes right here.</string>
+    <string name="review_fuller">Make your profile fuller</string>
+    <string name="review_still">Still in review. Look again a little later.</string>
+    <string name="state_step_done">Done</string>
+    <string name="state_step_now">Now</string>
+    <string name="state_step_next">Next</string>
+    <!-- In the ring of days left before a deleted account is gone: the number large, the rest under it. -->
+    <plurals name="restore_days_left">
+        <item quantity="one">%1$s day left</item>
+        <item quantity="other">%1$s days left</item>
+    </plurals>
 </resources>

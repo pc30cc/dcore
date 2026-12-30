@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { z } from 'zod';
-import { bodySnippet, defaultFetch, fetchWithTimeout, isRetryableStatus, type Fetch } from '../clients/http.js';
+import { bodySnippet, defaultFetch, fetchWithTimeout, isRetryableStatus, withoutEndSlashes, type Fetch } from '../clients/http.js';
 
 /**
  * LiveKit's server API (Twirp: `POST <api>/twirp/livekit.RoomService/<Method>`
@@ -63,7 +63,7 @@ export type DeleteRoomOutcome = 'deleted' | 'missing' | 'failed';
 const DISCONNECTED = new Set<unknown>(['DISCONNECTED', 3]);
 
 function httpBase(url: string): string {
-  const trimmed = url.trim().replace(/\/+$/, '');
+  const trimmed = withoutEndSlashes(url.trim());
   if (trimmed.startsWith('wss://')) return `https://${trimmed.slice(6)}`;
   if (trimmed.startsWith('ws://')) return `http://${trimmed.slice(5)}`;
   return trimmed;

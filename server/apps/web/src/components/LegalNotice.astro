@@ -1,0 +1,23 @@
+---
+import { interpolate, type Locale } from '@app/shared';
+import { ui } from '../content/ui';
+import { fill } from '../lib/i18n';
+import { legalInForceSince, longDate } from '../lib/legal';
+
+interface Props {
+  locale: Locale;
+}
+
+/** What a legal page says of itself: that it is a draft, or since when it is in force. */
+const { locale } = Astro.props;
+const strings = ui[locale];
+const since = legalInForceSince();
+---
+{since === undefined ? (
+  <aside class="notice" role="note">
+    <strong>{strings.draftTitle}</strong>
+    <p>{fill(locale, strings.draftBody)}</p>
+  </aside>
+) : (
+  <p class="muted">{interpolate(strings.inForce, { date: longDate(locale, since) })}</p>
+)}

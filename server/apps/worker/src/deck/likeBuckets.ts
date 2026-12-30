@@ -10,7 +10,9 @@ import { deckSettingsOf } from './settings.js';
  * buckets (`lk:ready` absent), mutual-like detection falls back to a
  * PostgreSQL point lookup and the deck reads likers from PostgreSQL; this
  * job puts the buckets back from the last `likes.window_days` of `likes`
- * (matched pairs left out), then sets `lk:ready`.
+ * (those nobody waits for an answer to left out: matched pairs, and a like
+ * that came after the target's own from somebody whose number the target
+ * hides), then sets `lk:ready`.
  *
  * - The walk is in primary-key order (`target_id, actor_id, id`), 5,000 rows
  *   a statement, so a person's likes come together and the walk never
@@ -70,7 +72,7 @@ export async function lkRebuildJob(context: JobContext, options: { now?: () => n
     for (const row of rows) {
       likes += 1;
       const week = likeWeek(idTime(row.likeId));
-      if (row.matched || !live.has(week)) {
+      if (row.settled || !live.has(week)) {
         skipped += 1;
         continue;
       }

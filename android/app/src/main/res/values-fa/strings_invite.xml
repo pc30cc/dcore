@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Invite friends (feature/referral). The card on Home, and the quiet line where Discover ends early in a small city -->
+    <string name="invite_row">دوستات رو دعوت کن</string>
+    <string name="invite_row_line">یه بلیت به اسم خودت داری؛ بفرست براشون.</string>
+    <string name="invite_early">هنوز اول راهیم؛ دوستات رو دعوت کن</string>
+    <string name="invite_title">دعوت از دوستان</string>
+
+    <!-- The ticket, on the page and in the picture that is sent. Whoever holds it reads it: %1$s is the first name of the one who invites -->
+    <string name="invite_ticket_label">بلیت دعوت</string>
+    <string name="invite_ticket_from">%1$s دعوتت کرده</string>
+    <string name="invite_ticket_friend">یه دوست دعوتت کرده</string>
+    <!-- Only the invited one gets something: what this ticket is worth -->
+    <string name="invite_ticket_gift">این بلیت %1$s هدیه داره</string>
+    <string name="invite_ticket_photo">عکست که تأیید بشه، می‌رسه</string>
+    <string name="invite_ticket_face">عکس و چهره‌ت که تأیید بشه، می‌رسه</string>
+    <string name="invite_your_code">کد دعوت</string>
+    <string name="invite_copy_code">کپی کردن کد</string>
+    <string name="invite_qr">کیوآر کد دعوتت</string>
+    <string name="invite_near">دوستت کنارته؟ دوربینش رو بگیره روی کد.</string>
+
+    <!-- What each side gets: %1$s and %2$s are counted things ("a boost", "3 super likes") -->
+    <string name="invite_reward_both">هر دوتون %1$s می‌گیرین</string>
+    <string name="invite_reward_each">تو %1$s می‌گیری، دوستت %2$s</string>
+    <string name="invite_reward_you">برای هر دوستی که بیاد %1$s می‌گیری</string>
+    <string name="invite_reward_friend">دوستت %1$s می‌گیره</string>
+    <!-- In place of the number when the reward is a single one: «یه بوست». -->
+    <string name="invite_reward_single">یه</string>
+
+    <!-- Sending it -->
+    <string name="invite_share">بلیتت رو بفرست</string>
+    <string name="invite_copy">کپی لینک</string>
+    <string name="invite_copied">کپی شد</string>
+    <string name="invite_share_title">دعوت از یه دوست</string>
+    <string name="invite_share_failed">نشد. دوباره امتحان کن.</string>
+    <!-- What follows the sentence: %1$s the link, %2$s the code -->
+    <string name="invite_share_text">%1$s\nکد دعوتم: %2$s</string>
+    <!-- One of these goes with the ticket; the panel can put others in their place. Never say that somebody is a member -->
+    <string name="invite_words_1">یه اپ خوب برای آشنایی پیدا کردم. تو هم بیا.</string>
+    <string name="invite_words_2">این بلیت رو برای تو گرفتم. شاید همونی که می‌خوای اونجا باشه.</string>
+    <string name="invite_words_3">دلت آدم‌های تازه نمی‌خواد؟ این بلیت مال توئه.</string>
+    <string name="invite_words_label">این هم باهاش می‌ره</string>
+    <string name="invite_words_next">یه جمله‌ی دیگه</string>
+
+    <!-- How it went -->
+    <string name="invite_joined">دوستایی که اومدن</string>
+    <string name="invite_rewarded">هدیه‌هایی که گرفتی</string>
+    <plurals name="invite_waiting">
+        <item quantity="one">%1$s نفر تو راهه؛ عکسش که تأیید بشه، هدیه‌ت می‌رسه.</item>
+        <item quantity="other">%1$s نفر تو راهن؛ عکسشون که تأیید بشه، هدیه‌هات می‌رسه.</item>
+    </plurals>
+    <plurals name="invite_waiting_face">
+        <item quantity="one">%1$s نفر تو راهه؛ عکس و چهره‌ش که تأیید بشه، هدیه‌ت می‌رسه.</item>
+        <item quantity="other">%1$s نفر تو راهن؛ عکس و چهره‌شون که تأیید بشه، هدیه‌هات می‌رسه.</item>
+    </plurals>
+    <!-- The same where only the friend gets something: always, or while the inviter's month is full -->
+    <plurals name="invite_waiting_theirs">
+        <item quantity="one">%1$s نفر تو راهه؛ عکسش که تأیید بشه، هدیه‌ش می‌رسه.</item>
+        <item quantity="other">%1$s نفر تو راهن؛ عکسشون که تأیید بشه، هدیه‌شون می‌رسه.</item>
+    </plurals>
+    <plurals name="invite_waiting_theirs_face">
+        <item quantity="one">%1$s نفر تو راهه؛ عکس و چهره‌ش که تأیید بشه، هدیه‌ش می‌رسه.</item>
+        <item quantity="other">%1$s نفر تو راهن؛ عکس و چهره‌شون که تأیید بشه، هدیه‌شون می‌رسه.</item>
+    </plurals>
+    <string name="invite_when">دوستت که بیاد و عکسش تأیید بشه، هدیه می‌رسه.</string>
+    <string name="invite_when_face">دوستت که بیاد و عکس و چهره‌ش تأیید بشه، هدیه می‌رسه.</string>
+    <string name="invite_month">این ماه</string>
+    <string name="invite_month_count">%1$s از %2$s</string>
+    <string name="invite_limit">هر ماه تا %1$s هدیه می‌گیری.</string>
+    <string name="invite_full_title">سقف این ماهت پر شد</string>
+    <!-- %1$s: a day -->
+    <string name="invite_full_friends">دوستات هدیه‌شون رو می‌گیرن؛ مال تو از %1$s دوباره شروع می‌شه.</string>
+    <string name="invite_full_again">هدیه‌هات از %1$s دوباره شروع می‌شه.</string>
+
+    <!-- How it works, before anybody has come -->
+    <string name="invite_how">چطوری کار می‌کنه؟</string>
+    <string name="invite_how_send">بلیتت رو بفرست برای یه دوست</string>
+    <string name="invite_how_join">دوستت میاد و عکسش تأیید می‌شه</string>
+    <string name="invite_how_join_face">دوستت میاد و عکس و چهره‌ش تأیید می‌شه</string>
+
+    <!-- The code of whoever invited this person: at the end of sign-up, in Settings and on the page, while it may still be used -->
+    <string name="invite_code_label">کد دعوت داری؟</string>
+    <string name="invite_code_body">اگه دوستی دعوتت کرده، کدش رو اینجا بذار. کل پیامش هم قبوله.</string>
+    <string name="invite_code_placeholder">مثلاً K7M2Q9TX</string>
+    <!-- %1$s: a day -->
+    <string name="invite_code_until">تا %1$s وقت داری ثبتش کنی.</string>
+    <string name="invite_code_paste">بچسبون</string>
+    <string name="invite_code_none">توی این متن کد دعوتی نبود.</string>
+    <string name="invite_code_letters">کد فقط حرف و عدد انگلیسی داره؛ I و L و O و U و ۰ و ۱ هم توش نیست.</string>
+    <string name="invite_code_apply">ثبت کد</string>
+    <string name="invite_code_skip">کد ندارم</string>
+    <string name="invite_code_unknown">این کد پیدا نشد. یه نگاه دیگه بهش بنداز.</string>
+    <string name="invite_code_self">این کد خودته. کد دوستت رو بذار.</string>
+    <string name="invite_code_late">وقت ثبت کد گذشته؛ فقط روزهای اول می‌شه.</string>
+    <string name="invite_code_taken">قبلاً یه کد ثبت کردی؛ همون کافیه.</string>
+    <string name="invite_code_wait">چند بار پشت هم زدی. یه کم بعد دوباره امتحان کن.</string>
+    <string name="invite_code_closed">دعوت فعلاً بسته‌ست.</string>
+    <string name="invite_code_later">نگهش می‌داریم و بعداً خودمون ثبتش می‌کنیم.</string>
+    <string name="invite_claimed">کد ثبت شد</string>
+    <string name="invite_claimed_photo">عکست که تأیید بشه، %1$s می‌گیری.</string>
+    <string name="invite_claimed_face">عکس و چهره‌ت که تأیید بشه، %1$s می‌گیری.</string>
+
+    <!-- The Super Admin has invites closed -->
+    <string name="invite_closed">دعوت فعلاً بسته‌ست</string>
+    <string name="invite_closed_line">هر وقت دوباره باز بشه، بلیتت همین‌جاست.</string>
+</resources>

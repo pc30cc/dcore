@@ -31,7 +31,12 @@ defaults:
     working-directory: android
 
 jobs:
-  check:
+  # The unit tests of each store's build, side by side (screen goldens run only where GOLDENS_DIR is set).
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [Play, Bazaar]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -53,9 +58,60 @@ jobs:
           # Caches are written from dev only.
           cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
 
-      # Unit tests of both stores (screen goldens run only where GOLDENS_DIR is set).
+      # Robolectric's Android images (500 MB). A test asks for its image only once and its whole class fails when Maven
+      # Central turns it away (429), so they come from its mirror before the tests start, and are kept between runs.
+      # A Robolectric with other images fetches those itself, as it would without this.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-images
+
+      - name: Android images of Robolectric
+        run: |
+          for v in 10-robolectric-5803371-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7; do
+            dir="org/robolectric/android-all-instrumented/$v"
+            file="android-all-instrumented-$v"
+            mkdir -p "$HOME/.m2/repository/$dir"
+            for end in pom.sha512 pom jar.sha512 jar; do
+              to="$HOME/.m2/repository/$dir/$file.$end"
+              [ -s "$to" ] && continue
+              curl -fsS --retry 8 --retry-all-errors --retry-delay 10 -o "$to.part" "https://maven-central.storage-download.googleapis.com/maven2/$dir/$file.$end"
+              mv "$to.part" "$to"
+            done
+            echo "$(cat "$HOME/.m2/repository/$dir/$file.jar.sha512")  $HOME/.m2/repository/$dir/$file.jar" | sha512sum -c --quiet -
+          done
+
       - name: Unit tests
-        run: ./gradlew testPlayDebugUnitTest testBazaarDebugUnitTest
+        run: ./gradlew test${{ matrix.store }}DebugUnitTest
+
+      - name: Test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-reports-${{ matrix.store }}
+          path: android/app/build/reports/
+          retention-days: 7
+
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
 
       - name: Lint
         run: ./gradlew lintPlayDebug lintBazaarDebug
@@ -69,10 +125,51 @@ jobs:
           bash tools/check-store-separation.sh
           bash tools/check-store-separation-selftest.sh
 
-      - name: Test reports
+      - name: Lint reports
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: android-test-reports
+          name: android-lint-reports
           path: android/app/build/reports/
           retention-days: 7
+
+  # What the stores get: R8, the shrunk resources and the packed native code
+  # happen only in a release build, so it is made on every change and not first
+  # on the day it is sent. Unsigned; the keys are not here.
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
+
+      - name: Release APKs
+        run: ./gradlew assemblePlayRelease assembleBazaarRelease
+
+      - name: Size, store separation and names
+        run: |
+          bash tools/check-apk-size.sh --release
+          bash tools/check-store-separation.sh --release
+          bash tools/check-store-separation-selftest.sh --release
+
+      # A crash report of this build is read with its own mapping.
+      - name: Mappings
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-mappings
+          path: android/app/build/outputs/mapping/*/mapping.txt
+          retention-days: 30

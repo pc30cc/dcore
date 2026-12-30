@@ -1,5 +1,10 @@
 package app.core.feature.call
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import app.core.model.Call
 import app.core.model.CallAcceptance
 import app.core.model.CallKind
@@ -61,6 +66,24 @@ fun testToken(turn: Boolean = false, warnings: List<String> = emptyList()) = Cal
 fun http(status: Int, code: String, vararg members: Pair<String, Any?>) = ApiError.Http(status, Problem.of(status, code, *members))
 
 fun offline() = ApiError.Network(IOException("offline"))
+
+/** As long as a person needs to see what has just come: until then the page takes no finger ([takesNoHurriedTap]). */
+fun ComposeTestRule.seen() {
+    waitForIdle()
+    mainClock.advanceTimeBy(350)
+    waitForIdle()
+}
+
+/** Two taps at [at], [gap] ms apart, as a phone hears them: what the first one changed is there for the second. */
+fun ComposeTestRule.tapsTwice(at: Offset, gap: Long) {
+    mainClock.autoAdvance = false
+    onRoot().performTouchInput { click(at) }
+    waitForIdle()
+    mainClock.advanceTimeBy(gap)
+    onRoot().performTouchInput { click(at) }
+    waitForIdle()
+    mainClock.autoAdvance = true
+}
 
 /** The call routes, scripted per test; every request is logged by route name. */
 class ScriptedCallApi : CallApi {
@@ -192,4 +215,30 @@ class RecordingForeground : CallForeground {
     override fun stop() {
         stopped++
     }
+}
+
+/** Every button of the call screen, by name as it is pressed; a finger that keeps the ended page up is in [holds]. */
+class RecordedActions : CallScreenActions {
+    val calls = mutableListOf<String>()
+    val holds = mutableListOf<Boolean>()
+    override fun answer() { calls += "answer" }
+    override fun answerVoiceOnly() { calls += "answerVoiceOnly" }
+    override fun decline() { calls += "decline" }
+    override fun hangUp() { calls += "hangUp" }
+    override fun toggleMute() { calls += "mute" }
+    override fun toggleCamera() { calls += "camera" }
+    override fun switchCamera() { calls += "flip" }
+    override fun toggleSpeaker() { calls += "speaker" }
+    override fun selectRoute(route: AudioRoute) { calls += "route:$route" }
+    override fun minimise() { calls += "minimise" }
+    override fun done() { calls += "done" }
+    override fun retry() { calls += "retry" }
+    override fun openSettings() { calls += "settings" }
+    override fun message() { calls += "message" }
+    override fun reply(text: String) { calls += "reply:$text" }
+    override fun report() { calls += "report" }
+    override fun block() { calls += "block" }
+    override fun safety() { calls += "safety" }
+    override fun seePlans() { calls += "plans" }
+    override fun hold(on: Boolean) { holds += on }
 }

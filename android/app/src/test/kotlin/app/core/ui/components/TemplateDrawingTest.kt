@@ -2,6 +2,7 @@ package app.core.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.core.template.TemplateRule
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTemplate
 import app.core.ui.theme.AppTheme
@@ -94,13 +96,22 @@ class TemplateDrawingTest {
     }
 
     @Test
-    fun `the swatch's like disc is the whole like gradient`() {
+    fun `the swatch's chosen tab is the whole like gradient`() {
         val t = Templates.Neon
-        val px = draw(t) { TemplateSwatch(Templates.NEON, Modifier.size(100.dp, 58.dp)) }
-        // The disc: centre (18, 40) dp, radius 6 dp. 250deg: violet on the right, pink on the left.
+        val px = draw(t) { TemplateSwatch(Templates.NEON, Modifier.size(100.dp, 135.dp)) }
+        // The dot: centre (83, 122.5) dp, radius 3.6 dp. 250deg: violet on the right, pink on the left.
         val like = mapOf("violet" to t.paints.likeFill.stop(0), "pink" to t.paints.likeFill.stop(2))
-        assertEquals("disc's right side", "violet", nearest(px[36 + 9, 80], like))
-        assertEquals("disc's left side", "pink", nearest(px[36 - 9, 80], like))
+        assertEquals("the dot's right side", "violet", nearest(px[166 + 5, 245], like))
+        assertEquals("the dot's left side", "pink", nearest(px[166 - 5, 245], like))
+    }
+
+    @Test
+    fun `a swatch is drawn in its own template's colours, the default in both`() {
+        val ids = listOf(Templates.WHITE, Templates.NEON, TemplateRule.DEFAULT)
+        val px = draw(Templates.Neon) { Row { ids.forEach { TemplateSwatch(it, Modifier.size(100.dp, 135.dp)) } } }
+        val grounds = mapOf("light" to Templates.White.colors.bg, "dark" to Templates.Neon.colors.bg)
+        val drawn = ids.indices.map { nearest(px[it * 200 + 4, 4], grounds) to nearest(px[it * 200 + 195, 265], grounds) }
+        assertEquals(listOf("light" to "light", "dark" to "dark", "dark" to "light"), drawn)
     }
 
     @Test

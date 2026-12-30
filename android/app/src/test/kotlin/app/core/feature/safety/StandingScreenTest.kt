@@ -1,5 +1,8 @@
 package app.core.feature.safety
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -14,6 +17,8 @@ import app.core.model.ModerationAction
 import app.core.model.ModerationKind
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
+import java.time.Duration
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -21,8 +26,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import java.time.Duration
-import java.time.Instant
 
 /**
  * «وضعیت حساب»: each action with its kind, dates, reason and where its
@@ -95,6 +98,24 @@ class StandingScreenTest {
     }
 
     @Test
+    fun aSentAppealClosesItsSheet() {
+        val warning = ModerationAction("a2", ModerationKind.Warning, "Please keep messages respectful.", startsAt = daysAgo(2))
+        var state by mutableStateOf(StandingState(items = listOf(warning), loaded = true))
+        compose.setContent {
+            AppTheme(template = Templates.White) {
+                StandingScreen(state, onBack = {}, onRetry = {}, onAppeal = { _, _ -> }, onSentShown = { calls += "shown" }, now = now)
+            }
+        }
+        compose.waitForIdle()
+        compose.onNode(hasText("Appeal")).performClick()
+        compose.onAllNodes(hasText("Appeal this decision")).assertCountEquals(1)
+        state = state.copy(sent = "a2", items = listOf(warning.copy(appeal = Appeal("p2", AppealStatus.Open))))
+        compose.waitForIdle()
+        compose.onAllNodes(hasText("Appeal this decision")).assertCountEquals(0)
+        assertEquals(listOf("shown"), calls)
+    }
+
+    @Test
     fun noActionReadsAsGoodStanding() {
         show(StandingState(loaded = true))
         compose.onAllNodes(hasText("Your account is in good standing")).assertCountEquals(1)
@@ -104,7 +125,7 @@ class StandingScreenTest {
     @Test
     fun aFailedReadOffersARetry() {
         show(StandingState(failed = true))
-        compose.onAllNodes(hasText("Couldn’t load.")).assertCountEquals(1)
+        compose.onAllNodes(hasText("Something got stuck")).assertCountEquals(1)
         compose.onNode(hasText("Try again")).performClick()
         assertEquals(listOf("retry"), calls)
     }

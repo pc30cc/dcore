@@ -71,7 +71,7 @@ class CallGraph(
 
     /** A conversation the app has on screen or in a list: its match's first name and photo, for a ring. */
     fun remember(conversation: Conversation) {
-        peers[conversation.id] = IncomingCallRouter.RingPeer(conversation.peer.name, conversation.peer.photo?.url)
+        peers[conversation.id] = IncomingCallRouter.RingPeer(conversation.peer.name, conversation.peer.photo?.quick)
     }
 
     private suspend fun peerOf(conversationId: Id): IncomingCallRouter.RingPeer? {
@@ -144,6 +144,7 @@ class CallGraph(
             incoming.dealtWith(callId)
             ringDown(callId, missed = end == CallEnd.MISSED || end == CallEnd.CANCELLED)
         },
+        lingerMs = { app.recommendedMillis(CallController.END_LINGER_MS, controls = true) },
         cachedFace = cachedFace,
         hasPermission = { permission -> ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED },
         touchExploration = { app.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true },

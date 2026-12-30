@@ -763,6 +763,46 @@ describe.skipIf(!hasInfrastructure)('admin: actions on people', () => {
 
   // ─── Text decisions ───────────────────────────────────────────────────
 
+  describe('the verified mark', () => {
+    const verified = async (name: string) => {
+      const user = await person(name);
+      await db.sql.query(`UPDATE users SET is_verified = true WHERE id = $1`, [user.id]);
+      return user;
+    };
+    const take = (user: SeededUser, role = 'admin', reason = 'The face is not the one in the photos.') => send('POST', `/v1/admin/users/${user.publicUid}/verified/revoke`, { reason }, role);
+
+    it('is taken back with a reason: a record on their file, a row, and their app hears it; two statements', async () => {
+      const user = await verified('Marked One');
+      const res = await take(user);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(statements(res)).toBe(2);
+      const out = adminUserChangeSchema.parse(res.json());
+      expect(out).toMatchObject({ sideEffects: 'done', user: { id: user.publicUid, verified: false } });
+      expect((await row<{ is_verified: boolean }>(db, 'SELECT is_verified FROM users WHERE id = $1', [user.id])).is_verified).toBe(false);
+      const [audit] = await auditRows(db, { action: 'verification.revoke', targetType: USER_TARGET, targetId: user.id });
+      expect(audit?.detail).toMatchObject({ reason: 'The face is not the one in the photos.', before: { verified: true }, after: { verified: false } });
+      expect(await rows(db, `SELECT reason_text FROM moderation_actions WHERE user_id = $1`, [user.id])).toEqual([{ reason_text: 'The face is not the one in the photos.' }]);
+      expect(events(user, 'profile').map((e) => e.d)).toEqual([expect.objectContaining({ verification: 'none' })]);
+      // They read that the mark is gone, never why; nothing is held against them, so there is nothing to appeal.
+      expect(meSchema.parse(json(await call(h, '/v1/me', { token: user.token })))).toMatchObject({ profile: { verified: false }, moderation: [] });
+      const history = moderationHistorySchema.parse((await call(h, '/v1/me/moderation', { token: user.token })).json());
+      expect(JSON.stringify(history)).not.toContain('The face is not the one');
+    });
+
+    it('needs a mark, a reason and the right to give one; refused, everything stays', async () => {
+      const plain = await person('Unmarked');
+      const none = await take(plain);
+      expect([none.statusCode, none.json<{ reason: string }>().reason]).toEqual([409, 'not_verified']);
+      const user = await verified('Marked Two');
+      expect((await take(user, 'admin', '')).statusCode).toBe(400);
+      for (const role of ['support', 'finance', 'analyst']) expect((await take(user, role)).statusCode, role).toBe(403);
+      const nobody = { publicUid: h.app.publicIds.user.encode('123456789012') } as SeededUser;
+      expect((await take(nobody)).statusCode).toBe(404);
+      await refusedLeavesNothing('verification.revoke', user, () => take(user));
+      expect((await row<{ is_verified: boolean }>(db, 'SELECT is_verified FROM users WHERE id = $1', [user.id])).is_verified).toBe(true);
+    });
+  });
+
   describe('text decisions', () => {
     it('approves every waiting part: the person hears the states, nothing is recorded as a rejection', async () => {
       const u = await person('Approve Me', { locale: 'fa' });
@@ -793,7 +833,7 @@ describe.skipIf(!hasInfrastructure)('admin: actions on people', () => {
       const body = adminTextDecisionSchema.parse(res.json());
       expect(body.texts).toMatchObject({ about: { state: 'rejected' }, textRejectReason: 'contact_details' });
       expect(body.texts.prompts.map((p) => [p.position, p.status, p.rejectReason ?? null])).toEqual([[0, 'rejected', 'contact_details'], [2, 'approved', null]]);
-      const fa = 'راه تماس، پیوند و نام کاربری شبکه‌های اجتماعی در پروفایل مجاز نیست.';
+      const fa = 'توی پروفایل نمی‌شه شماره، لینک یا آیدی گذاشت.';
       expect(realtimePayloads.profile.parse(events(u, 'profile').at(-1)!.d)).toEqual({
         textState: 'rejected',
         textRejectReason: fa,

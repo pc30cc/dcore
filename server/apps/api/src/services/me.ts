@@ -34,10 +34,11 @@ import {
   type Preferences,
   type Settings,
 } from '@app/shared';
-import { flagApplies } from '@app/shared/server';
+import { flagApplies, placeNameOf } from '@app/shared/server';
 import type { ConfigSnapshot } from './cfg.js';
 import type { CityIndex } from './cities.js';
 import { label, photoRejectLabels, textRejectLabels, videoRejectLabels } from './labels.js';
+import { faceCheckOn } from './verification.js';
 
 /**
  * From the cached own-account view (codes, epoch-ms times) to the wire
@@ -170,7 +171,8 @@ export function settingsOf(view: SettingsSource): Settings {
   };
 }
 
-export function preferencesOf(view: Pick<AccountView, 'preferences'>): Preferences | undefined {
+/** Who the deck shows. "Verified only" is off while the face check is: the deck ignores a stored one then. */
+export function preferencesOf(view: Pick<AccountView, 'preferences'>, cfg: Pick<ConfigSnapshot, 'app'>): Preferences | undefined {
   const p = view.preferences;
   if (!p) return undefined;
   const filters: Preferences['filters'] = {};
@@ -183,7 +185,7 @@ export function preferencesOf(view: Pick<AccountView, 'preferences'>): Preferenc
     ageMax: p.ageMax,
     maxDistanceKm: p.maxDistanceKm,
     wholeCountry: (p.flags & preferenceFlags.code('whole_country')) !== 0,
-    verifiedOnly: (p.flags & preferenceFlags.code('verified_only')) !== 0,
+    verifiedOnly: faceCheckOn(cfg) && (p.flags & preferenceFlags.code('verified_only')) !== 0,
     intents: maskToCodes(p.intents, INTENTION_CODES).map((code) => intention.name(code)),
     filters,
     activeWithinDays: activeWithinDaysOf(p.activeWithin),
@@ -267,13 +269,17 @@ export function ownProfileOf(view: AccountView, ctx: MeContext): OwnProfile {
       status: textState.name(pp.status),
       ...(pp.status === textState.code('rejected') ? { rejectReason: textRejectText(ctx.cfg, pp.rejectReason, ctx.locale) } : {}),
     })),
-    fields: view.fields.map((f) => ({
-      fieldId: f.fieldId,
-      ...(f.option !== undefined ? { option: f.option } : {}),
-      ...(f.options !== undefined ? { options: f.options } : {}),
-      ...(f.number !== undefined ? { number: f.number } : {}),
-      ...(f.text !== undefined ? { text: f.text } : {}),
-    })),
+    fields: view.fields.map((f) => {
+      const place = f.text !== undefined && ctx.cfg.fieldsById.get(f.fieldId)?.kind === 'place' ? placeNameOf(f.text, ctx.locale) : null;
+      return {
+        fieldId: f.fieldId,
+        ...(f.option !== undefined ? { option: f.option } : {}),
+        ...(f.options !== undefined ? { options: f.options } : {}),
+        ...(f.number !== undefined ? { number: f.number } : {}),
+        ...(f.text !== undefined ? { text: f.text } : {}),
+        ...(place !== null ? { place } : {}),
+      };
+    }),
     completeness: completenessOf(view, ctx.cfg),
     settings: settingsOf(view),
     ...(links ? { links } : {}),
@@ -331,7 +337,7 @@ export function meOf(result: AccountViewResult, userId: string, ctx: MeContext):
     return { id: ctx.publicUid, status: 'deleted', deletion: { purgeAt: wireTime(result.purgeAtMs) } };
   }
   const view = result.view;
-  const preferences = preferencesOf(view);
+  const preferences = preferencesOf(view, ctx.cfg);
   const loc = view.location;
   const now = (ctx.now ?? new Date()).getTime();
   return {

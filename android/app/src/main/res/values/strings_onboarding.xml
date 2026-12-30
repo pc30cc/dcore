@@ -68,6 +68,12 @@
     <string name="photo_guide_tip_alone">Photos of you, not group shots: no one should have to guess which one is you.</string>
     <string name="photo_guide_tip_recent">Recent photos that look like you today.</string>
     <string name="photo_guide_tip_doing">A few of you doing what you love: they get conversations going.</string>
+    <string name="photo_guide_good">Good: %1$s</string>
+    <string name="photo_guide_bad">Not so good: %1$s</string>
+    <string name="photo_guide_example_face">A clear face</string>
+    <string name="photo_guide_example_doing">Your hobbies</string>
+    <string name="photo_guide_example_hidden">A hidden face</string>
+    <string name="photo_guide_example_group">A group shot</string>
 
     <string name="onboarding_crop_title">Crop</string>
     <string name="onboarding_crop_count">%1$s of %2$s</string>
@@ -79,14 +85,33 @@
 
     <string name="onboarding_prompts_title">Answer a few questions</string>
     <string name="onboarding_prompts_max">Up to %1$s.</string>
+    <string name="onboarding_prompts_least">At least one, up to %1$s.</string>
     <string name="onboarding_prompts_change">Change</string>
     <string name="onboarding_prompts_add">Add another</string>
     <string name="onboarding_prompts_pick">Pick a question</string>
     <string name="onboarding_prompts_answered">Answered</string>
-    <string name="onboarding_prompts_choose">Choose</string>
     <string name="onboarding_prompts_answer">Your answer</string>
     <string name="onboarding_prompts_count">%1$s/%2$s</string>
     <string name="onboarding_prompts_remove">Remove “%1$s”</string>
+    <string name="onboarding_example">For example: %1$s</string>
+    <string name="onboarding_example_trip">Three days in the mountains, no signal and no hurry.</string>
+    <string name="onboarding_example_day">Up a hill early, tea with friends in the evening.</string>
+    <string name="onboarding_example_looking_for">Someone I can talk to for hours.</string>
+    <string name="onboarding_example_simple">The smell of the ground after rain.</string>
+    <string name="onboarding_example_weekend">A good film, my mum’s cooking and no alarm.</string>
+    <string name="onboarding_example_first_date">A walk under the trees, ice cream at the end.</string>
+    <string name="onboarding_example_food">Ghormeh sabzi. Three times a week isn’t enough.</string>
+    <string name="onboarding_example_book">The Little Prince. I find something new every time.</string>
+    <string name="onboarding_example_unknown">Three years of piano and I still know one song.</string>
+    <string name="onboarding_example_habit">I read the last page of a book first.</string>
+    <string name="onboarding_example_dream">A small café by the sea.</string>
+    <string name="onboarding_example_get_along">You like long walks and laugh at my jokes.</string>
+    <string name="onboarding_example_skill">The guitar. Its sound always calms me.</string>
+    <string name="onboarding_example_advice">Don’t hurry, but start.</string>
+    <string name="onboarding_example_friends">That I can be myself with them.</string>
+    <string name="onboarding_example_breakfast">Warm bread with cheese and walnuts.</string>
+    <string name="onboarding_example_opinion">Tea beats coffee. Always.</string>
+    <string name="onboarding_example_notice">You hear my laugh before you see me.</string>
 
     <string name="onboarding_fields_title">About you</string>
     <string name="onboarding_fields_height">%1$s cm</string>
@@ -125,9 +150,7 @@
     <string name="onboarding_rules_read_full">Full rules</string>
 
     <string name="onboarding_done_title">You’re all set, %1$s!</string>
-    <string name="onboarding_done_name">%1$s, %2$s</string>
     <string name="onboarding_done_go">Let’s go</string>
-    <string name="onboarding_done_profile">See my profile</string>
 
     <plurals name="onboarding_photos_keep_min">
         <item quantity="one">You need at least %d photo. Add another first.</item>

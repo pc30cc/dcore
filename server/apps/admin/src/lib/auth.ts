@@ -159,8 +159,15 @@ export function startSession(): Promise<void> {
   return started;
 }
 
+/** What still has to be sent in this session's name before it ends (a review decision waiting for its ten seconds). */
+const lastWords = new Set<() => Promise<void>>();
+export function beforeLogout(send: () => Promise<void>): void {
+  lastWords.add(send);
+}
+
 /** Signs out this session (or every session of this admin) and forgets it here, whatever the API answers. */
 export async function logout(all = false): Promise<void> {
+  await Promise.all([...lastWords].map((send) => send()));
   generation++;
   try {
     await send<undefined>(`${AUTH}/logout`, { method: 'POST', body: all ? { all: true } : {}, token: heldToken(), withCookie: true });

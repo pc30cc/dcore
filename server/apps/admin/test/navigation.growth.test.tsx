@@ -1,32 +1,19 @@
-import { expandGrants } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { announcementOf, announcementSummaryOf, campaignOf, deckOf, flagListOf, growthReader, settingsOf, summaryOf } from './growthFixtures';
 import { page } from './moderationFixtures';
-import { adminWith, fakeApi, renderPanel, resetPanel, signInAs } from './panel';
+import { adminWith, fakeApi, pagesOfOpenPlace, renderPanel, resetPanel, signInAs } from './panel';
+import { pagesOf, signInRole as as } from './roles';
 
 /**
- * The growth area in the navigation: Push campaigns and Announcements for
- * the roles holding `campaigns.read` (the owner, admin, marketing), Feature
- * flags and Deck
- * for `config.read` (the owner, admin), after the content pages in the
- * Product group and without the "Soon" placeholder; each address refuses
- * the other roles without asking the API, and `/growth` opens the first
- * page the role may see. The audit log links a campaign's rows to it and a
- * flag's or the deck's to their pages.
+ * The growth area in the menu: Push campaigns and Announcements in the news
+ * place for the roles holding `campaigns.read` (the owner, admin, marketing),
+ * Deck in the control centre and Feature flags at the end of the technical
+ * place for `config.read` (the owner, admin); each address refuses the other
+ * roles without asking the API, and `/growth` opens the first page the role
+ * may see. The audit log links a campaign's rows to it and a flag's or the
+ * deck's to their pages.
  */
-
-const SEEDED_GRANTS: Readonly<Record<string, readonly string[]>> = {
-  superadmin: ['*'],
-  admin: ['users.*', 'moderation.*', 'reports.*', 'appeals.*', 'content.*', 'billing.read', 'config.*', 'campaigns.*', 'support.*', 'dashboard.read', 'audit.read', 'billing.catalog', 'users.chats', 'users.bulk', 'dashboard.revenue'],
-  moderator: ['users.read', 'moderation.*', 'reports.*', 'appeals.*', 'dashboard.read', 'users.warn', 'users.suspend', 'users.ban', 'users.shadowban', 'users.lift', 'users.revoke_sessions'],
-  support: ['users.read', 'support.*', 'dashboard.read'],
-  finance: ['users.read', 'billing.*', 'dashboard.read', 'dashboard.revenue'],
-  marketing: ['campaigns.*', 'content.read', 'dashboard.read'],
-  analyst: ['dashboard.read', 'dashboard.revenue'],
-};
-
-const as = (role: string) => signInAs(adminWith(expandGrants(SEEDED_GRANTS[role]!), [role]));
 
 const api = () =>
   fakeApi({
@@ -38,13 +25,7 @@ const api = () =>
     'GET /v1/admin/flags': () => flagListOf([]),
     'GET /v1/admin/deck': () => deckOf(),
     'GET /v1/admin/plans': () => ({ items: [], catalog: { flags: [], quotas: [] } }),
-    'GET /v1/admin/stats/live': () => ({}),
   });
-
-const links = () =>
-  within(screen.getAllByRole('navigation', { name: 'Sections' })[0]!)
-    .getAllByRole('link')
-    .map((link) => [link.textContent?.trim(), link.getAttribute('href')] as const);
 
 const growthCalls = (fake: ReturnType<typeof api>) => fake.calls.filter((call) => /^\/v1\/admin\/(campaigns|campaign-settings|announcements|flags|deck)/.test(call.path));
 
@@ -53,22 +34,28 @@ beforeEach(() => {
 });
 
 describe('the growth area in the navigation', () => {
-  it.each(['superadmin', 'admin'])('gives a %s all four pages, after the content pages and before the app settings', async (role) => {
+  it.each(['superadmin', 'admin'])('gives a %s the news, the deck in the control centre and the flags among the technical pages', async (role) => {
     as(role);
-    renderPanel('/growth/campaigns', api());
+    const view = renderPanel('/growth/campaigns', api());
     expect(await screen.findByRole('heading', { level: 1, name: 'Push campaigns' })).toBeTruthy();
-    const all = links();
-    const at = all.findIndex(([, href]) => href === '/growth/campaigns');
-    expect(all.slice(at, at + 4)).toEqual([
+    expect(await pagesOfOpenPlace()).toEqual([
       ['Push campaigns', '/growth/campaigns'],
       ['Announcements', '/growth/announcements'],
-      ['Feature flags', '/growth/flags'],
-      ['Deck', '/growth/deck'],
     ]);
-    expect(at).toBeGreaterThan(all.findIndex(([, href]) => href === '/content/fields'));
-    expect(at).toBeLessThan(all.findIndex(([, href]) => href === '/app/config'));
-    // The old placeholder is gone.
-    expect(all.find(([, href]) => href === '/growth')).toBeUndefined();
+    view.unmount();
+    const deck = renderPanel('/growth/deck', api());
+    await screen.findByRole('heading', { level: 1, name: 'Deck' });
+    const control = await pagesOfOpenPlace();
+    const at = control.findIndex(([, href]) => href === '/growth/deck');
+    expect(control.slice(at, at + 3)).toEqual([
+      ['Deck', '/growth/deck'],
+      ['Referrals', '/growth/referrals'],
+      ['Social mode', '/growth/social'],
+    ]);
+    deck.unmount();
+    renderPanel('/growth/flags', api());
+    await screen.findByRole('heading', { level: 1, name: 'Feature flags' });
+    expect((await pagesOfOpenPlace()).at(-1)).toEqual(['Feature flags', '/growth/flags']);
   });
 
   it('gives marketing the campaigns and the announcements only, and refuses the flags and the deck without asking the API', async () => {
@@ -76,11 +63,9 @@ describe('the growth area in the navigation', () => {
     const fake = api();
     renderPanel('/growth/campaigns', fake);
     expect(await screen.findByRole('heading', { level: 1, name: 'Push campaigns' })).toBeTruthy();
-    const hrefs = links().map(([, href]) => href);
-    expect(hrefs).toContain('/growth/campaigns');
-    expect(hrefs).toContain('/growth/announcements');
-    expect(hrefs).not.toContain('/growth/flags');
-    expect(hrefs).not.toContain('/growth/deck');
+    expect((await pagesOfOpenPlace()).map(([, href]) => href)).toEqual(['/growth/campaigns', '/growth/announcements']);
+    expect(pagesOf('marketing')).not.toContain('/growth/flags');
+    expect(pagesOf('marketing')).not.toContain('/growth/deck');
     for (const path of ['/growth/flags', '/growth/deck']) {
       resetPanel();
       as('marketing');
@@ -97,8 +82,8 @@ describe('the growth area in the navigation', () => {
       as(role);
       renderPanel(path, fake);
       expect((await screen.findAllByText('No access')).length).toBeGreaterThan(0);
-      expect(links().map(([, href]) => href).filter((href) => href?.startsWith('/growth'))).toEqual([]);
     }
+    expect(pagesOf(role).filter((href) => href.startsWith('/growth'))).toEqual([]);
     await waitFor(() => expect(growthCalls(fake)).toHaveLength(0));
   });
 
@@ -139,10 +124,8 @@ describe('the growth area in the navigation', () => {
   it('names it in Persian', async () => {
     as('admin');
     renderPanel('/growth/campaigns', api(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'کمپین‌های اعلان' })).toBeTruthy();
-    const nav = (await screen.findAllByRole('navigation', { name: 'بخش‌ها' }))[0]!;
-    expect(within(nav).getByText('کمپین‌های اعلان')).toBeTruthy();
-    expect(within(nav).getByText('کلیدهای قابلیت')).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'اعلان به مردم' })).toBeTruthy();
+    expect((await pagesOfOpenPlace('بخش‌ها')).map(([name]) => name)).toEqual(['اعلان به مردم', 'بنر و پیام داخل اپ']);
   });
 });
 

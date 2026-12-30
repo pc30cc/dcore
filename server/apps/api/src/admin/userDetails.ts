@@ -1,5 +1,6 @@
 import type { AdminUserDetailsRow } from '@app/db';
-import { distanceUnitOf, locationSource, wireTime, type AdminUserDetails } from '@app/shared';
+import { distanceUnitOf, locales, locationSource, wireTime, type AdminUserDetails } from '@app/shared';
+import { placeNameOf } from '@app/shared/server';
 import type { ConfigSnapshot, FieldDefinition } from '../services/cfg.js';
 import type { CityIndex } from '../services/cities.js';
 import { notificationsOf, preferencesOf, settingsOf } from '../services/me.js';
@@ -41,14 +42,21 @@ function optionsOf(def: FieldDefinition, ids: readonly number[]): OptionLabel[] 
   return out;
 }
 
-function cityOf(cities: CityIndex, cityId: number | undefined): Labels | null {
-  const city = cityId === undefined ? undefined : cities.get(cityId);
+/** A city's names in the panel's languages; null for none, or one the city list lacks. */
+export function cityLabelsOf(cities: CityIndex, cityId: number | null | undefined): Labels | null {
+  const city = cityId === undefined || cityId === null ? undefined : cities.get(cityId);
   if (!city) return null;
   const out: Labels = {};
   if (city.fa) out.fa = city.fa;
   if (city.en || city.name) out.en = city.en || city.name;
   if (city.tr) out.tr = city.tr;
   return out;
+}
+
+/** A place answer's province or city in the panel's languages; null for none, and for one the table no longer holds. */
+function placeOf(code: string | undefined): Labels | null {
+  if (code === undefined || placeNameOf(code, 'en') === null) return null;
+  return Object.fromEntries(locales.map((locale) => [locale, placeNameOf(code, locale)!]));
 }
 
 type Filters = NonNullable<AdminUserDetails['preferences']>['filters'];
@@ -106,6 +114,11 @@ function fieldsOf(rows: AdminUserDetailsRow['fields'], ctx: UserDetailsContext):
       case 'country':
         items.push({ ...base, ...(row.text !== undefined ? { country: row.text } : {}) });
         break;
+      case 'place': {
+        const place = placeOf(row.text);
+        items.push({ ...base, ...(place ? { place } : {}) });
+        break;
+      }
       case 'text':
         items.push({ ...base, ...(row.text !== undefined ? { text: row.text } : {}) });
         break;
@@ -115,14 +128,14 @@ function fieldsOf(rows: AdminUserDetailsRow['fields'], ctx: UserDetailsContext):
 }
 
 export function userDetailsOf(row: AdminUserDetailsRow, ctx: UserDetailsContext): AdminUserDetails {
-  const prefs = preferencesOf(row);
+  const prefs = preferencesOf(row, ctx.cfg);
   const loc = row.location;
   const travel = loc?.travel && loc.travel.untilMs > ctx.now ? loc.travel : undefined;
   return {
     preferences: prefs ? { ...prefs, ...filtersOf(prefs.filters, ctx) } : null,
     place: {
-      home: loc ? { city: cityOf(ctx.cities, loc.cityId), country: loc.country, source: locationSource.nameOrUndefined(loc.source) ?? null } : null,
-      travel: travel ? { city: cityOf(ctx.cities, travel.cityId), country: travel.country, until: wireTime(travel.untilMs) } : null,
+      home: loc ? { city: cityLabelsOf(ctx.cities, loc.cityId), country: loc.country, source: locationSource.nameOrUndefined(loc.source) ?? null } : null,
+      travel: travel ? { city: cityLabelsOf(ctx.cities, travel.cityId), country: travel.country, until: wireTime(travel.untilMs) } : null,
     },
     fields: fieldsOf(row.fields, ctx),
     settings: {
@@ -130,6 +143,7 @@ export function userDetailsOf(row: AdminUserDetailsRow, ctx: UserDetailsContext)
       notifications: notificationsOf(row.notifyFlags),
       language: row.locale,
       distanceUnit: distanceUnitOf(ctx.cfg.app['signup.countries'], loc?.country ?? row.country),
+      hiddenContacts: row.hiddenContacts,
     },
   };
 }

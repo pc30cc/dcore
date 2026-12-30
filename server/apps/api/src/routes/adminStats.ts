@@ -23,6 +23,7 @@ import {
   adminStatsRevenueSchema,
   adminStatsSeriesSchema,
   adminStatsSourcesSchema,
+  closedBrakes,
   providerHealth,
   providerHealthNames,
   signupStages,
@@ -53,6 +54,7 @@ import { callerMay } from '../admin/refs.js';
 import { HttpProblem } from '../lib/problem.js';
 import { isOwnerSession } from '../plugins/adminAuth.js';
 import { alertMembers } from '../services/storagePool.js';
+import { faceCheckOn } from '../services/verification.js';
 
 /**
  * The dashboard and the statistics (`dashboard.read`; money with
@@ -198,7 +200,14 @@ async function live(app: FastifyInstance, request: FastifyRequest, now: number):
     queues: snapshot
       ? {
           photos: cap(snapshot.db.photos, 10_000),
+          // Null in a snapshot an older worker wrote.
+          photoWait:
+            snapshot.db.photoWait === null
+              ? null
+              : { since: snapshot.db.photoWait.sinceMs === null ? null : wireTime(snapshot.db.photoWait.sinceMs), alertMinutes: snapshot.db.photoWait.alertMinutes },
           videos: snapshot.db.videos === null ? null : cap(snapshot.db.videos, 10_000),
+          // Left out while the face check is off and none waits, and in a snapshot an older worker wrote.
+          ...(snapshot.db.faces !== null && (snapshot.db.faces > 0 || faceCheckOn(app.cfg.get())) ? { faces: cap(snapshot.db.faces, 10_000) } : {}),
           texts: cap(snapshot.db.texts, 10_000),
           reports: cap(snapshot.db.reportsOpen, 10_000),
           urgentReports: cap(snapshot.db.reportsUrgent, 10_000),
@@ -218,6 +227,12 @@ async function live(app: FastifyInstance, request: FastifyRequest, now: number):
       failed: counters.get(providerHealth[name].failed) ?? 0,
     })),
   };
+  // From the configuration in memory, as it counts at this moment.
+  const cfg = app.cfg.peek();
+  if (cfg) {
+    answer.closed = closedBrakes(cfg.controls, cfg.ends).map(({ id, untilMs }) => ({ id, until: untilMs === null ? null : wireTime(untilMs) }));
+    answer.unread = [...cfg.unread];
+  }
   if (owner) {
     const alert = parseStorageAlert((replies[7]?.[1] as Record<string, string> | null) ?? {});
     const members = app.storagePool.current()?.members ?? [];
@@ -418,6 +433,7 @@ export const adminStatsRoutes: FastifyPluginAsyncZod<{ now?: (() => number) | un
             code,
             country: city.country,
             names: { en: city.en || city.name, fa: city.fa || city.en || city.name, tr: city.tr || city.en || city.name },
+            ...(city.province === undefined ? {} : { province: city.province }),
             // The city table's centre (public data), never a person's position.
             at: { lat: roundTo2(city.lat), lng: roundTo2(city.lng) },
             ...counts,

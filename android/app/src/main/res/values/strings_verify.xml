@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Why, and how it goes -->
+    <string name="verify_title">Show it’s you</string>
+    <string name="verify_why_line">It takes a minute and you get the verified badge.</string>
+    <string name="verify_why_gift">It takes a minute: you get the verified badge, and a super like from us.</string>
+    <string name="verify_film_title">A few seconds of your face</string>
+    <string name="verify_film_line">We ask for two simple movements. Just do those.</string>
+    <string name="verify_team_title">Someone on our team looks at it</string>
+    <string name="verify_team_line">They compare it with your photos. No machine decides.</string>
+    <string name="verify_gone_title">It is deleted after the answer</string>
+    <string name="verify_gone_line">It never goes on your profile. No sound is recorded.</string>
+    <string name="verify_private">Only the review team sees your video, nobody else.</string>
+    <string name="verify_start">Start</string>
+    <string name="verify_later">Later</string>
+    <string name="verify_retake">Film again</string>
+    <!-- Where it stands -->
+    <string name="verify_half_title">You stopped halfway</string>
+    <string name="verify_half_line">Film a new one from the start.</string>
+    <string name="verify_half_go">From the start</string>
+    <string name="verify_unseen_title">We didn’t get to it</string>
+    <string name="verify_unseen_line">Sorry, we didn’t look at your video in time and it was deleted. This one doesn’t count.</string>
+    <string name="verify_lapsed_title">Your main photo changed</string>
+    <string name="verify_lapsed_line">To get the badge back, show it’s you once more.</string>
+    <string name="verify_many_title">That’s enough for now</string>
+    <string name="verify_many_line">You’ve tried three times. Take a break and come back when you have a moment.</string>
+    <string name="verify_opens">You can try again %1$s</string>
+    <string name="verify_no_photo_title">First, a clear photo</string>
+    <string name="verify_no_photo_line">Make a clear photo of yourself your main photo. Once it is approved, we compare your video with it.</string>
+    <string name="verify_no_photo_go">Go to my photos</string>
+    <string name="verify_photo_waits_title">Your main photo isn’t approved yet</string>
+    <string name="verify_photo_waits_line">We’re looking at it. As soon as it is approved, show it’s you.</string>
+    <string name="verify_unread_title">Not right now</string>
+    <string name="verify_other_line">This isn’t available right now.</string>
+    <string name="verify_old_line">Update the app to do this.</string>
+    <!-- The camera -->
+    <string name="verify_camera_title">This needs the camera</string>
+    <string name="verify_camera_asks">Only for these few seconds. We don’t need the microphone.</string>
+    <string name="verify_camera_allow">Allow the camera</string>
+    <string name="verify_camera_refused">Allow it in your phone’s settings.</string>
+    <string name="verify_camera_missing_title">The front camera didn’t open</string>
+    <string name="verify_camera_missing_line">This is done with the front camera. Restart your phone, or come back with another one.</string>
+    <string name="verify_camera_taken">Another app is using the camera. Close it and the camera opens here.</string>
+    <string name="verify_camera_opens">Opening the camera…</string>
+    <string name="verify_frame">Bring your face into the frame</string>
+    <string name="verify_tip">Stand somewhere bright, alone and without sunglasses.</string>
+    <string name="verify_ready">I’m ready</string>
+    <string name="verify_steady">Get ready</string>
+    <string name="verify_turn_right">Slowly turn your head to the right</string>
+    <string name="verify_turn_left">Slowly turn your head to the left</string>
+    <string name="verify_smile">Give us a smile</string>
+    <string name="verify_blink">Blink a few times</string>
+    <string name="verify_done">All done, that was great!</string>
+    <string name="verify_rolling">Filming without sound</string>
+    <!-- The film, and sending it -->
+    <string name="verify_look_title">Can you see yourself well?</string>
+    <string name="verify_look_line">Your whole face should be bright and in the frame.</string>
+    <string name="verify_left_title">Your video hasn’t arrived yet</string>
+    <string name="verify_left_line">One step left.</string>
+    <string name="verify_send">Send it</string>
+    <string name="verify_send_again">Send again</string>
+    <string name="verify_sending">Sending it…</string>
+    <string name="verify_sending_line">Stay on this page until it arrives.</string>
+    <string name="verify_leave_title">You haven’t sent it yet</string>
+    <string name="verify_leave_body">If you leave, your video is deleted.</string>
+    <string name="verify_leave_stay">Stay</string>
+    <string name="verify_leave_go">Leave</string>
+    <string name="verify_film_said">The video of your face</string>
+    <!-- What went wrong -->
+    <string name="verify_trouble_offline">Check your connection and try again.</string>
+    <string name="verify_trouble_unsent">Your video wasn’t sent. Check your connection.</string>
+    <string name="verify_trouble_busy">That doesn’t work right now. Try again in a moment.</string>
+    <string name="verify_trouble_fast">Wait a little and try again.</string>
+    <string name="verify_trouble_not_arrived">Your video didn’t arrive in one piece. Send it again.</string>
+    <string name="verify_trouble_heavy">Your video got too large. Film it once more.</string>
+    <string name="verify_trouble_unreadable">This video wasn’t recorded well. Film it again.</string>
+    <string name="verify_trouble_late">The time for this video is over. Film it once more.</string>
+    <string name="verify_trouble_cut">It was cut off halfway. Film it once more.</string>
+    <!-- The answers -->
+    <string name="verify_sent_title">Got it!</string>
+    <string name="verify_sent_line">Someone on our team looks at it, and we’ll let you know.</string>
+    <string name="verify_waits_title">We’re looking at it</string>
+    <string name="verify_waits_line">Someone on our team is comparing your video with your photos. We’ll let you know.</string>
+    <string name="verify_waits_tip">Keep your main photo until the answer is here.</string>
+    <string name="verify_waits_bell">Tap to turn them on, so the answer reaches you.</string>
+    <string name="verify_yes_title">It’s you!</string>
+    <string name="verify_yes_line">You’re verified. From now on the badge is next to your name.</string>
+    <string name="verify_yes_seen">This is how others see you</string>
+    <string name="verify_yes_gift">You also got a super like from us.</string>
+    <string name="verify_yes_go">Great</string>
+    <string name="verify_badge_title">You’re verified</string>
+    <string name="verify_badge_line">Everyone sees the verified badge next to your name.</string>
+    <string name="verify_no_title">Not this time</string>
+    <string name="verify_no_line">We couldn’t verify it this time.</string>
+    <string name="verify_no_photos">See my photos</string>
+    <string name="verify_help_photo">Your main photo should show your own face clearly.</string>
+    <string name="verify_help_light">Face a window or a lamp.</string>
+    <string name="verify_help_slow">Do each movement slowly and all the way.</string>
+    <string name="verify_help_alone">Only your own face should be in the frame.</string>
+    <!-- The ways to it -->
+    <string name="verify_card_line">Film your face for a few seconds to get the verified badge.</string>
+    <string name="verify_card_gift">Get the verified badge, and a super like from us.</string>
+    <string name="verify_home_line">Get the verified badge in a minute</string>
+    <string name="verify_home_yes">You are verified. Tap to see your badge</string>
+    <string name="verify_home_later">Not now</string>
+    <string name="verify_badge_get">Get the verified badge</string>
+    <!-- The badge, explained -->
+    <string name="verify_about_open">What does verified mean?</string>
+    <string name="verify_about_line">Someone on our team compared a video of this person’s face with their photos. This badge can’t be bought.</string>
+    <string name="verify_about_me">I want it too</string>
+    <!-- Another main photo -->
+    <string name="verify_photo_title">Change your main photo?</string>
+    <string name="verify_photo_line">If you change your main photo, the verified badge goes and you have to show it’s you again.</string>
+    <string name="verify_photo_waits">We’re comparing your video with this photo. If you change it, you have to show it’s you again.</string>
+    <string name="verify_photo_go">Change it</string>
+    <string name="verify_photo_stay">Keep it</string>
+</resources>

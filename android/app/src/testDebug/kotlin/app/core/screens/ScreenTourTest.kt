@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
@@ -57,12 +58,15 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -77,6 +81,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
@@ -89,6 +94,8 @@ import app.core.CoreApp
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.brand.AppBrand
+import app.core.controls.LocalControls
+import app.core.controls.rememberControls
 import app.core.feature.announce.BANNER_TAG as ANNOUNCE_BANNER
 import app.core.feature.announce.CLOSE_TAG as ANNOUNCE_CLOSE
 import app.core.feature.call.CallActivityHooks
@@ -96,20 +103,30 @@ import app.core.feature.call.CallHost
 import app.core.feature.call.CallPhase
 import app.core.feature.call.CallTags
 import app.core.feature.call.ProvideCallsToChat
+import app.core.feature.call.seen
+import app.core.feature.card.LocalOwnProfile
 import app.core.feature.chat.GIF_SEARCH_TAG as CHAT_GIF_SEARCH
 import app.core.feature.chat.GIF_TAG as CHAT_GIF
+import app.core.feature.chat.MORE_TAG as CHAT_MORE
 import app.core.feature.chat.GIF_TILE_PREFIX as CHAT_GIF_ITEM
 import app.core.feature.chat.VIEW_ONCE_BUBBLE_TAG as CHAT_VIEW_ONCE
 import app.core.feature.chat.VIEW_ONCE_VIEWER_TAG as CHAT_VIEW_ONCE_VIEWER
+import app.core.feature.card.LocalOwnProfile
 import app.core.feature.deck.SOCIAL_TAG as DECK_SOCIAL
+import app.core.feature.likes.LikesSeen
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallRequest
-import app.core.feature.referral.LINK_TAG as INVITE_LINK
+import app.core.feature.referral.ASK_TAG as INVITE_ASK
+import app.core.feature.referral.CLAIM_TAG as INVITE_FIELD
+import app.core.feature.referral.CODE_TAG as INVITE_CODE
 import app.core.feature.safety.DATE_PLACE_TAG as DATE_PLACE
 import app.core.feature.safety.DATE_PLAN_TAG as DATE_PLAN
 import app.core.feature.safety.DATE_SHARE_TAG as DATE_SHARE
 import app.core.feature.safety.EMERGENCY_ROW_TAG as EMERGENCY_ROW
 import app.core.feature.safety.SAFETY_SCREEN_TAG as SAFETY_SCREEN
+import app.core.feature.safety.THREATENED_ROW_TAG as THREATENED_ROW
+import app.core.feature.safety.THREATENED_SCREEN_TAG as THREATENED_SCREEN
+import app.core.feature.support.HELP_START_TAG as HELP_START
 import app.core.feature.settings.signInLabel
 import app.core.feature.social.BUBBLE_TAG_PREFIX as SOCIAL_CELL
 import app.core.feature.social.MAP_TAG as SOCIAL_MAP
@@ -122,6 +139,7 @@ import app.core.feature.social.PLAN_MESSAGE_TAG as SOCIAL_PLAN_MESSAGE
 import app.core.feature.social.PLAN_MINE_ROW_TAG as SOCIAL_PLAN_MINE_ROW
 import app.core.feature.social.PLAN_NEW_SHEET_TAG as SOCIAL_PLAN_NEW_SHEET
 import app.core.feature.social.PLAN_NEW_TAG as SOCIAL_PLAN_NEW
+import app.core.feature.social.PLAN_NEXT_TAG as SOCIAL_PLAN_NEXT
 import app.core.feature.social.PLAN_POST_TAG as SOCIAL_PLAN_POST
 import app.core.feature.social.PLAN_REQUEST_TAG as SOCIAL_PLAN_REQUEST
 import app.core.feature.social.PLAN_ROW_TAG as SOCIAL_PLAN_ROW
@@ -142,6 +160,7 @@ import app.core.model.AnnouncementKind
 import app.core.model.AnnouncementLink
 import app.core.model.CallKind
 import app.core.model.Id
+import app.core.model.MessageKind
 import app.core.model.PlanRequestStatus
 import app.core.model.PlanStatus
 import app.core.model.ReportContext
@@ -339,6 +358,11 @@ class ScreenTourTest {
         capture("o05-intention")
         next()
 
+        // The offer to stay out of sight of people one knows, asked once and left for later.
+        waitFor(hasText(str(R.string.hide_offer_title)), timeoutMs = 20_000)
+        capture("o05b-hide")
+        compose.onNodeWithText(str(R.string.hide_offer_later)).performClick()
+
         // Photos: three pictures from the system picker, each framed and uploaded; the sample keeps the
         // third in review («در بررسی») and approves the others.
         waitFor(hasText(str(R.string.onboarding_photos_title)), timeoutMs = 20_000)
@@ -382,7 +406,7 @@ class ScreenTourTest {
         SampleData.photosHeldInReview = emptySet()
         next()
 
-        // Prompts: two picked from the catalogue's sheet and answered; the sheet captured with one answered.
+        // Prompts: one of those that stand ready, then one from the whole list, each answered; the list captured with one answered.
         waitFor(hasText(str(R.string.onboarding_prompts_title)), timeoutMs = 20_000)
         capture("o09-prompts-empty")
         val prompts = catalog.prompts.filter { it.category != "voice" }
@@ -394,13 +418,13 @@ class ScreenTourTest {
         answers.forEachIndexed { index, answer ->
             // Activated as TalkBack would: Robolectric never finishes a touch ripple's exit (no render thread),
             // so a tap would leave it frozen on the row in the capture.
-            compose.onNodeWithText(str(R.string.onboarding_prompts_add)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-            waitFor(hasText(str(R.string.onboarding_prompts_pick)), timeoutMs = 10_000)
-            compose.waitForIdle()
-            compose.onNodeWithText(prompts[index].text).performClick()
-            compose.waitForIdle()
-            if (index == 1) captureWithSheet("o09b-prompts-pick")
-            compose.onNode(hasText(str(R.string.onboarding_prompts_choose)) and hasClickAction()).performClick()
+            if (index > 0) {
+                compose.onNodeWithText(str(R.string.onboarding_prompts_add)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+                waitFor(hasText(str(R.string.onboarding_prompts_pick)), timeoutMs = 10_000)
+                compose.waitForIdle()
+                captureWithSheet("o09b-prompts-pick")
+            }
+            compose.onNodeWithText(prompts[index].text).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
             waitFor(hasSetTextAction() and hasContentDescription(str(R.string.onboarding_prompts_answer)), timeoutMs = 10_000)
             compose.onNode(hasSetTextAction() and hasContentDescription(str(R.string.onboarding_prompts_answer))).performTextInput(answer)
         }
@@ -443,14 +467,21 @@ class ScreenTourTest {
 
         // Notifications (Android 13+ asks): two switches, then the system's question, answered yes.
         val notifications = hasText(str(R.string.onboarding_notifications_title))
+        val invited = hasText(str(R.string.invite_code_label))
         val guidelines = hasText(str(R.string.onboarding_rules_title))
-        waitFor(notifications or guidelines, timeoutMs = 20_000)
+        waitFor(notifications or invited, timeoutMs = 20_000)
         if (compose.onAllNodes(notifications, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
             compose.waitForIdle()
             capture("o12-notifications")
             shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
             compose.onNodeWithText(str(R.string.onboarding_notifications_allow)).performClick()
         }
+
+        // Nobody sent this person here.
+        waitFor(invited, timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("o12b-invite")
+        compose.onNodeWithText(str(R.string.invite_code_skip)).performClick()
 
         waitFor(guidelines, timeoutMs = 20_000)
         compose.waitForIdle()
@@ -468,8 +499,7 @@ class ScreenTourTest {
         }
         capture("o14-done")
         compose.onNodeWithText(str(R.string.onboarding_done_go)).performClick()
-        val like = str(R.string.deck_action_like)
-        waitFor(hasContentDescription(like) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        // The first thing seen after it is another person, without a tab to choose.
         val details = str(R.string.deck_action_details)
         waitFor(SemanticsMatcher("the top card") { node ->
             node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }?.any { action -> action.label == details } == true
@@ -574,19 +604,44 @@ class ScreenTourTest {
     @Test @Config(qualifiers = "+fa") fun profileTabPersianLight() = profileTab()
     @Test @Config(qualifiers = "+fa-night") fun profileTabPersianDark() = profileTab()
     @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun profileTabPersianLargeText() = profileTab()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun settingsPersianSmallPhone() = settingsTab()
     @Test @Config(qualifiers = "+fa") fun phoneNumberPersianLight() = phoneNumber()
+    @Test @Config(qualifiers = "+fa-night") fun phoneNumberPersianDark() = phoneNumber()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun phoneNumberPersianSmallPhone() = phoneNumber()
     @Test @Config(qualifiers = "+en-night") fun phoneNumberEnglishDark() = phoneNumber()
     @Test @Config(qualifiers = "+fa") fun myReportsPersian() = myReports()
+    @Test @Config(qualifiers = "+fa-night") fun myReportsPersianDark() = myReports()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun myReportsPersianLargeText() = myReports()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun myReportsPersianSmallPhone() = myReports()
     @Test @Config(qualifiers = "+en-night") fun myReportsEnglishDark() = myReports()
+    @Test @Config(qualifiers = "+fa") fun accountListsPersian() = accountLists()
+    @Test @Config(qualifiers = "+fa-night") fun accountListsPersianDark() = accountLists()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun accountListsPersianLargeText() = accountLists()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun accountListsPersianSmallPhone() = accountLists()
+    @Test @Config(qualifiers = "+fa") fun safetyPersianLight() = safety()
+    @Test @Config(qualifiers = "+fa-night") fun safetyPersianDark() = safety()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun safetyPersianLargeText() = safety()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun safetyPersianSmallPhone() = safety()
     @Test @Config(qualifiers = "+fa") fun restrictedPersian() = restricted()
+    @Test @Config(qualifiers = "+fa-night") fun restrictedPersianDark() = restricted()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun restrictedPersianLargeText() = restricted()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun restrictedPersianSmallPhone() = restricted()
     @Test @Config(qualifiers = "+en") fun restrictedEnglish() = restricted()
     @Test @Config(qualifiers = "+fa") fun restorePersian() = restore()
+    @Test @Config(qualifiers = "+fa-night") fun restorePersianDark() = restore()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun restorePersianLargeText() = restore()
     @Test @Config(qualifiers = "+fa") fun reviewPersian() = review()
     @Test @Config(qualifiers = "+fa-night") fun reviewPersianDark() = review()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun reviewPersianLargeText() = review()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun reviewPersianSmallPhone() = review()
     @Test @Config(qualifiers = "+en") fun reviewEnglish() = review()
     @Test @Config(qualifiers = "+fa") fun maintenancePersian() = maintenance()
+    @Test @Config(qualifiers = "+fa-night") fun maintenancePersianDark() = maintenance()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun maintenancePersianLargeText() = maintenance()
     @Test @Config(qualifiers = "+en") fun maintenanceEnglish() = maintenance()
     @Test @Config(qualifiers = "+fa") fun updateRequiredPersian() = updateRequired()
+    @Test @Config(qualifiers = "+fa-night") fun updateRequiredPersianDark() = updateRequired()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun updateRequiredPersianLargeText() = updateRequired()
 
     /** The design's own photos for the staged profile ([SampleApi.stageOwnProfile]). */
     private val ownPhotos = mapOf(
@@ -599,8 +654,9 @@ class ScreenTourTest {
     /**
      * The account's own screens as the design draws them: the Profile tab
      * (m16) and its preview, the editor (m17) with a question's sheet,
-     * Settings (m18) with its language, notifications, privacy, account,
-     * help and legal sheets and the licences, and deleting the account (m20).
+     * Settings (m18) with its template, language, notifications, privacy,
+     * account, help and legal sheets and the licences, and deleting the
+     * account (m20).
      */
     private fun profileTab() {
         flow = "p"
@@ -615,8 +671,7 @@ class ScreenTourTest {
         // The number this phone signed in with, as an OTP sign-in leaves it (the Account row's value).
         runBlocking { app.graph.preferences.rememberSignIn("+989123456789") }
 
-        val like = str(R.string.deck_action_like)
-        waitFor(hasContentDescription(like) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        openDeck()
         // The likes page is read once (its total is the tab's count).
         tab(R.string.tab_likes)
         waitFor(hasText(str(R.string.likes_see_all)), timeoutMs = 20_000)
@@ -627,7 +682,7 @@ class ScreenTourTest {
         captureRest("m16-my-profile-end")
         scrollToTop()
 
-        compose.onNodeWithText(str(R.string.me_preview)).performClick()
+        compose.onNodeWithContentDescription(str(R.string.me_preview)).performClick()
         waitFor(isDialog(), timeoutMs = 10_000)
         compose.waitForIdle()
         capture("m16-preview", compose.onNode(isDialog()))
@@ -646,10 +701,32 @@ class ScreenTourTest {
         waitFor(hasText(str(R.string.edit_save)), timeoutMs = 10_000)
         captureWithSheet("m17-answer-sheet")
         dismissSheet()
+        // What they look for and whom they want to meet, as sign-up asked.
+        for ((card, name) in listOf(R.string.onboarding_goal_title to "m17-goal-sheet", R.string.edit_meets to "m17-meets-sheet")) {
+            compose.onNodeWithText(str(card)).performScrollTo().performClick()
+            waitFor(hasText(str(R.string.edit_save)), timeoutMs = 10_000)
+            captureWithSheet(name)
+            dismissSheet()
+        }
         compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
 
-        compose.onAllNodes(hasContentDescription(str(R.string.settings_title)) and hasClickAction())[0].performClick()
+        settings()
+    }
+
+    /** The last tab alone, of the account [profileTab] stages. */
+    private fun settingsTab() {
+        flow = "p"
+        TourPhotos.photoAliases = ownPhotos
+        start(signedIn = true) { sample -> runBlocking { sample.stageOwnProfile() } }
+        runBlocking { app.graph.preferences.rememberSignIn("+989123456789") }
+        openDeck()
+        settings()
+    }
+
+    /** Settings: the page, each of its sheets, the way out of the account and the end of it. */
+    private fun settings() {
+        tab(R.string.settings_title)
         waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("m18-settings")
@@ -657,6 +734,7 @@ class ScreenTourTest {
         scrollToTop()
         val list = hasScrollAction() and !hasAnyAncestor(isDialog())
         for ((row, name) in listOf(
+            R.string.settings_template to "m18-template",
             R.string.settings_language to "m18-language",
             R.string.settings_notifications to "m18-notifications",
             R.string.settings_privacy to "m18-privacy",
@@ -667,6 +745,14 @@ class ScreenTourTest {
             captureWithSheet(name)
             dismissSheet()
         }
+        // The phone itself keeps the app's notifications away: said over the switches.
+        val notifications = shadowOf(app.getSystemService(NotificationManager::class.java))
+        notifications.setNotificationsEnabled(false)
+        openSheet(list, str(R.string.settings_notifications))
+        waitFor(hasText(str(R.string.settings_notify_blocked)))
+        captureWithSheet("m18-notifications-off")
+        dismissSheet()
+        notifications.setNotificationsEnabled(true)
         openSheet(list, str(R.string.settings_legal))
         captureWithSheet("m18-legal")
         compose.onNode(hasText(str(R.string.settings_licences)) and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick)
@@ -676,7 +762,8 @@ class ScreenTourTest {
         dismissSheet()
 
         compose.onNode(list).performScrollToNode(hasText(str(R.string.action_sign_out)))
-        compose.onNode(hasText(str(R.string.action_sign_out)) and !hasAnyAncestor(isDialog())).performClick()
+        // The floating bar may lie over the row where the scroll leaves it: the row's own action, as `openSheet` does.
+        compose.onNode(hasText(str(R.string.action_sign_out)) and !hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick)
         waitFor(isDialog())
         captureWithDialog("m18-sign-out")
         compose.onNode(hasText(str(R.string.dialog_sign_out_stay)) and hasAnyAncestor(isDialog())).performClick()
@@ -685,7 +772,7 @@ class ScreenTourTest {
         // A plan of this store that keeps renewing: the delete screen names it.
         runBlocking { (app.graph.api as SampleApi).stageOwnProfile(subscription = true) }
         compose.onNode(list).performScrollToNode(hasText(str(R.string.settings_delete)))
-        compose.onNodeWithText(str(R.string.settings_delete)).performClick()
+        compose.onNodeWithText(str(R.string.settings_delete)).performSemanticsAction(SemanticsActions.OnClick)
         waitFor(hasText(str(R.string.delete_title)), timeoutMs = 20_000)
         waitFor(hasText(str(R.string.delete_sub)), timeoutMs = 10_000)
         compose.waitForIdle()
@@ -703,10 +790,9 @@ class ScreenTourTest {
         TourPhotos.photoAliases = ownPhotos
         start(signedIn = true) { sample -> runBlocking { sample.stageOwnProfile() } }
         runBlocking { app.graph.preferences.rememberSignIn("+989123456789") }
-        waitFor(hasContentDescription(str(R.string.deck_action_like)) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
         openProfile()
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
-        compose.onAllNodes(hasContentDescription(str(R.string.settings_title)) and hasClickAction())[0].performClick()
+        tab(R.string.settings_title)
         waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
         val list = hasScrollAction() and !hasAnyAncestor(isDialog())
         openSheet(list, str(R.string.settings_account))
@@ -751,7 +837,7 @@ class ScreenTourTest {
     }
 
     /**
-     * «گزارش‌هایم»: three reports filed (one acted on, one reviewed, one open)
+     * «گزارش‌هام»: three reports filed (one acted on, one reviewed, one open)
      * from Settings → Help; then the open one is decided and its push, tapped
      * while the app is in, opens the list over the tabs with the new state.
      */
@@ -772,10 +858,9 @@ class ScreenTourTest {
                 sample.decideReport(filed[1], actioned = true)
             }
         }
-        waitFor(hasContentDescription(str(R.string.deck_action_like)) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
         openProfile()
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
-        compose.onAllNodes(hasContentDescription(str(R.string.settings_title)) and hasClickAction())[0].performClick()
+        tab(R.string.settings_title)
         waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
         val list = hasScrollAction() and !hasAnyAncestor(isDialog())
         compose.onNode(list).performScrollToNode(hasText(str(R.string.settings_help)))
@@ -797,6 +882,100 @@ class ScreenTourTest {
         capture("reports-push")
     }
 
+    /** From Settings' sheets: the people blocked, where the account stands and the phones it is signed in on. */
+    private fun accountLists() {
+        flow = "k2"
+        TourPhotos.photoAliases = ownPhotos + deckFaces
+        lateinit var server: SampleApi
+        start(signedIn = true, chat = true) { sample ->
+            server = sample
+            runBlocking {
+                sample.stageOwnProfile()
+                sample.conversations().value.items.map { it.peer.id }.distinct().take(3).forEach { sample.block(it) }
+                // A suspension the team took back, over the sample's old warning.
+                sample.setAccountStatus(AccountStatus.Suspended, reason = if (language == "fa") "چند گزارش درباره‌ی عکس‌هات رسیده بود." else "Several reports about your photos.")
+                sample.liftModeration(sample.moderation().active.last().id)
+            }
+        }
+        openProfile()
+        waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
+        tab(R.string.settings_title)
+        waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
+        val list = hasScrollAction() and !hasAnyAncestor(isDialog())
+        val inSheet = { text: Int -> hasText(str(text)) and hasAnyAncestor(isDialog()) }
+
+        openSheet(list, str(R.string.settings_privacy))
+        compose.onNode(inSheet(R.string.blocked_title)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.blocked_unblock)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("blocked")
+        compose.onAllNodes(hasText(str(R.string.blocked_unblock)) and hasClickAction())[0].performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(isDialog())
+        captureWithDialog("blocked-confirm")
+        compose.onNode(hasText(str(R.string.blocked_unblock)) and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(10_000) { runBlocking { server.blocks() }.items.size == 2 }
+        compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
+
+        openSheet(list, str(R.string.settings_privacy))
+        compose.onNode(inSheet(R.string.standing_title)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.standing_appeal)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("standing")
+        compose.onNodeWithText(str(R.string.standing_appeal)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(isDialog())
+        captureWithSheet("standing-appeal")
+        dismissSheet()
+        compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
+
+        openSheet(list, str(R.string.settings_account))
+        compose.onNode(inSheet(R.string.devices_title)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.devices_sign_out)), timeoutMs = 20_000)
+        captureWithSheet("devices")
+    }
+
+    /** Settings, Help, «ایمنی»: the numbers, a meeting being watched over, the advice, and what to do when threatened. */
+    private fun safety() {
+        flow = "y"
+        TourPhotos.photoAliases = ownPhotos
+        lateinit var server: SampleApi
+        start(signedIn = true, chat = true) { sample ->
+            server = sample
+            runBlocking { sample.stageOwnProfile() }
+        }
+        // The phone is on a network in Iran: that country's numbers.
+        shadowOf(app.getSystemService(TelephonyManager::class.java)).setNetworkCountryIso("ir")
+        val friend = if (language == "fa") "سارا" else "Sara"
+        runBlocking { app.graph.safetyCheckIns.plan("131020253617455999", friend, java.time.Instant.now().plusSeconds(3 * 3_600)) }
+        openProfile()
+        waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
+        tab(R.string.settings_title)
+        waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
+        val list = hasScrollAction() and !hasAnyAncestor(isDialog())
+        openSheet(list, str(R.string.settings_help))
+        compose.onNode(hasText(str(R.string.safety_title)) and hasAnyAncestor(isDialog())).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasTestTag(SAFETY_SCREEN), timeoutMs = 20_000)
+        waitFor(hasTestTag(EMERGENCY_ROW + "110"), timeoutMs = 10_000)
+        waitFor(hasText(friend, substring = true), timeoutMs = 10_000)
+        compose.waitForIdle()
+        capture("safety")
+        captureRest("safety-end")
+
+        compose.onNodeWithTag(THREATENED_ROW).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasTestTag(THREATENED_SCREEN), timeoutMs = 10_000)
+        waitFor(hasText(str(R.string.threat_hide)), timeoutMs = 10_000)
+        compose.waitForIdle()
+        capture("safety-threatened")
+        captureRest("safety-threatened-steps")
+        compose.onNodeWithText(str(R.string.threat_hide)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.threat_hidden)), timeoutMs = 10_000)
+        assertTrue(runBlocking { server.me().value.profile!!.settings.snoozed })
+        compose.waitForIdle()
+        capture("safety-hidden")
+        // Back leads to the safety page, not out of it.
+        compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
+        waitFor(hasTestTag(SAFETY_SCREEN), timeoutMs = 10_000)
+    }
+
     /** A suspended account (m19): the reason, until when, the appeal, the renewing plan, sign out and delete. */
     private fun restricted() {
         flow = "r"
@@ -813,6 +992,9 @@ class ScreenTourTest {
         waitFor(hasText(str(R.string.restricted_billing)), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("m19-restricted")
+        compose.onNodeWithText(str(R.string.restricted_billing)).performScrollTo()
+        compose.waitForIdle()
+        capture("m19-restricted-end")
         compose.onNodeWithText(str(R.string.settings_delete)).performClick()
         waitFor(hasText(str(R.string.delete_title)), timeoutMs = 20_000)
         compose.waitForIdle()
@@ -827,7 +1009,7 @@ class ScreenTourTest {
         compose.waitForIdle()
         capture("restore")
         compose.onNodeWithText(str(R.string.restore_action)).performClick()
-        waitFor(hasContentDescription(str(R.string.deck_action_like)) and isEnabled(), timeoutMs = 20_000)
+        openDeck()
     }
 
     /**
@@ -851,23 +1033,32 @@ class ScreenTourTest {
         }
         waitFor(hasText(str(R.string.review_body)), timeoutMs = 20_000)
         capture("review-waiting")
+        // Asked before the team got to it: the page says so.
+        compose.onNodeWithText(str(R.string.review_check)).performScrollTo().performClick()
+        waitFor(hasText(str(R.string.review_still)), timeoutMs = 20_000)
+        capture("review-still")
+        // The note leaves before what lies under it is pressed again.
+        compose.mainClock.advanceTimeBy(5_000)
+        compose.waitForIdle()
         runBlocking { server.decideReview(ReviewState.NeedsChanges, changes) }
-        compose.onNodeWithText(str(R.string.review_check)).performClick()
+        compose.onNodeWithText(str(R.string.review_check)).performScrollTo().performClick()
         waitFor(hasText(changes), timeoutMs = 20_000)
         capture("review-changes")
         compose.onNodeWithText(str(R.string.me_edit)).performClick()
         waitFor(hasText(str(R.string.me_preview)), timeoutMs = 20_000)
         compose.onNode(hasContentDescription(str(R.string.action_back)) and hasClickAction()).performClick()
         waitFor(hasText(str(R.string.review_resubmit)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        // Back from the editor, sending the changes is the page's button.
+        capture("review-changes-made")
         compose.onNodeWithText(str(R.string.review_resubmit)).performClick()
         waitFor(hasText(str(R.string.review_body)), timeoutMs = 20_000)
         runBlocking { server.decideReview(ReviewState.Rejected, reason) }
-        compose.onNodeWithText(str(R.string.review_check)).performClick()
+        compose.onNodeWithText(str(R.string.review_check)).performScrollTo().performClick()
         waitFor(hasText(reason), timeoutMs = 20_000)
         capture("review-rejected")
 
         // Asking the team why, from the review screen; a support push opens the thread over it.
-        compose.onNode(hasText(str(R.string.restricted_contact_support))).performScrollTo()
         compose.onNodeWithText(str(R.string.restricted_contact_support)).performClick()
         waitFor(hasText(str(R.string.support_new)), timeoutMs = 20_000)
         compose.waitForIdle()
@@ -898,7 +1089,7 @@ class ScreenTourTest {
         capture("maintenance")
         runBlocking { server.setMaintenance(null) }
         compose.onNodeWithText(str(R.string.action_try_again)).performClick()
-        waitFor(hasContentDescription(str(R.string.deck_action_like)) and isEnabled(), timeoutMs = 20_000)
+        openDeck()
     }
 
     /** Below the store's minimum: «به‌روزرسانی», and «دوباره امتحان کن» lets the build back in once the minimum is lowered. */
@@ -913,7 +1104,7 @@ class ScreenTourTest {
         capture("update-required")
         runBlocking { server.setRequiredVersion(1) }
         compose.onNodeWithText(str(R.string.action_try_again)).performClick()
-        waitFor(hasContentDescription(str(R.string.deck_action_like)) and isEnabled(), timeoutMs = 20_000)
+        openDeck()
     }
 
     /** Scrolls Settings to the row titled [title] and opens its sheet. */
@@ -952,8 +1143,11 @@ class ScreenTourTest {
     }
 
     /** What a step holds below the screen, scrolled to its end and captured as [name]; nothing when it fits. */
+    /** The page itself: Home has rows that scroll sideways too. */
+    private val scrollsDown = hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+
     private fun captureRest(name: String) {
-        val content = hasScrollAction() and !hasAnyAncestor(isDialog())
+        val content = scrollsDown and !hasAnyAncestor(isDialog())
         if (!canScrollFurther(content)) return
         compose.onNode(content).performTouchInput { swipeUp() }
         compose.waitForIdle()
@@ -961,7 +1155,7 @@ class ScreenTourTest {
     }
 
     private fun scrollToTop() {
-        val content = hasScrollAction() and !hasAnyAncestor(isDialog())
+        val content = scrollsDown and !hasAnyAncestor(isDialog())
         if (compose.onAllNodes(content).fetchSemanticsNodes().isEmpty()) return
         compose.onNode(content).performTouchInput { swipeDown() }
         compose.waitForIdle()
@@ -971,6 +1165,8 @@ class ScreenTourTest {
 
     @Test @Config(qualifiers = "+fa") fun supportPersianLight() = support()
     @Test @Config(qualifiers = "+fa-night") fun supportPersianDark() = support()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun supportPersianLargeText() = support()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun supportPersianSmallPhone() = support()
     @Test @Config(qualifiers = "+en") fun supportEnglishLight() = support()
     @Test @Config(qualifiers = "+fa") fun supportFromRestrictedPersian() = supportFromRestricted()
     @Test @Config(qualifiers = "+en") fun supportFromRestrictedEnglish() = supportFromRestricted()
@@ -993,10 +1189,9 @@ class ScreenTourTest {
             runBlocking { sample.stageOwnProfile() }
         }
         val answered = server.supportRequests.first { it.status == TicketStatus.Answered }
-        waitFor(hasContentDescription(str(R.string.deck_action_like)) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
         openProfile()
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
-        compose.onAllNodes(hasContentDescription(str(R.string.settings_title)) and hasClickAction())[0].performClick()
+        tab(R.string.settings_title)
         waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
 
         // An answer arrives over realtime while Settings is open: the dot on Help.
@@ -1008,7 +1203,27 @@ class ScreenTourTest {
         capture("support-settings-dot")
         openSheet(list, str(R.string.settings_help))
         captureWithSheet("support-help")
-        compose.onNode(hasText(str(R.string.settings_support_contact)) and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick)
+
+        // The common questions: the page, an answer read from its card, one opened in its place, a search, and on to the team.
+        compose.onNode(hasText(str(R.string.help_title)) and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.help_start)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("help")
+        compose.onAllNodesWithTag(HELP_START)[0].performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(isDialog())
+        captureWithSheet("help-answer")
+        dismissSheet()
+        val asked = runBlocking { server.help(language) }.value.topics.first { it.articles.size > 1 }.articles[1]
+        // The page itself, not the row of cards in it.
+        val page = hasScrollToIndexAction() and !hasAnyAncestor(hasScrollToIndexAction())
+        compose.onNode(page).performScrollToNode(hasText(asked.question))
+        compose.onNodeWithText(asked.question).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(asked.answer))
+        capture("help-open")
+        compose.onNode(page).performScrollToNode(hasText(str(R.string.help_contact)))
+        compose.waitForIdle()
+        capture("help-contact")
+        compose.onNodeWithText(str(R.string.help_contact)).performClick()
 
         waitFor(hasText(str(R.string.support_new)), timeoutMs = 20_000)
         waitFor(hasText(answered.subject!!, substring = true), timeoutMs = 20_000)
@@ -1025,8 +1240,11 @@ class ScreenTourTest {
         captureWithSheet("support-new-request")
         compose.onNode(hasText(str(R.string.support_send)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
 
-        // The new request's thread, then the team's answer to it.
+        // The new request's thread: it arrived; then the team's answer to it.
         waitFor(hasText(body), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.support_received)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("support-sent")
         val filed = server.supportRequests.first()
         val answer = if (language == "fa") "ممنون که خبر دادی. اون حساب رو بررسی می‌کنیم؛ از توی گفتگو هم می‌تونی گزارشش بدی." else "Thanks for telling us. We’re looking at that account; you can also report it from the chat."
         runBlocking { server.supportTeamReply(filed.id, answer) }
@@ -1105,7 +1323,7 @@ class ScreenTourTest {
 
         val like = str(R.string.deck_action_like)
         val details = str(R.string.deck_action_details)
-        waitFor(hasContentDescription(like) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        openDeck()
         val card = SemanticsMatcher("the top card") { node ->
             node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }?.any { action -> action.label == details } == true
         }
@@ -1114,7 +1332,7 @@ class ScreenTourTest {
 
         // The sample deck starts with people who already like this account: liking the first is a match.
         compose.onNode(hasContentDescription(like) and !hasAnyAncestor(isDialog())).performClick()
-        waitFor(hasText(str(R.string.match_title)), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.match_later)), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("match", compose.onNode(isDialog()))
         compose.onNodeWithText(str(R.string.match_later)).performClick()
@@ -1143,8 +1361,7 @@ class ScreenTourTest {
 
         compose.onNodeWithText(str(R.string.tab_likes)).performClick()
         waitFor(hasText(str(R.string.likes_see_all)), timeoutMs = 20_000)
-        compose.waitForIdle()
-        capture("likes")
+        captureDrawn("likes")
     }
 
     // MARK: - The deck's screens, as the design draws them
@@ -1174,7 +1391,7 @@ class ScreenTourTest {
         val like = str(R.string.deck_action_like)
         val details = str(R.string.deck_action_details)
         val onDeck = !hasAnyAncestor(isDialog())
-        waitFor(hasContentDescription(like) and isEnabled() and onDeck, timeoutMs = 20_000)
+        openDeck()
         val card = SemanticsMatcher("the top card") { node ->
             node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }?.any { action -> action.label == details } == true
         }
@@ -1195,7 +1412,7 @@ class ScreenTourTest {
 
         // The first card already likes this account: liking it is a match.
         compose.onNode(hasContentDescription(like) and onDeck).performClick()
-        waitFor(hasText(str(R.string.match_title)), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.match_later)), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("m07-match", compose.onNode(isDialog()))
         compose.onNodeWithText(str(R.string.match_later)).performClick()
@@ -1230,7 +1447,8 @@ class ScreenTourTest {
         dismissSheet()
         val second = str(R.string.profile_view_photo, Numerals.format(2, ui()), Numerals.format(3, ui()))
         compose.onNode(page).performScrollToNode(hasContentDescription(second))
-        compose.onNodeWithContentDescription(second).performClick()
+        // The photo's own heart likes exactly this one.
+        compose.onAllNodes(hasContentDescription(str(R.string.like_photo)) and hasAnyAncestor(isDialog()))[0].performClick()
         waitFor(hasText(str(R.string.like_item_send)))
         captureWithSheet("m06-like-photo")
         dismissSheet()
@@ -1248,8 +1466,17 @@ class ScreenTourTest {
         waitFor(end, timeoutMs = 20_000)
         capture("m02-deck-empty")
 
-        // The same pane when the deck cannot be shown: offline, a server failure, snoozed.
+        // Asked once more, the page at the end waits for the answer itself.
         val sample = app.graph.api as SampleApi
+        val again = hasText(str(R.string.deck_check_again))
+        sample.deckOutage = SampleApi.DeckOutage.Slow
+        compose.onNode(again).performClick()
+        waitFor(again and hasStateDescription(str(R.string.ui_loading)), unmerged = false)
+        capture("m02-asked-again")
+        sample.deckOutage = null
+        waitFor(again and isEnabled(), timeoutMs = 20_000, unmerged = false)
+
+        // The same pane when the deck cannot be shown: offline, a server failure, snoozed.
         val paneButton = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button) and
             SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and onDeck
         sample.deckOutage = SampleApi.DeckOutage.Offline
@@ -1269,10 +1496,147 @@ class ScreenTourTest {
         compose.waitForIdle()
     }
 
+    @Test @Config(qualifiers = "+fa") fun deckMomentsPersianLight() = deckMoments()
+    @Test @Config(qualifiers = "+fa-night") fun deckMomentsPersianDark() = deckMoments()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi", fontScale = 1.5f) fun deckMomentsSmallPhonePersianLargeText() = deckMoments()
+
+    /**
+     * The deck under a finger: the first card waited for, what the next
+     * photos tell, the card on its way to a like, a pass and a super like, the
+     * like button's hearts, a card going and coming back, a boost asked for
+     * and running, the filters to their end with one of them open over them,
+     * and the day without super likes.
+     */
+    private fun deckMoments() {
+        flow = "m"
+        TourPhotos.photoAliases = deckFaces + mapOf(
+            "9112" to "people/p-elnaz.jpg",
+            "9121" to "people/p-sara.jpg",
+            "9122" to "photos/hd-1623577840329-201565179c92.jpg",
+            "9051" to "people/p-parya.jpg",
+            "9061" to "people/p-kiana.jpg",
+        )
+        start(signedIn = true)
+        val details = str(R.string.deck_action_details)
+        val card = SemanticsMatcher("the top card") { node ->
+            node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }?.any { action -> action.label == details } == true
+        }
+        // Glass that was up before its photo is drawn a frame after it, and a picture is a single frame: the moment is drawn once before it is taken.
+        fun drawn() {
+            if (outDir != null) compose.onAllNodes(isRoot())[0].captureToImage()
+        }
+        fun picture(name: String) {
+            drawn()
+            capture(name)
+        }
+        val sample = app.graph.api as SampleApi
+        sample.deckOutage = SampleApi.DeckOutage.Slow
+        waitFor(hasText(str(R.string.tab_discover)) and hasClickAction(), timeoutMs = 20_000, unmerged = false)
+        tab(R.string.tab_discover)
+        waitFor(hasContentDescription(str(R.string.ui_loading)))
+        picture("waiting")
+        sample.deckOutage = null
+        openDeck()
+        waitFor(card)
+        compose.waitForIdle()
+        picture("card")
+        repeat(3) { photo ->
+            compose.onNode(card).performCustomAccessibilityActionWithLabel(str(R.string.deck_action_next_photo))
+            compose.waitForIdle()
+            picture("photo-${photo + 2}")
+        }
+
+        // On its way, and let go before it means anything.
+        fun held(name: String, x: Float, y: Float) {
+            compose.onNode(card).performTouchInput {
+                down(Offset(width * 0.6f, height * 0.4f))
+                repeat(8) { moveBy(Offset(width * x / 8, height * y / 8)) }
+            }
+            compose.waitForIdle()
+            picture(name)
+            compose.onNode(card).performTouchInput { cancel() }
+            compose.waitForIdle()
+        }
+        held("to-like", 0.44f, 0.03f)
+        held("to-pass", -0.3f, 0.02f)
+        held("to-superlike", 0.02f, -0.24f)
+
+        // A pass and a like by their buttons, caught as the card leaves.
+        compose.mainClock.autoAdvance = false
+        compose.onNode(hasContentDescription(str(R.string.deck_action_pass)) and !hasAnyAncestor(isDialog())).performClick()
+        compose.mainClock.advanceTimeBy(96)
+        picture("pass-flies")
+        compose.mainClock.advanceTimeBy(2_000)
+        // The rewind, which a plan opens: back in from the side it left, and passed again.
+        runBlocking {
+            sample.stageRewind()
+            app.graph.entitlements.refresh()
+        }
+        compose.onNodeWithContentDescription(str(R.string.ui_rewind)).performClick()
+        repeat(40) {
+            compose.waitForIdle()
+            if (compose.onAllNodes(card and hasContentDescription("مهسا", substring = true)).fetchSemanticsNodes().isEmpty()) compose.mainClock.advanceTimeByFrame()
+        }
+        compose.mainClock.advanceTimeBy(112)
+        picture("comes-back")
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNode(hasContentDescription(str(R.string.deck_action_pass)) and !hasAnyAncestor(isDialog())).performClick()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNode(hasContentDescription(str(R.string.deck_action_like)) and !hasAnyAncestor(isDialog())).performClick()
+        compose.mainClock.advanceTimeBy(128)
+        picture("like-flies")
+        compose.mainClock.advanceTimeBy(144)
+        picture("like-hearts")
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+
+        // A boost: what it does is said before it is spent, and its time left stands around the bolt.
+        val onDeck = !hasAnyAncestor(isDialog())
+        runBlocking {
+            sample.stageWallet(superlikes = 0, boosts = 2)
+            app.graph.entitlements.refresh()
+        }
+        waitFor(card)
+        compose.onNode(hasContentDescription(str(R.string.ui_boost)) and onDeck).performClick()
+        waitFor(hasText(str(R.string.ui_boost)) and hasAnyAncestor(isDialog()))
+        drawn()
+        captureWithDialog("boost-asks")
+        compose.onNode(hasText(str(R.string.ui_boost)) and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        waitFor(hasContentDescription(str(R.string.deck_boost_active, "").trim().substringBefore(" "), substring = true), timeoutMs = 10_000)
+        picture("boost-runs")
+
+        // The filters to their end, and one of them open over them.
+        compose.onNodeWithContentDescription(str(R.string.deck_filters)).performClick()
+        waitFor(hasText(str(R.string.filters_apply)))
+        drawn()
+        captureWithSheet("filters")
+        compose.onNodeWithText(str(R.string.filters_more)).performScrollTo()
+        compose.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        captureWithSheet("filters-end")
+        compose.onNodeWithText(str(R.string.filters_looking_for)).performClick()
+        waitFor(hasText(str(R.string.action_ok)))
+        captureWithSheet("filters-intents")
+        dismissSheet()
+        dismissSheet()
+
+        // The week's super like goes, then there are none.
+        repeat(2) {
+            waitFor(card)
+            compose.onNode(card).performCustomAccessibilityActionWithLabel(str(R.string.deck_action_superlike))
+            compose.waitForIdle()
+        }
+        waitFor(hasText(str(R.string.deck_out_of_superlikes_title)), timeoutMs = 10_000)
+        drawn()
+        captureWithSheet("out-of-superlikes")
+        dismissSheet()
+    }
+
     /** Closes the bottom sheet in front, as dragging it down would (its grabber's dismiss action). */
     private fun dismissSheet() {
         val grabber = hasContentDescription(str(R.string.action_close)) and SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)
-        compose.onAllNodes(grabber)[0].performSemanticsAction(SemanticsActions.Dismiss)
+        compose.onAllNodes(grabber).onLast().performSemanticsAction(SemanticsActions.Dismiss)
         compose.waitForIdle()
     }
 
@@ -1299,10 +1663,9 @@ class ScreenTourTest {
         // Allowed already: turning Offers on asks the phone only when it does not allow notifications.
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val like = hasContentDescription(str(R.string.deck_action_like)) and isEnabled() and !hasAnyAncestor(isDialog())
-        waitFor(like, timeoutMs = 20_000)
         openProfile()
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
-        compose.onAllNodes(hasContentDescription(str(R.string.settings_title)) and hasClickAction())[0].performClick()
+        tab(R.string.settings_title)
         waitFor(hasText(str(R.string.settings_template)), timeoutMs = 20_000)
         val list = hasScrollAction() and !hasAnyAncestor(isDialog())
         openSheet(list, str(R.string.settings_notifications))
@@ -1316,8 +1679,6 @@ class ScreenTourTest {
         compose.onNode(offersSwitch).assertIsOn()
         captureWithSheet("offers-on")
         dismissSheet()
-        compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
-        waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
 
         // Each push carries its own open proof, as the server makes one per recipient.
         fun proof(id: String) = "Jx3fQ0mZtR8bWk-${id.last()}"
@@ -1361,6 +1722,8 @@ class ScreenTourTest {
     }
 
     @Test @Config(qualifiers = "+fa") fun announcementsPersianLight() = announcements()
+    @Test @Config(qualifiers = "+fa-night") fun announcementsPersianDark() = announcements()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun announcementsPersianLargeText() = announcements()
     @Test @Config(qualifiers = "+en-night") fun announcementsEnglishDark() = announcements()
 
     /**
@@ -1406,11 +1769,13 @@ class ScreenTourTest {
         }
         waitFor(hasText(dialog.title) and hasAnyAncestor(isDialog()), timeoutMs = 20_000)
         capture("announce-dialog", compose.onNode(isDialog()))
-        compose.onNodeWithText(dialog.action!!).performClick()
+        // Home, behind the dialog, has a button of the same words.
+        compose.onNode(hasText(dialog.action!!) and hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(10_000) { app.graph.paywall.request.value == PaywallRequest.Plans(PaywallEntry.GENERAL, plan = "plus") }
         compose.runOnUiThread { app.graph.paywall.close() }
         compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
 
+        openDeck()
         waitFor(hasTestTag(ANNOUNCE_BANNER), timeoutMs = 20_000)
         compose.onNodeWithText(banner.title).assertExists()
         compose.waitForIdle()
@@ -1435,46 +1800,48 @@ class ScreenTourTest {
     }
 
     @Test @Config(qualifiers = "+fa") fun invitePersianLight() = invite()
+    @Test @Config(qualifiers = "+fa-night") fun invitePersianDark() = invite()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun invitePersianLargeText() = invite()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun invitePersianSmallPhone() = invite()
     @Test @Config(qualifiers = "+en-night") fun inviteEnglishDark() = invite()
 
     /**
-     * Invite friends from the profile: the reward, the link and the counts;
-     * this account's own code typed in is refused, a friend's is taken once
-     * and the field goes away.
+     * Invite friends from the profile: the ticket with the code and how it
+     * went; on its sheet this account's own code is refused, a friend's is
+     * taken once, and the way to give one goes away.
      */
     private fun invite() {
         flow = "i"
         TourPhotos.photoAliases = deckFaces
         lateinit var server: SampleApi
         start(signedIn = true) { sample -> server = sample }
-        val like = str(R.string.deck_action_like)
-        waitFor(hasContentDescription(like) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
         openProfile()
         waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
         compose.onNodeWithText(str(R.string.invite_row)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-        waitFor(hasTestTag(INVITE_LINK), timeoutMs = 20_000)
-        compose.onNodeWithText("https://link.example.com/i/K7M2Q9TX", substring = true).assertExists()
+        waitFor(hasTestTag(INVITE_CODE), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("invite")
         captureRest("invite-end")
-        scrollToTop()
 
-        val field = hasSetTextAction() and hasContentDescription(str(R.string.invite_code_label))
-        compose.onNode(field).performScrollTo().performTextInput("k7m2-q9tx")
-        compose.onNodeWithText(str(R.string.invite_code_apply)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag(INVITE_ASK).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasTestTag(INVITE_FIELD), timeoutMs = 10_000)
+        compose.onNodeWithTag(INVITE_FIELD).performTextInput("k7m2-q9tx")
+        compose.onNodeWithText(str(R.string.invite_code_apply)).performSemanticsAction(SemanticsActions.OnClick)
         waitFor(hasText(str(R.string.invite_code_self)), timeoutMs = 10_000)
         compose.waitForIdle()
-        capture("invite-own-code")
+        captureWithSheet("invite-own-code")
         assertNull(server.referralClaimed)
 
-        compose.onNode(field).performTextClearance()
-        compose.onNode(field).performTextInput("H4WJ8NRB")
-        compose.onNodeWithText(str(R.string.invite_code_apply)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag(INVITE_FIELD).performTextClearance()
+        compose.onNodeWithTag(INVITE_FIELD).performTextInput("H4WJ8NRB")
+        compose.onNodeWithText(str(R.string.invite_code_apply)).performSemanticsAction(SemanticsActions.OnClick)
         waitFor(hasText(str(R.string.invite_claimed)), timeoutMs = 10_000)
         assertEquals("H4WJ8NRB", server.referralClaimed)
-        assertTrue(compose.onAllNodes(field).fetchSemanticsNodes().isEmpty())
         compose.waitForIdle()
-        capture("invite-claimed")
+        captureWithSheet("invite-claimed")
+        compose.onNodeWithText(str(R.string.action_ok)).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        assertTrue(compose.onAllNodes(hasTestTag(INVITE_ASK)).fetchSemanticsNodes().isEmpty())
     }
 
     @Test @Config(qualifiers = "+fa") fun socialPersianLight() = social()
@@ -1497,8 +1864,7 @@ class ScreenTourTest {
             // The chat runs as MainActivity starts it: a wave back opens its conversation.
             start(signedIn = true, chat = true) { sample -> server = sample }
             val fa = language == "fa"
-            val like = str(R.string.deck_action_like)
-            waitFor(hasContentDescription(like) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+            openDeck()
             compose.onNodeWithTag(DECK_SOCIAL).performClick()
 
             waitFor(hasText(str(R.string.social_setup_title)), timeoutMs = 20_000)
@@ -1508,9 +1874,11 @@ class ScreenTourTest {
             compose.onNodeWithText(if (fa) "قهوه" else "Coffee").performScrollTo().performClick()
             val line = hasSetTextAction() and hasContentDescription(str(R.string.social_line_label))
             compose.onNode(line).performScrollTo().performTextInput(if (fa) "جمعه‌ها کوه و یه قهوه بعدش" else "Friday hikes, then coffee")
-            compose.onNodeWithText(str(R.string.social_start)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithText(str(R.string.social_start)).performSemanticsAction(SemanticsActions.OnClick)
 
-            // The map: counts per cell, never a person.
+            // It opens with the plans. The map: counts per cell, never a person.
+            waitFor(hasText(str(R.string.social_view_map)), timeoutMs = 20_000)
+            compose.onNodeWithText(str(R.string.social_view_map)).performSemanticsAction(SemanticsActions.OnClick)
             waitFor(hasTestTag(SOCIAL_MAP), timeoutMs = 20_000)
             val firstCell = SampleSocial.cells.first().id
             // The map asks for its cells once it has settled (a delay on the main looper, whose clock the test drives).
@@ -1554,7 +1922,7 @@ class ScreenTourTest {
                 .performScrollTo()
                 .performTextInput(if (fa) "منم میام، کفش کوه دارم." else "I’d love to come, I have boots.")
             captureWithSheet("social-plan")
-            compose.onNodeWithTag(SOCIAL_PLAN_ASK).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithTag(SOCIAL_PLAN_ASK).performSemanticsAction(SemanticsActions.OnClick)
             pump(10_000) { server.planAsks[hike.id] == PlanRequestStatus.Pending }
             waitFor(hasText(str(R.string.social_plan_asked)), timeoutMs = 10_000)
             dismissSheet()
@@ -1569,7 +1937,12 @@ class ScreenTourTest {
                 .performScrollTo()
                 .performTextInput(if (fa) "دوچرخه‌سواری صبح جمعه" else "Friday morning bike ride")
             captureWithSheet("social-plan-new")
-            compose.onNodeWithTag(SOCIAL_PLAN_POST).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            // When, then the finished ticket: both as they are offered.
+            repeat(2) {
+                compose.onNodeWithTag(SOCIAL_PLAN_NEXT).performSemanticsAction(SemanticsActions.OnClick)
+                compose.waitForIdle()
+            }
+            compose.onNodeWithTag(SOCIAL_PLAN_POST).performSemanticsAction(SemanticsActions.OnClick)
             waitFor(hasText(str(R.string.social_plan_posted)), timeoutMs = 10_000)
             val posted = runBlocking { server.myPlans() }.hosting.single()
             val asker = SampleData.people.first().id
@@ -1624,9 +1997,9 @@ class ScreenTourTest {
         start(signedIn = true, chat = true)
 
         val like = str(R.string.deck_action_like)
-        waitFor(hasContentDescription(like) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        openDeck()
         compose.onNode(hasContentDescription(like) and !hasAnyAncestor(isDialog())).performClick()
-        waitFor(hasText(str(R.string.match_title)), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.match_later)), timeoutMs = 20_000)
 
         // The first message goes from the match screen's own composer, then its thread opens.
         val text = if (language == "fa") "سلام! عکس‌های کوهت عالی بود" else "Hi! Your mountain photos are great"
@@ -1645,8 +2018,11 @@ class ScreenTourTest {
         waitFor(hasText(str(R.string.chat_matched_today)), timeoutMs = 20_000)
         capture("thread-sent")
 
-        // A GIF: the picker opens on trending, a search narrows it (once typing pauses), a tap sends one.
+        // A GIF, from the composer's "+": the picker opens on trending, a search narrows it (once typing pauses), a tap sends one.
         val sample = app.graph.api as SampleApi
+        compose.onNodeWithTag(CHAT_MORE).performClick()
+        waitFor(hasTestTag(CHAT_GIF))
+        capture("thread-attach")
         compose.onNodeWithTag(CHAT_GIF).performClick()
         val tile = { id: String -> compose.onAllNodes(hasTestTag(CHAT_GIF_ITEM + id), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         pump(20_000) { tile("sa:g02") }
@@ -1663,7 +2039,7 @@ class ScreenTourTest {
         capture("thread-gif")
 
         // A view-once photo from them: a card, opened once full screen (kept out of screenshots), then "opened".
-        assertTrue(runBlocking { sample.stageViewOnce() } != null)
+        val thread = checkNotNull(runBlocking { sample.stageViewOnce() })
         val tapToView = hasText(str(R.string.chat_view_once_tap))
         waitFor(tapToView, timeoutMs = 20_000)
         compose.waitForIdle()
@@ -1689,7 +2065,7 @@ class ScreenTourTest {
             .performScrollTo()
             .performTextInput(place)
         captureWithSheet("date-plan")
-        compose.onNodeWithTag(DATE_SHARE).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag(DATE_SHARE).performSemanticsAction(SemanticsActions.OnClick)
         val started = generateSequence { shadowOf(compose.activity).nextStartedActivity }.toList() +
             generateSequence { shadowOf(app).nextStartedActivity }.toList()
         val chooser = checkNotNull(started.lastOrNull { it.action == Intent.ACTION_CHOOSER }) { "no share sheet among $started" }
@@ -1698,8 +2074,14 @@ class ScreenTourTest {
         assertTrue(shared, shared.contains(place))
         pump(10_000) { app.graph.safetyCheckIns.list.value.size == 1 }
         compose.onNodeWithContentDescription(str(R.string.action_more)).performClick()
+        val notifications = shadowOf(app.getSystemService(NotificationManager::class.java))
+        notifications.setNotificationsEnabled(false)
         compose.onNodeWithText(str(R.string.chat_date_safety)).performClick()
         waitFor(hasTestTag(DATE_PLAN), timeoutMs = 20_000)
+        // A phone that would not show the reminder: said under it.
+        compose.onNodeWithText(str(R.string.settings_notify_blocked)).performScrollTo()
+        captureWithSheet("date-plan-unseen")
+        notifications.setNotificationsEnabled(true)
         compose.onNodeWithText(str(R.string.safety_emergency)).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         waitFor(hasTestTag(SAFETY_SCREEN), timeoutMs = 20_000)
         waitFor(hasTestTag(EMERGENCY_ROW + "112"), timeoutMs = 10_000)
@@ -1711,8 +2093,12 @@ class ScreenTourTest {
 
         compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
         compose.onNodeWithText(str(R.string.tab_chats)).performClick()
-        // The row previews the thread's newest message: their view-once photo.
-        waitFor(hasContentDescription(str(R.string.chat_preview_view_once), substring = true), timeoutMs = 20_000)
+        // The row previews the thread's newest message: their view-once photo, or their answer to the GIF when it came after it.
+        pump(20_000) {
+            val newest = runBlocking { sample.conversations() }.value.items.first { it.id == thread }.lastMessage
+            val preview = newest?.body?.takeIf { newest.kind == MessageKind.Text } ?: str(R.string.chat_preview_view_once)
+            compose.onAllNodes(hasContentDescription(preview, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.waitForIdle()
         capture("chats")
 
@@ -1745,8 +2131,7 @@ class ScreenTourTest {
         val sample = graph.api as SampleApi
         val peer = "نگار"
 
-        val like = str(R.string.deck_action_like)
-        waitFor(hasContentDescription(like) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        openDeck()
         compose.onNodeWithText(str(R.string.tab_chats)).performClick()
         val row = hasLabel(peer, substring = true) and hasClickAction()
         waitFor(row, timeoutMs = 20_000)
@@ -1796,6 +2181,7 @@ class ScreenTourTest {
         compose.waitForIdle()
         capture("call-incoming")
         waitFor(hasLabel(str(R.string.call_action_decline)) and hasClickAction(), unmerged = false)
+        compose.seen()
         compose.onAllNodes(hasLabel(str(R.string.call_action_decline)) and hasClickAction())[0].performClick()
         pump(10_000) { graph.calls.controller.session.value == null }
 
@@ -1859,6 +2245,15 @@ class ScreenTourTest {
     @Test @Config(qualifiers = "+fa", fontScale = 1.3f) fun socialScreensPersianLargeText() = socialScreens()
     @Test @Config(qualifiers = "+fa") fun lockedLikesPersian() = lockedLikes()
     @Test @Config(qualifiers = "+en") fun lockedLikesEnglish() = lockedLikes()
+    @Test @Config(qualifiers = "+fa") fun peoplePersianLight() = people()
+    @Test @Config(qualifiers = "+fa-night") fun peoplePersianDark() = people()
+    @Test @Config(qualifiers = "+en") fun peopleEnglishLight() = people()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun peoplePersianLargeText() = people()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun peopleSmallPhonePersian() = people(flow = "x")
+    @Test @Config(qualifiers = "+fa") fun newcomerPersianLight() = newcomer()
+    @Test @Config(qualifiers = "+fa-night") fun newcomerPersianDark() = newcomer()
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun newcomerPersianLargeText() = newcomer()
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-xhdpi") fun newcomerPersianSmallPhone() = newcomer(flow = "yx")
 
     /** The board people's photos ([SampleData.boardPeople]): the design's own, where `GALLERY_PHOTOS` has them. */
     /**
@@ -1881,14 +2276,21 @@ class ScreenTourTest {
      * leave its ripple's last fade frame in Robolectric's drawing, a grey
      * cell that a phone redraws away.
      */
-    /** One's own profile, from the round photo in the tab's header. */
+    /** One's own profile: Home, the tab the app starts on. */
     private fun openProfile() {
-        compose.onNode(hasContentDescription(str(R.string.tab_profile)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitForIdle()
+        waitFor(hasText(str(R.string.tab_home)) and hasClickAction(), timeoutMs = 20_000, unmerged = false)
+        tab(R.string.tab_home)
+    }
+
+    /** Discover, once its first card is there. */
+    private fun openDeck() {
+        waitFor(hasText(str(R.string.tab_discover)) and hasClickAction(), timeoutMs = 20_000, unmerged = false)
+        tab(R.string.tab_discover)
+        waitFor(hasContentDescription(str(R.string.deck_action_like)) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
     }
 
     private fun tab(label: Int) {
-        compose.onNodeWithText(str(label)).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(hasText(str(label)) and hasClickAction() and isSelectable()).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
     }
 
@@ -1900,12 +2302,163 @@ class ScreenTourTest {
             sample.blurhashOf = { id -> TourPhotos.blurhashFor(id) }
             runBlocking { sample.stageSocialBoards(premium = false) }
         }
-        val like = str(R.string.deck_action_like)
-        waitFor(hasContentDescription(like) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        openDeck()
         tab(R.string.tab_likes)
         waitFor(hasText(str(R.string.likes_see_all)), timeoutMs = 20_000)
         compose.waitForIdle()
         capture("m08-likes-locked")
+    }
+
+    /**
+     * Home, the likes, the views and Explore on the free plan; then the plan
+     * that opens them is bought while the likes are on screen: the tiles
+     * opening, a like sent from one, and Home again.
+     */
+    private fun people(flow: String = "l") {
+        this.flow = flow
+        TourPhotos.photoAliases = ownPhotos + boardPhotos + deckFaces
+        start(signedIn = true, chat = true) { sample ->
+            sample.blurhashOf = { id -> TourPhotos.blurhashFor(id) }
+            runBlocking {
+                sample.stageOwnProfile()
+                sample.stageSocialBoards(premium = false)
+            }
+        }
+        val sample = app.graph.api as SampleApi
+        // The likes were nine when the list was last looked at: three of them are new.
+        LikesSeen(app).looked(SampleData.ME, 9)
+        val page = scrollsDown and !hasAnyAncestor(isDialog())
+        fun scroll(by: Int) {
+            compose.onNode(page).performTouchInput { swipeUp(startY = centerY + by * density / 2, endY = centerY - by * density / 2, durationMillis = 1_000) }
+            compose.waitForIdle()
+        }
+        // Not by a finger: past the top a swipe would pull the page to read it again.
+        fun toTop() {
+            compose.onNode(page).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+            compose.waitForIdle()
+        }
+        // Pulled down: the heart fills on the way; let go, the page is read again.
+        fun pull(name: String) {
+            compose.onNode(page).performTouchInput {
+                down(topCenter + Offset(0f, height / 4f))
+                repeat(8) { moveBy(Offset(0f, 22.dp.toPx())) }
+            }
+            capture(name)
+            compose.onNode(page).performTouchInput { up() }
+            compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription(str(R.string.ui_loading))).fetchSemanticsNodes().isEmpty() }
+            compose.waitForIdle()
+        }
+        openDeck()
+        openProfile()
+        waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
+        waitFor(hasText(str(R.string.home_likes)) and hasText(Digits.localize("12", ui())), timeoutMs = 20_000, unmerged = false)
+        capture("home")
+        pull("home-pulled")
+        scroll(260)
+        capture("home-scrolled")
+        captureRest("home-end")
+
+        tab(R.string.tab_likes)
+        waitFor(hasText(str(R.string.likes_see_all)), timeoutMs = 20_000)
+        captureDrawn("likes-locked")
+        scroll(420)
+        capture("likes-locked-scrolled")
+        // The views, from their chip; back to the likes.
+        val views = hasLabel(app.resources.getQuantityString(R.plurals.likes_views_strip, 4, Digits.localize("4", ui())))
+        waitFor(views and hasClickAction(), unmerged = false)
+        compose.onNode(views and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.likes_views_unlock)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("views-locked")
+        compose.onNodeWithContentDescription(str(R.string.ui_back)).performClick()
+        waitFor(hasText(str(R.string.likes_see_all)), timeoutMs = 20_000)
+
+        // Bought: each tile opens where it was.
+        runBlocking { sample.stageOwnProfile(subscription = true) }
+        val opened = hasLabel("ریحانه", substring = true)
+        compose.mainClock.autoAdvance = false
+        runBlocking { app.graph.entitlements.refresh() }
+        pump(10_000) { compose.mainClock.advanceTimeByFrame(); compose.onAllNodes(opened, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.mainClock.advanceTimeBy(420)
+        capture("likes-opening")
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        capture("likes-open")
+        pull("likes-pulled")
+        val like = hasContentDescription(str(R.string.deck_action_like)) and hasClickAction()
+        compose.mainClock.autoAdvance = false
+        compose.onAllNodes(like)[0].performSemanticsAction(SemanticsActions.OnClick)
+        compose.mainClock.advanceTimeBy(260)
+        capture("likes-heart")
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        if (compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText(str(R.string.match_later)).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        }
+        compose.onNode(views and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasContentDescription(str(R.string.ui_back)), timeoutMs = 20_000)
+        compose.waitForIdle()
+        capture("views-open")
+
+        openProfile()
+        waitFor(hasText(str(R.string.me_edit)), timeoutMs = 20_000)
+        toTop()
+        captureDrawn("home-paid")
+        captureRest("home-paid-end")
+
+        openDeck()
+        compose.onNode(hasText(str(R.string.tab_explore)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasContentDescription(str(R.string.deck_filters)) and hasClickAction(), timeoutMs = 20_000)
+        captureDrawn("explore")
+        scroll(420)
+        capture("explore-scrolled")
+        toTop()
+        val travellers = when (language) { "fa" -> "اهل سفر"; "tr" -> "Gezginler"; else -> "Travellers" }
+        compose.onNode(hasText(travellers) and isSelectable()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(travellers) and !hasClickAction(), timeoutMs = 20_000, unmerged = false)
+        compose.waitForIdle()
+        capture("explore-collection")
+        // Only the people who are there now: a switch of the filters' menu.
+        compose.onNodeWithContentDescription(str(R.string.deck_filters)).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.explore_filter_online)))
+        compose.onNode(hasText(str(R.string.explore_filter_online)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        capture("explore-online-only")
+    }
+
+    /**
+     * Before anybody has liked or viewed the account, or is there to meet:
+     * Home with nothing to count yet, then the views, the likes and Explore with
+     * nobody in them.
+     */
+    private fun newcomer(flow: String = "y") {
+        this.flow = flow
+        TourPhotos.photoAliases = ownPhotos
+        start(signedIn = true) { sample ->
+            runBlocking {
+                sample.stageOwnProfile()
+                for (person in SampleData.people) sample.block(person.id)
+            }
+        }
+        openProfile()
+        waitFor(hasText(str(R.string.home_likes)) and hasText(str(R.string.home_none)), timeoutMs = 20_000, unmerged = false)
+        captureDrawn("home-newcomer")
+        captureRest("home-newcomer-end")
+
+        compose.onNode(hasText(str(R.string.home_views)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.likes_views_empty)), timeoutMs = 20_000)
+        captureDrawn("views-nobody")
+
+        tab(R.string.tab_likes)
+        waitFor(hasText(str(R.string.likes_empty_title)), timeoutMs = 20_000)
+        captureDrawn("likes-nobody")
+
+        tab(R.string.tab_discover)
+        waitFor(hasText(str(R.string.tab_explore)) and hasClickAction(), timeoutMs = 20_000, unmerged = false)
+        compose.onNode(hasText(str(R.string.tab_explore)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor(hasText(str(R.string.explore_empty)), timeoutMs = 20_000)
+        captureDrawn("explore-nobody")
     }
 
     /**
@@ -1922,8 +2475,7 @@ class ScreenTourTest {
         val talking = boards!!.talking
         val graph = app.graph
         val sample = graph.api as SampleApi
-        val like = str(R.string.deck_action_like)
-        waitFor(hasContentDescription(like) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        openDeck()
 
         tab(R.string.tab_likes)
         waitFor(hasLabel("یاسمن", substring = true), timeoutMs = 20_000)
@@ -1943,6 +2495,16 @@ class ScreenTourTest {
         runBlocking { sample.peerTyping(talking) }
         waitFor(hasLabel(str(R.string.chat_typing_a11y, "مهسا"), substring = true), timeoutMs = 10_000, unmerged = false)
         capture("m10-chat")
+
+        // Her page, out of the chat's bar: what she says of herself, with nothing left to decide.
+        compose.onNode(SemanticsMatcher("opens her page") { it.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == str(R.string.chat_view_profile) }).performClick()
+        waitFor(hasContentDescription(str(R.string.profile_view_close)), timeoutMs = 20_000)
+        capture("m10-profile", compose.onNode(isDialog()))
+        compose.onNode(hasScrollAction() and hasAnyAncestor(isDialog())).performScrollToIndex(1)
+        compose.waitForIdle()
+        capture("m10-profile-cards", compose.onNode(isDialog()))
+        compose.onNodeWithContentDescription(str(R.string.profile_view_close)).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
 
         // A voice call from the header, live; then a video call with the microphone off.
         val voice = hasLabel(str(R.string.call_header_audio, "مهسا"))
@@ -1965,6 +2527,7 @@ class ScreenTourTest {
         waitFor(hasText(str(R.string.call_status_incoming_video)), timeoutMs = 10_000)
         compose.waitForIdle()
         capture("m12-incoming-call")
+        compose.seen()
         compose.onNodeWithTag(CallTags.DECLINE).performClick()
         pump(10_000) { graph.calls.controller.session.value == null }
 
@@ -1983,6 +2546,10 @@ class ScreenTourTest {
     @Test @Config(qualifiers = "+fa") fun paywallPersianLight() = paywall()
     @Test @Config(qualifiers = "+fa-night") fun paywallPersianDark() = paywall()
     @Test @Config(qualifiers = "+fa") fun paywallBoardsPersian() = paywallBoards()
+    @Test @Config(qualifiers = "+fa-night") fun paywallBoardsPersianDark() = paywallBoards()
+    @Test @Config(qualifiers = "fa-w360dp-h760dp-xhdpi") fun paywallBoardsSmallPersian() = paywallBoards(flow = "s")
+    @Test @Config(qualifiers = "fa-w320dp-h640dp-night-xhdpi") fun paywallBoardsSmallestPersianDark() = paywallBoards(flow = "t")
+    @Test @Config(qualifiers = "+fa", fontScale = 1.5f) fun paywallBoardsPersianLargestText() = paywallBoards()
     @Test @Config(qualifiers = "+en") fun paywallBoardsEnglish() = paywallBoards()
     @Test @Config(qualifiers = "+fa", fontScale = 1.3f) fun paywallBoardsPersianLargeText() = paywallBoards()
     @Test @Config(qualifiers = "fa-w360dp-h780dp-xhdpi", fontScale = 1.3f) fun paywallBoardsNarrowPersianLargeText() = paywallBoards(flow = "n")
@@ -2015,12 +2582,11 @@ class ScreenTourTest {
         val sample = graph.api as SampleApi
         runBlocking { forgetPurchases() }
 
-        val like = str(R.string.deck_action_like)
-        waitFor(hasContentDescription(like) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        openDeck()
         compose.onNodeWithText(str(R.string.tab_likes)).performClick()
         waitFor(hasText(str(R.string.likes_see_all)), timeoutMs = 20_000)
         // The lock's one button goes straight to the plans (no sheet between).
-        compose.onNode(hasText(str(R.string.likes_see_all))).performScrollTo().performClick()
+        compose.onNode(hasText(str(R.string.likes_see_all))).performClick()
 
         waitFor(payButton, timeoutMs = 20_000, unmerged = false)
         compose.waitForIdle()
@@ -2048,10 +2614,12 @@ class ScreenTourTest {
         capture("paywall-queued", compose.onNode(isDialog()))
         sample.purchasesUnreachable = false
         runBlocking { graph.purchases.flushNow() }
-        waitFor(hasText(str(R.string.paywall_done_action)) and hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        // The thanks page's one button uses the plan for what the paywall was opened for: the likes.
+        val use = hasText(str(R.string.paywall_benefit_see_likes)) and hasClickAction() and hasAnyAncestor(isDialog())
+        waitFor(use, timeoutMs = 20_000, unmerged = false)
         compose.waitForIdle()
         capture("paywall-done", compose.onNode(isDialog()))
-        compose.onNode(hasText(str(R.string.paywall_done_action)) and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(use).performClick()
         compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
 
         // The plan held: the paywall opens on the plan above it (on Cafe Bazaar, not sold until the plan ends: the store's page).
@@ -2152,8 +2720,7 @@ class ScreenTourTest {
         val graph = app.graph
         val sample = graph.api as SampleApi
         runBlocking { forgetPurchases() }
-        val like = str(R.string.deck_action_like)
-        waitFor(hasContentDescription(like) and isEnabled() and !hasAnyAncestor(isDialog()), timeoutMs = 20_000)
+        openDeck()
 
         fun open(request: PaywallRequest, name: String, then: () -> Unit = {}) {
             compose.runOnUiThread { graph.paywall.open(request) }
@@ -2277,7 +2844,8 @@ class ScreenTourTest {
     /** The ring's notification, tapped: its intent reaches the activity as a ring's would. */
     private fun openRing(callId: Id) {
         val manager = app.getSystemService(NotificationManager::class.java)
-        pump(10_000) { CallNotifications.isRinging(app, callId) }
+        // A busy machine posts it late: the ring itself lasts longer than this.
+        pump(30_000) { CallNotifications.isRinging(app, callId) }
         val posted = shadowOf(manager).allNotifications.last { it.extras.getString(CallNotifications.EXTRA_CALL) == callId }
         val intent = shadowOf(posted.contentIntent).savedIntent
         compose.runOnUiThread { check(hooks?.onNewIntent(intent) == true) { "the ring's tap was not taken" } }
@@ -2315,9 +2883,10 @@ class ScreenTourTest {
         // What the tour stages on the sample server, before the app reads anything.
         stage(graph.api as SampleApi)
         runBlocking {
-            // The preferences store outlives a test in this JVM: start each tour before the privacy notice.
+            // The preferences store outlives a test in this JVM: start each tour before the privacy notice, and before a friend's code was given.
             graph.secureStore.remove("legal.accepted")
             graph.preferences.rememberSignIn(null)
+            graph.referrals.clear()
             if (!signedIn) graph.api.logout(false)
         }
         // The welcome's pictures (the sample config hands them out, one list for every template).
@@ -2347,9 +2916,13 @@ class ScreenTourTest {
                     LocalAppGraph provides graph,
                     LocalAppName provides AppBrand.appName,
                     LocalRemoteImages provides TourPhotos.enabled,
+                    // What a match and a first message say two people share is read from the account's own profile.
+                    LocalOwnProfile provides { graph.api.cachedMe()?.profile },
                     // Robolectric's resources are only safe to read on the main thread (a raw file read on the IO
                     // pool sometimes never returns there).
                     LocalIoDispatcher provides Dispatchers.Main,
+                    // The app as the panel has it (the sample's says nothing but where else the brand is).
+                    LocalControls provides rememberControls(config?.controls, graph.clock),
                 ) {
                     if (calls) {
                         // As MainActivity draws it: the call over everything.
@@ -2391,6 +2964,17 @@ class ScreenTourTest {
         if (outDir == null) return
         compose.waitForIdle()
         write(name, node.captureToImage().asAndroidBitmap())
+    }
+
+    /**
+     * [capture] of the second frame: the first one drawn over glass after a tab
+     * is chosen leaves out that tab's icon, which a phone has drawn by then.
+     */
+    private fun captureDrawn(name: String) {
+        if (outDir == null) return
+        compose.waitForIdle()
+        compose.onAllNodes(isRoot())[0].captureToImage()
+        capture(name)
     }
 
     /**
@@ -2455,7 +3039,8 @@ class ScreenTourTest {
         dir.mkdirs()
         val scale = app.resources.configuration.fontScale
         val theme = (TourPhotos.template?.let { it.id + if (dark) "-night" else "" } ?: if (dark) "dark" else "light") +
-            (if (scale > 1f) String.format(Locale.ROOT, "-text%.1f", scale) else "")
+            (if (scale > 1f) String.format(Locale.ROOT, "-text%.1f", scale) else "") +
+            (if (app.resources.configuration.screenWidthDp < 360) "-small" else "")
         val file = File(dir, String.format(Locale.ROOT, "%s-%s-%s-%s%02d-%s.png", BuildConfig.STORE, language, theme, flow, ++shot, name))
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }

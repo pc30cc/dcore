@@ -36,8 +36,6 @@ import androidx.compose.ui.unit.sp
 import app.core.i18n.AppLanguage
 import app.core.i18n.Numerals
 import app.core.ui.components.AddPhotoTile
-import app.core.ui.components.PackCard
-import app.core.ui.components.PackChoice
 import app.core.ui.components.AppCheckbox
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppRadio
@@ -50,6 +48,7 @@ import app.core.ui.components.AppTextField
 import app.core.ui.components.Avatar
 import app.core.ui.components.BandFlag
 import app.core.ui.components.BenefitList
+import app.core.ui.components.ButtonTone
 import app.core.ui.components.CallButton
 import app.core.ui.components.CallButtonKind
 import app.core.ui.components.ChatBubble
@@ -62,24 +61,31 @@ import app.core.ui.components.DialogCard
 import app.core.ui.components.Fact
 import app.core.ui.components.FactRow
 import app.core.ui.components.GlassBackdrop
+import app.core.ui.components.HeartSeal
 import app.core.ui.components.IconButtonKind
+import app.core.ui.components.IconTile
 import app.core.ui.components.InterestChip
+import app.core.ui.components.LockedPerson
 import app.core.ui.components.LogoMark
+import app.core.ui.components.MatchTile
 import app.core.ui.components.NameLine
 import app.core.ui.components.OptionRow
-import app.core.ui.components.MatchTile
 import app.core.ui.components.OtpCells
 import app.core.ui.components.OtpState
+import app.core.ui.components.PackChoice
+import app.core.ui.components.PackChooser
+import app.core.ui.components.PeriodChooser
 import app.core.ui.components.PeriodOption
-import app.core.ui.components.PeriodRow
 import app.core.ui.components.PersonSilhouette
 import app.core.ui.components.PhoneField
 import app.core.ui.components.PhotoTile
 import app.core.ui.components.PhotoToast
 import app.core.ui.components.Pill
 import app.core.ui.components.PillKind
+import app.core.ui.components.PlanBenefit
 import app.core.ui.components.PlanCard
 import app.core.ui.components.PlanOption
+import app.core.ui.components.PlanSelector
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.ProgressBar
 import app.core.ui.components.PromptQuote
@@ -91,7 +97,6 @@ import app.core.ui.components.SettingsGroup
 import app.core.ui.components.SettingsRow
 import app.core.ui.components.SheetBody
 import app.core.ui.components.SheetGrabber
-import app.core.ui.components.sheetSurface
 import app.core.ui.components.StoryProgress
 import app.core.ui.components.TabBadge
 import app.core.ui.components.TabItem
@@ -100,8 +105,10 @@ import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
 import app.core.ui.components.UnreadCount
 import app.core.ui.components.VerifiedBadge
+import app.core.ui.components.aurora
 import app.core.ui.components.glassSource
 import app.core.ui.components.rememberGlassBackdrop
+import app.core.ui.components.sheetSurface
 import app.core.ui.components.templateCard
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
@@ -180,6 +187,7 @@ object ComponentGallery {
                     Chat(x)
                     Avatars(x)
                     Extras(x)
+                    Moments(x)
                 }
             }
         }
@@ -441,18 +449,18 @@ object ComponentGallery {
     @Composable
     private fun TabBars(x: Texts) {
         val t = AppTheme.template
-        Card("Tab bar (floating or docked by the theme)") {
+        Card("Tab bar: over a page, over a photo") {
             val tabs = listOf(
                 TabItem(x.discover, AppIcons.Discover, AppIcons.DiscoverSolid),
                 TabItem(x.likes, AppIcons.HeartLine, AppIcons.Heart, TabBadge.Count(x.n(12), x.newLikes)),
                 TabItem(x.chats, AppIcons.Chat, AppIcons.ChatSolid, TabBadge.Dot(x.unreadChats)),
                 TabItem(x.profile, AppIcons.Profile, AppIcons.ProfileSolid),
             )
-            Box(Modifier.fillMaxWidth().height(88.dp).clip(RoundedCornerShape(t.radii.md)).background(t.colors.bg), contentAlignment = Alignment.BottomCenter) {
+            Box(Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(t.radii.md)).background(t.colors.bg), contentAlignment = Alignment.BottomCenter) {
                 AppTabBar(tabs, 0, {}, safeArea = t.sizes.tabbarSafe, modifier = Modifier.padding(bottom = 0.dp))
             }
             val backdrop = rememberGlassBackdrop()
-            Box(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(t.radii.md)), contentAlignment = Alignment.BottomCenter) {
+            Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(t.radii.md)), contentAlignment = Alignment.BottomCenter) {
                 Image(photo(0), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().glassSource(backdrop))
                 AppTabBar(tabs, 1, {}, overPhoto = true, backdrop = backdrop, safeArea = t.sizes.tabbarSafe)
             }
@@ -489,19 +497,20 @@ object ComponentGallery {
     @Composable
     private fun Paywall(x: Texts) {
         Card("Paywall") {
-            SegmentedControl(listOf(x.plus, x.premium, x.platinum), 1, {})
-            Caption("2 or 3 plans: segmented. 4 or more: the rail below (runs off the screen edge).")
+            PlanSelector(listOf(PlanOption("plus", x.plus), PlanOption("premium", x.premium), PlanOption("platinum", x.platinum)), "premium", {})
+            Caption("2 or 3 plans: tabs in their own colours. 4 or more: the rail below (runs off the screen edge).")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlanCard(PlanOption("plus", x.plus), selected = false, onClick = {}, modifier = Modifier.width(132.dp))
                 PlanCard(PlanOption("gold", x.summerGold), selected = true, onClick = {}, modifier = Modifier.width(132.dp))
             }
-            BenefitList(listOf(x.seeWhoLiked, x.unlimitedLikes))
-            PeriodRow(PeriodOption("1m", x.oneMonth, x.price1, x.toman), selected = false, onClick = {})
-            PeriodRow(PeriodOption("12m", x.twelveMonths, x.price12, x.toman, saving = x.saving), selected = true, onClick = {})
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PackCard(PackChoice("5", x.five, "${x.price1} ${x.toman}", x.five), selected = false, onClick = {}, modifier = Modifier.weight(1f))
-                PackCard(PackChoice("15", x.fifteen, "${x.price12} ${x.toman}", x.fifteen), selected = true, onClick = {}, modifier = Modifier.weight(1f))
-            }
+            BenefitList(listOf(PlanBenefit(x.seeWhoLiked, AppIcons.Heart), PlanBenefit(x.unlimitedLikes, AppIcons.Star)))
+            PeriodChooser(listOf(PeriodOption("1m", x.oneMonth, x.price1, x.toman), PeriodOption("12m", x.twelveMonths, x.price12, x.toman, saving = x.saving)), "12m", {})
+            PackChooser(
+                listOf(PackChoice("5", x.five, "${x.price1} ${x.toman}", x.five), PackChoice("15", x.fifteen, "${x.price12} ${x.toman}", x.fifteen)),
+                "15",
+                {},
+                AppIcons.Star,
+            )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                 TextAction(x.restore, {}, kind = TextActionKind.Neutral)
                 TextAction(x.terms, {}, kind = TextActionKind.Neutral)
@@ -541,6 +550,35 @@ object ComponentGallery {
             }
         }
     }
+
+    /** The pieces of the moments that matter: the festive ground, the paid button, someone still hidden, the heart. */
+    @Composable
+    private fun Moments(x: Texts) {
+        val t = AppTheme.template
+        Card("Aurora, paid button, locked people, heart, tints") {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(t.radii.card)).aurora().padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (i in 0..2) LockedPerson(TONES[i], i, Modifier.width(92.dp).height(124.dp).clip(RoundedCornerShape(18.dp)), lock = 36.dp)
+                }
+                Text(x.seeWhoLiked, style = t.type.h1, color = androidx.compose.ui.graphics.Color.White)
+                HeartSeal(64.dp, ring = 4.dp)
+            }
+            PrimaryButton(x.seeWhoLiked, {}, tone = ButtonTone.Money, icon = AppIcons.Crown)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (i in 3..5) LockedPerson(TONES[i], i, Modifier.weight(1f).height(150.dp).clip(RoundedCornerShape(t.radii.card)))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((icon, tint) in listOf(AppIcons.Heart to t.tints.rose, AppIcons.Eye to t.tints.violet, AppIcons.Bolt to t.tints.sand, AppIcons.Shield to t.tints.mint, AppIcons.Globe to t.tints.sky)) IconTile(icon, tint, size = 44.dp)
+            }
+        }
+    }
+
+    /** The server's own six tones for someone hidden. */
+    private val TONES = listOf(0xFF3A3A40, 0xFF8A8684, 0xFFD4D0CC, 0xFFB88C74, 0xFF6C5A4E, 0xFF748498).map { androidx.compose.ui.graphics.Color(it) }
 
     /** What the design sheet leaves to the screens: the template picker, call buttons, the name line. */
     @Composable
@@ -620,7 +658,7 @@ object ComponentGallery {
         val account = p("حساب", "Account")
         val languageRow = p("زبان", "Language")
         val persian = p("فارسی", "Persian")
-        val incognito = p("حالت ناشناس", "Incognito")
+        val incognito = p("حالت نامرئی", "Incognito")
         val mahsa = p("مهسا", "Mahsa")
         val typing = p("داره می‌نویسه…", "typing…")
         val now = p("الان", "now")

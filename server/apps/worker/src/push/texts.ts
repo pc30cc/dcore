@@ -149,6 +149,11 @@ export function reportOutcomeText(locale: PushLocale, outcome: 'actioned' | 'rev
   };
 }
 
+/** A face check has its answer: the same words for a yes and a no, and not what it is about (the answer is read in the app). */
+export function verificationText(locale: PushLocale, overrides?: PushOverrides): PushText {
+  return { title: pushText('push.verification.title', locale, overrides), body: pushText('push.verification.body', locale, overrides) };
+}
+
 /** A wave received (social mode): always generic (it names nobody; the waves are read in the app). */
 export function socialWaveText(locale: PushLocale, overrides?: PushOverrides): PushText {
   return { title: pushText('push.social.wave.title', locale, overrides), body: pushText('push.social.wave.body', locale, overrides) };

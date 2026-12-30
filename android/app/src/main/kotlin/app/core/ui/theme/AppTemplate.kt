@@ -31,22 +31,14 @@ import androidx.compose.ui.unit.sp
 /** The colour scheme a template is drawn in: system bars, keyboard, Material's light/dark defaults. */
 enum class Scheme { Dark, Light }
 
-/** The tab bar: a floating pill over the content, or a full-width bar docked to the bottom. */
-enum class TabBarStyle { Floating, Docked }
-
-/** The deck and the full profile: the photo edge to edge with the name on it, or an inset card with the name below. */
-enum class DeckStyle { Bleed, Card }
-
 /** Welcome, match, own profile and photos inside profile details: full-bleed photography, or framed photos on the page. */
 enum class HeroStyle { Bleed, Framed }
 
-/** The template's seven switches (`--switch-*`): where screens differ in structure, not only in colour. */
+/** The template's switches (`--switch-*`): where screens differ in structure, not only in colour. */
 @Immutable
 data class TemplateSwitches(
     val template: String,
     val scheme: Scheme,
-    val tabBar: TabBarStyle,
-    val deck: DeckStyle,
     val hero: HeroStyle,
     /** Off: every glass layer draws `--glass-solid` and nothing blurs. */
     val glass: Boolean,
@@ -108,6 +100,7 @@ data class AppTemplate(
     val sizes: TemplateSizes,
     val type: TemplateType,
     val filters: TemplateFilters,
+    val tints: TemplateTints,
 ) {
     /** The scheme switch: dark (light status bar icons) or light. */
     val dark: Boolean get() = switches.scheme == Scheme.Dark
@@ -245,13 +238,13 @@ fun templateColorScheme(template: AppTemplate): ColorScheme {
             surfaceContainer = c.surface2,
             surfaceContainerHigh = c.photoPlaceholder,
             surfaceContainerHighest = c.surface3,
-            surfaceContainerLow = Color(0xFFFAFAFB),
+            surfaceContainerLow = Color(0xFFFBFAFD),
             surfaceContainerLowest = c.bg,
             surfaceDim = c.photoPlaceholder,
             primaryFixed = c.surface3,
-            primaryFixedDim = Color(0xFFC9C9D0),
+            primaryFixedDim = Color(0xFFCFC8DC),
             onPrimaryFixed = c.text,
-            onPrimaryFixedVariant = Color(0xFF3F3F46),
+            onPrimaryFixedVariant = Color(0xFF443D52),
             secondaryFixed = c.surface2,
             secondaryFixedDim = c.lineStrong,
             onSecondaryFixed = c.text,

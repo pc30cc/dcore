@@ -44,13 +44,13 @@ export const queueJobs = {
   system: ['heartbeat', 'origins-publish'],
   deck: ['refill', 'explore', 'preview', 'social'],
   photo: ['process', 'delete', 'voice-prompt-sweep'],
-  video: ['process', 'video-sweep'],
-  account: ['deletion-fanout', 'purge', 'deletion-sweep', 'unmatch-purge', 'export', 'realtime-end', 'support-sweep', 'referral', 'referral-sweep'],
-  safety: ['moderation-end', 'moderation-sweep', 'block-deck', 'report-evidence', 'report-file', 'requests-sweep', 'evidence-sweep'],
+  video: ['process', 'video-sweep', 'face-process', 'face-sweep'],
+  account: ['deletion-fanout', 'purge', 'deletion-sweep', 'unmatch-purge', 'export', 'realtime-end', 'support-sweep', 'referral', 'referral-sweep', 'gift-group', 'gift-sweep'],
+  safety: ['moderation-end', 'moderation-sweep', 'block-deck', 'hidden-lists', 'report-evidence', 'report-file', 'requests-sweep', 'evidence-sweep'],
   push: ['send'],
   calls: ['ring', 'room', 'finalize', 'ring-push', 'ring-stop'],
   chat: ['like-notes', 'unsend-clear', 'read-flush', 'media-orphan', 'media-purge', 'evidence-media-purge', 'view-once', 'view-once-clear', 'view-once-sweep', 'nudge-sweep'],
-  maint: ['partitions', 'active-drain', 'sessions-cleanup', 'lk-rebuild', 'fields-resync', 'travel-expire', 'social-map', 'social-sweep', 'quality', 'timer-sweep'],
+  maint: ['partitions', 'active-drain', 'sessions-cleanup', 'lk-rebuild', 'fields-resync', 'travel-expire', 'social-map', 'social-sweep', 'quality', 'timer-sweep', 'crash-sweep'],
   iap: ['ack', 'consume', 'recheck', 'refund-check', 'revoke', 'sub-end', 'rtdn', 'voided', 'checks'],
 
   // dashboard

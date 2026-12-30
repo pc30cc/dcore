@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Invite friends (feature/referral). The card on Home, and the quiet line where Discover ends early in a small city -->
+    <string name="invite_row">Arkadaşlarını davet et</string>
+    <string name="invite_row_line">Kendi adına bir biletin var. Onlara gönder.</string>
+    <string name="invite_early">Daha yolun başındayız; arkadaşlarını davet et</string>
+    <string name="invite_title">Arkadaşlarını davet et</string>
+
+    <!-- The ticket, on the page and in the picture that is sent. Whoever holds it reads it: %1$s is the first name of the one who invites -->
+    <string name="invite_ticket_label">Davetiye</string>
+    <string name="invite_ticket_from">%1$s seni davet etti</string>
+    <string name="invite_ticket_friend">Bir arkadaşın seni davet etti</string>
+    <!-- Only the invited one gets something: what this ticket is worth -->
+    <string name="invite_ticket_gift">Bu biletin hediyesi: %1$s</string>
+    <string name="invite_ticket_photo">Fotoğrafın onaylanınca gelir</string>
+    <string name="invite_ticket_face">Fotoğrafın ve yüzün onaylanınca gelir</string>
+    <string name="invite_your_code">Davet kodu</string>
+    <string name="invite_copy_code">Kodu kopyala</string>
+    <string name="invite_qr">Davetinin QR kodu</string>
+    <string name="invite_near">Arkadaşın yanında mı? Kamerasını koda tutsun.</string>
+
+    <!-- What each side gets: %1$s and %2$s are counted things ("a boost", "3 super likes") -->
+    <string name="invite_reward_both">İkiniz de %1$s kazanırsınız</string>
+    <string name="invite_reward_each">Sen %1$s, arkadaşın %2$s kazanır</string>
+    <string name="invite_reward_you">Katılan her arkadaşın için %1$s kazanırsın</string>
+    <string name="invite_reward_friend">Arkadaşın %1$s kazanır</string>
+    <!-- In place of the number when the reward is a single one: "bir boost". -->
+    <string name="invite_reward_single">bir</string>
+
+    <!-- Sending it -->
+    <string name="invite_share">Biletini gönder</string>
+    <string name="invite_copy">Bağlantıyı kopyala</string>
+    <string name="invite_copied">Kopyalandı</string>
+    <string name="invite_share_title">Bir arkadaşını davet et</string>
+    <string name="invite_share_failed">Olmadı. Yeniden dene.</string>
+    <!-- What follows the sentence: %1$s the link, %2$s the code -->
+    <string name="invite_share_text">%1$s\nDavet kodum: %2$s</string>
+    <!-- One of these goes with the ticket; the panel can put others in their place. Never say that somebody is a member -->
+    <string name="invite_words_1">Tanışmak için iyi bir uygulama buldum. Sen de gel.</string>
+    <string name="invite_words_2">Bu bileti senin için aldım. Belki aradığın kişi oradadır.</string>
+    <string name="invite_words_3">Yeni insanlarla tanışmak ister misin? Bu bilet senin.</string>
+    <string name="invite_words_label">Bu da onunla gider</string>
+    <string name="invite_words_next">Başka bir cümle</string>
+
+    <!-- How it went -->
+    <string name="invite_joined">Katılan arkadaşlar</string>
+    <string name="invite_rewarded">Aldığın hediyeler</string>
+    <plurals name="invite_waiting">
+        <item quantity="one">%1$s kişi yolda; fotoğrafı onaylanınca hediyen gelir.</item>
+        <item quantity="other">%1$s kişi yolda; fotoğrafları onaylanınca hediyelerin gelir.</item>
+    </plurals>
+    <plurals name="invite_waiting_face">
+        <item quantity="one">%1$s kişi yolda; fotoğrafı ve yüzü onaylanınca hediyen gelir.</item>
+        <item quantity="other">%1$s kişi yolda; fotoğrafları ve yüzleri onaylanınca hediyelerin gelir.</item>
+    </plurals>
+    <!-- The same where only the friend gets something: always, or while the inviter's month is full -->
+    <plurals name="invite_waiting_theirs">
+        <item quantity="one">%1$s kişi yolda; fotoğrafı onaylanınca hediyesi gelir.</item>
+        <item quantity="other">%1$s kişi yolda; fotoğrafları onaylanınca hediyeleri gelir.</item>
+    </plurals>
+    <plurals name="invite_waiting_theirs_face">
+        <item quantity="one">%1$s kişi yolda; fotoğrafı ve yüzü onaylanınca hediyesi gelir.</item>
+        <item quantity="other">%1$s kişi yolda; fotoğrafları ve yüzleri onaylanınca hediyeleri gelir.</item>
+    </plurals>
+    <string name="invite_when">Arkadaşın katılıp fotoğrafı onaylanınca hediye gelir.</string>
+    <string name="invite_when_face">Arkadaşın katılıp fotoğrafı ve yüzü onaylanınca hediye gelir.</string>
+    <string name="invite_month">Bu ay</string>
+    <string name="invite_month_count">%1$s / %2$s</string>
+    <string name="invite_limit">Ayda en fazla %1$s hediye alırsın.</string>
+    <string name="invite_full_title">Bu ayın hediyeleri doldu</string>
+    <!-- %1$s: a day -->
+    <string name="invite_full_friends">Arkadaşların kendi hediyesini alır; seninkiler %1$s günü yeniden başlar.</string>
+    <string name="invite_full_again">Hediyelerin %1$s günü yeniden başlar.</string>
+
+    <!-- How it works, before anybody has come -->
+    <string name="invite_how">Nasıl işliyor?</string>
+    <string name="invite_how_send">Biletini bir arkadaşına gönder</string>
+    <string name="invite_how_join">Arkadaşın katılır, fotoğrafı onaylanır</string>
+    <string name="invite_how_join_face">Arkadaşın katılır, fotoğrafı ve yüzü onaylanır</string>
+
+    <!-- The code of whoever invited this person: at the end of sign-up, in Settings and on the page, while it may still be used -->
+    <string name="invite_code_label">Davet kodun var mı?</string>
+    <string name="invite_code_body">Bir arkadaşın davet ettiyse kodunu buraya yaz. Mesajının tamamı da olur.</string>
+    <string name="invite_code_placeholder">Örneğin K7M2Q9TX</string>
+    <!-- %1$s: a day -->
+    <string name="invite_code_until">%1$s tarihine kadar girebilirsin.</string>
+    <string name="invite_code_paste">Yapıştır</string>
+    <string name="invite_code_none">Bu metinde davet kodu yok.</string>
+    <string name="invite_code_letters">Kodda yalnızca İngilizce harf ve rakam olur; I, L, O, U, 0 ve 1 hiç olmaz.</string>
+    <string name="invite_code_apply">Kodu kaydet</string>
+    <string name="invite_code_skip">Kodum yok</string>
+    <string name="invite_code_unknown">Bu kod bulunamadı. Bir daha bakar mısın?</string>
+    <string name="invite_code_self">Bu senin kendi kodun. Arkadaşınınkini yaz.</string>
+    <string name="invite_code_late">Kod için geç kaldık; yalnızca ilk günlerde olur.</string>
+    <string name="invite_code_taken">Daha önce bir kod girdin; o yeter.</string>
+    <string name="invite_code_wait">Art arda çok denedin. Biraz sonra yeniden dene.</string>
+    <string name="invite_code_closed">Davetler şu anda kapalı.</string>
+    <string name="invite_code_later">Saklıyoruz, biraz sonra kendimiz kaydederiz.</string>
+    <string name="invite_claimed">Kod kaydedildi</string>
+    <string name="invite_claimed_photo">Fotoğrafın onaylanınca %1$s kazanırsın.</string>
+    <string name="invite_claimed_face">Fotoğrafın ve yüzün onaylanınca %1$s kazanırsın.</string>
+
+    <!-- The Super Admin has invites closed -->
+    <string name="invite_closed">Davetler şu anda kapalı</string>
+    <string name="invite_closed_line">Yeniden açıldığında biletin burada olacak.</string>
+</resources>

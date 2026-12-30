@@ -130,8 +130,9 @@ class LocalPhotoCache(private val dir: File) {
         runCatching { File(dir, name(photoId)).delete() }
     }
 
-    fun clear() {
-        runCatching { dir.listFiles()?.forEach { it.delete() } }
+    /** Every picture, or those whose file's name [goes]. */
+    fun clear(goes: (String) -> Boolean = { true }) {
+        runCatching { dir.listFiles()?.forEach { if (goes(it.name)) it.delete() } }
     }
 
     // Ids are decimal strings; anything else is refused rather than used as a path.

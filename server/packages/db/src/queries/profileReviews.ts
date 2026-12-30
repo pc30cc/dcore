@@ -3,6 +3,7 @@ import { execute, many, maybeOne, sql, type SqlFragment } from '../query.js';
 import { adminIdText, adminRefRow, adminRefSql, msOf } from './adminShared.js';
 import { adminUserRefRowSchema } from './adminUsers.js';
 import { defineQuery } from './define.js';
+import { openerRowSchema } from './openers.js';
 
 /**
  * The new-profile review (0038 `profile_reviews`): the panel's queue per
@@ -39,7 +40,8 @@ const reviewItemRow = z.object({
       audioMs: z.number().int().nullable().optional(),
     }),
   ),
-  photos: z.array(z.object({ id, position: z.number().int(), status: z.number().int().min(1).max(4), blobVer: z.number().int().positive() })),
+  opener: openerRowSchema.nullable(),
+  photos: z.array(z.object({ id, position: z.number().int(), status: z.number().int().min(1).max(4), modFlags: z.number().int(), blobVer: z.number().int().positive() })),
   decision: z.object({ kind: z.number().int().min(2).max(3), reasonText: z.string(), decidedAtMs: z.number().int(), decidedBy: adminRefRow.nullable() }).nullable(),
 });
 export type ProfileReviewItemRow = z.infer<typeof reviewItemRow>;
@@ -62,7 +64,9 @@ export function profileReviewQueueStatement(options: { state: number; afterId?: 
                                                                'status', pp.status, 'rejectReason', pp.reject_reason,
                                                                'audioId', pp.audio_id::text, 'audioMs', pp.audio_ms) ORDER BY pp.position)
                              FROM profile_prompts pp WHERE pp.user_id = u.id), '[]'::jsonb),
-      'photos', coalesce((SELECT jsonb_agg(jsonb_build_object('id', ph.id::text, 'position', ph.position, 'status', ph.status, 'blobVer', ph.blob_ver)
+      'opener', (SELECT jsonb_build_object('text', o.text, 'status', o.status, 'rejectReason', o.reject_reason)
+                   FROM profile_openers o WHERE o.user_id = u.id),
+      'photos', coalesce((SELECT jsonb_agg(jsonb_build_object('id', ph.id::text, 'position', ph.position, 'status', ph.status, 'modFlags', ph.mod_flags, 'blobVer', ph.blob_ver)
                                            ORDER BY ph.position)
                             FROM photos ph WHERE ph.user_id = u.id), '[]'::jsonb),
       'decision', CASE WHEN r.decided_at IS NULL THEN NULL ELSE jsonb_build_object(

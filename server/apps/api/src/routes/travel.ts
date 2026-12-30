@@ -1,6 +1,6 @@
 import { endTravel, writeTravel } from '@app/db';
-import { signupAllowed, TRAVEL_DEFAULT_DAYS, travelResultSchema, travelUpdateSchema } from '@app/shared';
-import { cellCentre, homeCell } from '@app/shared/server';
+import { brandServes, signupAllowed, TRAVEL_DEFAULT_DAYS, travelResultSchema, travelUpdateSchema } from '@app/shared';
+import { cellCentre, dropPrepared, homeCell } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { scrubbed } from '../lib/dbErrors.js';
@@ -53,7 +53,7 @@ export const travelRoutes: FastifyPluginAsyncZod = async (app) => {
       const city = app.cities.get(request.body.cityId);
       if (!city) throw new HttpProblem('field_invalid', { detail: 'Unknown city.', errors: [{ in: 'body', pointer: '/cityId', code: 'unknown', message: 'Unknown city.' }] });
       // A country closed to sign-up is closed to visitors too: nobody there is meant to be met.
-      if (!signupAllowed(cfg.app['signup.countries'], city.country)) {
+      if (!brandServes(app.brand, city.country) || !signupAllowed(cfg.app['signup.countries'], city.country)) {
         throw new HttpProblem('country_not_supported', { detail: 'This country is not served.' });
       }
       await spendChange(app, request, session.userId);
@@ -115,10 +115,8 @@ async function spendChange(app: FastifyInstance, request: FastifyRequest, userId
   }
 }
 
-/** The own view and card are new, and the prepared deck was built around the old place. */
+/** The own view and card are new, and what was prepared was built around the old place. */
 async function changed(app: FastifyInstance, request: FastifyRequest, userId: string): Promise<void> {
   await app.account.changed(userId);
-  await app.cache
-    .del(app.keys.raw('deck', userId), app.keys.raw('deckm', userId))
-    .catch((error: unknown) => request.log.warn({ err: error }, 'travel: deck queue not cleared'));
+  await dropPrepared(app.cache, app.keys, [userId]).catch((error: unknown) => request.log.warn({ err: error }, 'travel: prepared people not dropped'));
 }

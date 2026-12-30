@@ -48,9 +48,13 @@ class ResponseCacheRoomTest {
     }
 
     @Test
-    fun `clearing empties the cache`() = runTest {
-        cache.write("a", CachedResponse(null, "{}", 1L))
-        cache.clear()
-        assertNull(cache.read("a"))
+    fun `an account that goes takes its answers with it, and nothing else`() = runTest {
+        cache.write("u:7:me", CachedResponse(null, "{}", 1L))
+        cache.write("no name says whose", CachedResponse(null, "{}", 1L))
+        cache.write("public:config:bazaar:fa", CachedResponse("\"v1\"", "{}", 1L))
+        cache.forgetAccount()
+        assertNull(cache.read("u:7:me"))
+        assertNull(cache.read("no name says whose"))
+        assertEquals("\"v1\"", cache.read("public:config:bazaar:fa")?.etag)
     }
 }

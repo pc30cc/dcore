@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -25,12 +26,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.core.BuildConfig
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.controls.AppControls
 import app.core.feature.auth.Root
 import app.core.feature.call.CallPhase
 import app.core.i18n.brandString
 import app.core.model.Config
 import app.core.net.Backend
 import app.core.net.internetAvailability
+import app.core.store.RatingPacing
 import app.core.store.Store
 import app.core.store.UpdateCheck
 import app.core.store.UpdateMode
@@ -46,8 +49,9 @@ import kotlinx.coroutines.launch
  *   of what the server does not know (usually no request) and Play's own
  *   messages (a declined renewal; once fixed there, the subscriptions are sent
  *   again, and a plan that comes back is said);
- * - in the tabs only, at a return to the front: a rating when its pacing
- *   allows (Play's sheet straight away, Bazaar's screen behind a small prompt),
+ * - in the tabs only, at a return to the front: a rating when the panel has
+ *   it asked for and its pacing allows ([ratingIsAskedFor]; Play's sheet
+ *   straight away, Bazaar's screen behind a small prompt),
  *   a recommended update at most every three days (Play's flexible update,
  *   else the store's page), and "restart" once a flexible update downloaded.
  */
@@ -69,6 +73,7 @@ fun StorePrompts(root: Root, config: Config?, modifier: Modifier = Modifier) {
     val downloadedText = brandString(R.string.update_downloaded)
     val restartAction = brandString(R.string.update_downloaded_action)
     val backText = brandString(R.string.paywall_subscription_back)
+    val known by rememberUpdatedState(config)
 
     LaunchedEffect(graph) { graph.purchases.start(context.internetAvailability()) }
 
@@ -119,7 +124,7 @@ fun StorePrompts(root: Root, config: Config?, modifier: Modifier = Modifier) {
                     }
                     return@launch
                 }
-                if (graph.ratingPacing.due()) {
+                if (ratingIsAskedFor(known, graph.ratingPacing)) {
                     graph.ratingPacing.asked()
                     when (graph.store.info.store) {
                         // Play forbids a question before its sheet; the sheet may show nothing (its quota).
@@ -142,6 +147,9 @@ fun StorePrompts(root: Root, config: Config?, modifier: Modifier = Modifier) {
         AppSnackbar(data.visuals.message, action = data.visuals.actionLabel, onAction = data::performAction)
     }
 }
+
+/** Whether a rating may be asked for now: only once the configuration is there, for it may say that none is asked for ([AppControls.RatingAsk]). */
+internal suspend fun ratingIsAskedFor(config: Config?, pacing: RatingPacing): Boolean = config != null && config.controls[AppControls.RatingAsk] && pacing.due()
 
 private object PromptLayout {
     /** Between the prompt and the bar (or the screen's bottom) under it. */

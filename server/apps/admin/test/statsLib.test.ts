@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { csvText } from '../src/lib/csv';
-import { factsOf } from '../src/lib/format';
+import { factsOf, listOf } from '../src/lib/format';
 import {
   addMicros,
   apiCsvName,
@@ -30,6 +30,7 @@ import {
   niceTicks,
   rangeDaysOf,
   statsCellText,
+  statsCsvHead,
   statsCsvRows,
   statsRange,
   subMicros,
@@ -66,10 +67,9 @@ describe('money', () => {
 
   it('writes an amount in its own currency, never converted, in the panel’s digits', () => {
     expect(formatMoney('312470000', 'USD', 'en')).toBe('$312.47');
-    expect(formatMoney('41720000000000', 'IRR', 'en')).toContain('41,720,000');
     expect(formatMoney('312470000', 'USD', 'fa')).toContain('۳۱۲٫۴۷');
     // An amount past 2^53 micros keeps every unit digit.
-    expect(formatMoney('123456789012345678', 'IRR', 'en')).toContain('123,456,789,012');
+    expect(formatMoney('123456789012345678', 'USD', 'en')).toBe('$123,456,789,012.35');
   });
 });
 
@@ -288,8 +288,14 @@ describe('a card’s table and CSV', () => {
     expect(statsCellText(null, table.columns[2]!, 'en')).toBe('—');
   });
 
+  it('keeps rials in the file, where the page says toman, and names them in the column', () => {
+    const sales = { columns: [{ label: 'فروش', kind: 'money' as const, currency: 'IRR' }], rows: [['890000000000']] };
+    expect(statsCellText(sales.rows[0]![0]!, sales.columns[0]!, 'fa')).toContain('۸۹٬۰۰۰');
+    expect(csvText(statsCsvHead(sales, 'fa'), statsCsvRows(sales))).toBe('فروش (ریال)\r\n890000\r\n');
+  });
+
   it('writes plain values: ISO days, ratios to 4 places, amounts in units, text a spreadsheet cannot run', () => {
-    expect(csvText(table.columns.map((c) => c.label), statsCsvRows(table))).toBe(`Day,Place,Women,Share,Gross\r\n2026-11-26,"'=HYPERLINK(""x"")",<5,0.1235,7.99\r\n`);
+    expect(csvText(statsCsvHead(table, 'en'), statsCsvRows(table))).toBe(`Day,Place,Women,Share,Gross (USD)\r\n2026-11-26,"'=HYPERLINK(""x"")",<5,0.1235,7.99\r\n`);
     expect(csvText(['a'], [['+1'], ['-x'], ['@y'], ['\tz'], ['ok, fine'], [null], [3]])).toBe(`a\r\n'+1\r\n'-x\r\n'@y\r\n'\tz\r\n"ok, fine"\r\n\r\n3\r\n`);
     expect(csvName('revenue', { from: '2026-11-01', to: '2026-11-26' }, 'USD')).toBe('stats-revenue-USD-2026-11-01-2026-11-26.csv');
   });
@@ -303,6 +309,17 @@ describe('mixed-direction facts and ratios', () => {
     expect(statsCsvRows(table)).toEqual([['plus، ۱ ماه', 0.7812]]);
     expect(statsCellText(0.781234, table.columns[1]!, 'fa')).toBe('۰٫۷۸');
     expect(formatRatio(1.5, 'en')).toBe('1.50');
+  });
+});
+
+describe('a short list as one phrase', () => {
+  it('has a comma between its first items and none before «و»', () => {
+    const plain = (text: string) => text.replaceAll('\u200f', '');
+    expect(plain(listOf(['۱ عکس', 'ویدیو', '۲ نوشته'], 'fa'))).toBe('۱ عکس، ویدیو و ۲ نوشته');
+    expect(plain(listOf(['۱ عکس', 'ویدیو'], 'fa'))).toBe('۱ عکس و ویدیو');
+    // What somebody wrote stays as it is.
+    expect(plain(listOf(['الف', 'ب', 'پ، و ت'], 'fa'))).toBe('الف، ب و پ، و ت');
+    expect(listOf(['1 photo', 'the video', '2 texts'], 'en')).toBe('1 photo, the video, and 2 texts');
   });
 });
 

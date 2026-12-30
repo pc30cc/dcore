@@ -6,25 +6,30 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defaultClientConditions, defineConfig, type Plugin } from 'vite';
 import { brandIndexHtml, fontLicenceName, indexHtmlFor, panelLocaleOf, withFontPreload, withMessagesPreload } from './src/i18n/indexHtml';
-import { gradientVars, persianFamilies } from './src/lib/brandStyle';
+import { gradientVars, panelColors, persianFamilies } from './src/lib/brandStyle';
 
 /**
  * The brand is read at build time (BRAND=<id>, default the neutral template)
- * and only its names, colours, fonts and languages reach the bundle; none is
- * written in the code. No host is part of the build: the panel reads its API
+ * and only its names, colours, fonts, languages and the stores it is in reach
+ * the bundle; none is written in the code. No host is part of the build: the panel reads its API
  * address at run time from /config.js, which the container writes when it
  * starts (src/lib/runtimeConfig.ts).
  */
 const loadedBrand = loadBrand({ brandsDir: findBrandsDir(import.meta.dirname) });
 const publicBrand = toPublicBrand(loadedBrand);
+const colors = panelColors(loadedBrand.colors);
 const brand = {
   id: publicBrand.id,
   appName: publicBrand.appName,
   shortName: publicBrand.shortName,
-  colors: publicBrand.colors,
+  colors: { ...publicBrand.colors, brand: colors.brand },
   fonts: publicBrand.fonts,
   defaultLocale: publicBrand.defaultLocale,
   locales: publicBrand.locales,
+  // The countries the app is for; absent: every country.
+  ...(publicBrand.countries === undefined ? {} : { countries: publicBrand.countries }),
+  // Which stores, not how each is set up there: the panel only asks which there are.
+  stores: Object.fromEntries(Object.keys(publicBrand.stores).map((id) => [id, {}])),
 };
 
 /**
@@ -52,7 +57,7 @@ function brandHtml(): Plugin {
     `--on-brand-dark:${brand.colors.onBrand.dark}`,
     `--font-latin:${JSON.stringify(brand.fonts.latin)}`,
     `--font-persian:${persianFamilies(brand.fonts.persian)}`,
-    ...gradientVars(loadedBrand.colors),
+    ...gradientVars(colors),
   ].join(';');
   const page = { appName: brand.appName, defaultLocale: brand.defaultLocale, locales: brand.locales, style: `<style>:root{${vars}}</style>` };
   return {

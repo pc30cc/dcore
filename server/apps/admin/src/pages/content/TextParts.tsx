@@ -6,7 +6,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { previewParts, storesChanged } from '@/lib/content';
 import { cn } from '@/lib/utils';
 
-/** What a text is: changed here (for every build or one store's), locked, one build's only, unknown to this version. */
+/** What a text is: changed here (for every build or one store's), locked, one build's only, the words for one of a sentence with a number, unknown to this version. */
 export function TextBadges({ text }: { text: AdminAppText }) {
   const { t } = useI18n();
   const stores = storesChanged(text);
@@ -16,6 +16,7 @@ export function TextBadges({ text }: { text: AdminAppText }) {
   for (const store of stores) badges.push({ key: `changed-${store}`, label: t('content.texts.changedFor', { store: t(`store.${store}` as MessageKey) }), tone: 'default', dot: true });
   if (text.locked) badges.push({ key: 'locked', label: t('content.texts.locked'), tone: 'outline', lock: true });
   if (text.flavor) badges.push({ key: 'flavor', label: t('content.texts.only', { store: t(`store.${text.flavor}` as MessageKey) }), tone: 'muted' });
+  if (text.count === 'one') badges.push({ key: 'one', label: t('content.texts.forOne'), tone: 'muted' });
   if (text.default === null) badges.push({ key: 'unknown', label: t('content.texts.unknown'), tone: 'warning', dot: true });
   if (badges.length === 0) return null;
   return (

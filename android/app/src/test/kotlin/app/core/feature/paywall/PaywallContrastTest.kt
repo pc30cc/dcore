@@ -4,19 +4,21 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
+import app.core.ui.components.auroraColors
 import app.core.ui.theme.AppTemplate
 import app.core.ui.theme.BrandColors
 import app.core.ui.theme.Contrast
 import app.core.ui.theme.CssLinearGradient
-import app.core.ui.theme.CssRadialGradients
 import app.core.ui.theme.Templates
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The colour pairs the paywall and the packs sheet draw, read from the
- * live templates with this build's brand: text 4.5:1, the title's large
- * highlighted word 3:1, in `neon` and in `white`.
+ * The colour pairs the paywall, the page after paying, the packs and the
+ * boost's sheet draw, read from the live templates with this build's brand:
+ * text 4.5:1, large titles and marks 3:1, in `neon` and in `white`. White
+ * on the aurora is measured on each of its lights at full strength, under
+ * the shade that lies there.
  */
 class PaywallContrastTest {
 
@@ -35,60 +37,62 @@ class PaywallContrastTest {
 
     private fun check(name: String, t: AppTemplate) {
         val c = t.colors
-        val chosen = c.primaryTint.compositeOver(c.surface1)
-        // The title and its highlighted count («۱۲ نفر»), large text.
-        pair("$name title/page", c.text, c.bg)
-        t.paints.accentText.colors().forEach { pair("$name highlighted count/page", it, c.bg, Contrast.AA_LARGE) }
-        // The segmented selector: the others on the track, the chosen one on its thumb.
-        pair("$name plan segment/track", c.text2, c.surface2)
-        pair("$name chosen segment/thumb", c.onSegThumb, c.segThumb.compositeOver(c.surface2))
-        // A plan card of the rail, chosen or not.
-        pair("$name plan card name", c.text, c.surface1)
-        pair("$name chosen plan card name", c.text, chosen)
-        // The benefits on the page.
-        pair("$name benefit/page", c.text, c.bg)
-        // A period row: its name, saving, total and currency word, chosen or not.
-        for ((state, fill) in listOf("period" to c.surface1, "chosen period" to chosen)) {
-            pair("$name name/$state", c.text, fill)
-            pair("$name saving or current/$state", c.primary, fill)
-            pair("$name currency word/$state", c.text3, fill)
+        onAurora(name, t)
+        // The tabs of two or three plans, and of the packs: each word on its own tint, the chosen one on both ends of its fill.
+        val looks = listOf(
+            "spark" to OfferLook.Spark, "crown" to OfferLook.Crown, "stone" to OfferLook.Gem, "star" to OfferLook.Star, "bolt" to OfferLook.Bolt,
+            "super like" to OfferLook.Superlike, "boost" to OfferLook.Boost, "spotlight" to OfferLook.Spotlight, "message" to OfferLook.Message,
+        )
+        for ((plan, look) in looks) {
+            val tone = look.tone(t.tints)
+            pair("$name $plan tab at rest", tone.tint.ink, tone.tint.fill.compositeOver(c.bg))
+            pair("$name $plan tab chosen, light end", tone.onFill, tone.fill.first)
+            pair("$name $plan tab chosen, deep end", tone.onFill, tone.fill.second)
+            // A card of the rail (four plans or more): the name on the soft ground.
+            pair("$name $plan card name", c.text, tone.tint.fill.compositeOver(c.bg))
+            // The benefits' marks on their tiles, and a pack's marks on its card.
+            pair("$name $plan mark/tile", tone.tint.ink, tone.tint.fill.compositeOver(c.bg), Contrast.AA_LARGE)
+            for ((state, fill) in cards(t)) pair("$name $plan mark/$state card", tone.tint.ink, fill, Contrast.AA_LARGE)
         }
-        // The store line, a failure on it, and the links.
+        pair("$name benefit/page", c.text, c.bg)
+        // A period's card or row, chosen or not: its length and price, its unit, the whole price, the saving and the note.
+        for ((state, fill) in cards(t)) {
+            pair("$name price/$state card", c.text, fill)
+            pair("$name unit/$state card", c.text3, fill)
+            pair("$name total/$state card", c.text2, fill)
+            pair("$name current/$state card", c.text2, c.surface3.compositeOver(fill))
+        }
+        t.paints.tagFill.colors().forEach { pair("$name saving pill", c.onTag, it) }
+        // The button and the tag on a card's edge.
+        t.paints.moneyFill.colors().forEach { pair("$name button and tag/money", c.onPrimary, it) }
+        // The line under the button, a failure on it, and the links.
         pair("$name store line/page", c.text3, c.bg)
         pair("$name failure line/page", c.error, c.bg)
         pair("$name links/page", c.text2, c.bg)
-        // With the glow on, the hero light is behind the top of the block (the title, its count and the benefits when
-        // the block is tall): each light at full strength over the page, alone and together where they overlap. The
-        // lines and links under the button rest at the bottom, clear of it.
-        if (t.switches.glow) {
-            for ((light, under) in heroLights(t)) {
-                pair("$name title/$light", c.text, under)
-                t.paints.accentText.colors().forEach { pair("$name highlighted count/$light", it, under, Contrast.AA_LARGE) }
-                pair("$name benefit/$light", c.text, under)
-            }
-        }
-        // The packs sheet: the balance, a pack's price chosen or not, its terms line.
-        pair("$name balance/sheet", c.text3, c.surfaceSheet)
-        pair("$name pack count/card", c.text, c.surface1)
-        pair("$name pack price/card", c.text2, c.surface1)
-        pair("$name pack price/chosen card", c.text2, chosen)
         pair("$name terms/sheet", c.text3, c.surfaceSheet)
         pair("$name failure/sheet", c.error, c.surfaceSheet)
     }
 
-    /** The hero light's brightest points over the page: each light's centre alone, then all of them stacked. */
-    private fun heroLights(t: AppTemplate): List<Pair<String, Color>> {
-        val bg = t.colors.bg
-        val layers = (t.paints.heroBg as? CssRadialGradients)?.layers ?: return listOf("hero" to (t.paints.heroBg.colors().firstOrNull()?.compositeOver(bg) ?: bg))
-        val centres = layers.map { layer -> layer.stops.first().second }
-        val alone = centres.mapIndexed { i, colour -> "hero light ${i + 1}" to colour.compositeOver(bg) }
-        // CSS paints the first layer on top.
-        val stacked = centres.reversed().fold(bg) { under, colour -> colour.compositeOver(under) }
-        return alone + ("hero lights stacked" to stacked)
+    /** The two grounds of a period's or a pack's card. */
+    private fun cards(t: AppTemplate): List<Pair<String, Color>> =
+        listOf("resting" to t.colors.surfaceOption.compositeOver(t.colors.bg), "chosen" to t.colors.primaryTint.compositeOver(t.colors.surfaceOption.compositeOver(t.colors.bg)))
+
+    private fun onAurora(name: String, t: AppTemplate) {
+        val aurora = auroraColors(t)
+        val lights = listOf("ground" to aurora.ground) + aurora.lights.mapIndexed { i, light -> "light ${i + 1}" to light.compositeOver(aurora.ground) }
+        for ((light, under) in lights) {
+            val words = SHADE.copy(alpha = SHADE_ALPHA).compositeOver(under)
+            pair("$name title/$light", Color.White, words, Contrast.AA_LARGE)
+            pair("$name line/$light", Color.White.copy(alpha = LINE_ALPHA), words)
+            val page = SHADE.copy(alpha = PAGE_SHADE).compositeOver(under)
+            pair("$name later/$light", Color.White.copy(alpha = LINE_ALPHA), page)
+            pair("$name open now/$light", Color.White, SHADE.copy(alpha = PANEL_ALPHA).compositeOver(under))
+        }
+        pair("$name thanks button", aurora.ground, Color.White)
     }
 
     @Test
-    fun `the paywall and the packs pass AA in both templates`() {
+    fun `the paywall, the thanks, the packs and the boost pass AA in both templates`() {
         check("neon", Templates.of(Templates.NEON, BrandColors.Build))
         check("white", Templates.of(Templates.WHITE, BrandColors.Build))
         assertTrue(failures.joinToString("\n"), failures.isEmpty())

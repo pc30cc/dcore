@@ -336,6 +336,17 @@ class AccountStateViewModelTest {
     }
 
     @Test
+    fun lookingAgainAnswersOnceTheReadIsBack() = runTest(dispatcher) {
+        val (api, _, model) = waitingForReview()
+        assertTrue(model.stillWaiting())
+        assertFalse(model.state.value.checking)
+        api.decideReview(ReviewState.NeedsChanges, "Add a photo where your face is clearly visible.")
+        assertFalse(model.stillWaiting())
+        assertEquals(ReviewState.NeedsChanges, model.state.value.review?.state)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
     fun changesAskedForShowTheMessageAndTheProfileGoesBackForReview() = runTest(dispatcher) {
         val (api, gate, model) = waitingForReview()
         api.decideReview(ReviewState.NeedsChanges, "Add a photo where your face is clearly visible.")

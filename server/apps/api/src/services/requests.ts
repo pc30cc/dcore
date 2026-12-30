@@ -34,6 +34,7 @@ import {
   parseCardSource,
   peerSummaryOf,
   preparePatternText,
+  quotaPeriod,
   releaseDirectWrites,
   SEND_RECORD_TTL_SECONDS,
   textCautionOf,
@@ -49,6 +50,7 @@ import { z } from 'zod';
 import { nextId } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
 import type { ActiveAccount } from './active.js';
+import { refuseWhileClosed, salesOpen } from './brakes.js';
 import { cardAge, cardDistance } from './cards.js';
 import { ConversationService, type ListedPeer, type PeerPresence } from './conversations.js';
 import { gifOriginOf } from './gif/index.js';
@@ -70,7 +72,9 @@ import { SpamDetectors } from './spam.js';
  * sender (it then waits unseen, as in the inbox). The event's sender is the
  * inbox's: one read once the send has committed (`requestSender()`), never
  * inside the send's statement; that read checks the visibility again, and a
- * sender hidden from the recipient meanwhile sends no event. A text with a
+ * sender hidden from the recipient meanwhile sends no event. The read is made
+ * also when nobody is told, and the answer waits for neither the event nor
+ * the push, so a send takes its sender the same whoever it goes to. A text with a
  * link or a contact adds its target to the sender's early-links count in the
  * step that keeps the retry record (no statement).
  *
@@ -194,6 +198,7 @@ export class RequestService {
       if (prior.to.id !== body.to) throw new HttpProblem('conflict', { detail: 'This clientId belongs to a request to someone else; use a new one.' });
       return { request: prior, replayed: true };
     }
+    refuseWhileClosed(app, this.request, 'open.first_messages');
     const { flags, patterns } = this.screen(body.body);
     const requestId = nextId(app);
     const { outcome, base } = await this.spend(account, (use) =>
@@ -212,7 +217,7 @@ export class RequestService {
       status: outcome.prior ? senderStatus(outcome.prior.status, written) : 'pending',
       at: wireTime(idTime(written)),
     };
-    await this.keep(account, targetId, body, patterns, sent, () => (outcome.told ? this.tell(userId, targetId, { id: requestId, body: body.body, flags, texts: [] }) : undefined));
+    await this.keep(account, targetId, body, patterns, sent, () => (outcome.prior ? undefined : this.tell(userId, targetId, { id: requestId, body: body.body, flags, texts: [] }, outcome.told)));
     return { request: sent, replayed: outcome.prior !== undefined };
   }
 
@@ -225,6 +230,7 @@ export class RequestService {
       if (prior.id !== requestId) throw new HttpProblem('conflict', { detail: 'This clientId belongs to another request; use a new one.' });
       return { request: prior, replayed: true };
     }
+    refuseWhileClosed(app, this.request, 'open.first_messages');
     const { flags, patterns } = this.screen(body.body);
     const textId = nextId(app);
     const { outcome, base } = await this.spend(account, (use) => addRequestText(app.pg, { ...use, textId, requestId, fromId: userId, body: body.body, flags, max: REQUEST_TEXTS_MAX, clientId: body.clientId }));
@@ -240,7 +246,7 @@ export class RequestService {
       status: senderStatus(outcome.status, requestId),
       at: wireTime(idTime(requestId)),
     };
-    await this.keep(account, outcome.toId, body, patterns, sent, () => (outcome.told ? this.tell(userId, outcome.toId, { ...outcome, id: requestId }) : undefined));
+    await this.keep(account, outcome.toId, body, patterns, sent, () => (outcome.replayed ? undefined : this.tell(userId, outcome.toId, { ...outcome, id: requestId }, outcome.told)));
     return { request: sent, replayed: outcome.replayed };
   }
 
@@ -287,11 +293,14 @@ export class RequestService {
       throw new HttpProblem('rate_limited', { retryAfterSeconds: retry, headers: { 'retry-after': String(retry) } });
     }
     const counted: string[] = [keys.cap];
+    // What runs out comes back with the day, or with the week for a plan whose only free ones are the week's.
+    let againAt = nextUtcMidnight(now);
     let pay = false;
     let base: EntitlementBase | null = null;
     if (!account.test) {
       const plan = await sessionPlan({ cache: app.cache, keys: app.keys, db: app.pg, log: this.log }, this.request, cfg, userId, account.session.storeCode);
       base = plan.base;
+      if (planLimit(plan.plan, 'daily_dm') === 0) againAt = quotaPeriod('superlikes', now).resetsAtMs;
       const daily = await useCounter(app.redis, keys.daily, planLimit(plan.plan, 'daily_dm'), 2 * 86_400);
       if (daily.allowed) counted.push(keys.daily);
       else {
@@ -317,7 +326,7 @@ export class RequestService {
       if (outcome.outcome === 'already_requested') throw new HttpProblem('already_requested');
       if (outcome.outcome === 'full') throw new HttpProblem('limit_reached', { extensions: { limit: REQUEST_TEXTS_MAX + 1 } });
       if (outcome.outcome === 'no_balance') {
-        throw new HttpProblem('quota_exceeded', { extensions: { feature: 'dm', resetsAt: wireTime(nextUtcMidnight(now)), canBuy: true } });
+        throw new HttpProblem('quota_exceeded', { extensions: { feature: 'dm', resetsAt: wireTime(againAt), canBuy: salesOpen(cfg) } });
       }
     }
     return { outcome, base };
@@ -353,9 +362,12 @@ export class RequestService {
    * statement) and gets a push. The read checks the visibility again (a block,
    * ban or deletion may have landed since the send committed): a sender the
    * recipient may no longer see sends no event at all, as their inbox no
-   * longer lists the request.
+   * longer lists the request. Not `told` (the recipient may not see the
+   * sender, or declined): the same read, and nothing else. The event and the
+   * push go out beside the answer: how long it takes must not tell the
+   * sender whether the recipient hears of it.
    */
-  private async tell(userId: string, targetId: string, sent: { id: string; body: string; flags: number; texts: readonly RequestText[] }): Promise<void> {
+  private async tell(userId: string, targetId: string, sent: { id: string; body: string; flags: number; texts: readonly RequestText[] }, told: boolean): Promise<void> {
     const { app } = this;
     // The newest text names the event and its push: each one is news.
     const newest = sent.texts.at(-1)?.id ?? sent.id;
@@ -363,28 +375,31 @@ export class RequestService {
       try {
         budget(this.request, 1);
         const sender = await requestSender(app.pg, userId, targetId, app.cfg.get().app['likes.window_days']);
-        const card = sender.visible ? parseCardSource(sender.card) : null;
+        const card = told && sender.visible ? parseCardSource(sender.card) : null;
         if (card) {
           const caution = requestCautionOf(sent.flags, sent.body);
-          await app.realtime.publish(
-            userChannel(app.publicIds.user.encode(targetId)),
-            realtimeEnvelope('request', newest, Date.now(), {
-              request: {
-                id: sent.id,
-                from: requestPeerOf(this.render(), userId, card, sender),
-                body: sent.body,
-                ...textsOf(sent.texts, true),
-                ...(caution ? { caution } : {}),
-                at: wireTime(idTime(sent.id)),
-              },
-            }),
-          );
+          void app.realtime
+            .publish(
+              userChannel(app.publicIds.user.encode(targetId)),
+              realtimeEnvelope('request', newest, Date.now(), {
+                request: {
+                  id: sent.id,
+                  from: requestPeerOf(this.render(), userId, card, sender),
+                  body: sent.body,
+                  ...textsOf(sent.texts, true),
+                  ...(caution ? { caution } : {}),
+                  at: wireTime(idTime(sent.id)),
+                },
+              }),
+            )
+            .catch((error: unknown) => this.log.warn({ err: error }, 'request: not published'));
         }
       } catch (error) {
         this.log.warn({ err: error }, 'request: not published');
       }
     }
-    await app.jobs
+    if (!told) return;
+    void app.jobs
       .add('push', 'send', jobId('send', 'request', newest), { type: 'request', userId: targetId, requestId: sent.id }, { attempts: 3, backoffMs: 5_000 })
       .catch((error: unknown) => this.log.warn({ err: error }, 'request: push not queued'));
   }

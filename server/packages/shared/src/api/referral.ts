@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { referralQualifyModes } from '../growth.js';
 import { timeSchema, walletItemSchema } from './common.js';
 
 /**
@@ -26,7 +27,17 @@ export const referralInfoSchema = z.object({
   invited: z.number().int().min(0),
   /** Of those, the ones whose reward was given. */
   rewarded: z.number().int().min(0),
+  /**
+   * Of those, the ones who have yet to qualify (`qualify`). Someone who never
+   * will, for a reason the inviter is not told, is counted here until their
+   * claim would have run out.
+   */
+  waiting: z.number().int().min(0),
+  /** What an invited person needs before the rewards are given: a photo approved, or the face check's badge as well. */
+  qualify: z.enum(referralQualifyModes),
   rewards: z.object({ inviter: referralRewardSchema, invitee: referralRewardSchema }),
+  /** The inviter's reward comes at most `limit` times in any 30 days: how many came in the last 30, and, once that is all of them, when there is room for the next. */
+  month: z.object({ limit: z.number().int().min(1), given: z.number().int().min(0), opensAt: timeSchema.optional() }),
   /** While this account may still claim someone's code and has not. */
   claimUntil: timeSchema.optional(),
 });

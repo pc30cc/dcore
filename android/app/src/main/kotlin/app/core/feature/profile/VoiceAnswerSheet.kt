@@ -6,18 +6,27 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,10 +37,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -39,6 +50,12 @@ import androidx.core.content.ContextCompat
 import app.core.R
 import app.core.feature.call.callDuration
 import app.core.feature.call.rememberLanguage
+import app.core.feature.card.RecordingCard
+import app.core.feature.card.VoiceFrame
+import app.core.feature.card.WAVE_BARS
+import app.core.feature.card.rememberNumbers
+import app.core.feature.card.rememberVoiceFill
+import app.core.feature.card.rememberWave
 import app.core.i18n.brandString
 import app.core.media.ProfileVoice
 import app.core.media.VoicePlayback
@@ -49,18 +66,23 @@ import app.core.ui.components.HelperLine
 import app.core.ui.components.SheetBody
 import app.core.ui.components.TextAction
 import app.core.ui.components.TextActionKind
+import app.core.ui.components.pressScale
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.LocalReducedMotion
+import app.core.ui.theme.Motion
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
+import kotlin.math.sqrt
 
 /**
  * A voice answer: the question as the title and what it asks for (up to 30
- * seconds, shown once checked); the round button records and stops (it stops
- * on its own at 30 seconds), the time so far against the limit; then the
- * take to listen to, «دوباره ضبط کن» and «ذخیره». An answer already there can
- * be listened to and removed. The microphone is asked for on the first
- * recording.
+ * seconds, shown once checked), then the card others will hear it on. While
+ * it is recorded the card draws the voice as it comes in, with the time so
+ * far against the limit (it stops on its own there); after that it is the
+ * page's own player, to listen to before «ذخیره». The round button under it
+ * records, stops and records anew; an answer already there can be removed.
+ * The microphone is asked for on the first recording.
  */
 @Composable
 internal fun VoiceAnswerSheet(
@@ -74,33 +96,24 @@ internal fun VoiceAnswerSheet(
     takeFile: suspend () -> File?,
     onRecord: () -> Unit,
     onStop: () -> Unit,
-    onAgain: () -> Unit,
     onSave: () -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val t = AppTheme.template
-    val language = rememberLanguage()
     val context = LocalContext.current
     var refused by remember { mutableStateOf(false) }
-    val playback by (player?.state ?: remember { MutableStateFlow<VoicePlayback?>(null) }).collectAsState()
+    val start = {
+        player?.stop()
+        onRecord()
+    }
     val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         refused = !granted
-        if (granted) {
-            player?.stop()
-            onRecord()
-        }
+        if (granted) start()
     }
     val record: () -> Unit = {
         refused = false
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            player?.stop()
-            onRecord()
-        } else {
-            askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
-        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start() else askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
     }
-    val limit = callDuration(VoicePromptUploads.MAX_MS / 1_000, language)
 
     AppBottomSheet(onDismissRequest = onDismiss, dismissible = !saving) {
         SheetBody(
@@ -111,33 +124,9 @@ internal fun VoiceAnswerSheet(
             actionEnabled = !retired && draft.take != null && !draft.recording,
             actionLoading = saving,
         ) {
+            AnswerInVoice(existing, draft, player, takeFile, enabled = !saving)
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                RecordButton(recording = draft.recording, level = draft.level, enabled = !retired && !saving, onRecord = record, onStop = onStop)
-                val shown = when {
-                    draft.recording -> brandString(R.string.edit_voice_elapsed, callDuration(draft.elapsedMs / 1_000, language), limit)
-                    draft.take != null -> callDuration((draft.take.durationMs + 999) / 1_000, language)
-                    else -> brandString(R.string.edit_voice_elapsed, callDuration(0, language), limit)
-                }
-                Text(shown, style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.padding(top = VoiceSheetLayout.timeTop))
-            }
-            val take = draft.take
-            when {
-                take != null -> ListenRow(
-                    playing = playback?.key == takeKey(take.local) && playback?.playing == true,
-                    loading = playback?.key == takeKey(take.local) && playback?.loading == true,
-                    enabled = player != null && !saving,
-                    onToggle = { player?.toggleFile(takeKey(take.local), take.durationMs, takeFile) },
-                )
-                !draft.recording && existing?.audioUrl != null -> {
-                    val url = existing.audioUrl
-                    val key = ProfileVoice.keyOf(url)
-                    ListenRow(
-                        playing = playback?.key == key && playback?.playing == true,
-                        loading = playback?.key == key && playback?.loading == true,
-                        enabled = player != null && !saving,
-                        onToggle = { player?.toggle(url, existing.audioMs?.toLong()) },
-                    )
-                }
+                RecordButton(draft, again = draft.take != null || existing != null, enabled = !retired && !saving, onRecord = record, onStop = onStop)
             }
             val problem = when {
                 refused -> brandString(R.string.edit_voice_mic_refused)
@@ -146,91 +135,135 @@ internal fun VoiceAnswerSheet(
                 else -> error
             }
             if (problem != null) HelperLine(problem, Modifier.padding(top = VoiceSheetLayout.errorTop), error = true)
-            if (take != null || existing != null) {
-                Row(Modifier.fillMaxWidth().padding(top = VoiceSheetLayout.actionsTop), horizontalArrangement = Arrangement.spacedBy(VoiceSheetLayout.actionsGap)) {
-                    if (take != null) TextAction(brandString(R.string.edit_voice_again), onAgain, enabled = !saving)
-                    if (existing != null) TextAction(brandString(R.string.edit_remove), onRemove, kind = TextActionKind.Destructive, enabled = !saving && !draft.recording)
-                }
+            if (existing != null) {
+                TextAction(brandString(R.string.edit_remove), onRemove, Modifier.align(Alignment.CenterHorizontally), kind = TextActionKind.Destructive, enabled = !saving && !draft.recording)
             }
         }
     }
 }
 
-/** The round record button: the microphone to start, a square to stop; while recording a ring follows the voice. */
+/** The card with the voice on it: the one being recorded, the take just made, or the answer there is. */
 @Composable
-private fun RecordButton(recording: Boolean, level: Float, enabled: Boolean, onRecord: () -> Unit, onStop: () -> Unit) {
+private fun AnswerInVoice(existing: OwnPrompt?, draft: VoiceDraft, player: ProfileVoice?, takeFile: suspend () -> File?, enabled: Boolean) {
+    val number = rememberNumbers()
+    val playback by (player?.state ?: remember { MutableStateFlow<VoicePlayback?>(null) }).collectAsState()
+    val stored = existing?.audioUrl
+    val take = draft.take
+    val heard = brandString(R.string.edit_voice_heard)
+    when {
+        take != null -> {
+            val key = takeKey(take.local)
+            val wave = remember(take) { waveOf(draft.heard.map(::loudness), WAVE_BARS) }
+            RecordingCard(heard, wave, take.durationMs.toInt(), number, playback?.takeIf { it.key == key }, enabled && player != null) { player?.toggleFile(key, take.durationMs, takeFile) }
+        }
+        !draft.recording && stored != null ->
+            RecordingCard(heard, rememberWave(existing.promptId), existing.audioMs, number, playback?.takeIf { it.key == ProfileVoice.keyOf(stored) }, enabled && player != null) {
+                player?.toggle(stored, existing.audioMs?.toLong())
+            }
+        else -> {
+            val language = rememberLanguage()
+            val soFar = if (draft.recording) draft.elapsedMs / 1_000 else 0
+            VoiceFrame(
+                question = brandString(if (draft.recording) R.string.edit_voice_recording else R.string.edit_voice_ready),
+                levels = { lastOf(draft.heard, WAVE_BARS).map(::loudness) },
+                played = { 1f },
+                end = brandString(R.string.edit_voice_elapsed, callDuration(soFar, language), callDuration(VoicePromptUploads.MAX_MS / 1_000, language)),
+                player = {},
+                corner = {},
+            )
+        }
+    }
+}
+
+/** How loud a level sounds: a voice seldom comes near the microphone's full reach. */
+private fun loudness(level: Float): Float = sqrt(level.coerceIn(0f, 1f))
+
+/** The last [bars] of what was [heard], silence before it. */
+internal fun lastOf(heard: List<Float>, bars: Int): List<Float> = List(bars) { heard.getOrElse(heard.size - bars + it) { 0f } }
+
+/** All that was [heard] in [bars] bars, the loudest of them full: a quiet voice has a wave too. */
+internal fun waveOf(heard: List<Float>, bars: Int): List<Float> {
+    if (heard.isEmpty()) return List(bars) { 0f }
+    val loudest = maxOf(heard.max(), QUIET)
+    return List(bars) { bar ->
+        val from = bar * heard.size / bars
+        val to = maxOf(from + 1, (bar + 1) * heard.size / bars)
+        heard.subList(from, to).max() / loudest
+    }
+}
+
+/** Under this it is the room that is heard, not a voice. */
+private const val QUIET = 0.25f
+
+/** The round button and its word: the microphone to start, a square to stop, a quieter microphone to start [again]. A ring follows the voice. */
+@Composable
+private fun RecordButton(draft: VoiceDraft, again: Boolean, enabled: Boolean, onRecord: () -> Unit, onStop: () -> Unit) {
     val t = AppTheme.template
-    val label = brandString(if (recording) R.string.edit_voice_stop else R.string.edit_voice_record)
-    val ring = VoiceSheetLayout.button + VoiceSheetLayout.ringMax * (if (recording) level.coerceIn(0f, 1f) else 0f)
-    Box(Modifier.padding(top = VoiceSheetLayout.buttonTop).size(VoiceSheetLayout.button + VoiceSheetLayout.ringMax), contentAlignment = Alignment.Center) {
-        if (recording) Box(Modifier.size(ring).background(t.colors.error.copy(alpha = 0.18f), CircleShape))
+    val recording = draft.recording
+    val quiet = again && !recording
+    val label = brandString(if (recording) R.string.edit_voice_stop else if (again) R.string.edit_voice_again else R.string.edit_voice_record)
+    val violet = rememberVoiceFill()
+    // The violet of the card it fills; over it, coming and going, the red of a stop or the quiet tint of doing it once more.
+    val cover = animateColorAsState(if (recording) t.colors.error else if (quiet) t.tints.violet.fill else t.colors.error.copy(alpha = 0f), tween(Motion.SHORT_MS), label = "cover")
+    val ink = if (quiet) t.tints.violet.ink else Color.White
+    val loud = animateFloatAsState(if (recording && !LocalReducedMotion.current) loudness(draft.level) else 0f, tween(VoiceSheetLayout.TICK_MS, easing = LinearEasing), label = "loud")
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale = pressScale(pressed, 0.92f)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(VoiceSheetLayout.wordTop), modifier = Modifier.padding(top = VoiceSheetLayout.buttonTop)) {
         Box(
             Modifier
                 .size(VoiceSheetLayout.button)
-                .clip(CircleShape)
-                .background(if (recording) t.colors.error else t.colors.primary, CircleShape)
-                .clickable(enabled = enabled, role = Role.Button, onClick = if (recording) onStop else onRecord)
-                .semantics { contentDescription = label }
-                .testTag(if (recording) VOICE_STOP_TAG else VOICE_RECORD_TAG),
+                .graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                    alpha = if (enabled) 1f else VoiceSheetLayout.OFF
+                }
+                .drawBehind {
+                    val ring = VoiceSheetLayout.ring.toPx() * loud.value
+                    if (ring > 0f) drawCircle(cover.value, size.minDimension / 2f + ring, alpha = VoiceSheetLayout.RING)
+                    drawCircle(violet)
+                    drawCircle(cover.value)
+                }
+                .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = if (recording) onStop else onRecord)
+                .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) {
-            if (recording) {
-                Box(Modifier.size(VoiceSheetLayout.stop).background(t.colors.onPrimary, RoundedCornerShape(4.dp)))
-            } else {
-                Icon(AppIcons.Mic, contentDescription = null, tint = t.colors.onPrimary, modifier = Modifier.size(VoiceSheetLayout.icon))
+            AnimatedContent(
+                recording,
+                transitionSpec = { (scaleIn(tween(Motion.SHORT_MS), 0.6f) + fadeIn(tween(Motion.SHORT_MS))) togetherWith (scaleOut(tween(Motion.INSTANT_MS), 0.6f) + fadeOut(tween(Motion.INSTANT_MS))) },
+                contentAlignment = Alignment.Center,
+                label = "sign",
+            ) { on ->
+                Box(Modifier.size(VoiceSheetLayout.icon), contentAlignment = Alignment.Center) {
+                    if (on) {
+                        Box(Modifier.size(VoiceSheetLayout.stop).background(ink, RoundedCornerShape(VoiceSheetLayout.stopCorner)))
+                    } else {
+                        Icon(AppIcons.Mic, contentDescription = null, tint = ink, modifier = Modifier.size(VoiceSheetLayout.icon))
+                    }
+                }
             }
         }
-    }
-}
-
-/** «گوش بده»: plays or pauses a recording (the take, or the answer already there). */
-@Composable
-private fun ListenRow(playing: Boolean, loading: Boolean, enabled: Boolean, onToggle: () -> Unit) {
-    val t = AppTheme.template
-    val label = brandString(if (playing) R.string.chat_voice_pause else R.string.edit_voice_listen)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = VoiceSheetLayout.listenTop)
-            .clip(RoundedCornerShape(t.radii.card))
-            .background(t.colors.surface2)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onToggle)
-            .padding(horizontal = VoiceSheetLayout.listenPadH, vertical = VoiceSheetLayout.listenPadV)
-            .testTag(VOICE_LISTEN_TAG),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(VoiceSheetLayout.listenGap),
-    ) {
-        Box(Modifier.size(VoiceSheetLayout.listenIcon), contentAlignment = Alignment.Center) {
-            if (loading) {
-                CircularProgressIndicator(color = t.colors.primary, strokeWidth = 2.dp, modifier = Modifier.size(VoiceSheetLayout.listenIcon))
-            } else {
-                Icon(if (playing) AppIcons.Pause else AppIcons.Play, contentDescription = null, tint = t.colors.primary, modifier = Modifier.size(VoiceSheetLayout.listenIcon))
-            }
-        }
-        Text(label, style = t.type.bodyStrong, color = t.colors.text)
+        // The button says it itself.
+        Text(label, style = t.type.chipStrong, color = t.colors.text2, modifier = Modifier.clearAndSetSemantics { })
     }
 }
 
 /** The player's key of a take not saved yet (never the same as a link's). */
 internal fun takeKey(local: String): String = "take:$local"
 
-internal const val VOICE_RECORD_TAG = "voice-answer-record"
-internal const val VOICE_STOP_TAG = "voice-answer-stop"
-internal const val VOICE_LISTEN_TAG = "voice-answer-listen"
-
 private object VoiceSheetLayout {
     val button = 72.dp
-    val ringMax = 28.dp
+    val buttonTop = 24.dp
+    val ring = 14.dp
     val icon = 30.dp
     val stop = 22.dp
-    val buttonTop = 4.dp
-    val timeTop = 8.dp
-    val listenTop = 16.dp
-    val listenPadH = 16.dp
-    val listenPadV = 12.dp
-    val listenGap = 12.dp
-    val listenIcon = 22.dp
+    val stopCorner = 5.dp
+    val wordTop = 10.dp
     val errorTop = 8.dp
-    val actionsTop = 8.dp
-    val actionsGap = 4.dp
+
+    /** How often the microphone is asked how loud it is. */
+    const val TICK_MS = 100
+    const val RING = 0.2f
+    const val OFF = 0.4f
 }

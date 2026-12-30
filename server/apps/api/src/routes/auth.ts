@@ -21,6 +21,7 @@ import {
   tokenPairSchema,
   type Problem,
 } from '@app/shared';
+import { applyNewNumberKv } from '@app/shared/server';
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -29,6 +30,7 @@ import { linkGoogle, readSignInMethods, unlinkGoogle } from '../auth/googleLink.
 import { phoneHashes, startOtp, verifyOtp } from '../auth/otp.js';
 import { accountStateProblem, endDevice, logout, nextId, refresh, signIn, signedInDevices } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
+import { repeatHiddenLists } from '../services/hiddenContacts.js';
 import { requireScope } from '../services/session.js';
 import { afterSignUp } from '../services/spam.js';
 
@@ -38,7 +40,8 @@ import { afterSignUp } from '../services/spam.js';
  * methods (`/v1/me/sign-in`, `/v1/me/google`). Budgets (PostgreSQL
  * statements per request): starting a code and the Google nonce 0; a
  * refresh 1; a sign-in 1 read plus a transaction of 3 (existing account) or
- * 4 (new account), a new account then 1 read (the shared-device check) and
+ * 4 (new account; 5 with two hash keys, while one replaces the other), a new
+ * account then 1 read (the shared-device check) and
  * 1 insert when it files a report, declared with the rare path where two
  * first sign-ins of one account race (the loser's account is rolled back
  * after at most 4 and it signs in to the winner's: at most 9); the sign-in methods read 1, the devices 1, ending one 1;
@@ -170,8 +173,9 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/v1/me/phone/verify',
     {
-      // The number's holder and bans (1), then the identity (1, or 2 when a purged account held the number).
-      config: { pgBudget: 3 },
+      // The number's holder and bans (1), then the identity (1, or 2 when a purged account held the number) and, with
+      // two hash keys, the people who hid the number under the other one (1).
+      config: { pgBudget: 4 },
       preHandler: [app.requireUser, requireFullSession],
       schema: { tags: ['auth'], summary: 'Add or change the number with its code', body: phoneVerifyBody },
     },
@@ -188,12 +192,16 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!holder || holder.purged) {
         const subject = hashes[0];
         if (!subject) throw new HttpProblem('internal');
+        // Others may have hidden this number: once it is this account's, what was prepared for it is made anew. The
+        // repeat is queued first, so it is certain when the number is written.
+        await repeatHiddenLists(app, { userId });
         try {
           await withTransaction(app.pg, (tx) =>
             attachPhone(tx, {
               userId,
               newIdentityId: nextId(app),
               subject,
+              otherHashes: hashes.slice(1).map((h) => h.hash),
               sealed: app.secrets.sealer.seal(e164, 'auth_identities.subject_enc'),
               purgedIdentityId: holder?.purged ? holder.identityId : null,
             }),
@@ -202,6 +210,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
           if (hasSqlState(error, SqlState.uniqueViolation)) throw new HttpProblem('conflict', { detail: 'This number belongs to another account.' });
           throw error;
         }
+        await applyNewNumberKv(app, userId).catch((error: unknown) => request.log.warn({ err: error }, 'phone: prepared people not dropped yet'));
       }
       return reply.code(204).send();
     },

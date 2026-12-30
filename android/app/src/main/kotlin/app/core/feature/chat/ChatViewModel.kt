@@ -7,11 +7,14 @@ import app.core.cache.SendState
 import app.core.common.Clock
 import app.core.common.Diag
 import app.core.common.runCatchingUnlessCancelled
+import app.core.feature.hints.Beginnings
+import app.core.feature.hints.FirstWords
+import app.core.feature.hints.ThreadBeginning
+import app.core.feature.poem.PoetCouplet
 import app.core.media.PickedPhoto
 import app.core.media.VoiceCapture
 import app.core.media.VoiceEngine
 import app.core.media.VoicePlayback
-import app.core.media.VoicePlayer
 import app.core.model.ChatMedia
 import app.core.model.ChatMediaKind
 import app.core.model.Conversation
@@ -35,6 +38,10 @@ import app.core.sync.ChatSync
 import app.core.sync.EntitlementRepository
 import app.core.sync.OlderRead
 import app.core.sync.ThreadRead
+import java.io.File
+import java.time.Duration
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -44,6 +51,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -51,9 +60,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.File
-import java.time.Duration
-import java.time.ZoneId
 
 /** Where a message of the account's own is on its way to being seen. */
 enum class Delivery { Pending, Failed, Confirm, Sent, Delivered, Read }
@@ -96,8 +102,13 @@ sealed interface ChatItem {
         override val key: String get() = message.localId
     }
 
-    data class Day(val date: java.time.LocalDate) : ChatItem {
+    data class Day(val date: LocalDate) : ChatItem {
         override val key: String get() = "day:$date"
+    }
+
+    /** Where what waited unread when the thread was opened begins ([withUnread]); [date] is its first message's. */
+    data class NewFrom(val count: Int, val date: LocalDate) : ChatItem {
+        override val key: String get() = "unread"
     }
 
     /**
@@ -168,6 +179,8 @@ data class ChatUiState(
     /** Set in the thread of first messages with someone not matched yet ([FirstChatViewModel]). */
     val first: FirstContact? = null,
     val items: List<ChatItem> = emptyList(),
+    /** What waited unread when the thread was opened; null when nothing did. */
+    val unread: UnreadAtOpen? = null,
     /** The first read is on its way and nothing is stored. */
     val loading: Boolean = true,
     /** The first read failed and nothing is stored. */
@@ -191,13 +204,26 @@ data class ChatUiState(
     val confirm: ChatMessage? = null,
     val profile: ProfileCard? = null,
     val profileLoading: Boolean = false,
+    /** Their profile as this phone was shown it before ([KnownCards]); null when it was not. */
+    val peerCard: ProfileCard? = null,
     /** The account's own profile as last stored on the phone: what the peer's like notes quote. */
     val own: OwnProfile? = null,
+    /** The couplet the two of a match share, at the head of their thread; null until it is read and while the panel keeps it off. */
+    val couplet: PoetCouplet? = null,
+    /** The other's opening question, and the first words offered over the composer while [starts]. */
+    val begins: ThreadBeginning = ThreadBeginning(),
     val busy: Boolean = false,
     /** The conversation was left (unmatched, blocked): the screen closes. */
     val left: Boolean = false,
     val notice: ChatNotice? = null,
-)
+) {
+    /** Somebody wrote or called here. */
+    val spoken: Boolean get() = items.any { it is ChatItem.Bubble || it is ChatItem.Call }
+
+    /** Two who matched, and nobody wrote yet: there is something to begin with. */
+    val starts: Boolean
+        get() = conversation != null && first == null && !loading && !loadFailed && !ended && !gone && items.any { it is ChatItem.Intro } && !spoken
+}
 
 /**
  * One thread, local-first: the newest messages from the cache at once, the
@@ -221,6 +247,14 @@ class ChatViewModel(
     private val ownProfile: suspend () -> OwnProfile? = { null },
     /** Whether the other person is here, or when they last were; null where it cannot be asked (previews, tests). */
     private val presence: (suspend (Id) -> PeerPresence)? = null,
+    /** Profiles this phone was shown already, for the start of a thread; none is asked for. */
+    private val knownCards: KnownCards = KnownCards(),
+    /** Where half a message waits for the next visit. */
+    private val drafts: Drafts = Drafts(),
+    /** The couplet of these two ([ChatUiState.couplet]). */
+    private val couplet: Flow<PoetCouplet?> = flowOf(null),
+    /** What the thread begins with ([ChatUiState.begins]); null: with plain first words and no question. */
+    private val beginnings: Beginnings? = null,
 ) : ViewModel() {
 
     private val window = MutableStateFlow(WINDOW)
@@ -260,10 +294,12 @@ class ChatViewModel(
             ),
             base.own,
         )
+        val peer = (conversation ?: base.conversation)?.peer?.id
         base.copy(
             me = me,
             conversation = conversation ?: base.conversation,
-            items = items,
+            peerCard = if (me != null && peer != null) knownCards.of(me, peer) else null,
+            items = withUnread(items, base.unread),
             readReceiptsLocked = ent != null && !readReceipts && !ended && offersReadReceipts(items),
             media = ent?.chatMedia ?: ChatMedia(),
             loading = base.loading && rows.isEmpty(),
@@ -275,12 +311,23 @@ class ChatViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ChatUiState())
 
-    private val player: VoicePlayer? = voice?.let {
-        VoicePlayer(viewModelScope, it.source, it.engine(), diag, onFailed = { offline -> notify { id -> ChatNotice.VoiceFailed(id, offline) } })
+    private val player: ThreadVoicePlayer? = voice?.let {
+        ThreadVoicePlayer(viewModelScope, it.source, it.engine(), diag, onFailed = { offline -> notify { id -> ChatNotice.VoiceFailed(id, offline) } })
+    }
+
+    /** What was typed here before and not sent. */
+    val draft: String get() = account.value?.let { drafts.of(it, conversationId) }.orEmpty()
+
+    /** The thread is left with [text] in its composer. */
+    fun left(text: String) {
+        account.value?.let { drafts.keep(it, conversationId, text) }
     }
 
     /** The voice message playing (or paused, or being fetched), by its bubble's key. */
-    val playback: StateFlow<VoicePlayback?> = player?.state ?: MutableStateFlow<VoicePlayback?>(null)
+    val playback: StateFlow<VoicePlayback?> = player?.state ?: MutableStateFlow(null)
+
+    /** How fast voice messages play; null where the player has one pace and cannot be taken to a place. */
+    val pace: StateFlow<Float?> = player?.pace ?: MutableStateFlow(null)
 
     private val _recording = MutableStateFlow<RecordingState?>(null)
 
@@ -302,6 +349,8 @@ class ChatViewModel(
             }
         }
         readOwn()
+        viewModelScope.launch { couplet.collect { theirs -> ui.update { it.copy(couplet = theirs) } } }
+        beginnings?.let(::begin)
         // Failed unsends and reactions are not left lying around: the target
         // shows as it was, and the person is told once.
         viewModelScope.launch {
@@ -315,13 +364,49 @@ class ChatViewModel(
         open()
     }
 
+    /**
+     * How the thread starts while nobody has written in it: which first words
+     * are offered is decided once for this visit, the other's question comes
+     * when it comes. In a thread that is under way only a question this phone
+     * was shown already keeps its place; none is asked for.
+     */
+    private fun begin(with: Beginnings) {
+        ui.update { it.copy(begins = ThreadBeginning(words = FirstWords.None)) }
+        val peer = state.map { now -> now.conversation?.peer?.id?.takeIf { now.first == null && !now.loading && !now.ended && !now.gone } to now.starts }
+        viewModelScope.launch {
+            peer.distinctUntilChanged().flatMapLatest { (who, starts) -> if (who == null) flowOf(null) else with.question(who, asking = starts) }
+                .collect { question -> ui.update { it.copy(begins = it.begins.copy(question = question)) } }
+        }
+        viewModelScope.launch {
+            val since = state.first { it.starts }.conversation?.createdAt ?: return@launch
+            val words = with.words(conversationId, since)
+            // Only a phone that has forgotten their profile needs them, and unsealing takes a moment the row would wait for.
+            val before = if (state.value.peerCard == null) with.before(conversationId) else emptyList()
+            ui.update { it.copy(begins = it.begins.copy(words = words, before = before)) }
+        }
+        viewModelScope.launch {
+            state.first { it.spoken }
+            with.begun(conversationId)
+        }
+    }
+
+    /** These first [words] were offered here. */
+    fun offered(words: List<String>) {
+        viewModelScope.launch { beginnings?.offered(conversationId, words) }
+    }
+
     /** Reads what may be missing (see [ChatSync.openThread]); "try again" calls it too. */
     fun open() {
         if (opening?.isActive == true) return
         opening = viewModelScope.launch {
             ui.update { it.copy(loadFailed = false, offline = false) }
             val who = account.value
-            if (who != null && sync.conversations.get(who, conversationId) == null) {
+            val stored = who?.let { sync.conversations.get(it, conversationId) }
+            // Read before the thread is seen: from then on nothing in it is unread.
+            if (stored != null && stored.unread > 0 && ui.value.unread == null) {
+                ui.update { it.copy(unread = UnreadAtOpen(stored.unread, stored.myReadId ?: 0)) }
+            }
+            if (who != null && stored == null) {
                 // Not in the list yet (a match from a push, or the list was
                 // never read): one list read finds it, or it is not ours.
                 sync.reconcile("open unknown")
@@ -537,6 +622,16 @@ class ChatViewModel(
         player?.toggle(message.localId, conversationId, media)
     }
 
+    /** Takes [message], playing or paused, to the place [to] of its length (0 to 1). */
+    fun seekVoice(message: ChatMessage, to: Float) {
+        player?.seek(message.localId, to)
+    }
+
+    /** What plays now, and next, plays [pace] times as fast. */
+    fun voicePace(pace: Float) {
+        player?.pace(pace)
+    }
+
     private fun stopTicker() {
         recordingTicker?.cancel()
         recordingTicker = null
@@ -625,6 +720,7 @@ class ChatViewModel(
         ui.update { it.copy(profileLoading = true) }
         viewModelScope.launch {
             val card = runCatching { profiles(peer) }
+            card.onSuccess { shown -> account.value?.let { me -> knownCards.keep(me, shown) } }
             ui.update { it.copy(profileLoading = false, profile = card.getOrNull()) }
             card.onFailure { e -> notify { id -> ChatNotice.ActionFailed(id, offline = e is ApiError.Network) } }
         }

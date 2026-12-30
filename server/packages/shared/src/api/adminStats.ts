@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { appStoreSchema } from '../codes.js';
 import { providerHealthNames, signupStageKeys, statsInstallSources, statsSeriesMetrics } from '../stats.js';
 import { adminIdSchema } from './admin.js';
+import { brakeIdSchema, controlIdSchema } from './adminControls.js';
 import { countrySchema, dateSchema, timeSchema } from './common.js';
 import { adminStorageLiveSchema } from './adminStorage.js';
 
@@ -113,8 +114,15 @@ export const adminStatsLiveSchema = z.object({
   queues: z
     .object({
       photos: statsCappedSchema,
+      /**
+       * The oldest photo waiting for a human: since when (null: none waits), and the minutes the alert waits for
+       * (app_config `photos.rules`; 0: no alert). Null in a snapshot an older service wrote.
+       */
+      photoWait: z.object({ since: timeSchema.nullable(), alertMinutes: int }).nullable(),
       /** Profile videos waiting for a human; null in a snapshot an older service wrote. */
       videos: statsCappedSchema.nullable(),
+      /** Face checks waiting for a human; absent while the face check is off and none waits, and in a snapshot an older service wrote. */
+      faces: statsCappedSchema.optional(),
       texts: statsCappedSchema,
       reports: statsCappedSchema,
       urgentReports: statsCappedSchema,
@@ -134,6 +142,10 @@ export const adminStatsLiveSchema = z.object({
   revenueToday: z.array(z.object({ currency: currencySchema, amountMicros: microsSchema, estimated: z.boolean() })).optional(),
   /** Only for the owner: pending storage deletes past a day, the deployment store's notices and recent storage changes. */
   storage: adminStorageLiveSchema.optional(),
+  /** What a brake holds closed now, and until when (null: until somebody opens it): the strip on every page. */
+  closed: z.array(z.object({ id: brakeIdSchema, until: timeSchema.nullable() })).optional(),
+  /** Controls that stand on the app's own because what is stored for them cannot be read. */
+  unread: z.array(controlIdSchema).optional(),
 });
 export type AdminStatsLive = z.infer<typeof adminStatsLiveSchema>;
 
@@ -196,6 +208,8 @@ export const adminStatsPlacesSchema = z.object({
       country: countrySchema,
       /** City names (cities only, when the city table knows the id). */
       names: z.object({ en: z.string(), fa: z.string(), tr: z.string() }).optional(),
+      /** The province a city of Iran is in, by its id (`provinces`). */
+      province: z.number().int().positive().optional(),
       /** The city's centre in the city table, rounded to 2 decimals (cities only, when the table knows the id): public data, never a person's position. */
       at: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
       women: cellSchema,

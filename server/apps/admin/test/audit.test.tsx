@@ -262,13 +262,26 @@ describe('the audit log page', () => {
     renderPanel('/system/audit', auditApi({ 'GET /v1/admin/audit': rows }));
     const link = await screen.findByRole('link', { name: '105424043695398946' });
     expect(link.getAttribute('href')).toBe('/revenue/purchases/105424043695398946');
-    expect(within(link.closest('tr')!).getByText('Purchase refunded')).toBeTruthy();
+    expect(within(link.closest('tr')!).getByText('A purchase’s money given back')).toBeTruthy();
   });
 
   it('shows a purchase target as its id alone to a role that does not read billing', async () => {
     renderPanel('/system/audit', auditApi({ 'GET /v1/admin/audit': () => page([entry('9', { action: 'purchase.refund', targetType: 'purchase', targetRef: '105424043695398946', user: undefined, detail: null })]) }));
     expect(await screen.findByText('105424043695398946')).toBeTruthy();
     expect(screen.queryByRole('link', { name: '105424043695398946' })).toBeNull();
+  });
+
+  it('links a crash said to be solved to its page, for a role that reads the system’s pages, and shows its id alone to another', async () => {
+    const solved = { 'GET /v1/admin/audit': () => page([entry('10', { action: 'crash.solve', targetType: 'app_fault', targetRef: '7', user: undefined, detail: { build: 43 } })]) };
+    signInAs(adminWith(['audit.read', 'system.read'], ['admin']));
+    const { unmount } = renderPanel('/system/audit', auditApi(solved));
+    expect((await screen.findByRole('link', { name: '7' })).getAttribute('href')).toBe('/system/crashes/7');
+    unmount();
+    signInAs(auditor);
+    renderPanel('/system/audit', auditApi(solved));
+    expect(await screen.findByText('crash.solve', { selector: 'td *' })).toBeTruthy();
+    expect(screen.getByText('7', { selector: 'td *' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '7' })).toBeNull();
   });
 
   it('names a settings row by its key and links it to the page it is edited on', async () => {
@@ -456,7 +469,7 @@ describe('the audit log page', () => {
 
   it('is in Persian, right to left', async () => {
     renderPanel('/system/audit', auditApi(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { name: 'لاگ ممیزی' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'کارهای همکارها' })).toBeTruthy();
     expect(document.documentElement.dir).toBe('rtl');
     expect(screen.getByRole('button', { name: 'خروجی CSV' })).toBeTruthy();
   });

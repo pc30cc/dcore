@@ -31,6 +31,7 @@ import {
   fieldReachesDecks,
   fieldUpdateBody,
   isChoice,
+  isPlace,
   newOption,
   moved,
   reloadCatalogue,
@@ -376,9 +377,9 @@ export function FieldDialog({ field, writer, onClose, onSaved }: { field: AdminF
             <SwitchRow
               id={`${id}-required`}
               label={t('content.fields.rule.required')}
-              hint={form.sensitive || form.kind === 'country' ? t('content.problem.requiredRule') : undefined}
+              hint={form.sensitive || isPlace(form.kind) ? t('content.problem.requiredRule') : undefined}
               checked={form.required}
-              disabled={readOnly || form.sensitive || form.kind === 'country'}
+              disabled={readOnly || form.sensitive || isPlace(form.kind)}
               error={say(problems.required)}
               onCheckedChange={(required) => {
                 update({ required });

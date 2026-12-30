@@ -8,10 +8,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.LayoutDirection
@@ -147,5 +149,16 @@ class ProfilePhotoPagerTest {
         assertEquals(ItemKind.Photo, target.item.kind)
         assertEquals(2, target.photoIndex)
         assertEquals(ScreenTestData.negar.photos[2].id, target.item.ref)
+    }
+
+    /** The words open the profile on the deck's card; here, in the same place, they lead on to it (the badge at their end answers for itself). */
+    @Test
+    fun aTapOnTheWordsLeadsOnToWhatTheySay() {
+        show(neon = false, direction = LayoutDirection.Ltr)
+        val name = compose.onNodeWithContentDescription("Negar\u2069, 27", substring = true).fetchSemanticsNode().boundsInRoot
+        pager.performTouchInput { click(name.centerLeft + Offset(2f, 0f)) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Looking for").assertIsDisplayed()
+        assertEquals("the photo stays", "Photo 1 of 4", position())
     }
 }

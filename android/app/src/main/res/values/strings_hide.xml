@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The way in, among the privacy settings -->
+    <string name="hide_title">Hidden from people you know</string>
+    <string name="hide_entry_line">Those who shouldn’t see you here</string>
+    <string name="hide_entry_failed">One of the numbers wasn’t added</string>
+    <plurals name="hide_numbers">
+        <item quantity="one">%1$s number</item>
+        <item quantity="other">%1$s numbers</item>
+    </plurals>
+    <!-- The page: what it does, and the two ways to put somebody on the list -->
+    <string name="hide_hero">Whoever you put here can’t see you in the app</string>
+    <string name="hide_hero_line">Not even if they join later.</string>
+    <string name="hide_contacts">From your contacts</string>
+    <string name="hide_contacts_line">Only the one you pick</string>
+    <string name="hide_write">Write a number</string>
+    <string name="hide_write_line">If it isn’t in your phone</string>
+    <string name="hide_limit">It doesn’t work if they come with another number.</string>
+    <plurals name="hide_left_today">
+        <item quantity="one">You can add %1$s more number today.</item>
+        <item quantity="other">You can add %1$s more numbers today.</item>
+    </plurals>
+    <plurals name="hide_left_all">
+        <item quantity="one">Your list has room for only %1$s more number.</item>
+        <item quantity="other">Your list has room for only %1$s more numbers.</item>
+    </plurals>
+    <!-- The list -->
+    <string name="hide_list">You’re hidden from</string>
+    <string name="hide_empty_title">Nobody here yet</string>
+    <string name="hide_empty_body">Family, a colleague, someone from the past…\nEvery number you add stays between us.</string>
+    <string name="hide_unread">Your list didn’t open.</string>
+    <string name="hide_unnamed">A number</string>
+    <string name="hide_coming">Being added…</string>
+    <string name="hide_since_today">Since today</string>
+    <string name="hide_since_yesterday">Since yesterday</string>
+    <plurals name="hide_since_days">
+        <item quantity="one">Added %1$s day ago</item>
+        <item quantity="other">Added %1$s days ago</item>
+    </plurals>
+    <string name="hide_since_date">Since %1$s</string>
+    <string name="hide_tail_spoken">Number ending in %1$s</string>
+    <string name="hide_row_more">Options for %1$s</string>
+    <string name="hide_name_change">Change the name</string>
+    <string name="hide_name_add">Give it a name</string>
+    <string name="hide_name_title">What do you call them?</string>
+    <string name="hide_name_field">Name</string>
+    <string name="hide_remove">Remove</string>
+    <string name="hide_remove_all">Remove everyone</string>
+    <!-- Good to know, under the list -->
+    <string name="hide_know">Good to know</string>
+    <string name="hide_know_told">They aren’t told that you’re hidden from them. We don’t tell you either whether they are here.</string>
+    <string name="hide_know_you">What you see stays the same. If you come across them and like them, you may match.</string>
+    <string name="hide_know_match">If you’re matched now, your chat stays. To end it, block them.</string>
+    <string name="hide_know_number">If they have two numbers, add both. We can’t recognise someone who signed in without a number.</string>
+    <!-- Writing a number -->
+    <string name="hide_sheet_title">Who should you be hidden from?</string>
+    <string name="hide_sheet_number_line">We don’t keep the number itself.</string>
+    <string name="hide_sheet_name">Name (optional)</string>
+    <string name="hide_sheet_name_line">It stays on this phone only, so you remember whose number it is.</string>
+    <string name="hide_sheet_action">Hide me</string>
+    <!-- What came of it. The first line is the same for every number: never say or hint whether it is a member’s. -->
+    <string name="hide_done">Done. Nobody with this number will find you.</string>
+    <string name="hide_another">Another one</string>
+    <string name="hide_there">This number is already on your list.</string>
+    <string name="hide_refused">%1$s wasn’t added</string>
+    <string name="hide_refused_unnamed">This number wasn’t added</string>
+    <string name="hide_error_number">That isn’t a mobile number. Write it like this: %1$s</string>
+    <string name="hide_error_contact">That didn’t work from your contacts. Write the number here.</string>
+    <string name="hide_error_own">That’s your own number.</string>
+    <string name="hide_error_soon">Wait a moment and try again.</string>
+    <string name="hide_error_failed">That didn’t work. Try again.</string>
+    <string name="hide_full_title">Your list is full</string>
+    <string name="hide_full_body">To add a new number, remove one first.</string>
+    <string name="hide_day_title">That’s enough for today</string>
+    <string name="hide_day_body">Add the rest tomorrow.</string>
+    <string name="hide_soon_title">That’s enough for now</string>
+    <string name="hide_soon_body">You can add the rest from %1$s.</string>
+    <string name="hide_often_title">You’ve tried a lot today</string>
+    <string name="hide_often_body">Come back tomorrow.</string>
+    <string name="hide_off_title">This isn’t available right now</string>
+    <string name="hide_off_body">The people you added before still can’t see you.</string>
+    <!-- Taking somebody off the list -->
+    <string name="hide_ask">Stop hiding from %1$s?</string>
+    <string name="hide_ask_unnamed">Stop hiding from this number?</string>
+    <string name="hide_ask_body">If they are here or join, they may see you.</string>
+    <string name="hide_ask_yes">Yes, remove</string>
+    <string name="hide_ask_no">No, keep it</string>
+    <string name="hide_ask_all">Remove everyone?</string>
+    <string name="hide_ask_all_body">Anyone on this list who is here or joins may see you.</string>
+    <string name="hide_ask_all_yes">Remove everyone</string>
+    <string name="hide_ask_all_no">No, keep them</string>
+    <string name="hide_stayed">Not removed</string>
+    <!-- The offer in sign-up -->
+    <string name="hide_offer_kicker">Before anyone sees you</string>
+    <string name="hide_offer_title">Hidden from family and colleagues?</string>
+    <string name="hide_offer_line">Add their numbers and you’re hidden from the start.\nYou can do it later too, in Settings.</string>
+    <string name="hide_offer_unread">We don’t read your contacts, only the one you choose.</string>
+    <string name="hide_offer_untold">Nobody is told.</string>
+    <string name="hide_offer_add">Add some people</string>
+    <string name="hide_offer_later">Later</string>
+</resources>

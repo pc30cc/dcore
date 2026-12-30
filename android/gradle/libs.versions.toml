@@ -13,6 +13,8 @@ activityCompose = "1.13.0"
 lifecycle = "2.11.0"
 datastore = "1.2.1"
 ktor = "3.6.0"
+# What Ktor and Coil bring themselves; named for the tests' server only.
+okhttp = "5.5.0"
 serialization = "1.11.0"
 coroutines = "1.11.0"
 robolectric = "4.17"
@@ -49,6 +51,17 @@ tink = "1.24.0"
 # One version for every media3 artifact. 1.11.1 is the newest stable on
 # Google Maven (2026-09-11; 1.12.0 was at rc01 on 2026-12-17).
 media3 = "1.11.1"
+# What the screens are drawn with. backdrop 2.0.1 and zoomable 2.16.0 are the
+# last built with compile SDK 37.0, the one this app has (their next need 37.1
+# or 37.2).
+backdrop = "2.0.1"
+lottie = "6.7.1"
+zoomable = "2.16.0"
+# The camera of the face check (feature/verify): preview, focus and an MP4
+# without sound. 1.6.2 is the newest stable on Google Maven (read 2026-12-29).
+camera = "1.6.2"
+# The invite ticket's QR code, drawn by Compose (feature/referral). Maven Central.
+qrose = "1.3.1"
 
 # Store SDKs. Each is a dependency of ONE flavor only (app/build.gradle.kts),
 # and tools/check-store-separation.sh proves the other flavor's APK has none
@@ -112,6 +125,7 @@ ktor-client-content-negotiation = { group = "io.ktor", name = "ktor-client-conte
 ktor-serialization-kotlinx-json = { group = "io.ktor", name = "ktor-serialization-kotlinx-json", version.ref = "ktor" }
 ktor-client-logging = { group = "io.ktor", name = "ktor-client-logging", version.ref = "ktor" }
 ktor-client-mock = { group = "io.ktor", name = "ktor-client-mock", version.ref = "ktor" }
+okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver3", version.ref = "okhttp" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serialization" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 
@@ -127,12 +141,23 @@ coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref 
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 coil-gif = { group = "io.coil-kt.coil3", name = "coil-gif", version.ref = "coil" }
 
+androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camera" }
+androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camera" }
+androidx-camera-video = { group = "androidx.camera", name = "camera-video", version.ref = "camera" }
+androidx-camera-compose = { group = "androidx.camera", name = "camera-compose", version.ref = "camera" }
+qrose = { group = "io.github.alexzhirkevich", name = "qrose", version.ref = "qrose" }
+
 media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 media3-datasource = { group = "androidx.media3", name = "media3-datasource", version.ref = "media3" }
 media3-database = { group = "androidx.media3", name = "media3-database", version.ref = "media3" }
 media3-ui-compose = { group = "androidx.media3", name = "media3-ui-compose", version.ref = "media3" }
 media3-transformer = { group = "androidx.media3", name = "media3-transformer", version.ref = "media3" }
 media3-effect = { group = "androidx.media3", name = "media3-effect", version.ref = "media3" }
+
+# Glass that bends the light under it (ui/components/LiquidGlass), animated pictures, and photos that zoom.
+backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "backdrop" }
+lottie-compose = { group = "com.airbnb.android", name = "lottie-compose", version.ref = "lottie" }
+zoomable = { group = "net.engawapg.lib", name = "zoomable", version.ref = "zoomable" }
 
 # Cafe Bazaar (bazaarImplementation only).
 poolakey = { group = "com.github.cafebazaar.Poolakey", name = "poolakey", version.ref = "poolakey" }

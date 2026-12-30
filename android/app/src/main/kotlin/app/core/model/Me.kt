@@ -25,7 +25,7 @@ import kotlinx.serialization.json.putJsonObject
 import java.time.Instant
 import java.time.LocalDate
 
-// The account itself: /v1/me, profile, photos, location, devices, verification.
+// The account itself: /v1/me, profile, photos, location, devices.
 
 @Serializable
 data class Travel(
@@ -337,7 +337,9 @@ data class PhotoOrderRequest(val photoIds: List<Id>)
 
 /**
  * `PUT /v1/devices/current`. [pushToken] is always sent: `null` says this
- * phone has no push (no Google Play services) or turned it off.
+ * phone has no push (no Google Play services) or turned it off. [news] is how
+ * it asks for its pushes itself; left out, it does not ([NewsMode] says what
+ * naming one of the two ways promises).
  */
 @Serializable
 data class DeviceUpdate(
@@ -345,19 +347,5 @@ data class DeviceUpdate(
     val notificationsEnabled: Boolean,
     val appVersion: String,
     val locale: String,
-)
-
-/** A face-verification session; [params] is whatever the provider's SDK needs to start. */
-@Serializable
-data class VerificationSession(
-    val id: Id,
-    val provider: String? = null,
-    val expiresAt: Instant? = null,
-    val params: Map<String, String> = emptyMap(),
-)
-
-@Serializable
-data class VerificationState(
-    val status: VerificationStatus = VerificationStatus.Unknown,
-    val reason: String? = null,
+    val news: NewsMode? = null,
 )

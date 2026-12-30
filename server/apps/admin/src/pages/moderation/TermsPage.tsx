@@ -1,6 +1,6 @@
-import type { AdminBannedTerm, AdminTermStarterResult, BannedTermMatch, BannedTermScope, BannedTermSeverity, Locale, SideEffects } from '@app/shared';
+import type { AdminBannedTerm, AdminTermStarterResult, BannedTermMatch, BannedTermSeverity, Locale, SideEffects } from '@app/shared';
 import { Ban, ChevronDown, MoreHorizontal, PackagePlus, Pencil, Plus, Search, SearchX, Trash2, X } from 'lucide-react';
-import { useCallback, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { Field } from '@/components/form/Field';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -20,13 +20,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
-import { formatNumber, languageName } from '@/lib/format';
+import { formatNumber, languageName, listOf } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { queryClient, useTerms } from '@/lib/queries';
 import { useSearchHint } from '@/lib/searchHints';
 import { can } from '@/lib/session';
-import { loadStarterTerms, severityTone, termBody, termFormOf, termLocales, termMatches, termProblemOf, termScopes, termSeverities, type TermForm } from '@/lib/terms';
+import { commonRule, everyPlace, loadStarterTerms, placesBySeverity, severityTone, termBody, termFormOf, termLocales, termMatches, termProblemOf, termRules, termScopes, type TermForm, type TermRule } from '@/lib/terms';
 import { showToast } from '@/lib/toast';
 import { savedToast } from '@/lib/users';
 import { useSession } from '@/lib/useSession';
@@ -39,7 +39,7 @@ interface TermResult {
 
 const changed = () => void queryClient.invalidateQueries({ queryKey: ['terms'] });
 
-/** `/moderation/terms`: banned terms (`?q=` a part of one), added, changed, switched off and removed. */
+/** `/moderation/terms`: banned terms (`?q=` a part of one), each with what it does in each place; added, changed, switched off and removed. */
 export function TermsPage() {
   const { t } = useI18n();
   const hint = useSearchHint('terms');
@@ -138,7 +138,7 @@ export function TermsPage() {
               placeholder={hint.placeholder}
               aria-label={hint.full}
               autoComplete="off"
-              className={cn('h-10 ps-9', q ? 'pe-32' : 'pe-24')}
+              className={cn('h-10 ps-9 max-sm:h-12', q ? 'pe-32 max-sm:pe-36' : 'pe-24 max-sm:pe-28')}
             />
             <span className="absolute inset-y-1 end-1 flex items-center gap-1">
               {q && (
@@ -260,12 +260,29 @@ function TermText({ term }: { term: AdminBannedTerm }) {
   );
 }
 
-function SeverityBadge({ severity }: { severity: AdminBannedTerm['severity'] }) {
+function SeverityBadge({ severity }: { severity: BannedTermSeverity }) {
   const { t } = useI18n();
   return (
     <Badge variant={severityTone[severity]} dot>
       {t(`termSeverity.${severity}` as MessageKey)}
     </Badge>
+  );
+}
+
+/** What a term does and where: a line for each severity, the strictest first. */
+function TermPlaces({ term, className }: { term: AdminBannedTerm; className?: string }) {
+  const { t, locale } = useI18n();
+  return (
+    <ul className={cn('grid gap-1.5', className)}>
+      {placesBySeverity(term.places).map(({ severity, places }) => (
+        <li key={severity} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <SeverityBadge severity={severity} />
+          <span className="text-xs font-normal text-muted-foreground">
+            {places.length === termScopes.length ? t('terms.scope.all') : listOf(places.map((place) => t(`termScope.${place}` as MessageKey)), locale)}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -291,9 +308,8 @@ function TermTable({ rows, writer, onEdit, onRemove }: { rows: readonly AdminBan
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           <TableHead>{t('terms.col.term')}</TableHead>
-          <TableHead className="hidden sm:table-cell">{t('terms.col.match')}</TableHead>
-          <TableHead className="hidden sm:table-cell">{t('terms.col.severity')}</TableHead>
-          <TableHead className="hidden md:table-cell">{t('terms.col.where')}</TableHead>
+          <TableHead className="hidden sm:table-cell">{t('terms.col.places')}</TableHead>
+          <TableHead className="hidden md:table-cell">{t('terms.col.match')}</TableHead>
           <TableHead className="hidden lg:table-cell">{t('terms.col.language')}</TableHead>
           <TableHead>{t('terms.col.active')}</TableHead>
           {writer && (
@@ -306,32 +322,15 @@ function TermTable({ rows, writer, onEdit, onRemove }: { rows: readonly AdminBan
       <TableBody>
         {rows.map((term) => (
           <TableRow key={term.id} className={cn(!term.active && 'text-muted-foreground')}>
-            {/* On a phone the severity sits under the term (its column is hidden), so the term keeps the row's width. */}
+            {/* On a phone what it does sits under the term (its column is hidden), so the term keeps the row's width. */}
             <TableCell className="max-w-72 min-w-36 font-medium whitespace-normal">
               <TermText term={term} />
-              <span className="mt-1.5 flex sm:hidden">
-                <SeverityBadge severity={term.severity} />
-              </span>
+              <TermPlaces term={term} className="mt-2 sm:hidden" />
             </TableCell>
-            <TableCell className="hidden text-sm sm:table-cell">{t(`termMatch.${term.match}` as MessageKey)}</TableCell>
-            <TableCell className="hidden sm:table-cell">
-              <SeverityBadge severity={term.severity} />
+            <TableCell className="hidden max-w-96 whitespace-normal sm:table-cell">
+              <TermPlaces term={term} />
             </TableCell>
-            <TableCell className="hidden md:table-cell">
-              <span className="flex max-w-64 flex-wrap gap-1 lg:max-w-none">
-                {term.scope.length === termScopes.length ? (
-                  <Badge variant="outline" className="font-normal">
-                    {t('terms.scope.all')}
-                  </Badge>
-                ) : (
-                  term.scope.map((scope) => (
-                    <Badge key={scope} variant="outline" className="font-normal">
-                      {t(`termScope.${scope}` as MessageKey)}
-                    </Badge>
-                  ))
-                )}
-              </span>
-            </TableCell>
+            <TableCell className="hidden text-sm md:table-cell">{t(`termMatch.${term.match}` as MessageKey)}</TableCell>
             <TableCell className="hidden text-sm lg:table-cell">{term.locale ? languageName(term.locale, locale) : t('terms.anyLanguage')}</TableCell>
             <TableCell>
               {writer ? (
@@ -377,6 +376,16 @@ function TermTable({ rows, writer, onEdit, onRemove }: { rows: readonly AdminBan
   );
 }
 
+/** A place and what the term does there: side by side, one over the other on a phone. */
+function PlaceRow({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+  return (
+    <div className={cn('grid gap-2 px-3 py-2.5 sm:grid-cols-[minmax(0,1fr)_17rem] sm:items-center sm:gap-4', className)}>
+      <span className="text-sm">{label}</span>
+      {children}
+    </div>
+  );
+}
+
 function TermDialog({ term, onClose, onDone }: { term: AdminBannedTerm | null; onClose: () => void; onDone: (result: TermResult) => void }) {
   const { t, locale, dir } = useI18n();
   const id = useId();
@@ -384,16 +393,21 @@ function TermDialog({ term, onClose, onDone }: { term: AdminBannedTerm | null; o
   // Keys, worded when drawn: a language switch with the dialog open words them again.
   const [problems, setProblems] = useState<{
     term?: MessageKey | undefined;
-    scope?: MessageKey | undefined;
+    places?: MessageKey | undefined;
   }>({});
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<TermForm>) => setForm((current) => ({ ...current, ...patch }));
+  const setPlaces = (places: TermForm['places']) => {
+    set({ places });
+    setProblems((current) => ({ ...current, places: undefined }));
+  };
+  const ruleText = (rule: TermRule) => t(`termRule.${rule}` as MessageKey);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     const found: typeof problems = {};
     if (!form.term.trim()) found.term = 'form.required';
-    if (form.scope.length === 0) found.scope = 'terms.error.scope';
+    if (commonRule(form.places) === 'none') found.places = 'terms.error.scope';
     setProblems(found);
     if (Object.keys(found).length > 0 || busy) return;
     const body = termBody(form, term);
@@ -452,41 +466,37 @@ function TermDialog({ term, onClose, onDone }: { term: AdminBannedTerm | null; o
             <span className="text-sm font-medium">{t('terms.field.match')}</span>
             <Segmented<BannedTermMatch> label={t('terms.field.match')} value={form.match} options={termMatches} text={(m) => t(`termMatch.${m}` as MessageKey)} onChange={(match) => set({ match })} />
           </div>
-          <div className="grid gap-2">
-            <span className="text-sm font-medium">{t('terms.field.severity')}</span>
-            <Segmented<BannedTermSeverity>
-              label={t('terms.field.severity')}
-              value={form.severity}
-              options={termSeverities}
-              text={(s) => t(`termSeverity.${s}` as MessageKey)}
-              onChange={(severity) => set({ severity })}
-            />
-          </div>
-          <fieldset className="grid gap-2" aria-describedby={problems.scope ? `${id}-scope-error` : undefined}>
-            <legend className="mb-2 text-sm font-medium">{t('terms.field.where')}</legend>
-            <div className="flex flex-wrap gap-x-5 gap-y-2">
-              {termScopes.map((scope) => (
-                <label key={scope} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className="size-4 accent-primary"
-                    checked={form.scope.includes(scope)}
-                    onChange={(event) => {
-                      const next: BannedTermScope[] = event.target.checked ? [...form.scope, scope] : form.scope.filter((s) => s !== scope);
-                      set({ scope: next });
-                      setProblems((current) => ({
-                        ...current,
-                        scope: undefined,
-                      }));
-                    }}
+          <fieldset className="grid gap-3" aria-describedby={cn(problems.places && `${id}-places-error`, `${id}-places-hint`)}>
+            <legend className="mb-1.5 text-sm font-medium">{t('terms.field.places')}</legend>
+            <p id={`${id}-places-hint`} className="text-xs leading-relaxed text-muted-foreground">
+              {t('terms.places.hint')}
+            </p>
+            <div className="divide-y rounded-lg border">
+              <PlaceRow label={t('terms.scope.all')} className="rounded-t-lg bg-muted/40 font-medium">
+                {/* The rule every place has; none is chosen while they differ. */}
+                <Segmented<TermRule | 'mixed'>
+                  label={t('terms.scope.all')}
+                  value={commonRule(form.places) ?? 'mixed'}
+                  options={termRules}
+                  text={(rule) => ruleText(rule as TermRule)}
+                  onChange={(rule) => setPlaces(everyPlace(rule as TermRule))}
+                />
+              </PlaceRow>
+              {termScopes.map((place) => (
+                <PlaceRow key={place} label={t(`termScope.${place}` as MessageKey)}>
+                  <Segmented<TermRule>
+                    label={t(`termScope.${place}` as MessageKey)}
+                    value={form.places[place]}
+                    options={termRules}
+                    text={ruleText}
+                    onChange={(rule) => setPlaces({ ...form.places, [place]: rule })}
                   />
-                  {t(`termScope.${scope}` as MessageKey)}
-                </label>
+                </PlaceRow>
               ))}
             </div>
-            {problems.scope && (
-              <p id={`${id}-scope-error`} className="text-sm text-destructive">
-                {t(problems.scope)}
+            {problems.places && (
+              <p id={`${id}-places-error`} className="text-sm text-destructive">
+                {t(problems.places)}
               </p>
             )}
           </fieldset>

@@ -10,15 +10,20 @@ import {
   adminTicketMessagesPageSchema,
   adminTicketPageSchema,
   adminTicketReplyResultSchema,
+  adminTicketSearchResultSchema,
+  adminTicketStartResultSchema,
   adminTicketUpdateResultSchema,
+  adminUserPurchasesSchema,
   encodeCursor,
+  supportMessagesPageSchema,
   supportTicketBodySchema,
+  supportTicketsPageSchema,
   type AdminTicketDetail,
 } from '@app/shared';
 import { FakeRealtimePublisher } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SUPPORT_LIST_PER_MINUTE, SUPPORT_TICKET_READS_PER_MINUTE } from '../src/routes/adminSupport.js';
+import { SUPPORT_LIST_PER_MINUTE, SUPPORT_TICKET_READS_PER_MINUTE, TICKET_STARTS_PER_HOUR } from '../src/routes/adminSupport.js';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { call, migratedDatabase, row, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, auditRows, lastAudit, seedAdmin, signIn, startAdminHarness, type AdminHarness, type AdminSession } from './adminSupport.js';
@@ -143,6 +148,153 @@ describe.skipIf(!hasInfrastructure)('admin: support requests', () => {
     const read = await call(h, `/v1/support/tickets/${ticketId}/messages`, { token: user.token });
     expect(read.body).not.toContain('Checking the store.');
     expect(read.body).not.toContain(`Admin`);
+  });
+
+  it('writes to a person first: they read it in the app as any answer, once however often it is sent, and one talk at a time', async () => {
+    const user = await seedUser(h, { name: 'Mina' });
+    await db.sql.query(`UPDATE users SET locale = 'fa' WHERE id = $1`, [user.id]);
+    const writer = await adminAs(h, 'support');
+    const url = `/v1/admin/users/${user.publicUid}/tickets`;
+    const queued = jobs.jobs.length;
+    const clientId = randomUUID();
+    const res = await as(writer, 'POST', url, { body: 'Your photo is a little dark.', clientId });
+    expect([res.statusCode, statements(res)], res.body).toEqual([201, 3]);
+    const { ticket, sideEffects } = adminTicketStartResultSchema.parse(res.json());
+    expect(ticket).toMatchObject({ status: 'answered', category: 'other', subject: 'پیام پشتیبانی', locale: 'fa', lastFrom: 'staff', preview: 'Your photo is a little dark.', assignee: { id: String(writer.account.id) } });
+    expect([ticket.dueAt, ticket.waitingSince, sideEffects]).toEqual([undefined, undefined, 'done']);
+    const mine = supportTicketsPageSchema.parse((await call(h, '/v1/support/tickets', { token: user.token })).json());
+    expect(mine).toMatchObject({ anyUnread: true, items: [{ id: ticket.id, status: 'answered', subject: 'پیام پشتیبانی', unread: 1 }] });
+    const thread = supportMessagesPageSchema.parse((await call(h, `/v1/support/tickets/${ticket.id}/messages`, { token: user.token })).json());
+    expect(thread.items.map((m) => [m.author, m.body])).toEqual([['staff', 'Your photo is a little dark.']]);
+    const push = jobs.jobs.slice(queued).filter((job) => job.queue === 'push');
+    expect(push.map((job) => job.data)).toEqual([{ type: 'support', userId: user.id, ticketId: ticket.id }]);
+    expect(JSON.stringify(jobs.jobs.slice(queued))).not.toContain('dark');
+    const audit = await lastAudit(db, { action: 'ticket.start', targetType: 9, targetId: ticket.id });
+    expect(audit?.detail).toEqual({ messageId: expect.any(String) as string, chars: 28 });
+
+    // The same sending again: the same request, no second row.
+    const again = await as(writer, 'POST', url, { body: 'Your photo is a little dark.', clientId });
+    expect([again.statusCode, adminTicketStartResultSchema.parse(again.json()).ticket.id]).toEqual([200, ticket.id]);
+    expect(await auditRows(db, { action: 'ticket.start', targetType: 9, targetId: ticket.id })).toHaveLength(1);
+    // While that talk is open the next word goes there.
+    const second = await as(writer, 'POST', url, { body: 'And one more thing.', clientId: randomUUID() });
+    expect([second.statusCode, code(second).reason]).toEqual([409, 'ticket_open']);
+    // The person answers as on any request, and then it is the team's turn.
+    expect((await call(h, `/v1/support/tickets/${ticket.id}/messages`, { method: 'POST', token: user.token, body: { body: 'Thank you' } })).statusCode).toBe(201);
+    expect(await detail(ticket.id, writer)).toMatchObject({ status: 'open', lastFrom: 'user', firstResponseAt: null, dueAt: expect.any(String) as string });
+    // Closed, a new one may begin.
+    await db.sql.query(`UPDATE support_tickets SET status = 3, closed_at = now(), closed_reason = 1, due_at = NULL WHERE id = $1`, [ticket.id]);
+    expect((await as(writer, 'POST', url, { body: 'And one more thing.', clientId: randomUUID() })).statusCode).toBe(201);
+    expect((await row<{ n: number }>(db, 'SELECT count(*)::int AS n FROM support_tickets WHERE user_id = $1', [user.id])).n).toBe(2);
+  });
+
+  it('opens one request when two helpers write to the same person at the same moment, and tells the later one', async () => {
+    const helpers = [await adminAs(h, 'support'), await adminAs(h, 'support')];
+    const people = await Promise.all(Array.from({ length: 6 }, () => seedUser(h)));
+    const answers = await Promise.all(
+      people.map((person) => Promise.all(helpers.map((helper, i) => as(helper, 'POST', `/v1/admin/users/${person.publicUid}/tickets`, { body: `Hello from ${i}`, clientId: randomUUID() })))),
+    );
+    for (const pair of answers) {
+      expect(pair.map((res) => res.statusCode).sort()).toEqual([201, 409]);
+      expect(code(pair.find((res) => res.statusCode === 409)!).reason).toBe('ticket_open');
+    }
+    const { n } = await row<{ n: number }>(db, 'SELECT count(*)::int AS n FROM support_tickets WHERE user_id = ANY($1::bigint[])', [people.map((person) => person.id)]);
+    expect(n).toBe(people.length);
+  });
+
+  it('writes to nobody who is gone or leaving, nor for an admin without the right, and only to so many in an hour', async () => {
+    const writer = await adminAs(h, 'support');
+    const start = (session: AdminSession, user: SeededUser) => as(session, 'POST', `/v1/admin/users/${user.publicUid}/tickets`, { body: 'Hello', clientId: randomUUID() });
+    const [leaving, gone, banned] = [await seedUser(h), await seedUser(h), await seedUser(h, { name: 'Banned' })];
+    await db.sql.query(`UPDATE users SET status = 7, deleted_at = now() WHERE id = $1`, [leaving.id]);
+    await db.sql.query(`UPDATE users SET status = 8, deleted_at = now(), birth_date = NULL, gender = NULL, country = NULL WHERE id = $1`, [gone.id]);
+    await db.sql.query(`UPDATE users SET status = 6 WHERE id = $1`, [banned.id]);
+    expect(await start(writer, leaving).then((r) => [r.statusCode, code(r).reason])).toEqual([409, 'account_purged']);
+    expect((await start(writer, gone)).statusCode).toBe(404);
+    expect((await start(await adminAs(h, 'moderator'), banned)).statusCode).toBe(403);
+    expect((await row<{ n: number }>(db, 'SELECT count(*)::int AS n FROM support_tickets WHERE user_id = ANY($1::bigint[])', [[leaving.id, gone.id, banned.id]])).n).toBe(0);
+    // Somebody banned still reads what the team writes.
+    expect((await start(writer, banned)).statusCode).toBe(201);
+    // A refusal counts for nothing; a full hour writes to nobody more.
+    const hour = h.app.keys.signInIpLimit('ticket-start', String(writer.account.id));
+    expect(await h.redis.get(hour)).toBe('1');
+    await h.redis.set(hour, String(TICKET_STARTS_PER_HOUR), 'PX', 60_000);
+    expect((await start(writer, await seedUser(h))).statusCode).toBe(429);
+  });
+
+  it('says who writes at a glance, with the plan they have and the last thing they bought', async () => {
+    const user = await seedUser(h, { name: 'Mina' });
+    const ticketId = await filed(user);
+    expect(await detail(ticketId)).toMatchObject({ person: { id: user.publicUid, name: 'Mina', plan: null, age: expect.any(Number) as number }, lastPurchase: null });
+    const purchase = h.app.ids.nextId();
+    await db.sql.query(
+      `INSERT INTO store_purchases (id, user_id, purchased_at, product_ref, store, kind, state, token_hash, token, quantity)
+       SELECT $1, $2, now() - interval '3 days', id, 2, 2, 10, decode(md5($3) || md5($3), 'hex'), $3, 1 FROM store_products WHERE store = 2 AND product_id = 'cons.boost.5'`,
+      [purchase, user.id, 'bazaar-token-of-mina-0000000'],
+    );
+    for (const [event, amount] of [[1, 900_000_000], [10, 300_000_000]] as const) {
+      await db.sql.query(
+        `INSERT INTO store_events (id, purchase_id, user_id, occurred_at, amount_micros, currency, amount_estimated, store, event, source, state_to) VALUES (id_next(), $1, $2, now(), $3, 'IRR', $4, 2, $5, 1, 10)`,
+        [purchase, user.id, amount, event === 1, event],
+      );
+    }
+    await db.sql.query(
+      `INSERT INTO subscriptions (user_id, started_at, expires_at, plan_id, store, status, auto_renew) SELECT $1, now(), now() + interval '9 days', id, 0, 1, false FROM plans WHERE key = 'plus'`,
+      [user.id],
+    );
+    const res = await as(agent, 'GET', `/v1/admin/tickets/${ticketId}`);
+    expect(statements(res)).toBe(1);
+    expect(adminTicketDetailSchema.parse(res.json())).toMatchObject({
+      person: { plan: { key: 'plus', renews: false } },
+      lastPurchase: { id: purchase, store: 'bazaar', state: 'consumed', gives: { item: 'boost', each: 5 }, paid: { micros: '600000000', currency: 'IRR', estimated: true }, isTest: false },
+    });
+    expect(res.body).not.toContain(user.id);
+    // The same on their page's purchases, with what they paid in all.
+    const bought = adminUserPurchasesSchema.parse((await as(agent, 'GET', `/v1/admin/users/${user.publicUid}/purchases`)).json());
+    expect(bought.items[0]).toMatchObject({ gives: { item: 'boost', each: 5 }, paid: { micros: '600000000' } });
+    expect(bought.spent).toEqual([{ micros: '600000000', currency: 'IRR', estimated: true }]);
+    // A role that answers requests but opens no person's page reads the request alone.
+    await db.sql.query(`INSERT INTO admin_roles (id, key, names) VALUES (61, 'answers_only', '{"en": "Answers only"}')`);
+    await db.sql.query(`INSERT INTO admin_role_permissions (role_id, permission) VALUES (61, 'support.read')`);
+    await h.app.adminAuth.roles.reload();
+    const alone = await detail(ticketId, await adminAs(h, 'answers_only'));
+    expect([alone.person, alone.lastPurchase]).toEqual([undefined, undefined]);
+    expect(alone.user.name).toBe('Mina');
+  });
+
+  it('counts how long somebody waits from their first message no answer followed', async () => {
+    const user = await seedUser(h, { name: 'Waiting' });
+    const ticketId = await filed(user);
+    const first = (await detail(ticketId)).createdAt;
+    expect((await call(h, `/v1/support/tickets/${ticketId}/messages`, { method: 'POST', token: user.token, body: { body: 'Hello?' } })).statusCode).toBe(201);
+    expect((await detail(ticketId)).waitingSince).toBe(first);
+    expect((await as(agent, 'POST', `/v1/admin/tickets/${ticketId}/messages`, { body: 'Here we are.' })).statusCode).toBe(201);
+    expect((await detail(ticketId)).waitingSince).toBeUndefined();
+    const again = await call(h, `/v1/support/tickets/${ticketId}/messages`, { method: 'POST', token: user.token, body: { body: 'It still does not show.' } });
+    expect(again.statusCode).toBe(201);
+    const since = (await detail(ticketId)).waitingSince!;
+    expect(Date.parse(since)).toBeGreaterThan(Date.parse(first));
+    // An internal note is no answer.
+    expect((await as(agent, 'POST', `/v1/admin/tickets/${ticketId}/messages`, { body: 'Asked the store.', kind: 'note' })).statusCode).toBe(201);
+    expect((await detail(ticketId)).waitingSince).toBe(since);
+  });
+
+  it('finds requests by part of a name, the open ones first, and never writes the name in a log', async () => {
+    const one = await seedUser(h, { name: 'Farideh Kamali' });
+    const two = await seedUser(h, { name: 'Kamal Other' });
+    const closed = await filed(one, 'billing', 'Closed one');
+    expect((await as(agent, 'PATCH', `/v1/admin/tickets/${closed}`, { rev: (await detail(closed)).rev, status: 'closed' })).statusCode).toBe(200);
+    const open = await filed(one, 'billing', 'Open one');
+    await filed(two, 'bug', 'Another person');
+    const start = h.logs.length;
+    const res = await as(agent, 'POST', '/v1/admin/tickets/search', { q: 'faride' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect([statements(res), res.headers['cache-control']]).toEqual([1, 'no-store']);
+    expect(adminTicketSearchResultSchema.parse(res.json()).items.map((t) => [t.id, t.status])).toEqual([[open, 'open'], [closed, 'closed']]);
+    expect(h.logs.slice(start).join('\n')).not.toMatch(/faride|Farideh/i);
+    expect(adminTicketSearchResultSchema.parse((await as(agent, 'POST', '/v1/admin/tickets/search', { q: 'qqqqwwww' })).json()).items).toEqual([]);
+    expect((await as(agent, 'POST', '/v1/admin/tickets/search', { q: ' ' })).statusCode).toBe(400);
+    expect((await as(await adminAs(h, 'finance'), 'POST', '/v1/admin/tickets/search', { q: 'faride' })).statusCode).toBe(403);
   });
 
   it('says failed when the person could not be reached, and keeps the reply', async () => {
@@ -494,6 +646,39 @@ describe.skipIf(!hasInfrastructure)('admin: support requests', () => {
     expect(low.statusCode).toBe(422);
     expect((await as(superadmin, 'PUT', '/v1/admin/config/retention.support_closed_days', { value: 365, baseVersion: retention.version })).statusCode).toBe(200);
     await db.sql.query(`UPDATE public.app_config SET value = '{"default_hours": 24, "category_hours": {"safety": 4}, "auto_close_days": 7, "max_open": 3}' WHERE key = 'support.settings'`);
+  });
+
+  it('puts the saved replies in another order in one write, and refuses the order of a list that is another one by now', async () => {
+    await db.sql.query(`DELETE FROM support_replies`);
+    const made: string[] = [];
+    for (const title of ['A', 'B', 'C']) made.push(adminSupportReplyResultSchema.parse((await as(superadmin, 'POST', '/v1/admin/support/replies', { title, sort: 7, body: { en: title } })).json()).reply.id);
+    const put = (who: typeof superadmin, order: unknown) => as(who, 'PUT', '/v1/admin/support/replies/order', { order });
+    const titles = async () => adminSupportReplyListSchema.parse((await as(agent, 'GET', '/v1/admin/support/replies')).json()).items.map((item) => item.title);
+    expect(await titles()).toEqual(['A', 'B', 'C']);
+    const [a, b, c] = made as [string, string, string];
+    const res = await put(superadmin, [c, a, b]);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(statements(res)).toBeLessThanOrEqual(3);
+    const { items } = adminSupportReplyListSchema.parse(res.json());
+    expect(items.map((item) => [item.title, item.sort])).toEqual([['C', 0], ['A', 1], ['B', 2]]);
+    expect(await titles()).toEqual(['C', 'A', 'B']);
+    expect((await lastAudit(db, { action: 'support_reply.order' }))?.detail).toEqual({ moved: 3, replies: 3 });
+    // The same order again writes nothing.
+    expect((await put(superadmin, [c, a, b])).statusCode).toBe(200);
+    expect(await auditRows(db, { action: 'support_reply.order' })).toHaveLength(1);
+    // One missing, one that is not there, one twice: another list than the one that is held.
+    for (const order of [[c, a], [c, a, b, '99'], [c, a, '99']]) {
+      const refused = await put(superadmin, order);
+      expect(refused.statusCode).toBe(409);
+      expect(code(refused).reason).toBe('support_replies_changed');
+    }
+    expect((await put(superadmin, [c, c, a])).statusCode).toBe(400);
+    expect(await titles()).toEqual(['C', 'A', 'B']);
+    expect(await auditRows(db, { action: 'support_reply.order' })).toHaveLength(1);
+    // Whoever only answers does not order them.
+    const moderator = await adminAs(h, 'moderator');
+    expect((await as(moderator, 'PUT', '/v1/admin/support/replies/order', { order: [a, b, c] })).statusCode).toBe(403);
+    await db.sql.query(`DELETE FROM support_replies`);
   });
 
   it('keeps saved replies at their cap, audits each change, and writes nothing for an edit that changes nothing', async () => {

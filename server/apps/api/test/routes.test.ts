@@ -18,6 +18,7 @@ type OpenApi = { paths: Record<string, Record<string, Operation>> };
 const ROUTES: [method: string, path: string, success: string, body: boolean][] = [
   ['GET', '/healthz', '200', true],
   ['GET', '/readyz', '200', true],
+  ['POST', '/v1/events/crash', '204', false],
   // §3.2
   ['GET', '/v1/config', '200', true],
   // §3.3
@@ -56,8 +57,14 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/me/video', '201', true],
   ['POST', '/v1/me/video/{videoId}/complete', '202', true],
   ['DELETE', '/v1/me/video', '204', false],
+  ['GET', '/v1/me/verification', '200', true],
+  ['POST', '/v1/me/verification', '201', true],
+  ['POST', '/v1/me/verification/{checkId}/upload', '201', true],
+  ['POST', '/v1/me/verification/{checkId}/submit', '202', true],
   // §3.5
   ['PUT', '/v1/devices/current', '204', false],
+  ['GET', '/v1/devices/current/news', '200', true],
+  ['POST', '/v1/devices/current/news/token', '200', true],
   // §3.6
   ['GET', '/v1/deck', '200', true],
   ['GET', '/v1/explore', '200', true],
@@ -90,6 +97,11 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/message-requests/{id}/accept', '201', true],
   ['POST', '/v1/message-requests/{id}/decline', '204', false],
   ['DELETE', '/v1/message-requests/{id}', '204', false],
+  // The opening question: the account's own, and somebody else's.
+  ['GET', '/v1/me/opener', '200', true],
+  ['PUT', '/v1/me/opener', '200', true],
+  ['DELETE', '/v1/me/opener', '204', false],
+  ['GET', '/v1/profiles/{publicUid}/opener', '200', true],
   // §3.11 (reads and appeals; the API name of the actions is "moderation")
   ['GET', '/v1/me/moderation', '200', true],
   ['POST', '/v1/appeals', '201', true],
@@ -104,6 +116,11 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['DELETE', '/v1/blocks/{target}', '204', false],
   ['POST', '/v1/reports', '202', true],
   ['GET', '/v1/me/reports', '200', true],
+  // Hidden from people I know
+  ['GET', '/v1/me/hidden-contacts', '200', true],
+  ['POST', '/v1/me/hidden-contacts', '200', true],
+  ['DELETE', '/v1/me/hidden-contacts/{id}', '204', false],
+  ['DELETE', '/v1/me/hidden-contacts', '204', false],
   // §3.13
   ['POST', '/v1/realtime/token', '200', true],
   // §3.14
@@ -148,6 +165,9 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/auth/totp', '200', true],
   ['POST', '/v1/admin/auth/passkey/options', '200', true],
   ['POST', '/v1/admin/auth/passkey', '200', true],
+  ['POST', '/v1/admin/auth/confirm', '200', true],
+  ['POST', '/v1/admin/auth/confirm/passkey/options', '200', true],
+  ['POST', '/v1/admin/auth/confirm/passkey', '200', true],
   ['POST', '/v1/admin/auth/refresh', '200', true],
   ['POST', '/v1/admin/auth/logout', '204', false],
   ['GET', '/v1/admin/me', '200', true],
@@ -173,6 +193,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['GET', '/v1/admin/plans/{key}', '200', true],
   ['POST', '/v1/admin/plans', '201', true],
   ['PATCH', '/v1/admin/plans/{key}', '200', true],
+  ['POST', '/v1/admin/plans/{key}/successor', '201', true],
   ['POST', '/v1/admin/plans/{key}/archive', '200', true],
   ['POST', '/v1/admin/plans/{key}/unarchive', '200', true],
   ['PUT', '/v1/admin/plan-ranks', '200', true],
@@ -187,6 +208,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   // §3.17 people: list, search, the user page and its tabs, sensitive views, actions, text decisions
   ['GET', '/v1/admin/users', '200', true],
   ['POST', '/v1/admin/users/search', '200', true],
+  ['GET', '/v1/admin/users/cities', '200', true],
   ['GET', '/v1/admin/users/{id}', '200', true],
   ['GET', '/v1/admin/users/{id}/photos', '200', true],
   ['GET', '/v1/admin/users/{id}/video', '200', true],
@@ -203,6 +225,8 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['GET', '/v1/admin/users/{id}/chats', '200', true],
   ['GET', '/v1/admin/users/{id}/chats/{conversationId}', '200', true],
   ['GET', '/v1/admin/users/{id}/chat-requests', '200', true],
+  ['GET', '/v1/admin/users/{id}/chats/pass', '200', true],
+  ['POST', '/v1/admin/users/{id}/chats/pass', '201', true],
   ['POST', '/v1/admin/users/{id}/reveal-phone', '200', true],
   ['POST', '/v1/admin/users/{id}/test-account', '200', true],
   ['POST', '/v1/admin/users/{id}/warn', '200', true],
@@ -215,6 +239,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['PATCH', '/v1/admin/users/{id}/profile', '200', true],
   ['PATCH', '/v1/admin/users/{id}/basics', '200', true],
   ['POST', '/v1/admin/users/{id}/links/clear', '200', true],
+  ['POST', '/v1/admin/users/{id}/verified/revoke', '200', true],
   ['POST', '/v1/admin/users/{id}/export', '202', true],
   ['GET', '/v1/admin/users/{id}/export', '200', true],
   // The same action on several people at once
@@ -223,6 +248,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/users/bulk/ban', '200', true],
   ['POST', '/v1/admin/users/bulk/shadowban', '200', true],
   ['POST', '/v1/admin/users/bulk/revoke-sessions', '200', true],
+  ['POST', '/v1/admin/users/bulk/gift', '200', true],
   ['POST', '/v1/admin/moderation/texts/{id}/approve', '200', true],
   ['POST', '/v1/admin/moderation/texts/{id}/reject', '200', true],
   ['GET', '/v1/admin/moderation/reasons', '200', true],
@@ -234,6 +260,12 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['GET', '/v1/admin/moderation/videos', '200', true],
   ['POST', '/v1/admin/moderation/videos/{id}/approve', '200', true],
   ['POST', '/v1/admin/moderation/videos/{id}/reject', '200', true],
+  ['GET', '/v1/admin/moderation/faces', '200', true],
+  ['POST', '/v1/admin/moderation/faces/{id}/clip', '200', false],
+  ['POST', '/v1/admin/moderation/faces/{id}/approve', '200', true],
+  ['POST', '/v1/admin/moderation/faces/{id}/reject', '200', true],
+  ['GET', '/v1/admin/moderation/people', '200', true],
+  ['POST', '/v1/admin/moderation/people/{id}/decide', '200', true],
   ['GET', '/v1/admin/reports', '200', true],
   ['GET', '/v1/admin/reports/{id}', '200', true],
   ['POST', '/v1/admin/reports/{id}/evidence', '200', true],
@@ -242,6 +274,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/reports/{id}/assign', '200', true],
   ['POST', '/v1/admin/reports/{id}/resolve', '200', true],
   ['POST', '/v1/admin/reports/{id}/dismiss', '200', true],
+  ['POST', '/v1/admin/reports/{id}/penalty', '200', true],
   ['POST', '/v1/admin/reports/{id}/hold-and-file', '200', true],
   ['GET', '/v1/admin/holds', '200', true],
   ['POST', '/v1/admin/holds', '201', true],
@@ -259,6 +292,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/device-bans/search', '200', true],
   ['POST', '/v1/admin/device-bans', '201', true],
   ['DELETE', '/v1/admin/device-bans/{id}', '204', false],
+  ['POST', '/v1/admin/device-bans/open', '200', true],
   ['GET', '/v1/admin/audit', '200', true],
   ['GET', '/v1/admin/audit/admins', '200', true],
   ['POST', '/v1/admin/audit/export', '200', false],
@@ -308,6 +342,11 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/grants', '201', true],
   ['DELETE', '/v1/admin/grants/{id}', '200', true],
   ['POST', '/v1/admin/users/{id}/wallet-adjust', '201', true],
+  ['POST', '/v1/admin/users/{id}/gift', '201', true],
+  ['GET', '/v1/admin/gifts/preview', '200', true],
+  ['POST', '/v1/admin/gifts', '201', true],
+  ['GET', '/v1/admin/gifts', '200', true],
+  ['POST', '/v1/admin/gifts/{id}/stop', '200', true],
   ['GET', '/v1/admin/wallet-adjustments', '200', true],
 
   // growth
@@ -318,6 +357,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['GET', '/v1/admin/campaigns/{id}/audience', '200', true],
   ['POST', '/v1/admin/campaigns/{id}/schedule', '200', true],
   ['POST', '/v1/admin/campaigns/{id}/cancel', '200', true],
+  ['POST', '/v1/admin/campaigns/{id}/resume', '200', true],
   ['POST', '/v1/admin/campaigns/{id}/test', '202', true],
   ['GET', '/v1/admin/campaign-settings', '200', true],
   ['PUT', '/v1/admin/campaign-settings', '200', true],
@@ -349,6 +389,12 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/help/{id}/unpublish', '200', true],
   ['POST', '/v1/admin/help/order', '200', true],
   ['DELETE', '/v1/admin/help/{id}', '204', false],
+  // The panel's pictures for the app: the file for phones and the library.
+  ['GET', '/v1/pictures/{file}', '200', false],
+  ['GET', '/v1/admin/pictures', '200', true],
+  ['POST', '/v1/admin/pictures', '201', true],
+  ['PATCH', '/v1/admin/pictures/{id}', '200', true],
+  ['DELETE', '/v1/admin/pictures/{id}', '204', false],
   ['GET', '/v1/me/referral', '200', true],
   ['POST', '/v1/me/referral/claim', '204', false],
   ['GET', '/v1/admin/referrals/settings', '200', true],
@@ -380,6 +426,14 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   // app
   ['GET', '/v1/admin/config', '200', true],
   ['PUT', '/v1/admin/config/{key}', '200', true],
+  ['GET', '/v1/admin/controls', '200', true],
+  ['PUT', '/v1/admin/controls', '200', true],
+  ['POST', '/v1/admin/controls/mend', '200', true],
+  ['GET', '/v1/admin/brakes', '200', true],
+  ['POST', '/v1/admin/brakes/close', '200', true],
+  ['POST', '/v1/admin/brakes/open', '200', true],
+  ['GET', '/v1/admin/changes', '200', true],
+  ['POST', '/v1/admin/changes/{id}/undo', '200', true],
   ['GET', '/v1/admin/brand', '200', true],
   ['PUT', '/v1/admin/brand', '200', true],
   ['GET', '/v1/admin/providers', '200', true],
@@ -405,15 +459,18 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
 
   // support
   ['GET', '/v1/admin/tickets', '200', true],
+  ['POST', '/v1/admin/tickets/search', '200', true],
   ['GET', '/v1/admin/tickets/{id}', '200', true],
   ['PATCH', '/v1/admin/tickets/{id}', '200', true],
   ['GET', '/v1/admin/tickets/{id}/messages', '200', true],
   ['POST', '/v1/admin/tickets/{id}/messages', '201', true],
   ['GET', '/v1/admin/users/{id}/tickets', '200', true],
+  ['POST', '/v1/admin/users/{id}/tickets', '201', true],
   ['GET', '/v1/admin/support/settings', '200', true],
   ['PUT', '/v1/admin/support/settings', '200', true],
   ['GET', '/v1/admin/support/replies', '200', true],
   ['POST', '/v1/admin/support/replies', '201', true],
+  ['PUT', '/v1/admin/support/replies/order', '200', true],
   ['PATCH', '/v1/admin/support/replies/{id}', '200', true],
   ['DELETE', '/v1/admin/support/replies/{id}', '204', false],
   ['GET', '/v1/admin/support/tags', '200', true],
@@ -423,6 +480,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
 
   // system
   ['GET', '/v1/admin/system/health', '200', true],
+  ['GET', '/v1/admin/system/news', '200', true],
   ['GET', '/v1/admin/system/queues', '200', true],
   ['GET', '/v1/admin/system/streams', '200', true],
   ['GET', '/v1/admin/system/streams/{stream}/dead-letters', '200', true],
@@ -437,6 +495,9 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/system/tasks/run', '200', true],
   ['GET', '/v1/admin/roles/holders', '200', true],
   ['PUT', '/v1/admin/roles/{key}/permissions', '200', true],
+  ['GET', '/v1/admin/system/crashes', '200', true],
+  ['GET', '/v1/admin/system/crashes/{id}', '200', true],
+  ['PUT', '/v1/admin/system/crashes/{id}/solved', '200', true],
 ];
 
 describe('the route registry', () => {

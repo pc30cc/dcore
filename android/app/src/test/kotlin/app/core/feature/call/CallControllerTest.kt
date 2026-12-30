@@ -37,6 +37,7 @@ class CallControllerTest {
         cachedFace: suspend (Id) -> ConversationPeer? = { null },
         touchExploration: () -> Boolean = { false },
         locked: () -> Boolean = { false },
+        lingerMs: Long = CallController.END_LINGER_MS,
     ) {
         val api = ScriptedCallApi()
         val signals = CallSignals().apply { setRealtimeConnected(true) }
@@ -59,6 +60,7 @@ class CallControllerTest {
             },
             scope = scope.backgroundScope,
             onRingEnded = { id, end -> ringsEnded += id to end },
+            lingerMs = { lingerMs },
             cachedFace = cachedFace,
             hasPermission = { it in granted },
             touchExploration = touchExploration,
@@ -251,6 +253,27 @@ class CallControllerTest {
         assertEquals(CallRequest.Place(peer, CallKind.Audio), app.controller.pending.value)
     }
 
+    @Test
+    fun callAgainWithNothingLeftToAskTakesTheOldCallsPlaceAtOnce() = runTest {
+        val app = App(this)
+        app.granted += CallPermissions.MICROPHONE
+        app.controller.place(peer, CallKind.Audio, microphone = true, camera = false)
+        runCurrent()
+        app.signals.onRealtimeCall(testCall(state = CallState.Missed))
+        runCurrent()
+        val old = app.controller.session.value!!
+        app.controller.retry()
+        val new = app.controller.session.value
+        assertTrue("there is a call on screen all along", new != null && new !== old)
+        assertEquals(CallPhase.Placing, new?.phase?.value)
+        assertNull("the phone is not asked again", app.controller.pending.value)
+        runCurrent()
+        assertTrue("the old call let go of its room", app.rooms.first().released)
+        assertEquals(listOf("place", "place"), app.api.log)
+        app.controller.dismiss()
+        runCurrent()
+    }
+
     // MARK: - Who the call is with, and how long its ended screen stays
 
     private val stored: suspend (Id) -> ConversationPeer? = { id -> ConversationPeer("bcached0000001", "Negar", null).takeIf { id == "500" } }
@@ -308,16 +331,39 @@ class CallControllerTest {
     }
 
     @Test
-    fun anEndedScreenOfferingReportAndBlockStaysLonger() = runTest {
+    fun anEndedScreenStaysForAMomentAndAsLongAsAFingerIsOnIt() = runTest {
         val app = App(this, cachedFace = stored)
         app.controller.openRing(link())
         runCurrent()
         app.signals.onRealtimeCall(testCall(role = CallRole.Callee, state = CallState.Missed))
         runCurrent()
-        advanceTimeBy(CallController.END_LINGER_MS + 100)
+        assertTrue("report and block are offered there", app.controller.session.value!!.peer.value.reportable)
+        advanceTimeBy(CallController.END_LINGER_MS - 200)
+        // A finger comes down on the way to report.
+        app.controller.holdEnded()
+        advanceTimeBy(CallController.END_LINGER_MS * 5)
         runCurrent()
-        assertTrue("time to reach report and block", app.controller.session.value != null)
-        advanceTimeBy(CallController.SAFETY_LINGER_MS)
+        assertTrue("nothing leaves from under a finger", app.controller.session.value != null)
+        app.controller.releaseEnded()
+        advanceTimeBy(CallController.END_LINGER_MS - 100)
+        runCurrent()
+        assertTrue("a whole moment again once it is up", app.controller.session.value != null)
+        advanceTimeBy(200)
+        runCurrent()
+        assertNull(app.controller.session.value)
+    }
+
+    @Test
+    fun anEndedScreenStaysAsLongAsTheAccessibilitySettingsAsk() = runTest {
+        val app = App(this, cachedFace = stored, lingerMs = 30_000)
+        app.controller.openRing(link())
+        runCurrent()
+        app.signals.onRealtimeCall(testCall(role = CallRole.Callee, state = CallState.Missed))
+        runCurrent()
+        advanceTimeBy(29_000)
+        runCurrent()
+        assertTrue(app.controller.session.value != null)
+        advanceTimeBy(1_100)
         runCurrent()
         assertNull(app.controller.session.value)
     }
@@ -329,7 +375,7 @@ class CallControllerTest {
         runCurrent()
         app.signals.onRealtimeCall(testCall(role = CallRole.Callee, state = CallState.Missed))
         runCurrent()
-        advanceTimeBy(CallController.SAFETY_LINGER_MS * 4)
+        advanceTimeBy(60_000)
         runCurrent()
         assertTrue(app.controller.session.value != null)
         app.controller.dismiss()

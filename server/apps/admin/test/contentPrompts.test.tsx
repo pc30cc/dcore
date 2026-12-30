@@ -1,9 +1,10 @@
-import type { AdminPrompt } from '@app/shared';
+import { OPENER_IDEAS_DEFAULT, type AdminConfigItem, type AdminPrompt, type LocalizedTexts } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { v } from './appFixtures';
 import { prompt } from './contentFixtures';
-import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, wholeText } from './panel';
+import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, wholeText, type Call } from './panel';
 
 const writer = adminWith(['content.read', 'content.write'], ['admin']);
 const reader = adminWith(['content.read'], ['marketing']);
@@ -15,8 +16,19 @@ const PROMPTS: AdminPrompt[] = [
   prompt(4, { kind: 'voice', texts: { en: 'Hear me: one sentence about me' } }),
 ];
 
+/** The opening question's two settings as the API reads them; suggestions never saved have no value. */
+const openerItem = (enabled = true, version = v('opener')): AdminConfigItem => ({ key: 'profile.opener', value: { enabled }, version, write: 'content.write', updatedAt: null, updatedBy: null });
+const ideasItem = (value: readonly LocalizedTexts[] | null = null, version = v('ideas')): AdminConfigItem => ({
+  key: 'profile.opener_ideas',
+  value,
+  version,
+  write: 'content.write',
+  updatedAt: null,
+  updatedBy: null,
+});
+
 function promptsApi(extra: Record<string, Parameters<typeof fakeApi>[0][string]> = {}, items: AdminPrompt[] = PROMPTS) {
-  return fakeApi({ 'GET /v1/admin/prompts': () => ({ items }), ...extra });
+  return fakeApi({ 'GET /v1/admin/prompts': () => ({ items }), 'GET /v1/admin/config': () => ({ items: [openerItem(), ideasItem()] }), ...extra });
 }
 
 const rows = async () => (await screen.findAllByRole('row')).slice(1);
@@ -230,5 +242,104 @@ describe('the prompts page', () => {
     expect(await screen.findByText(wholeText('The list changed. It was reloaded.'))).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(api.of('GET /v1/admin/prompts').length).toBeGreaterThan(1));
+  });
+});
+
+describe('the opening question', () => {
+  const card = async () => (await screen.findByRole('heading', { name: 'Opening question' })).closest('form')!;
+  /** The questions' rows, in order. */
+  const questions = (section: HTMLElement) => within(section).getAllByRole('listitem');
+
+  function savingApi(saved: Call[]) {
+    return promptsApi({
+      'PUT /v1/admin/config/profile.opener': (call) => {
+        saved.push(call);
+        return { item: openerItem((call.body as { value: { enabled: boolean } }).value.enabled, v('opener-2')) };
+      },
+      'PUT /v1/admin/config/profile.opener_ideas': (call) => {
+        saved.push(call);
+        return { item: ideasItem((call.body as { value: LocalizedTexts[] }).value, v('ideas-2')) };
+      },
+    });
+  }
+
+  it('is read with the content keys alone, and shows the questions the app offers until some are saved', async () => {
+    const api = savingApi([]);
+    renderPanel('/content/prompts', api);
+    const section = await card();
+    expect(api.of('GET /v1/admin/config')[0]?.query['keys']).toBe('profile.opener,profile.opener_ideas');
+    expect(within(section).getByRole('switch', { name: 'Opening question on' }).getAttribute('aria-checked')).toBe('true');
+    const rows = questions(section);
+    expect(rows).toHaveLength(OPENER_IDEAS_DEFAULT.length);
+    expect(within(rows[0]!).getByRole('textbox', { name: 'Question 1, فارسی' })).toHaveProperty('value', OPENER_IDEAS_DEFAULT[0]!.fa);
+    expect(within(rows[0]!).getByRole('textbox', { name: 'Question 1, فارسی' }).getAttribute('dir')).toBe('rtl');
+    // Six is the most: no seventh.
+    expect(within(section).queryByRole('button', { name: 'Add a question' })).toBeNull();
+  });
+
+  it('turns off alone: the questions are not sent with it', async () => {
+    const saved: Call[] = [];
+    const user = userEvent.setup();
+    renderPanel('/content/prompts', savingApi(saved));
+    const section = await card();
+    await user.click(within(section).getByRole('switch', { name: 'Opening question on' }));
+    await user.click(within(section).getByRole('button', { name: /Save/ }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ path: '/v1/admin/config/profile.opener', body: { value: { enabled: false }, baseVersion: v('opener') } });
+  });
+
+  it('saves the questions as they are now, trimmed, without the empty languages', async () => {
+    const saved: Call[] = [];
+    const user = userEvent.setup();
+    renderPanel('/content/prompts', savingApi(saved));
+    const section = await card();
+    for (const n of [6, 5, 4]) await user.click(within(section).getByRole('button', { name: `Remove question ${String(n)}` }));
+    expect(questions(section)).toHaveLength(3);
+    // Three is the fewest: none of them can go.
+    expect(within(section).getByRole('button', { name: 'Remove question 1' })).toHaveProperty('disabled', true);
+    await user.click(within(section).getByRole('button', { name: 'Add a question' }));
+    await user.type(within(section).getByRole('textbox', { name: 'Question 4, فارسی' }), ' دریا یا کوه؟ ');
+    await user.click(within(section).getByRole('button', { name: /Save/ }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ path: '/v1/admin/config/profile.opener_ideas', body: { value: [...OPENER_IDEAS_DEFAULT.slice(0, 3), { fa: 'دریا یا کوه؟' }], baseVersion: v('ideas') } });
+  });
+
+  it('refuses a question without a Persian or an English text at its row, without a request', async () => {
+    const saved: Call[] = [];
+    const user = userEvent.setup();
+    renderPanel('/content/prompts', savingApi(saved));
+    const section = await card();
+    await user.clear(within(section).getByRole('textbox', { name: 'Question 2, فارسی' }));
+    await user.clear(within(section).getByRole('textbox', { name: 'Question 2, English' }));
+    await user.click(within(section).getByRole('button', { name: /Save/ }));
+    const second = questions(section)[1]!;
+    expect(await within(second).findByText('Write a Persian or an English text.')).toBeTruthy();
+    expect(within(second).getByRole('textbox', { name: 'Question 2, فارسی' }).getAttribute('aria-invalid')).toBe('true');
+    expect(within(second).getByRole('textbox', { name: 'Question 2, Türkçe' }).getAttribute('aria-invalid')).toBe('false');
+    expect(saved).toHaveLength(0);
+  });
+
+  it('puts a refusal of the server at the question it names', async () => {
+    const user = userEvent.setup();
+    renderPanel(
+      '/content/prompts',
+      promptsApi({
+        'PUT /v1/admin/config/profile.opener_ideas': () => problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/value/2/en', code: 'invalid', message: 'x' }] }),
+      }),
+    );
+    const section = await card();
+    await user.type(within(section).getByRole('textbox', { name: 'Question 3, English' }), '!');
+    await user.click(within(section).getByRole('button', { name: /Save/ }));
+    await waitFor(() => expect(within(section).getByText('Fix the marked fields and try again.')).toBeTruthy());
+    expect(questions(section).map((row) => row.querySelector('p') !== null)).toEqual([false, false, true, false, false, false]);
+  });
+
+  it('shows a reader the questions without a way to change them', async () => {
+    signInAs(reader);
+    renderPanel('/content/prompts', savingApi([]));
+    const section = await card();
+    expect(questions(section)).toHaveLength(6);
+    expect(within(section).queryByRole('button')).toBeNull();
+    expect(within(section).getByRole('switch').matches(':disabled')).toBe(true);
   });
 });

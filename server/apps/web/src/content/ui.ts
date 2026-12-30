@@ -13,8 +13,10 @@ export interface UiStrings {
   mainNavLabel: string;
   footerPolicies: string;
   footerContact: string;
+  /** On a legal page: a draft until brand.json names the day it comes into force, then that day. */
   draftTitle: string;
   draftBody: string;
+  inForce: string;
   pageNames: Readonly<Record<FooterPageId | 'download', string>>;
   stores: Readonly<Record<StoreId, { name: string; button: string }>>;
   downloadTitle: string;
@@ -27,7 +29,14 @@ export interface UiStrings {
   chooseLanguage: string;
   inviteTitle: string;
   inviteLead: string;
+  /** What the ticket is, in its corner. */
+  inviteKind: string;
   inviteCode: string;
+  inviteCopy: string;
+  inviteCopied: string;
+  /** Where the code stands, for a browser that runs no script. */
+  inviteNoScript: string;
+  inviteSteps: readonly string[];
   inviteOpen: string;
   inviteMissing: string;
 }
@@ -40,8 +49,8 @@ export const ui: Localized<UiStrings> = {
     footerPolicies: 'Policies and help',
     footerContact: 'Contact',
     draftTitle: 'Draft',
-    draftBody:
-      'This text is a draft and is not in force yet. It is being reviewed with legal counsel before {appName} launches.',
+    draftBody: 'This text is a draft and is not in force yet. Until it is, some of it may still change.',
+    inForce: 'In force since {date}.',
     pageNames: {
       privacy: 'Privacy Policy',
       terms: 'Terms of Use',
@@ -65,9 +74,13 @@ export const ui: Localized<UiStrings> = {
     notFoundLink: 'Go to Support',
     chooseLanguage: 'Choose your language',
     inviteTitle: 'You are invited to {appName}',
-    inviteLead:
-      'Get {appName} from your app store. If the app does not pick up your invite on its own, enter the invite code from this link in the app after you sign up.',
+    inviteLead: 'From a friend of yours',
+    inviteKind: 'Invitation',
     inviteCode: 'Invite code',
+    inviteCopy: 'Copy the code',
+    inviteCopied: 'Copied',
+    inviteNoScript: 'Your invite code is the last eight letters and digits of this page’s address.',
+    inviteSteps: ['Get {appName}.', 'Sign up.', 'Enter this code at the end.'],
     inviteOpen: 'Open in the app',
     inviteMissing: 'This invite link is incomplete. Ask the person who invited you to send it again.',
   },
@@ -78,7 +91,8 @@ export const ui: Localized<UiStrings> = {
     footerPolicies: 'سیاست‌ها و راهنما',
     footerContact: 'تماس',
     draftTitle: 'پیش‌نویس',
-    draftBody: 'این متن پیش‌نویس است و هنوز اجرایی نیست. پیش از راه‌اندازی {appName} با مشاور حقوقی بازبینی می‌شود.',
+    draftBody: 'این متن پیش‌نویس است و هنوز اجرایی نیست. تا آن زمان ممکن است چیزهایی در آن عوض شود.',
+    inForce: 'از {date} اجرایی است.',
     pageNames: {
       privacy: 'سیاست حریم خصوصی',
       terms: 'شرایط استفاده',
@@ -102,9 +116,13 @@ export const ui: Localized<UiStrings> = {
     notFoundLink: 'رفتن به پشتیبانی',
     chooseLanguage: 'زبان خود را انتخاب کنید',
     inviteTitle: 'به {appName} دعوت شده‌اید',
-    inviteLead:
-      '{appName} را از فروشگاه اپ دریافت کنید. اگر اپ دعوت شما را خودش نشناخت، پس از ثبت‌نام کد دعوت این پیوند را در اپ وارد کنید.',
+    inviteLead: 'از طرف یکی از دوستانتان',
+    inviteKind: 'بلیت دعوت',
     inviteCode: 'کد دعوت',
+    inviteCopy: 'کپی کد',
+    inviteCopied: 'کپی شد',
+    inviteNoScript: 'کد دعوت شما، هشت حرف و عدد آخر نشانی همین صفحه است.',
+    inviteSteps: ['{appName} را نصب کنید.', 'ثبت‌نام کنید.', 'در پایان ثبت‌نام، همین کد را وارد کنید.'],
     inviteOpen: 'باز کردن در اپ',
     inviteMissing: 'این پیوند دعوت کامل نیست. از کسی که دعوتتان کرده بخواهید آن را دوباره بفرستد.',
   },
@@ -115,8 +133,8 @@ export const ui: Localized<UiStrings> = {
     footerPolicies: 'Politikalar ve yardım',
     footerContact: 'İletişim',
     draftTitle: 'Taslak',
-    draftBody:
-      'Bu metin bir taslaktır ve henüz yürürlükte değildir. {appName} yayına girmeden önce hukuk danışmanıyla gözden geçiriliyor.',
+    draftBody: 'Bu metin bir taslaktır ve henüz yürürlükte değildir. Yürürlüğe girene kadar bazı yerleri değişebilir.',
+    inForce: '{date} tarihinden beri yürürlükte.',
     pageNames: {
       privacy: 'Gizlilik Politikası',
       terms: 'Kullanım Koşulları',
@@ -140,9 +158,13 @@ export const ui: Localized<UiStrings> = {
     notFoundLink: 'Desteğe git',
     chooseLanguage: 'Dilini seç',
     inviteTitle: '{appName} uygulamasına davet edildin',
-    inviteLead:
-      '{appName} uygulamasını uygulama mağazandan edin. Uygulama davetini kendiliğinden tanımazsa kaydolduktan sonra bu bağlantıdaki davet kodunu uygulamaya gir.',
+    inviteLead: 'Bir arkadaşından sana',
+    inviteKind: 'Davetiye',
     inviteCode: 'Davet kodu',
+    inviteCopy: 'Kodu kopyala',
+    inviteCopied: 'Kopyalandı',
+    inviteNoScript: 'Davet kodun, bu sayfanın adresindeki son sekiz harf ve rakamdır.',
+    inviteSteps: ['{appName} uygulamasını yükle.', 'Kaydol.', 'Kaydın sonunda bu kodu gir.'],
     inviteOpen: 'Uygulamada aç',
     inviteMissing: 'Bu davet bağlantısı eksik. Seni davet eden kişiden bağlantıyı yeniden göndermesini iste.',
   },

@@ -90,15 +90,15 @@ describe('the lists on a phone', () => {
     signInAs(moderatorAdmin);
     renderPanel('/users', fakeApi({ 'GET /v1/admin/users': () => ({ items: [], next: null }) }), { locale: 'fa' });
     const box = within(await screen.findByRole('search')).getByRole('textbox', { name: messages.fa['common.search'] });
-    expect(box.getAttribute('placeholder')).toBe('شناسه، شماره یا نام');
+    expect(box.getAttribute('placeholder')).toBe('نام، شماره یا سفارش');
     expect(box.getAttribute('aria-description')).toBe(messages.fa['users.search.placeholder']);
   });
 
   it('the support inbox shows its short hint, the full one as the field’s description', async () => {
     signInAs(agent);
     renderPanel('/support', fakeApi({ 'GET /v1/admin/tickets': () => page([summaryOf('11')]), 'GET /v1/admin/support/tags': () => ({ items: TAGS }) }), { locale: 'fa' });
-    const box = within(await screen.findByRole('search')).getByRole('textbox', { name: messages.fa['support.search.label'] });
-    expect(box.getAttribute('placeholder')).toBe('شماره یا شناسه');
+    const box = within(await screen.findByRole('search')).getByRole('textbox', { name: messages.fa['common.search'] });
+    expect(box.getAttribute('placeholder')).toBe('نام یا شماره');
     expect(box.getAttribute('aria-description')).toBe(messages.fa['support.search.placeholder']);
   });
 });

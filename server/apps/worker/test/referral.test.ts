@@ -18,9 +18,10 @@ import { TEST_REDIS_URL, baseEnv, connect, hasRedis } from './support.js';
  * Invite claims decided by the worker as the application's role runs them:
  * a qualified invitee rewards both people once (wallet_ledger reason 5,
  * store 0), the inviter hears `entitlement` and gets the reward push; an
- * unqualified one waits; an inviter not active, an invitee who left and an
- * inviter past the cap are refused with their reasons (the invitee still
- * rewarded past the cap); an old claim expires; a second check or a retry
+ * unqualified one waits; an inviter not active, an invitee who left, an
+ * inviter past the cap and one whose number the invitee hides from are
+ * refused with their reasons (the invitee still rewarded in the last two,
+ * the last inviter told nothing); an old claim expires; a second check or a retry
  * rewards nothing more; the daily sweep expires, refuses and queues checks
  * under its lease.
  */
@@ -229,6 +230,30 @@ describe.skipIf(!hasDatabase || !hasRedis)('referrals in the worker (PostgreSQL 
     expect(await ledger(inviter)).toEqual([{ item: 2, store: 0, delta: 1, ref_id: first }]);
     expect(await ledger(second)).toEqual([{ item: 2, store: 0, delta: 1, ref_id: second }]);
     expect(await push.getJob(`send.referral.${second}`)).toBeUndefined();
+  });
+
+  it('refuses an inviter whose number the invitee hides from (reason 6): the invitee is rewarded, the inviter gets and hears nothing', async () => {
+    const inviter = await person({ photo: true });
+    const invitee = await person({ photo: true });
+    await claim(inviter, invitee);
+    await db.admin.query(`INSERT INTO hidden_contacts (id, owner_id, viewer_id, hash_kid, subject_hash) VALUES ($1, $2, $3, 1, $4)`, [ids.nextId(), invitee, inviter, randomBytes(32)]);
+    await redis.set(keys.entitlements(inviter, 1), '{}');
+    const version = await redis.get(keys.entitlementsVersion(inviter));
+    expect(await check(invitee)).toEqual({ outcome: 'refused', reason: 'inviter_hidden', inviteeRewarded: true });
+    expect(await state(invitee)).toEqual({ status: 3, refuse_reason: 6, decided: true });
+    expect(await ledger(inviter)).toEqual([]);
+    expect(await ledger(invitee)).toEqual([{ item: 2, store: 0, delta: 1, ref_id: invitee }]);
+    expect(await push.getJob(`send.referral.${invitee}`)).toBeUndefined();
+    expect(realtime.on(userChannel(publicIds.user.encode(inviter)))).toEqual([]);
+    expect(await redis.get(keys.entitlements(inviter, 1))).toBe('{}');
+    expect(await redis.get(keys.entitlementsVersion(inviter))).toBe(version);
+
+    // The other way round changes nothing: whoever the inviter hides from may still be the one they invited.
+    const guest = await person({ photo: true });
+    await claim(inviter, guest);
+    await db.admin.query(`INSERT INTO hidden_contacts (id, owner_id, viewer_id, hash_kid, subject_hash) VALUES ($1, $2, $3, 1, $4)`, [ids.nextId(), inviter, guest, randomBytes(32)]);
+    expect(await check(guest)).toMatchObject({ outcome: 'rewarded' });
+    expect(await push.getJob(`send.referral.${guest}`)).toBeDefined();
   });
 
   it('expires a claim older than pending_days when it is checked', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatMediaFlags, errorCodeStatus, errorCodes, planFlagDefaults, planFlagKeys, problem, problemSchema, problemSchemaFor, problemType, toJsonPointer } from '../src/index.js';
+import { chatMediaFlags, errorCodeStatus, errorCodes, pausedParts, planFlagDefaults, planFlagKeys, problem, problemSchema, problemSchemaFor, problemType, toJsonPointer } from '../src/index.js';
 
 describe('problem documents', () => {
   it('builds a valid document for every known code', () => {
@@ -26,6 +26,19 @@ describe('problem documents', () => {
       expect(planFlagKeys).toContain(flag);
       expect(planFlagDefaults[flag]).toBe(true);
     }
+  });
+
+  it('names the part that is closed for a while, and when it opens again where somebody said so', () => {
+    const schema = problemSchemaFor('paused');
+    for (const part of pausedParts) {
+      const doc = problem('paused', { detail: 'A little later.', extensions: { part, until: '2026-12-30T12:30:00.000Z' } });
+      expect(doc).toMatchObject({ status: 403, code: 'paused', part, until: '2026-12-30T12:30:00.000Z' });
+      expect(schema.parse(doc)).toEqual(doc);
+    }
+    const open = problem('paused', { extensions: { part: 'sales' } });
+    expect(schema.parse(open)).toEqual(open);
+    expect(schema.safeParse({ ...open, part: 'campaigns' }).success).toBe(false);
+    expect(problemSchemaFor('maintenance').safeParse(problem('maintenance', { extensions: { until: '2026-12-30T12:30:00.000Z' } })).success).toBe(true);
   });
 
   it('omits fields that were not given', () => {

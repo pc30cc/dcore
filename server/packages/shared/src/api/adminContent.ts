@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { appStores, fieldType, promptKind } from '../codes.js';
 import { localeSchema } from '../locale.js';
 import { cursorSchema, pageQuerySchema, pageSchema } from '../pagination.js';
-import { appTextGroups, TEXT_KEY_PATTERN } from '../texts.js';
+import { appTextGroups, TEXT_KEY_PATTERN, textCounts } from '../texts.js';
 import { timeSchema } from './common.js';
 import { adminRefSchema, sideEffectsSchema } from './adminUsers.js';
 
@@ -260,6 +260,12 @@ export const adminAppTextSchema = z.object({
   max: z.number().int().positive(),
   /** Never overridden: consent, legal, deletion and payment terms. */
   locked: z.boolean(),
+  /**
+   * A sentence with a number, which its override keeps: its words for any
+   * number (`other`), or for one (`one`: listed only in a language that words
+   * one another way). null: a text without a number.
+   */
+  count: z.enum(textCounts).nullable(),
 });
 export type AdminAppText = z.infer<typeof adminAppTextSchema>;
 

@@ -2,6 +2,7 @@ import { adminBulkState, type AdminBulkStateRow } from '@app/db';
 import {
   BULK_USERS_MAX,
   accountStatus,
+  adminBulkGiftSchema,
   adminBulkResultSchema,
   adminBulkSchemas,
   moderationReason,
@@ -17,9 +18,10 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { adminWrite, type AuditTrail } from '../admin/audit.js';
 import { withIdLease } from '../admin/effects.js';
+import { checkGift, giftAfterCommit, recordGift, type CheckedGift } from '../admin/gifts.js';
 import { takeAdminLimit } from '../admin/limits.js';
 import { PENALTY_PERMISSION, PENALTY_PG_BUDGET, checkPenaltyEnd, penaltyAfterCommit, recordPenalty } from '../admin/penalties.js';
-import { claimRequestOnce } from '../admin/purchases.js';
+import { claimRequestOnce, viewStoreOf } from '../admin/purchases.js';
 import { englishReason, reasonTextFor } from '../admin/reasons.js';
 import { noSuchUser, personLocale, userRefOf } from '../admin/refs.js';
 import { SIGN_OUT_PG_BUDGET, recordSignOut, signOutAfterCommit } from '../admin/signOut.js';
@@ -29,10 +31,11 @@ import { adminIdOf } from './adminAuth.js';
 /**
  * The same action on many chosen people (2 to 50 public ids), each person
  * written exactly as the single route writes them (`recordPenalty`,
- * `recordSignOut` and their after-commit sides):
+ * `recordSignOut`, `recordGift` and their after-commit sides):
  *
  *   POST /v1/admin/users/bulk/{warn,suspend,ban,shadowban}   users.bulk and the penalty's permission
  *   POST /v1/admin/users/bulk/revoke-sessions               users.bulk and users.revoke_sessions
+ *   POST /v1/admin/users/bulk/gift                          users.bulk and users.gift; at most GIFT_MAX.chosen a person
  *
  * Each person in the order given, one transaction each: their state read
  * with the row locked, then nothing (`already`: in the state the action
@@ -66,7 +69,10 @@ const SUMMARY_KIND = {
   ban: 'ban',
   shadowban: 'shadowban',
   'revoke-sessions': 'revoke_sessions',
-} as const satisfies Record<AdminBulkKind, string>;
+  gift: 'gift',
+} as const satisfies Record<AdminBulkKind | 'gift', string>;
+/** The statements of one gift: at most three and its audit row. */
+const GIFT_PG_BUDGET = 4;
 
 type Seen = { row: AdminBulkStateRow | null };
 type Step = (userId: string, publicId: string, bulkId: string) => Promise<AdminBulkItem>;
@@ -184,8 +190,31 @@ function signOutStep(app: FastifyInstance, request: FastifyRequest, body: { note
   };
 }
 
+/** The same gift for each person, as `POST /users/{id}/gift` gives it. */
+function giftStep(app: FastifyInstance, request: FastifyRequest, gift: CheckedGift, note: string | null): Step {
+  const adminId = adminIdOf(request);
+  return async (userId, publicId, bulkId) => {
+    const seen: Seen = { row: null };
+    try {
+      const viewStore = await viewStoreOf(app, request, userId);
+      const step = await adminWrite(app, request, async (tx, trail) => {
+        const state = (seen.row = await adminBulkState(tx, userId));
+        if (!present(state)) return nothing(trail, 'missing');
+        const actionId = app.ids.nextId();
+        const given = await recordGift(tx, trail, gift, { id: actionId, userId, adminId, note, bulkId });
+        return { outcome: 'done' as const, actionId, given, state };
+      });
+      if (step.outcome !== 'done') return itemOf(app, publicId, seen, step.outcome);
+      const sideEffects = await giftAfterCommit(app, request, userId, viewStore, step.given);
+      return { user: userRefOf(app, step.state.ref), outcome: 'done', actionId: step.actionId, sideEffects };
+    } catch (error) {
+      return failedItem(app, request, publicId, seen, error);
+    }
+  };
+}
+
 /** The request: its limit, its id taken once, each person's step in order, then the summary row. */
-async function runBulk(app: FastifyInstance, request: FastifyRequest, kind: AdminBulkKind, body: { requestId: string; users: readonly string[] }, step: Step): Promise<AdminBulkResult> {
+async function runBulk(app: FastifyInstance, request: FastifyRequest, kind: AdminBulkKind | 'gift', body: { requestId: string; users: readonly string[] }, step: Step): Promise<AdminBulkResult> {
   await takeAdminLimit(app, request, BULK_LIMIT, BULK_PER_HOUR);
   const once = await claimRequestOnce(app, request, body.requestId);
   const results: AdminBulkItem[] = [];
@@ -252,6 +281,21 @@ export const adminUserBulkRoutes: FastifyPluginAsyncZod = async (app) => {
       const body = request.body;
       checkConfirm(body);
       return runBulk(app, request, 'revoke-sessions', body, signOutStep(app, request, body));
+    },
+  );
+
+  app.post(
+    '/v1/admin/users/bulk/gift',
+    {
+      preHandler: [bulk, app.requirePermission('users.gift'), app.requireMfa],
+      config: { pgBudget: BULK_USERS_MAX * (GIFT_PG_BUDGET + BULK_STATEMENTS_PER_PERSON) },
+      schema: { tags, summary: 'Give several people the same gift at once', body: adminBulkGiftSchema, response: { 200: adminBulkResultSchema } },
+    },
+    async (request) => {
+      const body = request.body;
+      checkConfirm(body);
+      const gift = checkGift(app, 'chosen', body);
+      return runBulk(app, request, 'gift', body, giftStep(app, request, gift, body.note ?? null));
     },
   );
 };

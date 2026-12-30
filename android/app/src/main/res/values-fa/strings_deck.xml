@@ -27,7 +27,7 @@
     <string name="deck_widen_distance">تا %1$s کیلومتر بگرد</string>
     <string name="deck_widen_distance_mi">تا %1$s مایل بگرد</string>
     <string name="deck_widen_distance_generic">دورتر بگرد</string>
-    <string name="deck_widen_country">کل کشور رو بگرد</string>
+    <string name="deck_widen_country">همه‌ی ایران رو بگرد</string>
     <string name="deck_widen_age">سن رو %1$s تا %2$s کن</string>
     <string name="deck_widen_age_generic">بازه‌ی سن رو بیشتر کن</string>
     <string name="deck_widen_active">همه رو نشون بده</string>
@@ -38,9 +38,9 @@
     <string name="deck_boost_none">بوستی برات نمونده.</string>
     <string name="deck_boost_choice_title">بوست یا نمایش ویژه؟</string>
     <string name="deck_boost_choice_boost">بوست</string>
-    <string name="deck_boost_choice_boost_line">نیم ساعت آدم‌های بیشتری در نزدیکی‌ات می‌بیننت.</string>
+    <string name="deck_boost_choice_boost_line">تا نیم ساعت، آدم‌های بیشتری دور و برت می‌بیننت.</string>
     <string name="deck_boost_choice_spotlight">نمایش ویژه</string>
-    <string name="deck_boost_choice_spotlight_line">نیم ساعت اول از همه به آدم‌های نزدیکت نشون داده می‌شی. %1$s تا داری.</string>
+    <string name="deck_boost_choice_spotlight_line">نیم ساعت، اول از همه به آدم‌های نزدیکت نشون داده می‌شی. %1$s تا داری.</string>
     <string name="deck_spotlight_active">نمایش ویژه‌ت تا %1$s دقیقه‌ی دیگه روشنه</string>
     <string name="deck_spotlight_started">نمایش ویژه‌ت تا %1$s روشنه.</string>
     <string name="deck_spotlight_none">نمایش ویژه‌ای برات نمونده.</string>
@@ -57,23 +57,32 @@
     <string name="deck_location_body">از پروفایلت شهرت رو ثبت کن.</string>
 
     <!-- What became of a like, a report or a block -->
-    <string name="deck_like_offline">لایکت نرفت، اینترنت قطعه.</string>
+    <string name="deck_like_offline">اینترنت قطعه؛ لایکت تا وصل شدی می‌ره.</string>
     <string name="deck_like_failed">لایکت نرفت. دوباره امتحان کن.</string>
     <string name="deck_rate_limited">چند ثانیه صبر کن.</string>
     <string name="deck_out_of_likes_title">فعلاً لایکی برات نمونده</string>
     <string name="deck_out_of_superlikes_title">سوپرلایکی برات نمونده</string>
-    <string name="deck_quota_resets">ساعت %1$s دوباره پر می‌شه.</string>
+    <!-- When something is there again: the %1$s of deck_quota_resets, request_quota_at, verify_opens and auth_error_no_code_until. -->
+    <string name="again_at">ساعت %1$s</string>
+    <string name="again_midnight">نیمه‌شب</string>
+    <string name="again_tomorrow">فردا ساعت %1$s</string>
+    <!-- %1$s: a day of the week. -->
+    <string name="again_day">%1$s</string>
+    <string name="again_day_at">%1$s ساعت %2$s</string>
+    <string name="deck_quota_resets">%1$s دوباره پر می‌شه.</string>
     <string name="deck_quota_resets_soon">به‌زودی دوباره پر می‌شه.</string>
     <string name="deck_rewind_nothing">چیزی برای برگشت نیست.</string>
     <string name="deck_reported">گزارشت رسید.</string>
     <string name="deck_blocked">%1$s دیگه نمی‌تونه پیدات کنه.</string>
     <string name="deck_safety_failed">یه مشکلی پیش اومد. دوباره امتحان کن.</string>
+    <string name="deck_moved">حالا توی %1$s هستی؛ آدم‌های همین‌جا رو می‌بینی.</string>
     <string name="upsell_plans_generic">تو اشتراک‌های پولی هست.</string>
 
     <!-- A like on one photo or one answer -->
     <string name="like_item_photo_title">لایک عکس %1$s</string>
     <string name="like_item_prompt_title">لایک جواب %1$s</string>
     <string name="like_item_comment_label">یادداشت (اختیاری)</string>
+    <string name="like_item_comment_hint">مثلاً: اینجا کجاست؟</string>
     <string name="like_item_counter">%1$s / %2$s</string>
     <string name="like_item_send">لایک رو بفرست</string>
     <string name="like_item_super">سوپرلایک بفرست، %1$s تا داری</string>
@@ -97,7 +106,12 @@
     <string name="profile_view_photos">عکس‌های %1$s</string>
     <!-- Between the values of a field with several («فارسی، انگلیسی»); the trailing space is kept. -->
     <string name="profile_list_separator">"، "</string>
-    <string name="profile_fact_looking_for">دنبال</string>
+    <string name="profile_goal_label">دنبال چیه؟</string>
+    <string name="profile_goal_shared">تو هم دنبال همینی</string>
+    <string name="profile_fact_city">شهر</string>
+    <string name="profile_fact_labelled">%1$s: %2$s</string>
+    <!-- A profile's chip: where somebody is from. -->
+    <string name="profile_fact_from">اهل %1$s</string>
     <string name="profile_fact_cm">%1$s سانت</string>
     <string name="profile_fact_ft_in">%1$s فوت و %2$s اینچ</string>
     <string name="profile_view_intention_serious">رابطه‌ی جدی</string>
@@ -113,19 +127,24 @@
     <string name="profile_spotify_playlist">پلی‌لیست</string>
     <string name="profile_spotify_user">پروفایل</string>
     <string name="profile_block">مسدودش کن</string>
+    <!-- One’s own page, as others see it -->
+    <string name="profile_preview_title">این‌جوری دیده می‌شی</string>
+    <string name="profile_preview_note">این دکمه‌ها برای بقیه‌ست؛ تو داری صفحه‌ی خودت رو می‌بینی.</string>
 
     <!-- The match moment -->
-    <string name="match_title">مچ شدین!</string>
-    <string name="match_title_accent">مچ</string>
+    <string name="match_title">تو و %1$s مچ شدین!</string>
+    <string name="match_shared_like">هر دوتون %1$s رو دوست دارین</string>
+    <string name="match_shared_like_two">هر دوتون %1$s و %2$s رو دوست دارین</string>
+    <string name="match_shared_origin">هر دوتون اهل %1$s هستین</string>
+    <string name="match_shared_city">هر دوتون توی %1$s هستین</string>
+    <string name="match_shared_goal">هر دوتون دنبال یه چیزین: %1$s</string>
     <string name="match_composer">یه پیام بفرست…</string>
     <string name="match_send">بفرست</string>
     <string name="match_later">بعداً</string>
     <string name="match_announcement">با %1$s مچ شدی</string>
-    <!-- Openers: a first message built from one of their answers (or its question), %1$s. -->
-    <string name="match_opener_plain">چای یا قهوه؟</string>
 
     <!-- Older states the likes list still shows -->
-    <string name="deck_loading">در حال پیدا کردن آدم‌ها برای شما</string>
+    <string name="deck_loading">داریم آدم‌ها رو برات پیدا می‌کنیم</string>
 
     <!-- The likes list -->
     <string name="likes_count">%1$s نفر لایکت کردن</string>
@@ -150,13 +169,13 @@
 
     <!-- Filters -->
     <string name="filters_title">فیلترها</string>
-    <string name="filters_reset">پیش‌فرض</string>
+    <string name="filters_reset">از اول</string>
     <string name="filters_distance">فاصله</string>
     <string name="filters_distance_value">تا %1$s کیلومتر</string>
     <string name="filters_distance_value_mi">تا %1$s مایل</string>
     <!-- %1$s: the account's country, named in the app's language. -->
     <string name="filters_anywhere_in">هر جای %1$s</string>
-    <string name="filters_anywhere">هر جای کشور</string>
+    <string name="filters_anywhere">همه جای ایران</string>
     <!-- A range filter's value in centimetres (height). -->
     <string name="filters_cm_range">%1$s تا %2$s سانت</string>
     <string name="filters_age">سن</string>
@@ -176,12 +195,13 @@
     <string name="filters_limit">امروز فاصله رو زیاد عوض کردی. فردا دوباره امتحان کن.</string>
     <string name="likes_show_more">بیشتر ببین</string>
     <string name="likes_second_look">نگاه دوباره</string>
-    <string name="likes_second_look_count">نگاه دوباره · %1$s</string>
     <string name="likes_second_look_empty">کسی که ردش کرده باشی اینجا منتظر نیست</string>
     <string name="likes_second_look_unlock">ببین کیا رو رد کردی</string>
     <string name="likes_views">بازدیدها</string>
     <string name="likes_views_empty">هنوز کسی پروفایلت رو ندیده</string>
     <string name="explore_empty">فعلاً کسی اینجا نیست</string>
+    <!-- Under it: to the suggestions beside Explore ("discover_for_you"). -->
+    <string name="explore_empty_action">برو به پیشنهادی‌ها</string>
     <string name="explore_locked">نیاز به اشتراک</string>
     <string name="explore_collection">انتخاب این هفته</string>
     <string name="explore_collection_until">انتخاب این هفته، تا %1$s</string>
@@ -189,98 +209,22 @@
     <string name="likes_quick_passes">ردهای سریع</string>
     <string name="likes_quick_passes_empty">کسی که سریع ردش کرده باشی اینجا نیست</string>
     <string name="likes_quick_passes_unlock">ببین کیا رو سریع رد کردی</string>
+    <string name="likes_new">جدید</string>
+    <!-- Over the likes: a like back is a match at once. -->
+    <string name="likes_line">هر کدوم رو لایک کنی، همون لحظه مچ می‌شین</string>
+    <!-- The last tile of a locked list: how many more there are. -->
+    <string name="likes_more_people">و %1$s نفر دیگه</string>
+    <string name="likes_hidden_viewer">یه نفر پروفایلت رو دیده. با اشتراک دیده می‌شه.</string>
+    <string name="likes_hidden_passed">یه نفر که ردش کردی. با اشتراک دیده می‌شه.</string>
+    <string name="explore_filter_online">فقط آنلاین‌ها</string>
+    <string name="explore_filter_on">فیلترها روشنه</string>
+    <string name="explore_filter_nobody">با این فیلترها کسی اینجا نیست</string>
+    <string name="explore_filter_clear">فیلترها رو بردار</string>
     <!-- The panel's announcements: the Discover banner and the launch's dialog -->
     <string name="announce_open">باز کن</string>
     <string name="announce_ok">باشه</string>
     <string name="announce_later">الان نه</string>
     <string name="announce_close">بستن اطلاعیه</string>
-    <!-- Social mode: friends and activities apart from dating. -->
-    <string name="social_title">دوستی</string>
-    <string name="social_setup_title">با آدم‌ها برای کارهای مشترک آشنا شو</string>
-    <string name="social_setup_body">دوستی جدا از آشناییه: هم‌پا برای ورزش، قهوه، گشت یا تمرین زبان. فقط محدودهٔ تقریبیت دیده می‌شه، هیچ‌وقت جای دقیقت نه.</string>
-    <string name="social_purposes_label">دنبال چی هستی؟ (حداکثر سه‌تا)</string>
-    <string name="social_line_label">یه جمله دربارهٔ خودت (اختیاری)</string>
-    <string name="social_line_placeholder">جمعه‌ها کوه، کی پایه‌ست؟</string>
-    <string name="social_on_map">روی نقشه نشونم بده</string>
-    <string name="social_on_map_hint">فقط به‌صورت یه عدد توی محدوده‌ات، نه جای دقیقت</string>
-    <string name="social_start">شروع کن</string>
-    <string name="social_save">ذخیره</string>
-    <string name="social_turn_off">خاموش کردن دوستی</string>
-    <string name="social_edit">ویرایش پروفایل دوستی</string>
-    <string name="social_view_map">نقشه</string>
-    <string name="social_view_list">نزدیک</string>
-    <string name="social_view_waves">دست‌تکون‌ها</string>
-    <string name="social_all">همه</string>
-    <string name="social_wave">دست تکون بده</string>
-    <string name="social_waved">دست تکون دادی</string>
-    <string name="social_wave_to">برای %1$s دست تکون بده</string>
-    <string name="social_wave_back">تو هم دست تکون بده</string>
-    <string name="social_hide_wave">پنهان کن</string>
-    <string name="social_waved_at_you">برات دست تکون داده</string>
-    <string name="social_empty">فعلاً کسی این‌جا نیست</string>
-    <string name="social_empty_body">یه هدف دیگه رو امتحان کن یا بعداً سر بزن.</string>
-    <string name="social_waves_empty">هنوز کسی دست تکون نداده</string>
-    <string name="social_closed">بخش دوستی فعلاً بسته‌ست.</string>
-    <string name="social_retry">دوباره امتحان کن</string>
-    <string name="social_line_rejected">این جمله قابل استفاده نیست. با کلمه‌های دیگه بنویس.</string>
-    <string name="social_line_removed">تیم پشتیبانی جمله‌ات را برداشت: %1$s</string>
-    <string name="social_line_removed_edit">ویرایش</string>
-    <string name="social_waves_used_up">دست‌تکون‌های امروزت تموم شد. فردا دوباره.</string>
-    <string name="social_wave_sent">دست تکون دادی. اگه جواب بده می‌تونید گپ بزنید.</string>
-    <string name="social_map_zoom_in">بزرگ‌نمایی</string>
-    <string name="social_map_zoom_out">کوچک‌نمایی</string>
-    <string name="social_map_cell">تعداد آدم‌های این‌جا: %1$s</string>
-    <string name="social_cell_title">توی این محدوده</string>
-    <string name="social_more">بیشتر دربارهٔ %1$s</string>
-    <string name="social_view_plans">برنامه‌ها</string>
-    <string name="social_plan_new">برنامه‌ی تازه</string>
-    <string name="social_plans_mine">برنامه‌های من</string>
-    <string name="social_plans_mine_waiting">برنامه‌های من (%1$s)</string>
-    <string name="social_plans_empty">فعلاً این اطراف برنامه‌ای نیست</string>
-    <string name="social_plans_empty_body">یکی بذار: کوه، قهوه، پیاده‌روی. آدم‌های اطراف می‌تونن درخواست بدن که بیان.</string>
-    <string name="social_plan_open">دیدن برنامه: %1$s</string>
-    <string name="social_plan_going">%1$s از %2$s نفر میان</string>
-    <string name="social_plan_full">تکمیل</string>
-    <string name="social_plan_cancelled">لغو شد</string>
-    <string name="social_plan_ended">تموم شد</string>
-    <string name="social_plan_request_pending">درخواست دادی</string>
-    <string name="social_plan_request_accepted">تو هم میای</string>
-    <string name="social_plan_request_declined">این بار نشد</string>
-    <string name="social_plan_ask">درخواست بده که بیای</string>
-    <string name="social_plan_message_label">یه پیام برای %1$s (اختیاری)</string>
-    <string name="social_plan_withdraw">درخواستم رو پس بگیر</string>
-    <string name="social_plan_accepted_body">جای قرار رو توی گفتگو با %1$s هماهنگ کنید.</string>
-    <string name="social_plan_declined_body">این بار جا نشد.</string>
-    <string name="social_plan_full_body">این برنامه تکمیله.</string>
-    <string name="social_plan_place_note">توی برنامه جای قرار نمیاد؛ میزبان توی گفتگو به کسایی که میان می‌گه.</string>
-    <string name="social_plan_purpose">برای چی</string>
-    <string name="social_plan_title_label">عنوان</string>
-    <string name="social_plan_title_hint">جمعه کوه</string>
-    <string name="social_plan_note_label">توضیح (اختیاری)</string>
-    <string name="social_plan_note_hint">سرعت، چی بیارن، مناسب کیه</string>
-    <string name="social_plan_capacity">چند نفر می‌تونن بیان</string>
-    <string name="social_plan_time_invalid">یه زمان دیرتر انتخاب کن.</string>
-    <string name="social_plan_post">انتشار برنامه</string>
-    <string name="social_plans_hosting">میزبانشی</string>
-    <string name="social_plans_joined">درخواست‌هات</string>
-    <string name="social_plans_mine_empty">هنوز برنامه‌ای نداری.</string>
-    <string name="social_plan_waiting">%1$s نفر منتظر جواب</string>
-    <string name="social_plan_requests">درخواست‌ها</string>
-    <string name="social_plan_requests_empty">هنوز درخواستی نیومده.</string>
-    <string name="social_plan_accept">قبول</string>
-    <string name="social_plan_decline">رد</string>
-    <string name="social_plan_accepted_host">میاد؛ می‌تونید گپ بزنید</string>
-    <string name="social_plan_declined_host">رد شد</string>
-    <string name="social_plan_cancel">لغو برنامه</string>
-    <string name="social_plan_cancel_title">این برنامه لغو بشه؟</string>
-    <string name="social_plan_cancel_body">به کسایی که قرار بود بیان خبر می‌دیم.</string>
-    <string name="social_plan_keep">نه، بمونه</string>
-    <string name="social_plan_posted">برنامه‌ات منتشر شد. آدم‌های اطراف می‌تونن درخواست بدن.</string>
-    <string name="social_plans_used_up">بیشتر از این نمی‌تونی برنامه‌ی باز داشته باشی. یکی رو لغو کن تا تازه بذاری.</string>
-    <string name="social_plan_cancelled_notice">برنامه لغو شد.</string>
-    <string name="social_plan_asked">درخواستت رفت. اگه میزبان قبول کنه خبرت می‌کنیم.</string>
-    <string name="social_plan_gone">این برنامه دیگه در دسترس نیست.</string>
-    <string name="social_plan_asks_used_up">درخواست‌های امروزت تموم شد. فردا دوباره.</string>
     <!-- Profile video on cards -->
     <plurals name="card_video">
         <item quantity="one">ویدیو، %1$s ثانیه</item>
@@ -292,7 +236,9 @@
     <string name="card_video_sound_on">روشن کردن صدا</string>
     <string name="card_video_sound_off">خاموش کردن صدا</string>
     <string name="birthday_today">تولدشه</string>
-    <string name="birthday_today_long">امروز تولدشه! 🎂</string>
+    <string name="birthday_today_long">امروز تولدشه!</string>
     <string name="birthday_congratulate">تبریک بگو</string>
     <string name="birthday_wish">تولدت مبارک! 🎉</string>
+    <string name="deck_fact_both">هر دو %1$s</string>
+    <string name="deck_exhausted_body">آدم تازه‌ای بیاد، همین‌جا می‌بینیش.</string>
 </resources>

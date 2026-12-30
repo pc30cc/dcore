@@ -82,7 +82,13 @@ describe.skipIf(!hasInfrastructure)('store follow-ups: hidden catalogues, the pl
     const res = await products(u, 2);
     expect(res.statusCode).toBe(200);
     expect(statements(res)).toBe(0);
-    expect(storeProductsSchema.parse(res.json())).toEqual({ store: 'bazaar', billingRef: billingRef(u), plans: [], subscriptions: [], consumables: [] });
+    const { preview, ...listing } = storeProductsSchema.parse(res.json());
+    expect(listing).toEqual({ store: 'bazaar', billingRef: billingRef(u), plans: [], subscriptions: [], consumables: [] });
+    // What it is going to sell, with the panel's list prices, on or off: for the pages about the plans.
+    expect(preview!.plans.map((p) => p.key)).toEqual(['plus', 'premium']);
+    expect(preview!.subscriptions.find((s) => s.productId === 'sub.plus.1m')?.listPrice).toEqual({ amountMinor: 89_000_000, currency: 'IRR' });
+    expect(preview!.subscriptions.map((s) => s.productId)).toEqual(['sub.plus.1m', 'sub.plus.3m', 'sub.premium.1m', 'sub.premium.3m', 'sub.premium.6m']);
+    expect(preview!.consumables.map((c) => c.productId)).toEqual(['cons.dm.30', 'cons.dm.100']);
     const etag = String(res.headers['etag']);
     expect(etag.startsWith('"p')).toBe(false);
     expect(res.headers['cache-control']).toBe('private, no-cache');
@@ -101,6 +107,7 @@ describe.skipIf(!hasInfrastructure)('store follow-ups: hidden catalogues, the pl
     // The configured store lists as before.
     const p = await seedUser(h, { store: 1, name: 'Pari' });
     const listed = storeProductsSchema.parse((await products(p, 1)).json());
+    expect(listed.preview).toBeUndefined();
     expect(listed.subscriptions.length).toBeGreaterThan(0);
     expect(listed.consumables.length).toBeGreaterThan(0);
   });

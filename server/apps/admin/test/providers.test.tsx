@@ -595,7 +595,7 @@ describe('/app/providers', () => {
 
   it('reads in Persian', async () => {
     renderPanel('/app/providers', api(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'سرویس‌دهنده‌ها' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'پیامک و سرویس‌ها' })).toBeTruthy();
     expect(await screen.findByText('کاوه‌نگار')).toBeTruthy();
     expect(screen.getAllByText('تنظیم در پنل').length).toBeGreaterThan(0);
   });

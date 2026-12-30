@@ -1,194 +1,189 @@
-import { REVENUE_NOTE_MAX, type AdminUserRef, type AdminUserWallet, type AdminWalletAdjustResult, type WalletBalance } from '@app/shared';
+import { REVENUE_NOTE_MAX, WALLET_CORRECTION_MAX, type AdminUserRef, type AdminUserWallet, type AdminWalletAdjustResult, type WalletBalance, type WalletItem } from '@app/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
 import { Field } from '@/components/form/Field';
+import { LoadError } from '@/components/QueryState';
+import { Avatar } from '@/components/UserRef';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
-import { NativeSelect } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
+import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
+import { Worded } from '@/i18n/Worded';
 import { apiRequest } from '@/lib/api';
-import { inDigitsOf, useDigitsFollowLocale } from '@/lib/appConfigForm';
-import { formatNumber } from '@/lib/format';
-import {
-  balanceOf,
-  giftsChanged,
-  mayCorrect,
-  newRequestId,
-  personId,
-  personIdValid,
-  walletBalances,
-  walletItems,
-  walletProblems,
-  wholeNumber,
-  type WalletForm,
-  type WalletKind,
-  type WalletProblems,
-} from '@/lib/grants';
+import { focusContent } from '@/lib/dialogFocus';
+import { formatNumber, formatPlain } from '@/lib/format';
+import { balanceOf, giftsChanged, newRequestId, walletBalances, walletItems } from '@/lib/grants';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
-import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
-import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
+import { Stepper } from '@/pages/users/gift/Stepper';
+import { SheetFooter, SheetForm } from '@/pages/users/Sheet';
 import { PersonField } from './PersonField';
 
 const balanceText: Readonly<Record<WalletBalance, MessageKey>> = { gifts: 'store.admin', play: 'store.play', bazaar: 'store.bazaar' };
 
 /**
- * A gift to a person's gifts balance, or a correction of one of their
- * balances (with billing.grant): either way, never below zero. The balance
- * now and after the change are shown before it is sent.
+ * Puts one of a person's balances right (with billing.grant): how many
+ * there are now, and how many there should be. The difference is what is
+ * sent, so it is right even when the person spends one meanwhile; never
+ * below zero.
  */
-export function WalletAdjustDialog({ person, onClose }: { person: AdminUserRef | null; onClose: () => void }) {
+export function WalletAdjustDialog({ person: fixed, onClose }: { person: AdminUserRef | null; onClose: () => void }) {
+  const { t } = useI18n();
+  const [person, setPerson] = useState(fixed);
+  const [busy, setBusy] = useState(false);
+  const name = person?.name ?? t('users.noName');
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent aria-describedby={undefined} onOpenAutoFocus={focusContent} className="outline-none">
+        {person ? (
+          <>
+            <DialogHeader className="flex-row items-center gap-3">
+              <Avatar url={person.photoUrl} size={40} />
+              <DialogTitle className="min-w-0">
+                <Worded text={(t) => t('walletAdjust.titleFor', { name })} />
+              </DialogTitle>
+            </DialogHeader>
+            <Balances key={person.id} person={person} busy={busy} setBusy={setBusy} onDone={onClose} onBack={fixed ? null : () => setPerson(null)} />
+          </>
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>{t('walletAdjust.whose')}</DialogTitle>
+            </DialogHeader>
+            <PersonField label={t('walletAdjust.whose')} onFound={setPerson} />
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Balances({ person, busy, setBusy, onDone, onBack }: { person: AdminUserRef; busy: boolean; setBusy: (busy: boolean) => void; onDone: () => void; onBack: (() => void) | null }) {
   const { t, locale } = useI18n();
   const id = useId();
-  const { me } = useSession();
-  const corrections = mayCorrect(me);
-  const [requestId] = useState(newRequestId);
-  const [form, setForm] = useState<WalletForm>({ person: person?.id ?? '', kind: 'gift', item: 'superlike', amount: '', balance: 'gifts', note: '' });
-  // The amount typed follows a switch of the panel's language (what was typed stays, in the new digits).
-  useDigitsFollowLocale(locale, (shown: WalletForm, next) => ({ ...shown, amount: inDigitsOf(shown.amount, next) }), setForm);
-  const [problems, setProblems] = useState<WalletProblems>({});
-  const [busy, setBusy] = useState(false);
-  const userId = person?.id ?? personId(form.person);
-  const known = person !== null || personIdValid(form.person);
-  // The balances only (the ledger's first row is enough): its own key, beside the wallet tab's pages.
+  const [requestId, setRequestId] = useState(newRequestId);
+  const [item, setItem] = useState<WalletItem>('superlike');
+  const [balance, setBalance] = useState<WalletBalance>('gifts');
+  /** How many there should be; null while it is what it is. */
+  const [wanted, setWanted] = useState<number | null>(null);
+  const [note, setNote] = useState('');
+  const [errors, setErrors] = useState<{ amount?: string; note?: string }>({});
+  // The balances only (the ledger's first row is enough): its own key, beside the wallet's pages.
   const wallet = useQuery({
-    queryKey: ['user', userId, 'wallet', 'balances'],
-    enabled: known && can(me, 'users.read'),
-    queryFn: ({ signal }) => apiRequest<AdminUserWallet>(`/v1/admin/users/${userId}/wallet?limit=1`, { signal }),
+    queryKey: ['user', person.id, 'wallet', 'balances'],
+    queryFn: ({ signal }) => apiRequest<AdminUserWallet>(`/v1/admin/users/${person.id}/wallet?limit=1`, { signal }),
   });
-  const balance: WalletBalance = form.kind === 'gift' ? 'gifts' : form.balance;
-  const now = balanceOf(wallet.data, form.item, balance);
-  const amount = wholeNumber(form.amount);
-  const after = now !== null && amount !== null ? now + (form.kind === 'gift' ? Math.abs(amount) : amount) : null;
-  // A balance never goes below zero: the admin sees the refusal before sending (the server still decides).
-  const short = after !== null && after < 0;
-  const amountProblem = problems.amount ?? (short ? 'walletAdjust.insufficient' : undefined);
+  const now = balanceOf(wallet.data, item, balance);
+  const target = wanted ?? now ?? 0;
+  const delta = now === null ? 0 : target - now;
 
-  function set<K extends keyof WalletForm>(key: K, value: WalletForm[K]) {
-    setForm((current) => ({ ...current, [key]: value }));
-    setProblems((current) => ({ ...current, ...(key === 'person' || key === 'note' ? { [key]: undefined } : { amount: undefined }) }));
+  function pick(next: { item?: WalletItem; balance?: WalletBalance; wanted?: number }) {
+    setItem(next.item ?? item);
+    setBalance(next.balance ?? balance);
+    setWanted(next.wanted ?? null);
+    setErrors({});
+    setRequestId(newRequestId());
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
-    const found = walletProblems(form);
-    if (!found.person && person === null && !personIdValid(form.person)) found.person = 'grantDialog.person.invalid';
-    if (!found.amount && short) found.amount = 'walletAdjust.insufficient';
-    setProblems(found);
-    if (Object.values(found).some(Boolean) || amount === null) {
-      // The balance shown may be old: read it again.
-      if (short) void wallet.refetch();
+    if (busy || delta === 0) return;
+    if (note.trim() === '') {
+      setErrors({ note: t('form.required') });
       return;
     }
     setBusy(true);
     try {
-      const body =
-        form.kind === 'gift'
-          ? { kind: 'gift', requestId, item: form.item, quantity: amount, note: form.note.trim() }
-          : { kind: 'correction', requestId, item: form.item, balance: form.balance, delta: amount, note: form.note.trim() };
-      const result = await apiRequest<AdminWalletAdjustResult>(`/v1/admin/users/${userId}/wallet-adjust`, { method: 'POST', body });
-      giftsChanged(userId);
+      const body = { kind: 'correction', requestId, item, balance, delta, note: note.trim() };
+      const result = await apiRequest<AdminWalletAdjustResult>(`/v1/admin/users/${person.id}/wallet-adjust`, { method: 'POST', body });
+      giftsChanged(person.id);
       if (result.sideEffects === 'failed') showToast((t) => t('common.sideEffectsLate'), 'info', 6_000);
-      else showToast((t) => t('walletAdjust.done'));
-      onClose();
+      else showToast((t, lang) => t('walletAdjust.done', { now: formatNumber(result.entry.balanceAfter, lang) }));
+      onDone();
     } catch (error) {
       const failure = asApiError(error);
       if (failure.reason === 'duplicate_request') {
-        giftsChanged(userId);
+        giftsChanged(person.id);
         showToast((t) => t('revenue.error.duplicate'), 'info');
-        onClose();
+        onDone();
         return;
       }
       if (failure.errors.some((issue) => issue.code === 'insufficient_balance')) {
-        setProblems({ amount: 'walletAdjust.insufficient' });
+        // They spent some meanwhile: the number shown is read again.
+        setErrors({ amount: t('walletAdjust.insufficient') });
+        setWanted(null);
         void wallet.refetch();
-      } else if (failure.status === 404 && person === null) setProblems({ person: 'grantDialog.person.unknown' });
-      else showToast((t, lang) => problemText(failure, t, lang), 'error', 6_000);
+      } else showToast((t, lang) => problemText(failure, t, lang), 'error', 6_000);
     } finally {
       setBusy(false);
     }
   }
 
-  const kinds: WalletKind[] = corrections ? ['gift', 'correction'] : ['gift'];
+  if (wallet.isError && !wallet.data) return <LoadError error={wallet.error} onRetry={() => void wallet.refetch()} />;
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{person ? t('walletAdjust.titleFor', { name: person.name ?? person.id }) : t('walletAdjust.new')}</DialogTitle>
-        </DialogHeader>
-        <form className="grid gap-5" onSubmit={(event) => void submit(event)} noValidate>
-          <PersonField id={`${id}-person`} fixed={person} value={form.person} onChange={(value) => set('person', value)} error={problems.person} />
-          {kinds.length > 1 && (
-            <div className="grid gap-2">
-              <span className="text-sm font-medium">{t('walletAdjust.kind')}</span>
-              <Segmented label={t('walletAdjust.kind')} value={form.kind} options={kinds} text={(kind) => t(`walletAdjust.kind.${kind}`)} onChange={(kind) => set('kind', kind)} />
-            </div>
-          )}
-          <div className="grid gap-5 sm:grid-cols-2">
-            <Field id={`${id}-item`} label={t('wallet.col.item')}>
-              {(control) => (
-                <NativeSelect {...control} value={form.item} onChange={(event) => set('item', event.target.value as WalletForm['item'])}>
-                  {walletItems.map((item) => (
-                    <option key={item} value={item}>
-                      {t(`walletItem.${item}`)}
-                    </option>
-                  ))}
-                </NativeSelect>
+    <SheetForm onSubmit={(event) => void submit(event)}>
+      <div role="group" aria-label={t('wallet.col.item')} className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        {walletItems.map((it) => {
+          const on = it === item;
+          const has = balanceOf(wallet.data, it, balance);
+          return (
+            <button
+              key={it}
+              type="button"
+              aria-pressed={on}
+              onClick={() => !on && pick({ item: it })}
+              className={cn(
+                'grid min-h-18 content-center justify-items-center gap-1 rounded-2xl border bg-card px-1.5 py-2.5 text-center text-[0.8125rem] leading-5 font-semibold text-secondary-foreground transition-colors duration-160 ease-standard hover:bg-accent dark:bg-muted',
+                on && 'border-primary-line bg-primary-soft text-primary hover:bg-primary-soft dark:bg-primary-soft',
               )}
-            </Field>
-            <Field id={`${id}-amount`} label={t('walletAdjust.amount')} error={amountProblem ? t(amountProblem) : undefined}>
-              {(control) => (
-                <Input
-                  {...control}
-                  inputMode={form.kind === 'gift' ? 'numeric' : 'text'}
-                  dir="ltr"
-                  className="tabular-nums"
-                  value={form.amount}
-                  onChange={(event) => set('amount', event.target.value)}
-                />
-              )}
-            </Field>
-          </div>
-          {form.kind === 'correction' && (
-            <div className="grid gap-2">
-              <span className="text-sm font-medium">{t('wallet.col.balance')}</span>
-              <Segmented label={t('wallet.col.balance')} value={form.balance} options={walletBalances} text={(option) => t(balanceText[option])} onChange={(option) => set('balance', option)} />
-            </div>
-          )}
-          {now !== null && (
-            <p className={cn('-mt-1 rounded-lg px-3 py-2 text-sm font-medium tabular-nums', short ? 'bg-destructive-soft text-destructive' : 'bg-muted text-secondary-foreground')}>
-              {after !== null ? t('walletAdjust.preview', { now: formatNumber(now, locale), after: formatNumber(after, locale) }) : t('walletAdjust.current', { now: formatNumber(now, locale) })}
-            </p>
-          )}
-          <Field
-            id={`${id}-note`}
-            label={
-              <span className="flex w-full items-center gap-2">
-                {t('purchase.note')}
-                <span className="ms-auto text-xs font-normal text-muted-foreground tabular-nums">{t('form.counter', { count: form.note.length, max: REVENUE_NOTE_MAX })}</span>
-              </span>
-            }
-            error={problems.note ? t(problems.note) : undefined}
-          >
-            {(control) => <Textarea {...control} dir="auto" rows={2} maxLength={REVENUE_NOTE_MAX} value={form.note} onChange={(event) => set('note', event.target.value)} />}
-          </Field>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
-              {t('common.cancel')}
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {busy ? t('common.saving') : t(form.kind === 'gift' ? 'walletAdjust.submit.gift' : 'walletAdjust.submit.correction')}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            >
+              {has === null ? <Skeleton className="h-6 w-6" /> : <span className="text-lg leading-6 font-bold">{formatPlain(has, locale)}</span>}
+              <span>{t(`walletItem.${it}` as MessageKey)}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="grid gap-2">
+        <span className="text-sm font-medium">{t('walletAdjust.from')}</span>
+        <Segmented label={t('walletAdjust.from')} value={balance} options={walletBalances} text={(option) => t(balanceText[option])} onChange={(option) => pick({ balance: option })} />
+      </div>
+      <div className="grid gap-2">
+        {now === null ? <Skeleton className="h-22 rounded-2xl" /> : <Stepper key={`${item}-${balance}`} label={t('walletAdjust.should')} value={target} min={0} max={now + WALLET_CORRECTION_MAX} onChange={(n) => pick({ wanted: n })} />}
+        <p aria-live="polite" className="min-h-6 text-[0.8125rem] leading-6 text-muted-foreground">
+          {errors.amount ? <span className="text-destructive">{errors.amount}</span> : now === null ? null : delta === 0 ? t('walletAdjust.current', { now: formatNumber(now, locale) }) : t('walletAdjust.preview', { now: formatNumber(now, locale), after: formatNumber(target, locale) })}
+        </p>
+      </div>
+      <Field id={`${id}-note`} label={t('gift.why')} hint={t('gift.why.hint')} error={errors.note}>
+        {(control) => (
+          <Input
+            {...control}
+            dir="auto"
+            autoComplete="off"
+            maxLength={REVENUE_NOTE_MAX}
+            value={note}
+            onChange={(event) => {
+              setNote(event.target.value);
+              setErrors(({ amount }) => (amount === undefined ? {} : { amount }));
+            }}
+            className="h-10 max-sm:h-12"
+          />
+        )}
+      </Field>
+      <SheetFooter>
+        {onBack && (
+          <Button type="button" variant="outline" size="lg" disabled={busy} onClick={onBack}>
+            {t('bulk.back')}
+          </Button>
+        )}
+        <Button type="submit" size="lg" disabled={busy || delta === 0} className="sm:min-w-32">
+          {busy ? t('common.saving') : t('walletAdjust.submit')}
+        </Button>
+      </SheetFooter>
+    </SheetForm>
   );
 }

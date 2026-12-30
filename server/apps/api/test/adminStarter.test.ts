@@ -117,7 +117,7 @@ describe.skipIf(!hasInfrastructure)('admin: the starter fields and prompts', () 
       expect(field.sensitive, starter.key).toBe(starter.key === 'religion');
       expect(field.filterable, starter.key).toBe(starter.filterable ?? false);
       expect(field.premiumFilter, starter.key).toBe((starter.filterable ?? false) && starter.premiumFilter !== false);
-      expect(field.active, starter.key).toBe(starter.key !== 'cannabis');
+      expect(field.active, starter.key).toBe(true);
       expect(field.heightFilter, starter.key).toBe(starter.key === 'height');
       expect(field.sort, starter.key).toBe(index);
       expect(field.rev, starter.key).toBe(1);
@@ -148,10 +148,10 @@ describe.skipIf(!hasInfrastructure)('admin: the starter fields and prompts', () 
       ['education', 1],
       ['languages', 2],
       ['religion', 3],
-      ['drinking', 4],
-      ['smoking', 5],
-      ['kids', 6],
-      ['family_plans', 7],
+      ['marital_status', 4],
+      ['kids', 5],
+      ['family_plans', 6],
+      ['migration_plan', 7],
     ]);
 
     // One audit row, counts only; the configuration announced, no card version move, no walk armed.
@@ -163,12 +163,11 @@ describe.skipIf(!hasInfrastructure)('admin: the starter fields and prompts', () 
     expect(await catalogueMarks()).toEqual(marks);
     expect(jobs.jobs).toEqual([]);
 
-    // The app's document lists them in each language: the fields that are on, with their offered options, and the prompts.
+    // The app's document lists them in each language, with their offered options, and the prompts.
     for (const locale of LOCALES) {
       const doc = await config(locale);
-      const shown = STARTER_FIELDS.filter((f) => f.key !== 'cannabis');
-      expect(doc.catalog.fields.map((f) => f.key), locale).toEqual(shown.map((f) => f.key));
-      for (const starter of shown) {
+      expect(doc.catalog.fields.map((f) => f.key), locale).toEqual(STARTER_KEYS);
+      for (const starter of STARTER_FIELDS) {
         const field = doc.catalog.fields.find((f) => f.key === starter.key)!;
         expect(field.label, `${starter.key} ${locale}`).toBe(starter.labels[locale]);
         if (starter.options) expect(field.options, `${starter.key} ${locale}`).toEqual(starter.options.map((o, n) => ({ id: n + 1, label: o.labels[locale] })));
@@ -236,10 +235,10 @@ describe.skipIf(!hasInfrastructure)('admin: the starter fields and prompts', () 
       ['languages', 3],
       ['held', 4],
       ['religion', 5],
-      ['drinking', 6],
-      ['smoking', 7],
-      ['kids', 8],
-      ['family_plans', 9],
+      ['marital_status', 6],
+      ['kids', 7],
+      ['family_plans', 8],
+      ['migration_plan', 9],
     ]);
     // The height column stays with the field that held it.
     expect(await rows(db, `SELECT key FROM profile_field_defs WHERE discovery_column = 'height_cm'`)).toEqual([{ key: 'stature' }]);
@@ -248,6 +247,37 @@ describe.skipIf(!hasInfrastructure)('admin: the starter fields and prompts', () 
       prompts: 0,
       skipped: { fields: 2, prompts: STARTER_PROMPTS.length },
     });
+  });
+
+  it('brings a catalogue filled by an earlier list to today’s: the press adds the three new fields, and the three that left it are switched off', async () => {
+    await reset();
+    // As a server filled before holds it: the list without what is new in it, with the fields that have left it.
+    const NEW = ['origin', 'marital_status', 'migration_plan'];
+    const LEFT = ['drinking', 'smoking', 'cannabis'];
+    for (const starter of STARTER_FIELDS.filter((f) => !NEW.includes(f.key))) await create(starter);
+    const left: AdminField[] = [];
+    for (const key of LEFT) left.push(await create({ key, kind: 'single', options: [{ labels: { en: 'Never' } }, { labels: { en: 'Often' } }], filterable: key !== 'cannabis', active: key !== 'cannabis' }));
+    const kept = await catalogue();
+
+    const { result } = await pressed();
+    expect(result.fields.map((f) => f.key)).toEqual(NEW);
+    expect(result.fields.map((f) => [f.active, f.required, f.public])).toEqual(NEW.map(() => [true, false, true]));
+    // Two of them filter the cards, in places no field had; what was there is as it was.
+    const slots = await rows<{ key: string; filter_slot: number }>(db, 'SELECT key, filter_slot FROM profile_field_defs WHERE filter_slot IS NOT NULL ORDER BY filter_slot');
+    expect(new Set(slots.map((s) => s.filter_slot)).size).toBe(slots.length);
+    expect(slots.slice(-2).map((s) => s.key)).toEqual(['marital_status', 'migration_plan']);
+    expect((await catalogue()).fields.slice(0, kept.fields.length)).toEqual(kept.fields);
+
+    // The panel's switches of the three.
+    for (const field of left.filter((f) => f.active)) {
+      const res = await admin(h, `/v1/admin/fields/${field.id}`, { baseRev: field.rev, active: false }, { token: owner.accessToken, method: 'PATCH' });
+      expect(res.statusCode, res.body).toBe(200);
+    }
+    // The app now has what a new server's has; only the three new ones stand at the end of the list.
+    const shown = (await config('fa')).catalog.fields.map((f) => f.key);
+    expect(shown).toEqual([...STARTER_KEYS.filter((key) => !NEW.includes(key)), ...NEW]);
+    // A second press brings none of the three back.
+    expect((await pressed()).result.fields).toEqual([]);
   });
 
   it('leaves the height field out while a field has its key, and adds nothing past the catalogue’s cap', async () => {
@@ -259,8 +289,9 @@ describe.skipIf(!hasInfrastructure)('admin: the starter fields and prompts', () 
       [FIELDS_MAX - 6],
     );
     const { result } = await pressed();
-    expect(result.fields.map((f) => f.key)).toEqual(['education', 'birth_country', 'languages', 'religion', 'drinking']);
-    expect(result.skipped.fields).toEqual(STARTER_KEYS.filter((key) => !['education', 'birth_country', 'languages', 'religion', 'drinking'].includes(key)));
+    const added = ['education', 'origin', 'languages', 'religion', 'marital_status'];
+    expect(result.fields.map((f) => f.key)).toEqual(added);
+    expect(result.skipped.fields).toEqual(STARTER_KEYS.filter((key) => !added.includes(key)));
     expect(result.prompts).toHaveLength(STARTER_PROMPTS.length);
     expect((await row<{ n: number }>(db, 'SELECT count(id)::int AS n FROM profile_field_defs')).n).toBe(FIELDS_MAX);
     expect(await rows(db, `SELECT key FROM profile_field_defs WHERE discovery_column IS NOT NULL`)).toEqual([]);
@@ -287,7 +318,7 @@ describe.skipIf(!hasInfrastructure)('admin: the starter fields and prompts', () 
     );
     const { result } = await pressed();
     // The first four starter fields that are not choice filters, in the list's order.
-    const added = ['birth_country', 'height', 'cannabis', 'personality'];
+    const added = ['origin', 'height', 'personality', 'style'];
     expect(result.fields.map((f) => f.key)).toEqual(added);
     expect(result.skipped.fields).toEqual(STARTER_KEYS.filter((key) => !added.includes(key)));
     expect((await row<{ n: number }>(db, 'SELECT count(id)::int AS n FROM profile_field_defs')).n).toBe(FIELDS_MAX);

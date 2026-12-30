@@ -20,6 +20,8 @@
       lets the call move between earpiece, speaker and headset; the media
       SDK's router finds Bluetooth headsets among the audio manager's
       communication devices, which needs no Bluetooth runtime permission.
+      The face check (feature/verify) asks for the camera too, behind its own
+      button on a page that says why, and films without sound.
     -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
@@ -39,6 +41,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <!-- The proximity sensor turns the screen off at the ear on a voice call. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Two makers' own: only an app that names these may open their page of
+         apps that go on while they are closed (feature/settings/PhoneMaker).
+         They allow nothing else, and no other phone knows them. -->
+    <uses-permission android:name="com.huawei.permission.external_app_settings.USE_COMPONENT" />
+    <uses-permission android:name="oppo.permission.OPPO_COMPONENT_SAFE" />
     <!-- The media SDK's screen sharing, which the app never does: its service
          and permission are removed (below), so no store asks to justify them. -->
     <uses-permission
@@ -173,6 +180,18 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/video_capture_paths" />
+        </provider>
+
+        <!-- Lends the app somebody shares a picture with that one picture
+             (res/xml/shared_picture_paths.xml: that folder only). -->
+        <provider
+            android:name=".media.SharedPictureProvider"
+            android:authorities="${applicationId}.pictures"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_picture_paths" />
         </provider>
 
         <!-- Decline on a ring and End on a call, without opening the app. Not

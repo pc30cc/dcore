@@ -44,8 +44,10 @@ import {
   campaignStatus,
   campaignTextNamesStore,
   inQuietWindow,
+  isClosed,
   locales,
   minuteOfDay,
+  searchedCountries,
   wallTime,
   wireTime,
   type AdminCampaignSettings,
@@ -57,7 +59,7 @@ import {
   type CampaignTiming,
   type Locale,
 } from '@app/shared';
-import { CAMPAIGN_WORK_TTL_SECONDS, jobId, zonedInstant } from '@app/shared/server';
+import { CAMPAIGN_WORK_TTL_SECONDS, campaignBrakes, jobId, resumeCampaign, zonedInstant } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -94,6 +96,7 @@ import { HttpProblem } from '../lib/problem.js';
  *   GET   /v1/admin/campaigns/{id}/audience      campaigns.write  about how many people (30 an hour per admin)
  *   POST  /v1/admin/campaigns/{id}/schedule      campaigns.send   the draft is checked whole and scheduled
  *   POST  /v1/admin/campaigns/{id}/cancel        campaigns.send   scheduled or sending: nothing more goes
+ *   POST  /v1/admin/campaigns/{id}/resume        campaigns.send   one that a brake stopped goes on
  *   POST  /v1/admin/campaigns/{id}/test          campaigns.write  one push to a test account (20 an hour)
  *   GET   /v1/admin/campaign-settings            campaigns.read
  *   PUT   /v1/admin/campaign-settings            campaigns.send   (the rate also needs config.write)
@@ -265,7 +268,7 @@ async function liveOf(app: FastifyInstance, row: CampaignRow): Promise<{ live: L
 function cityNamer(app: FastifyInstance, locale: Locale): CityNamer {
   return (id) => {
     const city = app.cities.get(id);
-    return city ? { id: city.id, name: app.cities.nameOf(city, locale), country: city.country } : null;
+    return city ? app.cities.hitOf(city, locale) : null;
   };
 }
 
@@ -309,16 +312,22 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
       const q = request.query;
       const after = readCursorKey(listCursor, q.cursor);
       const rows = await adminCampaignList(app.pg, { statuses: q.status ? FILTER_STATUSES[q.status]! : null, beforeId: after?.id ?? null, limit: q.limit });
-      // The figures the campaign's page shows: live while it sends and after its end until they are final,
-      // read for the page's rows in one pipeline.
-      const counted = rows.slice(0, q.limit).filter(readsLiveResults);
+      // The figures the campaign's page shows: live while it sends and after its end until they are final, and
+      // whether a brake stopped one that has not ended: read for the page's rows in one pipeline.
+      const shown = rows.slice(0, q.limit);
+      const counted = shown.filter(readsLiveResults);
+      const open = shown.filter((r) => r.status === campaignStatus.code('scheduled') || r.status === campaignStatus.code('sending'));
       const live = new Map<string, LiveResults | null>();
-      if (counted.length > 0) {
+      const stopped = new Set<string>();
+      if (counted.length + open.length > 0) {
         try {
           const pipe = app.redis.pipeline();
           for (const r of counted) pipe.hgetall(app.keys.campaignCounters(r.id)).pfcount(app.keys.campaignOpens(r.id));
+          if (open.length > 0) pipe.hmget(app.keys.campaignHold(), ...open.map((r) => r.id));
           const replies = (await pipe.exec()) ?? [];
           counted.forEach((r, i) => live.set(r.id, liveResultsOfReplies(replies[i * 2], replies[i * 2 + 1])));
+          const holds = replies[counted.length * 2]?.[1];
+          if (Array.isArray(holds)) for (const [i, r] of open.entries()) if (holds[i] === 'paused') stopped.add(r.id);
         } catch (error) {
           request.log.warn({ err: error }, 'campaigns: live figures unreadable');
         }
@@ -338,6 +347,7 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
             ...(r.startsAtMs !== null ? { startsAt: wireTime(r.startsAtMs) } : {}),
             ...(r.sendMode === campaignSendMode.code('local') && r.localDate !== null && r.localMinute !== null ? { local: { date: r.localDate, time: wallTime(r.localMinute) } } : {}),
             updatedAt: wireTime(r.updatedAtMs),
+            ...(stopped.has(r.id) && { hold: 'paused' as const }),
             results: results ? { sent: results.sent, opened: results.opened } : null,
           };
         },
@@ -539,6 +549,42 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
   );
 
   app.post(
+    '/v1/admin/campaigns/:id/resume',
+    {
+      preHandler: send,
+      // The locked read, the audit row.
+      config: { pgBudget: 2 },
+      schema: { tags, summary: 'Let a campaign that a brake stopped go on', params: adminCampaignParamsSchema, body: adminCampaignRevSchema, response: { 200: adminCampaignResultSchema } },
+    },
+    async (request) => {
+      const { row, goes } = await adminWrite(app, request, async (tx, trail) => {
+        const row = await adminCampaignForUpdate(tx, campaignId(request.params.id));
+        if (!row) throw notFound();
+        if (row.status !== campaignStatus.code('scheduled') && row.status !== campaignStatus.code('sending')) throw locked();
+        if (row.rev !== request.body.baseRev) throw stale();
+        const { controls } = app.cfg.get();
+        if (campaignBrakes.some((id) => isClosed(id, controls))) throw adminConflict('brake_closed', 'The brake that stopped it is still closed; open it first.');
+        if ((await app.redis.hget(app.keys.campaignHold(), row.id)) !== 'paused') {
+          // Somebody let it go on already.
+          trail.unchanged();
+          return { row, goes: false };
+        }
+        trail.record({ action: 'campaign.resume', target: 'campaign', targetId: row.id, detail: { from: campaignStatus.name(row.status) } });
+        return { row, goes: true };
+      });
+      if (goes) {
+        try {
+          await resumeCampaign(app.redis, app.keys, row.id, row.status === campaignStatus.code('sending'), Date.now());
+        } catch (error) {
+          throw new HttpProblem('service_unavailable', { detail: 'The campaign could not be let go on; try again.', headers: { 'retry-after': '30' }, cause: error });
+        }
+      }
+      const { live, hold } = await liveOf(app, row);
+      return { campaign: campaignOf(row, live, hold, cityNamer(app, request.locale)) };
+    },
+  );
+
+  app.post(
     '/v1/admin/campaigns/:id/test',
     {
       preHandler: write,
@@ -586,7 +632,7 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
       await takeAdminLimit(app, request, 'campaign-cities', CAMPAIGN_LIMITS.citySearchesPerMinute, 60_000);
       const { q, country } = request.query;
       reply.header('cache-control', 'no-store');
-      return { items: app.cities.search(q, request.locale, country) };
+      return { items: app.cities.search(q, request.locale, searchedCountries(app.brand, country)) };
     },
   );
 
@@ -606,7 +652,7 @@ export const adminCampaignRoutes: FastifyPluginAsyncZod = async (app) => {
         .within(city, CAMPAIGN_LIMITS.nearbyKm)
         .filter((near) => near.city.id !== city.id && near.city.country === city.country)
         .slice(0, CAMPAIGN_LIMITS.nearbyMax)
-        .map((near) => ({ id: near.city.id, name: app.cities.nameOf(near.city, request.locale), country: near.city.country, km: Math.round(near.km) }));
+        .map((near) => ({ ...app.cities.hitOf(near.city, request.locale), km: Math.round(near.km) }));
       reply.header('cache-control', 'no-store');
       return { items };
     },

@@ -6,12 +6,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
-import io.livekit.android.room.track.VideoTrack
 
 /** One picture on a video call, and whether it is drawn as a mirror. */
 internal data class StagePicture<T : Any>(val track: T, val mirror: Boolean)
@@ -52,11 +52,17 @@ internal data class CallStage<T : Any>(
 @Composable
 internal fun rememberStageSwap(own: Any?): MutableState<Boolean> = remember(own) { mutableStateOf(false) }
 
+/** [picture] in [modifier]'s place, as a mirror where it is one. */
+@Composable
+internal fun StageView(picture: StagePicture<CallPicture>, modifier: Modifier = Modifier) = key(picture.track.key) {
+    picture.track.draw(modifier, picture.mirror)
+}
+
 /** What the card shows: a picture, or (swapped, their camera off) their face on a dark tile. */
 @Composable
-internal fun StageCardContent(picture: StagePicture<VideoTrack>?, room: LiveKitRoom, face: @Composable (size: Dp) -> Unit) {
+internal fun StageCardContent(picture: StagePicture<CallPicture>?, face: @Composable (size: Dp) -> Unit) {
     if (picture != null) {
-        VideoView(picture.track, room, Modifier.fillMaxSize(), mirror = picture.mirror)
+        StageView(picture, Modifier.fillMaxSize())
     } else {
         BoxWithConstraints(Modifier.fillMaxSize().background(CallPalette.tile), contentAlignment = Alignment.Center) {
             face(maxWidth * 0.56f)

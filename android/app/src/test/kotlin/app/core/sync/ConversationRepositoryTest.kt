@@ -30,7 +30,8 @@ class ConversationRepositoryTest {
     private val api = ChatApi()
     private val clock = FakeClock()
     private val store = ChatStore(CacheDatabaseHolder(ApplicationProvider.getApplicationContext(), name = null, diag = Diag.Silent), Diag.Silent)
-    private val conversations = ConversationRepository(api, store, clock, Diag.Silent)
+    private val gone = mutableListOf<Set<String>>()
+    private val conversations = ConversationRepository(api, store, clock, Diag.Silent, onGone = { gone += it.toSet() })
     private val messages = MessageRepository(api, store, clock, diag = Diag.Silent)
     private val c = "1287390234923400001"
 
@@ -168,5 +169,35 @@ class ConversationRepositoryTest {
         conversations.upsert(ME, api.conversations.getValue(c).copy(lastMessage = null))
         assertEquals(shown.lastMessageId, row().lastMessageId)
         assertEquals(shown.lastActivityAt, row().lastActivityAt)
+    }
+
+    /** Whatever else the phone keeps about a conversation goes with it, each way it can go. */
+    @Test
+    fun whoKeepsMoreAboutAConversationHearsThatItIsGone() = runTest {
+        // Taken back, or blocked.
+        listed(unread = 0, read = true)
+        conversations.remove(ME, c)
+        assertEquals(listOf(setOf(c)), gone)
+
+        // Ended by the other while it is open: it stays readable, and goes once it is closed.
+        gone.clear()
+        listed(unread = 0, read = true)
+        conversations.end(ME, c)
+        conversations.removeEnded(ME, except = c)
+        assertEquals("still open", emptyList<Set<String>>(), gone)
+        conversations.removeEnded(ME, except = null)
+        assertEquals(listOf(setOf(c)), gone)
+
+        // Ended while this phone was off: the whole list does not name it.
+        gone.clear()
+        listed(unread = 0, read = true)
+        conversations.refresh(ME)
+        conversations.removeEnded(ME, except = null)
+        assertEquals("nothing left, nothing said", emptyList<Set<String>>(), gone)
+        clock.advance(1_000)
+        api.conversations.clear()
+        api.listChanged = true
+        conversations.refresh(ME)
+        assertEquals(listOf(setOf(c)), gone)
     }
 }

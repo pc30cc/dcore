@@ -1,9 +1,15 @@
 package app.core.ui.components
 
 import app.core.i18n.brandString
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextStyle
@@ -37,8 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import app.core.ui.theme.outerShadow
-import app.core.ui.theme.ShadowLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -51,6 +55,9 @@ import app.core.R
 import app.core.i18n.screenLanguage
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.LocalReducedMotion
+import app.core.ui.theme.Motion
+import app.core.ui.theme.OnPhoto
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 
@@ -193,31 +200,38 @@ fun LikeAnswerButton(onClick: () -> Unit) {
  * The story bars over a photo: one segment per photo, filling from the
  * start (the right in Persian): `--story-fill` over `--story-track`, each
  * with a 1 dp `--story-edge` around it so they read on the brightest photo.
- * [progress] is how far the current one has filled.
+ * [progress] is how far the current one has filled. A whole step fills (or
+ * empties) smoothly; a part of one, given by a finger, is drawn as it is.
  */
 @Composable
 fun StoryProgress(count: Int, current: Int, modifier: Modifier = Modifier, progress: Float = 1f) {
-    val t = AppTheme.template
-    Row(modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    val c = AppTheme.template.colors
+    val whole = progress >= 1f && !LocalReducedMotion.current
+    val filled = animateFloatAsState(
+        targetValue = current + progress.coerceIn(0f, 1f),
+        animationSpec = if (whole) tween(Motion.MEDIUM_MS, easing = Motion.Standard) else snap(),
+        label = "stories",
+    )
+    Canvas(modifier.fillMaxWidth().padding(horizontal = STORY_SIDE).height(STORY_BAR)) {
+        val gap = STORY_GAP.toPx()
+        val edge = 1.dp.toPx()
+        val bar = Size((size.width - gap * (count - 1)) / count, size.height)
+        val round = CornerRadius(size.height / 2f)
+        val rtl = layoutDirection == LayoutDirection.Rtl
         for (i in 0 until count) {
-            val fill = when {
-                i < current -> 1f
-                i == current -> progress.coerceIn(0f, 1f)
-                else -> 0f
-            }
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(3.5.dp)
-                    .outerShadow(CircleShape, listOf(ShadowLayer(0.dp, 0.dp, 0.dp, 1.dp, t.colors.storyEdge)))
-                    .clip(CircleShape)
-                    .background(t.colors.storyTrack),
-            ) {
-                if (fill > 0f) Box(Modifier.fillMaxWidth(fill).fillMaxHeight().background(t.colors.storyFill))
-            }
+            val start = (bar.width + gap) * i
+            val left = if (rtl) size.width - start - bar.width else start
+            drawRoundRect(c.storyEdge, Offset(left - edge, -edge), Size(bar.width + 2 * edge, bar.height + 2 * edge), CornerRadius(round.x + edge))
+            drawRoundRect(c.storyTrack, Offset(left, 0f), bar, round)
+            val fill = bar.width * (filled.value - i).coerceIn(0f, 1f)
+            if (fill > 0f) drawRoundRect(c.storyFill, Offset(if (rtl) left + bar.width - fill else left, 0f), Size(fill, bar.height), round)
         }
     }
 }
+
+private val STORY_SIDE = 12.dp
+private val STORY_GAP = 4.dp
+private val STORY_BAR = 3.5.dp
 
 /** The top scrim (190 dp, `--photo-scrim-top`) on every photo that runs under the status bar. */
 @Composable
@@ -233,10 +247,10 @@ fun PhotoScrimBottom(modifier: Modifier = Modifier) {
 
 /**
  * A name line: «ترانه، ۲۲», the name bold and the age regular, the
- * verified badge after it and a plain online dot. [onPhoto]: on a photo in
- * `--type-name-photo` and `--on-photo` (28 dp badge, 12 dp dot ringed in
- * `--photo-chip-fill`); otherwise under a card photo in `--type-h1` and
- * `--text` (24 dp badge, 10 dp dot). A long name shrinks (down to 28 sp on
+ * verified badge after it and a plain 10 dp online dot. [onPhoto]: on a
+ * photo in `--type-name-photo` and `--on-photo` (28 dp badge); otherwise
+ * under a card photo in `--type-h1` and
+ * `--text` (24 dp badge). A long name shrinks (down to 28 sp on
  * a photo, 22 sp under one), name and age together in one size
  * ([nameLineSize], chosen from the width alone), then ends in an ellipsis;
  * the age always shows.
@@ -251,6 +265,7 @@ fun NameLine(
     onPhoto: Boolean = true,
 ) {
     val t = AppTheme.template
+    val badge = badgeShown(verified)
     val style = (if (onPhoto) t.type.namePhoto else t.type.h1).copy(color = if (onPhoto) t.colors.onPhoto else t.colors.text)
     val ageStyle = if (onPhoto) t.type.namePhotoAge else t.type.h1.copy(fontWeight = FontWeight.Normal)
     var size by remember(name, age, onPhoto) { mutableStateOf(style.fontSize) }
@@ -261,8 +276,8 @@ fun NameLine(
     val measurer = rememberTextMeasurer()
     val minSp = if (onPhoto) NAME_MIN_ON_PHOTO else NAME_MIN
     // The badge and the dot, with the gaps before them: what the name and the age share the rest with.
-    val extras = (if (verified) (if (onPhoto) 28.dp + 10.dp else 24.dp + 8.dp) else 0.dp) +
-        (if (online) (if (onPhoto) 12.dp else 10.dp) + 10.dp else 0.dp)
+    val extras = (if (badge) (if (onPhoto) 28.dp + 10.dp else 24.dp + 8.dp) else 0.dp) +
+        (if (online) ONLINE_DOT + 10.dp else 0.dp)
     // One size for the width the line is given, read while measuring: it depends on the width and the
     // texts only, never on the size drawn before, so a change of either settles in one recomposition.
     val fit = remember(nameText, age, style, ageStyle, extras, minSp, measurer) { NameFit() }
@@ -296,21 +311,20 @@ fun NameLine(
         if (age != null) {
             Text(age, style = ageStyle.copy(fontSize = size, color = style.color), maxLines = 1)
         }
-        if (verified) VerifiedBadge(if (onPhoto) 28.dp else 24.dp, Modifier.padding(start = if (onPhoto) 10.dp else 8.dp))
+        if (badge) VerifiedBadge(if (onPhoto) 28.dp else 24.dp, Modifier.padding(start = if (onPhoto) 10.dp else 8.dp))
         if (online) {
-            val dot = if (onPhoto) 12.dp else 10.dp
-            val ring = t.colors.photoChipFill
             Box(
                 Modifier
                     .padding(start = 10.dp)
-                    .semantics { contentDescription = onlineLabel }
-                    .then(if (onPhoto) Modifier.drawBehind { drawCircle(ring, radius = this.size.minDimension / 2 + 3.dp.toPx()) } else Modifier),
-            ) {
-                OnlineDot(size = dot)
-            }
+                    .size(ONLINE_DOT)
+                    .background(if (onPhoto) OnPhoto.online else t.colors.online, CircleShape)
+                    .semantics { contentDescription = onlineLabel },
+            )
         }
     }
 }
+
+private val ONLINE_DOT = 10.dp
 
 /** The last [nameLineSize] of a [NameLine], by the room it was given. */
 private class NameFit {

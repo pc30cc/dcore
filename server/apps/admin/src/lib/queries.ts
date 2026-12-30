@@ -8,27 +8,27 @@ import type {
   AdminAuditAdmin,
   AdminBannedTerm,
   AdminDeviceBan,
+  AdminFaceQueue,
   AdminHold,
   AdminPasskeyList,
   AdminPlan,
-  AdminProduct,
   AdminQueuePhoto,
   AdminQueueVideo,
   AdminReasons,
   AdminReportDetail,
-  AdminReportSummary,
+  AdminReportList,
   AdminReportView,
-  AdminTextItem,
+  AdminTextQueue,
   AdminUserDetail,
   AdminUserFilter,
   AdminUserSummary,
-  AppStore,
   AuditEntry,
   DeviceBanKind,
   planFeatureCatalog,
 } from '@app/shared';
 import { QueryClient, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { apiRequest } from './api';
+import { ageOn } from './basics';
 import { ApiError } from './http';
 import { subscribeSession, sessionState } from './session';
 
@@ -57,7 +57,8 @@ subscribeSession(() => {
 
 export const queryKeys = {
   plans: ['plans'] as const,
-  products: (store: AppStore) => ['products', store] as const,
+  /** Every product and what the app shows of it (`lib/products.ts`). */
+  products: ['products'] as const,
   admins: ['admins'] as const,
   roles: ['roles'] as const,
   sessions: ['sessions'] as const,
@@ -73,7 +74,10 @@ export const queryKeys = {
   userChatRequests: (id: string) => ['user', id, 'chat-requests'] as const,
   reasons: ['reasons'] as const,
   photoQueue: ['photoQueue'] as const,
+  /** Under the queue's key: what a decision elsewhere makes stale is both lists. */
+  approvedPhotos: (before: string) => ['photoQueue', 'approved', before] as const,
   videoQueue: ['videoQueue'] as const,
+  faceQueue: ['faceQueue'] as const,
   textQueue: ['textQueue'] as const,
   reports: (view: AdminReportView) => ['reports', view] as const,
   report: (id: string) => ['report', id] as const,
@@ -199,8 +203,8 @@ function usePages<T>(queryKey: readonly unknown[], path: string, limit: number, 
 }
 
 /** Photos waiting for a human, oldest first. */
-export function usePhotoQueue(enabled = true) {
-  return usePages<AdminQueuePhoto>(queryKeys.photoQueue, '/v1/admin/moderation/photos', 24, enabled);
+export function usePhotoQueue() {
+  return usePages<AdminQueuePhoto>(queryKeys.photoQueue, '/v1/admin/moderation/photos', 24);
 }
 
 /** Profile videos waiting for a human, oldest first. */
@@ -208,13 +212,36 @@ export function useVideoQueue(enabled = true) {
   return usePages<AdminQueueVideo>(queryKeys.videoQueue, '/v1/admin/moderation/videos', 12, enabled);
 }
 
-/** People with a text waiting, by account. */
-export function useTextQueue(enabled = true) {
-  return usePages<AdminTextItem>(queryKeys.textQueue, '/v1/admin/moderation/texts', 20, enabled);
+/** Face checks waiting for a human, oldest first; each page counts everyone waiting. */
+export function useFaceQueue(enabled = true) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.faceQueue,
+    enabled,
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: AdminFaceQueue) => last.nextCursor,
+    queryFn: ({ pageParam, signal }) => apiRequest<AdminFaceQueue>(pagePath('/v1/admin/moderation/faces', pageParam, 12), { signal }),
+  });
 }
 
+/** People with a text waiting, by account; each page counts everyone waiting. */
+export function useTextQueue(enabled = true) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.textQueue,
+    enabled,
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: AdminTextQueue) => last.nextCursor,
+    queryFn: ({ pageParam, signal }) => apiRequest<AdminTextQueue>(pagePath('/v1/admin/moderation/texts', pageParam, 20), { signal }),
+  });
+}
+
+/** Complaints of one view, the most urgent first; a page of a view that waits counts them all. */
 export function useReports(view: AdminReportView) {
-  return usePages<AdminReportSummary>(queryKeys.reports(view), `/v1/admin/reports?view=${view}`, 25);
+  return useInfiniteQuery({
+    queryKey: queryKeys.reports(view),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: AdminReportList) => last.nextCursor,
+    queryFn: ({ pageParam, signal }) => apiRequest<AdminReportList>(pagePath(`/v1/admin/reports?view=${view}`, pageParam, 25), { signal }),
+  });
 }
 
 export function useReport(id: string) {
@@ -258,16 +285,47 @@ export function useAuditAdmins(enabled = true) {
   });
 }
 
-/** Drops one item from a cached paged list (a decided photo, text or appeal leaves its queue). */
-export function dropFromPages<T>(queryKey: readonly unknown[], keep: (item: T) => boolean): void {
-  queryClient.setQueryData<{ pages: Page<T>[]; pageParams: unknown[] }>(queryKey, (data) =>
-    data ? { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.filter(keep) })) } : data,
-  );
+/**
+ * Changes the pages of a cached list. A page that is on its way joins the
+ * list as it was when it was asked for: the change is made again once it is
+ * there, or what was just decided would be back.
+ */
+export function changePages<P>(queryKey: readonly unknown[], change: (pages: P[]) => P[]): void {
+  const apply = () => void queryClient.setQueryData<{ pages: P[]; pageParams: unknown[] }>(queryKey, (data) => data && { ...data, pages: change(data.pages) });
+  const cache = queryClient.getQueryCache();
+  const query = cache.find({ queryKey });
+  const coming = query !== undefined && query.state.fetchStatus !== 'idle';
+  apply();
+  if (!coming) return;
+  const stop = cache.subscribe((event) => {
+    if (event.query !== query || (event.type !== 'removed' && query.state.fetchStatus !== 'idle')) return;
+    stop();
+    if (event.type !== 'removed') apply();
+  });
 }
 
-/** Puts a person's page as a write answered it into the cache, and drops what the write made stale. */
+/** Drops one item from a cached paged list (a decided photo, text or appeal leaves its queue), and from the count of those waiting. */
+export function dropFromPages<T>(queryKey: readonly unknown[], keep: (item: T) => boolean): void {
+  changePages<Page<T> & { waiting?: number }>(queryKey, (pages) => {
+    const left = pages.reduce((sum, page) => sum + page.items.filter((item) => !keep(item)).length, 0);
+    return pages.map((page) => ({ ...page, items: page.items.filter(keep), ...(page.waiting === undefined ? {} : { waiting: Math.max(0, page.waiting - left) }) }));
+  });
+}
+
+/**
+ * Puts a person's page as a write answered it into the cache, and drops
+ * what the write made stale. What no write answers stays as it was read
+ * (their city, plan and last visit); how old they are follows their birth
+ * date, which a write may have put right.
+ */
 export function storeUser(user: AdminUserDetail, stale: readonly string[] = []): void {
-  queryClient.setQueryData(queryKeys.user(user.id), user);
+  queryClient.setQueryData<AdminUserDetail>(queryKeys.user(user.id), (known) => ({
+    city: known?.city,
+    plan: known?.plan,
+    lastSeenAt: known?.lastSeenAt,
+    age: user.birthDate ? ageOn(user.birthDate, new Date()) : null,
+    ...user,
+  }));
   for (const tab of stale) void queryClient.invalidateQueries({ queryKey: ['user', user.id, tab] });
   void queryClient.invalidateQueries({ queryKey: ['users'] });
 }
@@ -290,13 +348,6 @@ export function useAppearance() {
   return useQuery({
     queryKey: queryKeys.appearance,
     queryFn: ({ signal }) => apiRequest<AdminAppearance>('/v1/admin/appearance', { signal }),
-  });
-}
-
-export function useProducts(store: AppStore) {
-  return useQuery({
-    queryKey: queryKeys.products(store),
-    queryFn: ({ signal }) => apiRequest<{ items: AdminProduct[] }>(`/v1/admin/store-products?store=${store}`, { signal }),
   });
 }
 
@@ -364,15 +415,5 @@ export function storePlan(plan: AdminPlan): void {
     const found = list.items.some((item) => item.key === plan.key);
     const items = found ? list.items.map((item) => (item.key === plan.key ? plan : item)) : [...list.items, plan];
     return { ...list, items: items.sort((a, b) => a.rank - b.rank) };
-  });
-}
-
-export function storeProduct(product: AdminProduct): void {
-  queryClient.setQueryData<{ items: AdminProduct[] }>(queryKeys.products(product.store), (list) => {
-    if (!list) return list;
-    const found = list.items.some((item) => item.id === product.id);
-    return {
-      items: found ? list.items.map((item) => (item.id === product.id ? product : item)) : [...list.items, product],
-    };
   });
 }

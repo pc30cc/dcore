@@ -1,3 +1,4 @@
+import type { SocialHome } from '@app/db';
 import {
   SOCIAL_LIMITS,
   socialPurposeIds,
@@ -17,7 +18,8 @@ import { renderCard, type CardRenderer } from './cards.js';
  * Social mode beside the routes: the config document's part, the purposes'
  * labels, a social card, and the map read from the worker's snapshot
  * (`socmap:*`, kv-cache, `social-map` every 5 minutes): the same counts for
- * every viewer, a number per cell and never a person.
+ * every viewer, less the people who have hidden the viewer's number; a
+ * number per cell and never a person.
  */
 
 export type SocialSettings = AppConfig['social.settings'];
@@ -223,13 +225,15 @@ function counted(hash: Record<string, string>): [string, number][] {
  * The map of a box from the snapshot: the resolution-3 index, then (for r5
  * and r7) the hashes of the r3 cells whose children may lie in the box, in
  * one pipeline. Cells whose centre is in the box, the most populated first,
- * at most `SOCIAL_LIMITS.mapCells`. No snapshot yet: no cells.
+ * at most `SOCIAL_LIMITS.mapCells`. No snapshot yet: no cells. `without`
+ * holds the r7 cell of each person not to count.
  */
 export async function readSocialMap(
   cache: Redis,
   keys: { socialMapIndex(): string; socialMapCells(r3: string, res?: 5 | 7): string },
   box: Bbox,
   res: 3 | 5 | 7,
+  without: readonly string[] = [],
 ): Promise<MapCell[]> {
   const index = counted(await cache.hgetall(keys.socialMapIndex()));
   let cells: [string, number][];
@@ -247,9 +251,15 @@ export async function readSocialMap(
       cells.push(...counted((hash ?? {}) as Record<string, string>));
     }
   }
+  const fewer = new Map<string, number>();
+  for (const person of without) {
+    const cell = cellIdToHex(parentCell(hexToCellId(person), res));
+    fewer.set(cell, (fewer.get(cell) ?? 0) + 1);
+  }
   const shown: MapCell[] = [];
-  for (const [cell, count] of cells) {
-    const centre = centreOf(cell);
+  for (const [cell, all] of cells) {
+    const count = all - (fewer.get(cell) ?? 0);
+    const centre = count > 0 ? centreOf(cell) : null;
     if (centre && inBox(box, centre)) shown.push({ id: cell, lat: round(centre.lat), lng: round(centre.lng), count });
   }
   shown.sort((a, b) => b.count - a.count || (a.id < b.id ? -1 : 1));
@@ -269,7 +279,23 @@ function validCentre(hex: string, box: Bbox, marginKm: number): boolean {
   return centre !== null && inBox(box, centre, marginKm);
 }
 
-/** A resolution-5 cell as h3-js writes it, from the database's decimal form of any finer cell. */
-export function r5Hex(cell: string): string {
-  return cellIdToHex(parentCell(cell, 5));
+/** What a person's own map needs beside the snapshot, as `keys.socialHome` keeps it. */
+export interface OwnMap {
+  /** The resolution-5 cell the map opens at; null: no place. */
+  home: string | null;
+  /** The resolution-7 cells of the people not counted to this person. */
+  without: string[];
+}
+
+export function ownMapOf(home: SocialHome): OwnMap {
+  return { home: home.cell === null ? null : cellIdToHex(parentCell(home.cell, 5)), without: home.hiderCells.map((cell) => cellIdToHex(cell)) };
+}
+
+export function encodeOwnMap(own: OwnMap): string {
+  return `${own.home ?? '-'}${own.without.length > 0 ? `|${own.without.join(',')}` : ''}`;
+}
+
+export function decodeOwnMap(stored: string): OwnMap {
+  const [home, without] = stored.split('|');
+  return { home: !home || home === '-' ? null : home, without: without ? without.split(',') : [] };
 }

@@ -32,8 +32,9 @@ import type { JobContext } from './types.js';
  *   the turn; `m`: there is no message yet (`match`), or the only one is the
  *   other person's like note (a `turn`);
  * - the conversation is active, not ended (`mte:`), not muted by the person;
- * - both may see each other (`can_see()`, context 1: blocks, bans,
- *   deletion, snooze, shadowbans);
+ * - both may see each other (`pair_visible()`, context 1: blocks, bans,
+ *   deletion, snooze, shadowbans; a number hidden from the other changes
+ *   nothing in a conversation the two have);
  * - the newest message (or the match) is at most 7 days old;
  * - the person's messages switch is on (`turn`; matches for `match`);
  * - the person does not have the conversation on screen (`view:<uid>`);

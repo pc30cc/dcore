@@ -50,6 +50,24 @@ class OtpFlowTest {
         assertEquals("532", back.phoneInput)
     }
 
+    /** An app for one country: no picker to move, and a number that came with the country's code stands as it is written at home. */
+    @Test
+    fun `in an app for one country the country stays`() {
+        fun typed(input: String) = OtpFlow.phoneChanged(OtpFlow.start(homeIr, t0), input, oneCountry = true)
+        for (input in listOf("09121234567", "+98 912 123 4567", "00989121234567", "+9809121234567", "۰۹۱۲۱۲۳۴۵۶۷")) {
+            val s = typed(input)
+            assertEquals(input, "09121234567", s.phoneInput)
+            assertEquals("IR", s.country.iso)
+            assertEquals(OtpEffect.Send("+989121234567", null), OtpFlow.send(s).second)
+        }
+        // While it is still being typed it is left alone, and so is a number of another country: the server says no to it.
+        assertEquals("+98912", typed("+98912").phoneInput)
+        val abroad = typed("+905321234567")
+        assertEquals("+905321234567", abroad.phoneInput)
+        assertEquals("the country behind the field is still Iran", "IR", abroad.country.iso)
+        assertEquals("09121234567", OtpFlow.phoneChanged(abroad, "09121234567", oneCountry = true).phoneInput)
+    }
+
     @Test
     fun `the boxes follow the length the server sent`() {
         assertEquals(4, onCode(length = 4).codeLength)
@@ -160,6 +178,20 @@ class OtpFlowTest {
         assertEquals(SendError.RateLimited(t0 + 42_000), OtpFlow.sendError(http(429, ProblemCodes.RATE_LIMITED, "retryAfterSeconds" to 42), t0))
         assertEquals(SendError.RateLimited(null), OtpFlow.sendError(http(429, "something_new"), t0))
         assertEquals(SendError.Failed, OtpFlow.sendError(http(500, ProblemCodes.INTERNAL), t0))
+    }
+
+    @Test
+    fun `a wait of hours is no countdown`() {
+        val limited = OtpFlow.sendFailed(onCode(), http(429, ProblemCodes.RATE_LIMITED, "retryAfterSeconds" to 72_000), t0)
+        assertEquals(t0 + 72_000_000L, limited.longWaitUntil)
+        // The code that is on its way can still be typed, and is checked.
+        assertEquals(OtpEffect.Verify("ch1", "123456"), OtpFlow.codeChanged(limited, "123456").second)
+        assertFalse(limited.canResend)
+        val nearly = OtpFlow.tick(limited, t0 + 72_000_000L - 600_000)
+        assertNull("the last ten minutes are counted down", nearly.longWaitUntil)
+        assertEquals(600, nearly.resendInSeconds)
+        assertNull(OtpFlow.sendFailed(onCode(), http(429, ProblemCodes.RATE_LIMITED, "retryAfterSeconds" to 60), t0).longWaitUntil)
+        assertNull(OtpFlow.sendFailed(onCode(), http(429, "something_new"), t0).longWaitUntil)
     }
 
     @Test

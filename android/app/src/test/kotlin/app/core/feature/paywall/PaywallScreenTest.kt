@@ -1,6 +1,8 @@
 package app.core.feature.paywall
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
@@ -18,7 +20,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.R
@@ -28,8 +29,12 @@ import app.core.billing.FakeStoreApi
 import app.core.billing.PurchaseFailure
 import app.core.billing.PurchaseStep
 import app.core.billing.wireName
+import app.core.controls.AppControls
+import app.core.controls.ControlsHere
+import app.core.controls.LocalControls
 import app.core.model.BillingPeriod
 import app.core.model.ConsumableProduct
+import app.core.model.Controls
 import app.core.model.EntitlementSource
 import app.core.model.Entitlements
 import app.core.model.PlanFlags
@@ -45,6 +50,9 @@ import app.core.store.Store
 import app.core.store.StoreProduct
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -142,6 +150,10 @@ class PaywallScreenTest {
     private var shown by mutableStateOf(StoreUiState())
     private var shownEntry by mutableStateOf(PaywallEntry.GENERAL)
     private var shownLikes by mutableStateOf<Int?>(null)
+    private var shownControls by mutableStateOf(Controls.Own)
+
+    /** Grows as the app is opened anew: what waits for that is taken over then. */
+    private var shownTurn by mutableIntStateOf(0)
     private var started = false
 
     /** Sets the content once; later calls only change the state it draws. */
@@ -151,7 +163,11 @@ class PaywallScreenTest {
         shownLikes = likes
         if (!started) {
             started = true
-            compose.setContent { AppTheme(template = Templates.of(if (dark) Templates.NEON else Templates.WHITE)) { PaywallScreen(shown, shownEntry, store, planNames, links, actions, likes = shownLikes) } }
+            compose.setContent {
+                CompositionLocalProvider(LocalControls provides ControlsHere(shownControls, shownTurn)) {
+                    AppTheme(template = Templates.of(if (dark) Templates.NEON else Templates.WHITE)) { PaywallScreen(shown, shownEntry, store, planNames, links, actions, likes = shownLikes, go = { actions.calls += "go:$it" }) }
+                }
+            }
         }
         compose.waitForIdle()
     }
@@ -170,10 +186,43 @@ class PaywallScreenTest {
     private val cta: SemanticsMatcher = hasText("Continue for", substring = true) and hasClickAction()
 
     @Test
+    fun beforeTheStoreSellsAnythingThePlansAndPricesAreReadAndTheButtonSaysThatBuyingHasNotBegun() {
+        show(ready(c = designCatalogue.copy(preview = true), plan = "premium"))
+        // The page is the one that sells: what the plan gives, its periods and their prices, all to be looked through.
+        for (line in listOf("See who likes you", "Unlimited likes", "3 months", "450,000", "Our pick")) compose.onNodeWithText(line).assertExists()
+        compose.onNodeWithText("Platinum").performClick()
+        compose.onNode(hasText("1,200,000") and hasClickAction()).performClick()
+        assertEquals(listOf("plan:platinum", "select:${designCatalogue.plan("premium")!!.options.last().key}"), actions.calls)
+        // Nothing asks for money, and no terms are given for what is not sold.
+        assertTrue(compose.onAllNodes(cta).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Coming soon").assertIsDisplayed().assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Buying through $storeName hasn’t started yet.").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("Renews every", substring = true).fetchSemanticsNodes().isEmpty())
+        assertEquals("nothing is bought", 2, actions.calls.size)
+        // What was bought before a store closed its sales can still be brought back.
+        compose.onNodeWithText("Restore").assertIsEnabled()
+
+        // The first thing sold: the same page has its button again.
+        show(ready(c = designCatalogue, plan = "premium"))
+        compose.onNode(cta).assertIsEnabled()
+        assertTrue(compose.onAllNodesWithText("Coming soon").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun packsAreShownWithTheirPricesBeforeTheyAreSold() {
+        showPacks(packsState(c = designCatalogue.copy(preview = true)))
+        compose.onNodeWithContentDescription("15 super likes, 210,000 Toman, 14,000 Toman each").assertExists()
+        compose.onNodeWithText("Coming soon").assertIsDisplayed().assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Buying through $storeName hasn’t started yet.").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("One-time payment, no renewal.").fetchSemanticsNodes().isEmpty())
+        assertTrue(actions.calls.isEmpty())
+    }
+
+    @Test
     fun thePlansAreTheServersWithWhatTheyGiveThePeriodsThePriceOnTheButtonTheStoreLineAndTheLinks() {
         show(ready(c = designCatalogue, plan = "premium"))
         compose.onNodeWithText("Choose a plan").assertIsDisplayed()
-        // The server's names, not the config's; two or three plans are a segmented control.
+        // The server's names, not the config's; two or three plans are tabs, each in its own colour.
         compose.onNode(hasText("Premium") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).assertExists()
         compose.onNodeWithText("Platinum").assertExists()
         assertTrue(compose.onAllNodesWithText("Premium (config)").fetchSemanticsNodes().isEmpty())
@@ -184,6 +233,10 @@ class PaywallScreenTest {
         compose.onNodeWithText("3 months").assertExists()
         compose.onNodeWithText("450,000").assertExists()
         compose.onNodeWithText("1,200,000").assertExists()
+        // A month's share of each is large, so the periods can be compared; what is paid at once stands under it.
+        for (month in listOf("180,000", "150,000", "100,000")) compose.onNodeWithText(month).assertExists()
+        assertEquals(3, compose.onAllNodesWithText("Toman a month").fetchSemanticsNodes().size)
+        compose.onNode(hasText("Our pick") and hasText("3 months") and hasClickAction()).assertExists()
         compose.onNodeWithText("Save 17%").assertExists()
         compose.onNodeWithText("Save 44%").assertExists()
         assertTrue("no saving on the first period", compose.onAllNodesWithText("Save 0%").fetchSemanticsNodes().isEmpty())
@@ -191,7 +244,8 @@ class PaywallScreenTest {
         compose.onNode(cta).assertExists()
         compose.onNodeWithText("Continue for 450,000 Toman").assertExists()
         compose.onNodeWithText("Renews every 3 months. Cancel in $storeName.").assertExists()
-        compose.onNodeWithText("Terms").performScrollTo().performClick()
+        // On a phone of this size nothing has to be scrolled to: the links stay under the button.
+        compose.onNodeWithText("Terms").assertIsDisplayed().performClick()
         compose.onNodeWithText("Privacy").performClick()
         compose.onNodeWithText("Restore").performClick()
         compose.onNode(cta).performClick()
@@ -296,6 +350,68 @@ class PaywallScreenTest {
         assertTrue(!shown("Everything in Basic") && !shown("Send voice messages") && !shown("Send GIFs"))
     }
 
+    /** A plan does not promise messages to someone the panel gives no button to write them with, unless they are what the page was opened for. */
+    @Test
+    fun messagesAreNoLineOfAPlanWhileTheirButtonIsHidden() {
+        val c = tomanCatalogue(listOf(plan("plus", 1, "Plus", PlanFlags(seeLikes = true), PlanQuotas(dailyLikes = -1, dailyDm = 10))), mapOf("plus" to listOf(BillingPeriod.Month to "۸۹٬۰۰۰ تومان")))
+        val line = "10 messages a day before you match"
+        show(ready(c = c))
+        compose.onNodeWithText(line).assertIsDisplayed()
+        shownControls = Controls(JsonObject(mapOf(AppControls.DiscoverButtons.id to JsonPrimitive("pass_super_like"))))
+        shownTurn++
+        show(ready(c = c))
+        compose.onNodeWithText(line).assertDoesNotExist()
+        compose.onNodeWithText("See who likes you").assertIsDisplayed()
+        // Whoever has them already is told what the plan brings.
+        show(ready(c = c, e = Entitlements(wallet = Wallet(dm = 2))))
+        compose.onNodeWithText(line).assertIsDisplayed()
+        show(ready(c = c), PaywallEntry.MESSAGES)
+        compose.onNodeWithText(line).assertIsDisplayed()
+    }
+
+    /** The panel's order is the lines' order, and one it leaves out is not written; what the page was opened for is first all the same. */
+    @Test
+    fun aPlansLinesFollowThePanel() {
+        val flags = PlanFlags(seeLikes = true, rewind = true, incognito = true, readReceipts = true, profileViews = true)
+        val c = tomanCatalogue(listOf(plan("plus", 1, "Plus", flags, PlanQuotas(weeklySuperlikes = 5))), mapOf("plus" to listOf(BillingPeriod.Month to "۸۹٬۰۰۰ تومان")))
+        val all = listOf("See who likes you", "5 super likes a week", "Undo your last pass", "See when messages are read", "Incognito mode", "See who viewed your profile")
+        fun lines() = all.filter(::isShown).sortedBy { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
+        show(ready(c = c))
+        assertEquals("the app's own order", all.take(4), lines())
+        panelOrdersBenefits(first = listOf("profile_views", "incognito", "see_likes"), off = setOf("superlikes"))
+        show(ready(c = c))
+        assertEquals(listOf("See who viewed your profile", "Incognito mode", "See who likes you", "Undo your last pass"), lines())
+        show(ready(c = c), PaywallEntry.OUT_OF_SUPERLIKES)
+        assertEquals("what they came for", "5 super likes a week", lines().first())
+        // Everything this plan has is left out: it says what it gives all the same.
+        panelOrdersBenefits(first = emptyList(), off = Benefit.entries.map { it.wire }.toSet() - setOf("travel", "priority", "chat_gifs", "unlimited_likes"))
+        show(ready(c = c))
+        assertEquals(all.take(4), lines())
+    }
+
+    /** A dearer plan still says why it costs more when what it adds is left out. */
+    @Test
+    fun whatADearerPlanAddsIsSaidWhateverThePanelLeavesOut() {
+        val plans = listOf(
+            plan("plus", 1, "Plus", PlanFlags(seeLikes = true)),
+            plan("premium", 2, "Premium", PlanFlags(seeLikes = true, travelMode = true)),
+        )
+        val c = tomanCatalogue(plans, plans.associate { it.key to designPrices })
+        panelOrdersBenefits(first = emptyList(), off = setOf("travel"))
+        show(ready(c = c, plan = "premium"))
+        listOf("Everything in Plus", "Travel mode").forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+        assertTrue(!isShown("See who likes you"))
+    }
+
+    private fun isShown(line: String) = compose.onAllNodesWithText(line).fetchSemanticsNodes().isNotEmpty()
+
+    private fun panelOrdersBenefits(first: List<String>, off: Set<String>) {
+        val order = first + Benefit.entries.map { it.wire }.filter { it !in first }
+        fun list(names: Iterable<String>) = JsonArray(names.map(::JsonPrimitive))
+        shownControls = Controls(JsonObject(mapOf(AppControls.PaidBenefits.id to JsonObject(mapOf("order" to list(order), "off" to list(off))))))
+        shownTurn++
+    }
+
     @Test
     fun nothingCanBeChosenWhileAPurchaseIsUnderWayAndOnlyItsButtonWorks() {
         val key = designCatalogue.defaultOption("premium")!!.key
@@ -343,14 +459,14 @@ class PaywallScreenTest {
         for (load in listOf(StoreLoad.Failed, StoreLoad.Offline, StoreLoad.Loading, StoreLoad.Unavailable(PurchaseFailure.STORE_UNREACHABLE))) {
             actions.calls.clear()
             show(StoreUiState(load = load, entitlements = e))
-            compose.onNodeWithText("Manage subscription").performScrollTo().performClick()
+            compose.onNodeWithText("Manage subscription").assertIsDisplayed().performClick()
             assertEquals("$load", listOf("manage"), actions.calls)
         }
         // A catalogue with nothing of this store on sale: the same.
         actions.calls.clear()
         val empty = Catalogue(store, "k7wq2m4zx5p3a", emptyList(), emptyList())
         show(StoreUiState(load = StoreLoad.Ready(empty), entitlements = e))
-        compose.onNodeWithText("Manage subscription").performScrollTo().performClick()
+        compose.onNodeWithText("Manage subscription").assertIsDisplayed().performClick()
         assertEquals(listOf("manage"), actions.calls)
         // Without a plan of this store there is nothing to manage.
         show(StoreUiState(load = StoreLoad.Failed, entitlements = Entitlements()))
@@ -378,8 +494,8 @@ class PaywallScreenTest {
         val key = designCatalogue.defaultOption("premium")!!.key
         // The entitlements still say free (the purchase settled elsewhere and they were not read again yet).
         show(ready(PurchaseStep.Done(key, PurchaseKind.Subscription), Entitlements(), c = designCatalogue, plan = "plus"))
-        compose.onNodeWithText("Premium is active.").assertIsDisplayed()
-        assertTrue(compose.onAllNodesWithText("Free is active.").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Premium is active").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("Free is active").fetchSemanticsNodes().isEmpty())
     }
 
     @Test
@@ -406,7 +522,10 @@ class PaywallScreenTest {
     fun theLikesTitleSaysHowManyLikeThePerson() {
         show(ready(c = designCatalogue, plan = "premium"), PaywallEntry.SEE_LIKES, likes = 12)
         compose.onNodeWithText("12 people like you").assertExists()
+        // Where the number is not known the title asks, and promises none.
         show(ready(c = designCatalogue, plan = "premium"), PaywallEntry.SEE_LIKES, likes = null)
+        compose.onNodeWithText("Who likes you?").assertExists()
+        show(ready(c = designCatalogue, plan = "premium"), PaywallEntry.GENERAL, likes = 12)
         compose.onNodeWithText("Choose a plan").assertExists()
     }
 
@@ -423,6 +542,18 @@ class PaywallScreenTest {
         compose.onNodeWithText("$storeName didn’t answer. Try again.").assertExists()
         compose.onNodeWithText("Try again").performClick()
         assertEquals(listOf("install", "retry"), actions.calls)
+    }
+
+    @Test
+    fun theShapesGiveWayToThePlansOnceTheStoreAnswers() {
+        show(StoreUiState(load = StoreLoad.Loading))
+        show(ready(plan = "premium", c = designCatalogue))
+        compose.onNodeWithContentDescription("Loading").assertDoesNotExist()
+        compose.onNode(cta).assertIsDisplayed()
+        // Read again, they stand there again.
+        show(StoreUiState(load = StoreLoad.Loading))
+        compose.onNodeWithContentDescription("Loading").assertExists()
+        assertTrue(compose.onAllNodes(cta).fetchSemanticsNodes().isEmpty())
     }
 
     @Test
@@ -486,12 +617,13 @@ class PaywallScreenTest {
     }
 
     @Test
-    fun aConfirmedPlanSaysItIsActiveAndCloses() {
+    fun aConfirmedPlanSaysItIsActiveAndItsButtonClosesAndLeadsToWhatItWasBoughtFor() {
         val key = catalogue.defaultOption("plus")!!.key
-        show(ready(PurchaseStep.Done(key, PurchaseKind.Subscription), Entitlements(plan = "plus", source = EntitlementSource.Play)))
-        compose.onNodeWithText("Plus is active.").assertIsDisplayed()
-        compose.onNodeWithText("Continue").performClick()
-        assertEquals(listOf("stepShown", "close"), actions.calls)
+        show(ready(PurchaseStep.Done(key, PurchaseKind.Subscription), Entitlements(plan = "plus", source = EntitlementSource.Play)), PaywallEntry.OUT_OF_LIKES)
+        compose.onNodeWithText("Plus is active").assertIsDisplayed()
+        assertTrue("nothing more to buy", compose.onAllNodes(cta).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Back to Discover").performClick()
+        assertEquals(listOf("stepShown", "close", "go:Discover"), actions.calls)
     }
 
     private val ownSource: EntitlementSource get() = if (store == Store.PLAY) EntitlementSource.Play else EntitlementSource.Bazaar
@@ -602,13 +734,25 @@ class PaywallScreenTest {
         showPacks(packsState())
         compose.onNodeWithText("More super likes").assertIsDisplayed()
         compose.onNodeWithText("You have 1").assertIsDisplayed()
-        // Each pack reads as one: what it holds and the store's price; the best value is chosen first.
-        compose.onNode(hasContentDescription("15 super likes, 210,000 Toman") and SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).assertExists()
+        // Each pack reads as one: what it holds, the store's price, what one comes to; the one marked in the panel is
+        // chosen first, and the one whose single price is truly the lowest says so.
+        compose.onNode(hasContentDescription("15 super likes, 210,000 Toman, 14,000 Toman each") and SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).assertExists()
         compose.onNodeWithText("Buy for 210,000 Toman").assertExists()
         compose.onNodeWithText("One-time payment, no renewal.").assertExists()
-        compose.onNodeWithContentDescription("30 super likes, 360,000 Toman").performClick()
+        compose.onNodeWithContentDescription("30 super likes, 360,000 Toman, 12,000 Toman each, Best value").performClick()
         compose.onNodeWithText("Buy for 210,000 Toman").performClick()
         assertEquals(listOf("pack:cons.superlike.30", "buy:cons.superlike.15"), actions.calls)
+    }
+
+    @Test
+    fun thePacksHaveTheirTermsUnderTheirShapesAlready() {
+        showPacks(StoreUiState(load = StoreLoad.Loading))
+        compose.onNodeWithContentDescription("Loading").assertExists()
+        compose.onNodeWithText("One-time payment, no renewal.").assertExists()
+        assertTrue("no price while loading", compose.onAllNodes(hasText("Buy for", substring = true)).fetchSemanticsNodes().isEmpty())
+        showPacks(packsState())
+        compose.onNodeWithContentDescription("Loading").assertDoesNotExist()
+        compose.onNodeWithText("Buy for 210,000 Toman").assertExists()
     }
 
     @Test
@@ -649,7 +793,7 @@ class PaywallScreenTest {
         showPacks(packsState(e = Entitlements(wallet = Wallet(superlike = 4))))
         compose.onNodeWithText("سوپرلایک بیشتر").assertIsDisplayed()
         compose.onNodeWithText("۴ تا داری").assertIsDisplayed()
-        compose.onNodeWithContentDescription("۱۵ سوپرلایک، ۲۱۰٬۰۰۰ تومان").assertExists()
+        compose.onNodeWithContentDescription("۱۵ سوپرلایک، ۲۱۰٬۰۰۰ تومان، دونه‌ای ۱۴٬۰۰۰ تومان").assertExists()
         compose.onNodeWithText("خرید با ۲۱۰٬۰۰۰ تومان").assertExists()
         compose.onNodeWithText("یه بار پرداخت، بدون تمدید.").assertExists()
     }
@@ -661,6 +805,9 @@ class PaywallScreenTest {
         compose.onNodeWithText("۱۲ نفر لایکت کردن").assertIsDisplayed()
         compose.onNodeWithText("۳ ماهه").assertExists()
         compose.onNodeWithText("۴۵۰٬۰۰۰").assertExists()
+        compose.onNodeWithText("۱۵۰٬۰۰۰").assertExists()
+        assertEquals(3, compose.onAllNodesWithText("تومان در ماه").fetchSemanticsNodes().size)
+        compose.onNodeWithText("پیشنهاد ما").assertExists()
         compose.onNodeWithText("۱۷٪ کمتر").assertExists()
         compose.onNodeWithText("ادامه با ۴۵۰٬۰۰۰ تومان").assertExists()
         compose.onNodeWithText("هر ۳ ماه خودکار تمدید می‌شه؛ از $storeName لغوش کن.").assertExists()

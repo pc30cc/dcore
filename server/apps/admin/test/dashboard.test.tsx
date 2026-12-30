@@ -15,7 +15,7 @@ import { API_NORMAL, apiLive, live, liveWaiting } from './statsFixtures';
 vi.mock('../src/lib/download', async (original) => ({ ...(await original<object>()), saveBlob: vi.fn() }));
 
 /**
- * `/`: today's figures from `GET /v1/admin/stats/live` (no database read),
+ * `/stats/now`: today's figures from `GET /v1/admin/stats/live` (no database read),
  * read again every 30 s; money only with dashboard.revenue; queue rows open
  * their pages only for an admin who may; nothing else is requested.
  */
@@ -44,8 +44,8 @@ async function cardOf(name: string): Promise<HTMLElement> {
 describe('the dashboard', () => {
   it('shows today’s figures in tiles, and nothing but the live read is requested', async () => {
     const api = liveApi();
-    renderPanel('/', api);
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    renderPanel('/stats/now', api);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Right now' })).toBeTruthy();
     expect(await screen.findByText('1,384')).toBeTruthy();
     expect(within(tile('Online now')).getByText('1,384')).toBeTruthy();
     expect(within(tile('Active today')).getByText('2,954')).toBeTruthy();
@@ -60,7 +60,7 @@ describe('the dashboard', () => {
   });
 
   it('puts people online now, active today and calls now on the one gradient tile', async () => {
-    renderPanel('/', liveApi());
+    renderPanel('/stats/now', liveApi());
     expect(await screen.findByText('1,384')).toBeTruthy();
     const hero = tile('Online now');
     expect(hero.dataset['slot']).toBe('hero-tile');
@@ -74,7 +74,7 @@ describe('the dashboard', () => {
   });
 
   it('tints the tiles by what they count: people violet, likes and matches pink, reports red', async () => {
-    renderPanel('/', liveApi());
+    renderPanel('/stats/now', liveApi());
     expect(await screen.findByText('1,384')).toBeTruthy();
     const chip = (label: string) => tile(label).querySelector('[data-slot="icon-chip"]')!.className;
     expect(chip('Sign-ups')).toContain('bg-tint-violet-soft');
@@ -89,14 +89,14 @@ describe('the dashboard', () => {
   });
 
   it('opens the full statistics from the head of the page', async () => {
-    renderPanel('/', liveApi());
+    renderPanel('/stats/now', liveApi());
     expect(await screen.findByText('1,384')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Full statistics' }).getAttribute('href')).toBe('/stats');
   });
 
   it('writes Persian digits in Persian', async () => {
-    renderPanel('/', liveApi(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { name: messages.fa['nav.dashboard'] })).toBeTruthy();
+    renderPanel('/stats/now', liveApi(), { locale: 'fa' });
+    expect(await screen.findByRole('heading', { level: 1, name: messages.fa['nav.stats.now'] })).toBeTruthy();
     expect(await screen.findByText('۱٬۳۸۴')).toBeTruthy();
     expect(screen.getByText('۲٬۹۵۴')).toBeTruthy();
     expect(screen.getByText('۷۰۲ سوپرلایک، ۳۳٬۰۱۵ رد')).toBeTruthy();
@@ -104,10 +104,12 @@ describe('the dashboard', () => {
   });
 
   it('shows today’s revenue per currency, with the estimate marked, only with dashboard.revenue', async () => {
-    renderPanel('/', liveApi());
+    renderPanel('/stats/now', liveApi());
     const card = await cardOf('Revenue today');
     expect(within(card).getByText('$312.47')).toBeTruthy();
-    expect(within(card).getByText(/41,720,000/)).toBeTruthy();
+    // Rials are said in toman.
+    expect(within(card).getByText('4,172,000 toman')).toBeTruthy();
+    expect(card.textContent).not.toMatch(/IRR|rial/i);
     expect(within(card).getAllByText('Estimate')).toHaveLength(1);
   });
 
@@ -118,7 +120,7 @@ describe('the dashboard', () => {
       { currency: 'TRY', amountMicros: '2900000000', estimated: false },
       { currency: 'USD', amountMicros: '312470000', estimated: false },
     ];
-    renderPanel('/', liveApi(() => live({ revenueToday })));
+    renderPanel('/stats/now', liveApi(() => live({ revenueToday })));
     const card = await cardOf('Revenue today');
     const lines = within(card).getAllByRole('listitem');
     expect(lines).toHaveLength(4);
@@ -131,7 +133,7 @@ describe('the dashboard', () => {
     signInAs(adminWith(expandGrants(['users.read', 'moderation.*', 'reports.*', 'appeals.*', 'dashboard.read']), ['moderator']));
     // The API leaves revenueToday out for such a role.
     const { revenueToday: _omitted, ...answer } = live();
-    renderPanel('/', liveApi(() => answer));
+    renderPanel('/stats/now', liveApi(() => answer));
     expect(await screen.findByText('1,384')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Revenue today' })).toBeNull();
     expect(screen.queryByText('$312.47')).toBeNull();
@@ -139,10 +141,11 @@ describe('the dashboard', () => {
 
   it('links each review queue to its page only for an admin who may open it', async () => {
     signInAs(adminWith(['dashboard.read', 'moderation.read', 'support.read']));
-    renderPanel('/', liveApi());
+    renderPanel('/stats/now', liveApi());
     const card = await cardOf('Waiting for review');
     expect(within(card).getByRole('link', { name: /Photos/ }).getAttribute('href')).toBe('/moderation/photos');
     expect(within(card).getByRole('link', { name: /Videos/ }).getAttribute('href')).toBe('/moderation/videos');
+    expect(within(card).getByRole('link', { name: /Face checks/ }).getAttribute('href')).toBe('/moderation/faces');
     expect(within(card).getByRole('link', { name: /Texts/ }).getAttribute('href')).toBe('/moderation/texts');
     // No reports.read, no appeals.read: plain rows.
     expect(within(card).queryByRole('link', { name: /Open reports/ })).toBeNull();
@@ -157,13 +160,44 @@ describe('the dashboard', () => {
     for (const row of rows) expect(row.querySelectorAll('[data-chevron][aria-hidden="true"]')).toHaveLength(1);
   });
 
+  it('says how long the oldest photo has waited, in red once past the minutes set, and nothing when none waits or it is unknown', async () => {
+    signInAs(adminWith(['dashboard.read', 'moderation.read']));
+    const answer = live();
+    const at = (minutes: number) => new Date(Date.parse(answer.at) - minutes * 60_000).toISOString();
+    for (const [photoWait, words, late] of [
+      [{ since: at(90), alertMinutes: 120 }, 'Oldest: 1.5 hr', false],
+      [{ since: at(121), alertMinutes: 120 }, 'Oldest: 2 hr', true],
+      // 0 minutes: the warning is off, the time stays.
+      [{ since: at(3_000), alertMinutes: 0 }, 'Oldest: 2.1 days', false],
+      [{ since: null, alertMinutes: 120 }, null, false],
+      [null, null, false],
+    ] as const) {
+      const view = renderPanel('/stats/now', liveApi(() => live({ queues: { ...answer.queues!, photoWait } })));
+      const row = within(await cardOf('Waiting for review')).getByRole('link', { name: /Photos/ });
+      if (words === null) expect(within(row).queryByText(/Oldest/)).toBeNull();
+      else expect(within(row).getByText(words).className.includes('text-destructive'), words).toBe(late);
+      view.unmount();
+      resetPanel();
+      signInAs(adminWith(['dashboard.read', 'moderation.read']));
+    }
+  });
+
   it('leaves the video row out while the snapshot has no video count (an older worker wrote it)', async () => {
     signInAs(adminWith(['dashboard.read', 'moderation.read']));
     const answer = live();
-    renderPanel('/', liveApi(() => ({ ...answer, queues: { ...answer.queues, videos: null } })));
+    renderPanel('/stats/now', liveApi(() => ({ ...answer, queues: { ...answer.queues, videos: null } })));
     const card = await cardOf('Waiting for review');
     expect(within(card).getByRole('link', { name: /Photos/ })).toBeTruthy();
     expect(within(card).queryByText('Videos')).toBeNull();
+  });
+
+  it('leaves the face check row out while the check is off, when the snapshot does not count it', async () => {
+    signInAs(adminWith(['dashboard.read', 'moderation.read']));
+    const answer = live();
+    renderPanel('/stats/now', liveApi(() => ({ ...answer, queues: { ...answer.queues, faces: null } })));
+    const card = await cardOf('Waiting for review');
+    expect(within(card).getByRole('link', { name: /Videos/ })).toBeTruthy();
+    expect(within(card).queryByText('Face checks')).toBeNull();
   });
 
   /** The live answer with these urgent and overdue report counts (null: a snapshot an older worker wrote). */
@@ -173,21 +207,21 @@ describe('the dashboard', () => {
   };
 
   it('shows the open reports past their answer time beside the open reports, in red', async () => {
-    renderPanel('/', liveApi(() => reportQueues(0, 3)));
+    renderPanel('/stats/now', liveApi(() => reportQueues(0, 3)));
     const card = await cardOf('Waiting for review');
     expect(within(card).getByText('3 over 24 h').className).toContain('text-destructive');
     expect(within(card).queryByText(/urgent/)).toBeNull();
   });
 
   it('says nothing of reports past their answer time when there are none, or the snapshot does not know', async () => {
-    renderPanel('/', liveApi(() => reportQueues(0, null)));
+    renderPanel('/stats/now', liveApi(() => reportQueues(0, null)));
     const card = await cardOf('Waiting for review');
     expect(within(card).getByText('23')).toBeTruthy();
     expect(within(card).queryByText(/over 24 h|urgent/)).toBeNull();
   });
 
   it('shows the background service, the saving queues and the busy job queues, failures in red', async () => {
-    renderPanel('/', liveApi());
+    renderPanel('/stats/now', liveApi());
     const card = await cardOf('System health');
     expect(within(card).getByText('Running, seen ' + new Intl.DateTimeFormat('en', { timeStyle: 'short' }).format(new Date('2026-11-27T09:59:10.000Z')))).toBeTruthy();
     const streams = within(card).getByRole('table', { name: 'Saving queues' });
@@ -205,7 +239,7 @@ describe('the dashboard', () => {
 
   it('counts under Waiting what waits to be saved, delivered or not, as the jobs page counts In queue', async () => {
     renderPanel(
-      '/',
+      '/stats/now',
       liveApi(() =>
         live({
           streams: [
@@ -228,7 +262,7 @@ describe('the dashboard', () => {
 
   it('links the health card to the jobs page only for an admin who may read it', async () => {
     signInAs(adminWith(['dashboard.read']));
-    renderPanel('/', liveApi());
+    renderPanel('/stats/now', liveApi());
     const card = await cardOf('System health');
     expect(within(card).queryByRole('link')).toBeNull();
   });
@@ -242,7 +276,7 @@ describe('the dashboard', () => {
       tr: ['Sistem', 'Hesaplar', 'Güvenlik', 'Sohbetler', 'Bakım', 'Mağaza satın almaları', 'İstatistikler'],
     } as const;
     for (const locale of ['en', 'fa', 'tr'] as const) {
-      const view = renderPanel('/', liveApi(answer), { locale });
+      const view = renderPanel('/stats/now', liveApi(answer), { locale });
       const card = await cardOf(messages[locale]['dashboard.health.title']);
       const jobs = within(card).getByRole('table', { name: messages[locale]['dashboard.health.jobs'] });
       const names = within(jobs).getAllByRole('rowheader');
@@ -261,7 +295,7 @@ describe('the dashboard', () => {
   });
 
   it('shows the providers’ calls today with their failure rate', async () => {
-    renderPanel('/', liveApi());
+    renderPanel('/stats/now', liveApi());
     const card = await cardOf('Providers today');
     const sms = within(card).getByRole('row', { name: /SMS codes/ });
     expect(within(sms).getByText('271')).toBeTruthy();
@@ -278,7 +312,7 @@ describe('the dashboard', () => {
   });
 
   it('marks a failure rate worth a look in a red pill', async () => {
-    renderPanel('/', liveApi(() => live({ providers: [{ name: 'sms', ok: 90, failed: 10 }, { name: 'push', ok: 10, failed: 0 }, { name: 'store', ok: 0, failed: 0 }] })));
+    renderPanel('/stats/now', liveApi(() => live({ providers: [{ name: 'sms', ok: 90, failed: 10 }, { name: 'push', ok: 10, failed: 0 }, { name: 'store', ok: 0, failed: 0 }] })));
     const card = await cardOf('Providers today');
     const sms = within(card).getByRole('row', { name: /SMS codes/ });
     expect(within(sms).getByText('10%').className).toContain('text-destructive');
@@ -287,7 +321,7 @@ describe('the dashboard', () => {
   });
 
   it('says it waits for the background service when there is no snapshot, and that the service is not running', async () => {
-    renderPanel('/', liveApi(() => liveWaiting()));
+    renderPanel('/stats/now', liveApi(() => liveWaiting()));
     expect(await screen.findByText('Not running')).toBeTruthy();
     expect(within(tile('Online now')).getByText('—')).toBeTruthy();
     expect(within(tile('Online now')).getByText('Waiting for the background service')).toBeTruthy();
@@ -300,7 +334,7 @@ describe('the dashboard', () => {
   });
 
   it('shows why the first read failed, with a retry', async () => {
-    renderPanel('/', liveApi(() => problem(403, 'forbidden', { reason: 'role' })));
+    renderPanel('/stats/now', liveApi(() => problem(403, 'forbidden', { reason: 'role' })));
     expect(await screen.findByText('It could not be loaded')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
@@ -309,7 +343,7 @@ describe('the dashboard', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let fail = false;
     const api = liveApi(() => (fail ? problem(503, 'service_unavailable') : live()));
-    renderPanel('/', api);
+    renderPanel('/stats/now', api);
     expect(await screen.findByText('1,384')).toBeTruthy();
     const reads = () => api.of('GET /v1/admin/stats/live').length;
     const first = reads();
@@ -337,7 +371,7 @@ describe('the API’s response time on the health card', () => {
   const figure = (row: HTMLElement, key: string) => row.querySelector<HTMLElement>(`[data-figure="${key}"] dd`)!;
 
   it('shows the app’s last 5 minutes (requests a minute, median, 95 % under, server errors), then the panel’s on a smaller line', async () => {
-    renderPanel('/', liveApi());
+    renderPanel('/stats/now', liveApi());
     const row = await surfaceOf('app');
     expect(row.dataset['level']).toBe('ok');
     expect(within(row).getByText('API')).toBeTruthy();
@@ -368,7 +402,7 @@ describe('the API’s response time on the health card', () => {
     ['a 95 % time of 2 s or more', { p95: 2400 }, 'red', 'Problem', 'text-destructive', { p95: 'red' }],
     ['5 % server errors', { requests: 1000, serverErrors: 50, p95: 900 }, 'red', 'Problem', 'text-destructive', { p95: 'amber', errors: 'red' }],
   ] as const)('turns %s %s, the figure past its line in a pill with a sign', async (_what, last5, level, word, ink, alerts) => {
-    renderPanel('/', liveApi(() => live({ api: apiLive({ ...API_NORMAL, ...last5 }) })));
+    renderPanel('/stats/now', liveApi(() => live({ api: apiLive({ ...API_NORMAL, ...last5 }) })));
     const row = await surfaceOf('app');
     expect(row.dataset['level']).toBe(level);
     expect(within(row).getByText(word).className).toContain(ink);
@@ -392,7 +426,7 @@ describe('the API’s response time on the health card', () => {
     ['a 95 % time of 1,999 ms', { p95: 1_999 }, 'p95', '1.9 sec', 'amber'],
     ['a 95 % time of 2,000 ms', { p95: 2_000 }, 'p95', '2 sec', 'red'],
   ] as const)('decides its colour on the figure as shown: %s reads %s', async (_what, last5, key, shown, level) => {
-    renderPanel('/', liveApi(() => live({ api: apiLive({ ...API_NORMAL, ...last5 }) })));
+    renderPanel('/stats/now', liveApi(() => live({ api: apiLive({ ...API_NORMAL, ...last5 }) })));
     const row = await surfaceOf('app');
     expect(figure(row, key).textContent).toBe(shown);
     expect(row.dataset['level']).toBe(level);
@@ -400,7 +434,7 @@ describe('the API’s response time on the health card', () => {
   });
 
   it('gives no colour under 50 requests, and says when there was no request', async () => {
-    renderPanel('/', liveApi(() => live({ api: apiLive({ ...API_NORMAL, requests: 30, p95: 3000, serverErrors: 10 }, null) })));
+    renderPanel('/stats/now', liveApi(() => live({ api: apiLive({ ...API_NORMAL, requests: 30, p95: 3000, serverErrors: 10 }, null) })));
     const few = await surfaceOf('app');
     expect(few.dataset['level']).toBe('few');
     expect(within(few).getByText('Few requests').className).toContain('text-muted-foreground');
@@ -413,7 +447,7 @@ describe('the API’s response time on the health card', () => {
   });
 
   it('reads a 95 % time over 10 s as “over 10 sec”', async () => {
-    renderPanel('/', liveApi(() => live({ api: apiLive({ ...API_NORMAL, p95: 10_000, p99: 10_000, capped: true }, API_NORMAL) })));
+    renderPanel('/stats/now', liveApi(() => live({ api: apiLive({ ...API_NORMAL, p95: 10_000, p99: 10_000, capped: true }, API_NORMAL) })));
     const row = await surfaceOf('app');
     expect(figure(row, 'p95').textContent).toBe('over 10 sec');
     expect(figure(row, 'p50').textContent).toBe('42 ms');
@@ -421,7 +455,7 @@ describe('the API’s response time on the health card', () => {
   });
 
   it('shows the app’s row with no request as 0 a minute and dashes', async () => {
-    renderPanel('/', liveApi(() => live({ api: apiLive(null) })));
+    renderPanel('/stats/now', liveApi(() => live({ api: apiLive(null) })));
     const row = await surfaceOf('app');
     expect(row.dataset['level']).toBe('none');
     expect(within(row).getByText('No requests').className).toContain('text-muted-foreground');
@@ -434,7 +468,7 @@ describe('the API’s response time on the health card', () => {
     ['an older background service writes none', () => live({ api: null }), true],
     ['there is no snapshot', () => liveWaiting(), false],
   ])('shows dashes and says once that it waits for the background service when %s', async (_when, answer, rowSaysIt) => {
-    renderPanel('/', liveApi(answer));
+    renderPanel('/stats/now', liveApi(answer));
     const row = await surfaceOf('app');
     expect(row.dataset['level']).toBe('waiting');
     for (const key of ['rate', 'p50', 'p95', 'errors']) expect(figure(row, key).textContent, key).toBe('—');
@@ -449,7 +483,7 @@ describe('the API’s response time on the health card', () => {
   it('opens the last hour: a column a minute of the 95 % time, minutes with server errors marked (not by colour alone), its table and CSV', async () => {
     const user = userEvent.setup();
     vi.mocked(saveBlob).mockClear();
-    renderPanel('/', liveApi());
+    renderPanel('/stats/now', liveApi());
     const card = await cardOf('System health');
     const toggle = within(card).getByRole('button', { name: 'Last hour' });
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
@@ -511,7 +545,7 @@ describe('the API’s response time on the health card', () => {
 
   it('writes the figures in Persian digits in Persian, and a minute over 10 s in its words', async () => {
     const user = userEvent.setup();
-    renderPanel('/', liveApi(), { locale: 'fa' });
+    renderPanel('/stats/now', liveApi(), { locale: 'fa' });
     const row = await surfaceOf('app', messages.fa['dashboard.health.title']);
     expect(figure(row, 'rate').textContent).toBe('۶۲۰');
     expect(figure(row, 'p50').textContent).not.toMatch(/[0-9]/);
@@ -551,7 +585,7 @@ describe('the owner’s storage lines on the health card', () => {
   };
 
   it('shows deletes waiting more than 7 days, a moved deployment store and the recent changes', async () => {
-    renderPanel('/', liveApi(() => live({ storage })));
+    renderPanel('/stats/now', liveApi(() => live({ storage })));
     const card = await cardOf('System health');
     const lines = within(card).getByText('Storage').closest<HTMLElement>('[data-slot="storage-health"]')!;
     const text = lines.textContent.replace(/[\u2066-\u2069]/g, '');
@@ -562,7 +596,7 @@ describe('the owner’s storage lines on the health card', () => {
   });
 
   it('has no storage lines when the server sends none (any session but the owner’s)', async () => {
-    renderPanel('/', liveApi(() => live()));
+    renderPanel('/stats/now', liveApi(() => live()));
     await cardOf('System health');
     expect(document.querySelector('[data-slot="storage-health"]')).toBeNull();
   });

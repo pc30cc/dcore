@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { appTextGroups, isLockedResource, lockedTextKeys, locales, RESOURCE_NAME_PATTERN, TEXT_MAX } from '../../src/index.js';
+import { appTextGroups, countedName, formatSpecs, isLockedResource, lockedTextKeys, locales, ONE_SUFFIX, RESOURCE_NAME_PATTERN, TEXT_MAX } from '../../src/index.js';
 import { appTextDefault, appTextReach, appTexts, appTextSharedDefault, pushTemplates, pushTextKeys, pushTextMax } from '../../src/server/index.js';
 
 /**
@@ -41,6 +41,34 @@ describe('app texts', () => {
     }
   });
 
+  it('hold the sentences with a number, with words of their own for one where a language has them', () => {
+    const counted = Object.entries(appTexts).filter(([, entry]) => entry.count !== undefined);
+    expect(counted.filter(([, entry]) => entry.count === 'other').length).toBeGreaterThan(20);
+    for (const [name, entry] of counted) {
+      const parts = [entry.main, entry.play, entry.bazaar].filter((part) => part !== undefined);
+      // Every language says every number the others say.
+      for (const part of parts) for (const locale of locales) expect(formatSpecs(part[locale])?.length, `${name} ${locale}`).toBeGreaterThan(0);
+      if (entry.count === 'other') {
+        expect(countedName(name), name).toBe(name);
+        continue;
+      }
+      // The words for one belong to a sentence, and differ from it somewhere.
+      const sentence = appTexts[countedName(name)]!;
+      expect(name).toBe(`${countedName(name)}${ONE_SUFFIX}`);
+      expect(sentence.count, name).toBe('other');
+      expect(sentence.g, name).toBe(entry.g);
+      expect(locales.some((locale) => appTextSharedDefault(entry, locale) !== appTextSharedDefault(sentence, locale)), name).toBe(true);
+    }
+    expect(appTexts['paywall_likes']).toMatchObject({ g: 'paywall', count: 'other', main: { en: '%1$s people like you', fa: '%1$s نفر لایکت کردن' } });
+    expect(appTexts['paywall_likes__one']).toMatchObject({ g: 'paywall', count: 'one', main: { en: '%1$s person likes you' } });
+    // The same words for every number in every language: one text.
+    expect(appTexts['packs_balance']?.count).toBe('other');
+    expect(appTexts['packs_balance__one']).toBeUndefined();
+    // How long a subscription lasts is part of what is paid for.
+    for (const name of ['paywall_months', 'paywall_months__one', 'restore_days_left', 'restore_days_left__one']) expect(isLockedResource(name), name).toBe(true);
+    expect(isLockedResource('packs_quantity_dm__one')).toBe(false);
+  });
+
   it('leave out what the panel never offers', () => {
     const names = Object.keys(appTexts);
     expect(names.filter((n) => n.startsWith('push_channel_'))).toEqual([]);
@@ -68,7 +96,7 @@ describe('app texts', () => {
   });
 
   it('give the push templates every language and a length that fits the kind', () => {
-    expect(pushTextKeys).toHaveLength(38);
+    expect(pushTextKeys).toHaveLength(40);
     for (const key of pushTextKeys) {
       for (const locale of locales) expect(pushTemplates[key][locale].length, `${key} ${locale}`).toBeGreaterThan(0);
       expect([TEXT_MAX.pushTitle, TEXT_MAX.pushBody]).toContain(pushTextMax(key));

@@ -1,5 +1,5 @@
-import { deckFilterOf, filterApplies, gender, intention, isBirthday, type DeckFilter, type DeckFilterField, type Locale, type ProfileCard } from '@app/shared';
-import { photoVariantUrl, profileVideoUrls, shownDistance, voicePromptKey, type CardSource, type MediaStore, type PhotoVariantSize, type PublicIds } from '@app/shared/server';
+import { deckFilterOf, filterApplies, gender, intention, isBirthday, type DeckFilter, type DeckFilterField, type FieldType, type Locale, type ProfileCard } from '@app/shared';
+import { photoVariantUrl, placeNameOf, profileVideoUrls, shownDistance, voicePromptKey, type CardSource, type MediaStore, type PublicIds } from '@app/shared/server';
 import type { CityIndex } from './cities.js';
 
 /**
@@ -16,8 +16,16 @@ import type { CityIndex } from './cities.js';
  * switch hides every video at once, the rows and files stay.
  */
 
-/** Cards are shown full screen: the largest variant. */
-export const CARD_PHOTO_SIZE: PhotoVariantSize = 1080;
+/**
+ * A photo's links: the largest variant, since cards fill the screen, and the
+ * 640 one for tiles and narrow screens. Faces and small tiles show the first
+ * photo only, so only that one carries the 320.
+ */
+function photoLinks(media: Pick<MediaStore, 'urls'>, photo: { id: string; bv: number }, first: boolean): Pick<ProfileCard['photos'][number], 'url' | 'small' | 'thumb'> | null {
+  const url = photoVariantUrl(media, photo.id, photo.bv, 1080);
+  if (!url) return null;
+  return { url, small: photoVariantUrl(media, photo.id, photo.bv, 640), ...(first ? { thumb: photoVariantUrl(media, photo.id, photo.bv, 320) } : {}) };
+}
 
 export interface CardExtras {
   /** km between the two cell centres; absent or null: no distance. */
@@ -34,7 +42,7 @@ export interface CardExtras {
  * the consent (`purge`, until the worker deleted them).
  */
 export interface CardCatalogue {
-  fieldsById: ReadonlyMap<number, { active: boolean; public: boolean; purge?: boolean | undefined }>;
+  fieldsById: ReadonlyMap<number, { active: boolean; public: boolean; purge?: boolean | undefined; kind?: FieldType | undefined }>;
   promptsById: ReadonlyMap<number, { active: boolean }>;
   /** The switches a card follows; without them no video is shown. */
   app?: { readonly 'profile.video': { readonly enabled: boolean } } | undefined;
@@ -83,14 +91,13 @@ export function renderCard(
   card: CardSource,
   extras: CardExtras,
   locale: Locale,
-  photoSize: PhotoVariantSize = CARD_PHOTO_SIZE,
 ): ProfileCard {
   const city = card.city !== undefined ? deps.cities.get(card.city) : undefined;
   const photos: ProfileCard['photos'] = [];
   for (const photo of card.photos) {
-    const url = deps.media ? photoVariantUrl(deps.media, photo.id, photo.bv, photoSize) : undefined;
-    if (!url || photo.w === undefined || photo.h === undefined || photo.w <= 0 || photo.h <= 0) continue;
-    photos.push({ id: photo.id, w: photo.w, h: photo.h, blurhash: photo.bh ?? '', url });
+    if (!deps.media || photo.w === undefined || photo.h === undefined || photo.w <= 0 || photo.h <= 0) continue;
+    const links = photoLinks(deps.media, photo, photos.length === 0);
+    if (links) photos.push({ id: photo.id, w: photo.w, h: photo.h, blurhash: photo.bh ?? '', ...links });
   }
   const age = cardAge(card);
   const distance = cardDistance(card, extras.km);
@@ -135,13 +142,21 @@ export function renderCard(
         const def = deps.catalogue.fieldsById.get(f.f);
         return def !== undefined && def.active && def.public && def.purge !== true;
       })
-      .map((f) => ({
-      fieldId: f.f,
-      ...(f.o !== undefined ? { option: f.o } : {}),
-      ...(f.os !== undefined ? { options: f.os } : {}),
-      ...(f.n !== undefined ? { number: f.n } : {}),
-      ...(f.t !== undefined ? { text: f.t } : {}),
-    })),
+      .flatMap((f) => {
+        // A place is a code in the card and a name for its reader; one the table no longer holds says nothing.
+        const place = f.t !== undefined && deps.catalogue?.fieldsById.get(f.f)?.kind === 'place' ? placeNameOf(f.t, locale) : undefined;
+        if (place === null) return [];
+        return [
+          {
+            fieldId: f.f,
+            ...(f.o !== undefined ? { option: f.o } : {}),
+            ...(f.os !== undefined ? { options: f.os } : {}),
+            ...(f.n !== undefined ? { number: f.n } : {}),
+            ...(f.t !== undefined ? { text: f.t } : {}),
+            ...(place !== undefined ? { place } : {}),
+          },
+        ];
+      }),
   };
 }
 

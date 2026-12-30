@@ -4,7 +4,7 @@ import { luaScript, runScript } from '../kv/scripts.js';
 
 /**
  * Revoking access tokens before they expire. Access tokens are verified in
- * memory and live 15 minutes; a sign-out, a ban or a deletion must take
+ * memory and live an hour; a sign-out, a ban or a deletion must take
  * effect at once, so every authenticated request also reads two Valkey keys
  * in one round trip (`MGET deny:sid:<sid> deny:uid:<uid>`):
  *

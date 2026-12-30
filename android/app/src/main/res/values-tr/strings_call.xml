@@ -11,7 +11,7 @@
     <string name="call_peer_fallback">Eşleşmen</string>
 
     <!-- The call screen: notices -->
-    <string name="call_notice_weak">Bağlantı zayıf</string>
+    <string name="call_notice_weak">Ses zayıf. Biraz bekle.</string>
     <string name="call_notice_on_hold">Başka bir arama sesi kullanırken beklemede</string>
     <string name="call_notice_relay">Ağın aramaları engelliyor olabilir. Bağlanmazsa başka bir ağ dene.</string>
     <string name="call_degraded_microphone">Mikrofonun çalışmıyor, bu yüzden sesin kapalı.</string>
@@ -20,7 +20,8 @@
 
     <!-- The call screen: how it ended -->
     <string name="call_end_ended">Arama bitti</string>
-    <string name="call_end_declined">Reddedildi</string>
+    <string name="call_end_declined">Şu an konuşamıyor</string>
+    <string name="call_end_declined_elsewhere">Başka bir cihazda reddedildi</string>
     <string name="call_end_cancelled">Arama iptal edildi</string>
     <string name="call_end_no_answer">Yanıt yok</string>
     <string name="call_end_missed_audio">Cevapsız sesli arama</string>
@@ -37,7 +38,23 @@
     <string name="call_end_no_microphone">Aramalar için mikrofon gerekiyor</string>
     <string name="call_end_connection_lost">Arama koptu</string>
     <string name="call_end_failed">Arama bağlanamadı</string>
+    <string name="call_end_microphone_ready">Mikrofonun hazır</string>
     <string name="call_end_no_microphone_body">Telefonun ayarlarından mikrofona izin ver, sonra tekrar ara.</string>
+    <!-- Under how it ended: one kind line, never a reproach -->
+    <string name="call_end_no_answer_body">Belki şu an müsait değildir.</string>
+    <string name="call_end_declined_body">Başka bir zaman tekrar ara.</string>
+    <string name="call_end_missed_body">Sorun değil. İstediğin zaman geri ara.</string>
+    <string name="call_end_failed_body">Bağlantı zayıf olabilir. Tekrar dene.</string>
+    <string name="call_end_dropped_body">Konuşurken bağlantı koptu.</string>
+    <string name="call_end_needs_plan_audio_body">Abonelikle eşleşmelerini arayabilirsin.</string>
+    <string name="call_end_needs_plan_video_body">Abonelikle eşleşmelerinle görüntülü konuşabilirsin.</string>
+    <!-- How long the two talked, once it is over (%1$s the amount, %2$s the first name) -->
+    <string name="call_talked_seconds">%2$s ile %1$s saniyelik arama</string>
+    <string name="call_talked_minutes">%2$s ile %1$s dakikalık arama</string>
+    <string name="call_talked_hours">%2$s ile %1$s saatlik arama</string>
+    <string name="call_talked_hours_minutes">%3$s ile %1$s saat %2$s dakikalık arama</string>
+    <string name="call_end_back">Sohbete dön</string>
+    <string name="call_end_leave_message">Mesaj bırak</string>
 
     <!-- The call screen: buttons -->
     <string name="call_action_answer">Yanıtla</string>
@@ -59,6 +76,22 @@
     <string name="call_action_reply">Mesajla yanıtla</string>
     <string name="call_action_message">Mesaj</string>
     <string name="call_mic_off">Mikrofonun kapalı</string>
+    <!-- Under a round button: one short word -->
+    <string name="call_word_end">Bitir</string>
+    <string name="call_word_flip">Çevir</string>
+    <string name="call_word_sound">Ses</string>
+    <string name="call_word_more">Diğer</string>
+    <!-- What TalkBack says a double tap on "More" does -->
+    <string name="call_more_label">bildir veya engelle</string>
+    <!-- What a tap on the whole picture of a video call does -->
+    <string name="call_show_buttons">düğmeleri göster</string>
+    <string name="call_hide_buttons">düğmeleri gizle</string>
+    <!-- Short answers instead of picking up, sent to the chat as they are -->
+    <string name="call_reply_1">Şu an konuşamıyorum, sonra ararım.</string>
+    <string name="call_reply_2">Mesaj atabilir misin?</string>
+    <string name="call_reply_3">On dakika sonra olur mu?</string>
+    <string name="call_reply_own">Kendim yazacağım</string>
+    <string name="call_reply_sent">Mesajın yolda</string>
 
     <!-- Where the sound goes -->
     <string name="call_route_title">Aramayı şurada çal</string>
@@ -108,6 +141,14 @@
     <string name="call_ready_notifications_action">Aç</string>
     <string name="call_ready_full_screen">Aramalar bir bildirim şeridi olarak çalıyor. Kilit ekranında görmek için tam ekran aramalara izin ver.</string>
     <string name="call_ready_full_screen_action">İzin ver</string>
+
+    <!-- Before the phone asks for the microphone or the camera: a title, one line under it, and the button that goes on -->
+    <string name="call_need_microphone">Konuşmak için mikrofonun gerekli</string>
+    <string name="call_need_camera">Görüntülü arama için kameran gerekli</string>
+    <string name="call_need_both">Görüntülü arama için mikrofonun ve kameran gerekli</string>
+    <string name="call_need_one_body">Yalnızca arama sırasında açık olur, istediğin an kapatabilirsin.</string>
+    <string name="call_need_both_body">Yalnızca arama sırasında açık olurlar, istediğin an kapatabilirsin.</string>
+    <string name="call_need_action">Tamam, devam et</string>
 
     <!-- The call in the chat -->
     <string name="call_line_audio">Sesli arama</string>

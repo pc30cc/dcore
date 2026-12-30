@@ -18,12 +18,27 @@
     <string name="action_try_again">دوباره امتحان کن</string>
     <string name="error_generic">یه مشکلی پیش اومد. دوباره امتحان کن.</string>
     <string name="error_offline">اینترنت قطعه.</string>
+    <string name="tab_home">خانه</string>
     <string name="tab_discover">کشف</string>
     <string name="tab_explore">کاوش</string>
     <string name="discover_for_you">پیشنهادی</string>
     <string name="tab_likes">لایک‌ها</string>
     <string name="tab_chats">گفتگوها</string>
-    <string name="tab_profile">پروفایل</string>
+    <string name="home_hello">سلام %1$s</string>
+    <string name="home_complete">%1$s کامل شده</string>
+    <string name="home_likes">لایک برای تو</string>
+    <string name="home_views">بازدید پروفایل</string>
+    <!-- On the likes tile: how many came since the Likes tab was last looked at. -->
+    <string name="home_new">%1$s جدید</string>
+    <!-- On the likes and the views tile, in place of a zero. -->
+    <string name="home_none">هنوز هیچی</string>
+    <string name="home_all">همه</string>
+    <!-- Under the profile's next step: what taking it brings. -->
+    <string name="home_step_gain">پروفایلت می‌رسه به %1$s و بیشتر دیده می‌شی</string>
+    <!-- What a plan brings, on Home's plan card. -->
+    <string name="home_plan_offer">ببین کی لایکت کرده، بی‌نهایت لایک کن</string>
+    <!-- TalkBack, on what is left of the messages, the boosts and the super likes. -->
+    <string name="home_get_more">بیشتر بگیر</string>
     <string name="likes_empty_title">هنوز لایکی نداری</string>
     <string name="chats_empty_title">هنوز گفتگویی نداری</string>
     <string name="settings_language">زبان</string>
@@ -37,4 +52,6 @@
     <string name="settings_version">نسخه‌ی %1$s</string>
     <string name="a11y_range_from">%1$s، از %2$s</string>
     <string name="a11y_range_to">%1$s، تا %2$s</string>
+    <string name="licences_show">دیدن متن مجوز</string>
+    <string name="licences_hide">بستن متن مجوز</string>
 </resources>

@@ -1,10 +1,11 @@
 package app.core.feature.card
 
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
@@ -40,17 +41,31 @@ internal fun ageAround(age: Int?, number: (Int) -> String): Pair<String, String>
  * as the one text [nameAndAge] makes.
  */
 @Composable
-fun NameAgeLine(name: String, age: Int?, number: (Int) -> String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
+fun NameAgeLine(name: String, age: Int?, number: (Int) -> String, style: TextStyle, color: Color, modifier: Modifier = Modifier) =
+    NameAgeLine(name, age, number, style, color = { color }, modifier = modifier)
+
+/** The same in a [color] read while drawing, so that a change of it composes nothing; the age may have its own [ageStyle]. */
+@Composable
+internal fun NameAgeLine(
+    name: String,
+    age: Int?,
+    number: (Int) -> String,
+    style: TextStyle,
+    color: ColorProducer,
+    modifier: Modifier = Modifier,
+    ageStyle: TextStyle = style,
+) {
     val (before, after) = ageAround(age, number)
     val whole = if (before.isEmpty() && after.isEmpty()) name else before + isolate(name) + after
-    // The style the name is drawn in, merged here so the measure below lays it out the same way.
+    // The styles the line is drawn in, merged here so the measure below lays the name out the same way.
     val nameStyle = LocalTextStyle.current.merge(style)
+    val besideStyle = LocalTextStyle.current.merge(ageStyle)
     val measurer = rememberTextMeasurer()
     Layout(
         content = {
-            Text(name, style = nameStyle, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(before, style = style, color = color, maxLines = 1, softWrap = false)
-            Text(after, style = style, color = color, maxLines = 1, softWrap = false)
+            BasicText(name, style = nameStyle, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(before, style = besideStyle, color = color, maxLines = 1, softWrap = false)
+            BasicText(after, style = besideStyle, color = color, maxLines = 1, softWrap = false)
         },
         modifier = modifier.clearAndSetSemantics { text = AnnotatedString(whole) },
     ) { measurables, constraints ->

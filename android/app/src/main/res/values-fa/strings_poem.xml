@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="poem_title">فال حافظ</string>
+    <string name="poem_wish_title">نیت کن</string>
+    <string name="poem_wish_body">چشم‌هات رو ببند و توی دلت نیت کن. بعد انگشتت رو روی خورشید نگه دار.</string>
+    <string name="poem_wish_word">نیت</string>
+    <string name="poem_hold">انگشتت رو نگه دار تا همه‌ی گلبرگ‌ها روشن بشن</string>
+    <string name="poem_open">فالم رو باز کن</string>
+    <string name="poem_number">غزل %1$s</string>
+    <string name="poem_choose">روی هر بیتی بزنی، همون فرستاده می‌شه.</string>
+    <string name="poem_share">این بیت رو بفرست</string>
+    <string name="poem_share_failed">تصویر بیت ساخته نشد. دوباره امتحان کن.</string>
+    <string name="poem_honest">فال حافظ یه رسم قشنگه و شعره، نه پیش‌بینی. فردا یه غزل دیگه می‌گیری.</string>
+    <string name="poem_signature">%1$s، غزل %2$s</string>
+    <string name="poem_card_title">امروز نیت کن</string>
+    <string name="poem_card_body">یه غزل از حافظ برات کنار گذاشتیم.</string>
+    <string name="poem_card_open">بازش کن</string>
+    <string name="poem_card_today">فال امروزت</string>
+    <string name="poem_shared_title">بیت شما دوتا</string>
+    <string name="licences_poems">متن شعرها</string>
+    <string name="licences_poem_font">فونت شعرها</string>
+</resources>

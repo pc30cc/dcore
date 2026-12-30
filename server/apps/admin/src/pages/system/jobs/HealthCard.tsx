@@ -77,7 +77,7 @@ function Memory({ valkey }: { valkey: Valkey }) {
 }
 
 /** One of the services the panel and the workers stand on: its chip and name, its state, and what more it says. */
-function ServiceTile({ icon, label, children, below, className }: { icon: LucideIcon; label: string; children: ReactNode; below?: ReactNode; className?: string }) {
+export function ServiceTile({ icon, label, children, below, className }: { icon: LucideIcon; label: string; children: ReactNode; below?: ReactNode; className?: string }) {
   return (
     <li className={cn('grid min-w-0 content-start gap-3 rounded-xl border bg-muted/40 p-3.5', className)}>
       <span className="flex min-w-0 items-center gap-2.5">

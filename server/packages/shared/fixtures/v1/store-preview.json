@@ -1,0 +1,117 @@
+{
+  "store": "bazaar",
+  "billingRef": "k7wq2m4zx5p3a",
+  "plans": [],
+  "subscriptions": [],
+  "consumables": [],
+  "preview": {
+    "plans": [
+      {
+        "key": "plus",
+        "rank": 1,
+        "sort": 1,
+        "name": "پلاس",
+        "description": "ببین کی لایکت کرده و بیشتر لایک کن.",
+        "badge": "popular",
+        "features": {
+          "see_likes": true,
+          "rewind": true,
+          "read_receipts": true,
+          "incognito": true,
+          "travel_mode": false,
+          "advanced_filters": true,
+          "profile_views": true,
+          "second_look": true,
+          "priority_likes": false,
+          "audio_calls": true,
+          "video_calls": true,
+          "chat_photos": true,
+          "chat_voice": true,
+          "chat_gifs": true
+        },
+        "quotas": {
+          "daily_likes": 100,
+          "weekly_superlikes": 5,
+          "daily_dm": 3,
+          "weekly_dm_gift": 0,
+          "monthly_boosts": 1
+        }
+      },
+      {
+        "key": "premium",
+        "rank": 2,
+        "sort": 2,
+        "name": "پریمیوم",
+        "features": {
+          "see_likes": true,
+          "rewind": true,
+          "read_receipts": true,
+          "incognito": true,
+          "travel_mode": true,
+          "advanced_filters": true,
+          "profile_views": true,
+          "second_look": true,
+          "priority_likes": true,
+          "audio_calls": true,
+          "video_calls": true,
+          "chat_photos": true,
+          "chat_voice": true,
+          "chat_gifs": true
+        },
+        "quotas": {
+          "daily_likes": -1,
+          "weekly_superlikes": -1,
+          "daily_dm": -1,
+          "weekly_dm_gift": 0,
+          "monthly_boosts": 4
+        }
+      }
+    ],
+    "subscriptions": [
+      {
+        "productId": "sub.plus.1m",
+        "plan": "plus",
+        "period": "P1M",
+        "badge": "popular",
+        "sort": 11,
+        "listPrice": {
+          "amountMinor": 89000000,
+          "currency": "IRR"
+        }
+      },
+      {
+        "productId": "sub.plus.3m",
+        "plan": "plus",
+        "period": "P3M",
+        "badge": "best_value",
+        "sort": 12,
+        "listPrice": {
+          "amountMinor": 219000000,
+          "currency": "IRR"
+        }
+      },
+      {
+        "productId": "sub.premium.1m",
+        "plan": "premium",
+        "period": "P1M",
+        "sort": 21,
+        "listPrice": {
+          "amountMinor": 149000000,
+          "currency": "IRR"
+        }
+      }
+    ],
+    "consumables": [
+      {
+        "productId": "cons.dm.30",
+        "item": "dm",
+        "quantity": 30,
+        "sort": 31,
+        "listPrice": {
+          "amountMinor": 39000000,
+          "currency": "IRR"
+        }
+      }
+    ]
+  }
+}

@@ -26,7 +26,7 @@ import { AuthSettingsHolder } from './settings.js';
  * - `app.sms`: the SMS providers configured here, routed per number by
  *   app_config `auth.sms_routing`;
  * - `app.otp`: OTP challenges in Valkey; `app.limits`: fail-closed limits;
- * - `app.refreshGrace`: the 30-second refresh grace;
+ * - `app.refreshGrace`: the refresh grace (30 s from the new pair's first use);
  * - `app.google`: the Google ID-token verifier, null when
  *   GOOGLE_WEB_CLIENT_ID is unset;
  * - `app.authSettings`: the auth settings in memory (the config loader

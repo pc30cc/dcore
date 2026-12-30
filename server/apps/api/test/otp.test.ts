@@ -30,6 +30,11 @@ describe('phone numbers', () => {
     expect(normalizePhone('09121234567')).toBeNull();
     expect(normalizePhone('+12')).toBeNull();
     expect(normalizePhone('+1415555012345678')).toBeNull();
+    // In an app for Iran alone also as people write it there, without the country's code.
+    for (const written of ['09121234567', '۰۹۱۲ ۱۲۳ ۴۵۶۷', '9121234567', '989121234567', '+98 912 123 4567', '+98 0912 123 4567', '00989121234567']) expect(normalizePhone(written, 'IR'), written).toBe('+989121234567');
+    for (const other of ['02188776655', '0912123456', '091212345678', '+982188776655', '12']) expect(normalizePhone(other, 'IR'), other).toBeNull();
+    expect(normalizePhone('+1 (415) 555-0123', 'IR')).toBe('+14155550123');
+    expect(normalizePhone('09121234567', 'TR')).toBeNull();
   });
 });
 
@@ -119,7 +124,35 @@ describe.skipIf(!hasInfrastructure)('OTP sign-in (PostgreSQL and Valkey)', () =>
     await redis.del(wait);
     const daily = await post(h, '/v1/auth/otp/start', { phone: number, locale: 'fa' });
     expect(daily.statusCode).toBe(429);
-    expect(h.sms.kavenegar.sent.filter((m) => m.phone === number)).toHaveLength(3);
+    // Until it is enough for a day, and the answer says for how long.
+    expect(daily.json<{ retryAfterSeconds: number }>().retryAfterSeconds).toBeGreaterThan(86_000);
+    expect([...h.sms.kavenegar.sent, ...h.sms.smsir.sent].filter((m) => m.phone === number)).toHaveLength(3);
+  });
+
+  it('takes a message that came late, after another was asked for, and sends the next one through another service', async () => {
+    h = await authApp(db);
+    const number = phone('ir');
+    const wait = h.app.keys.otpResendWait(h.app.otp.phoneKeyHash(number));
+    const ask = async () => {
+      await redis.del(wait);
+      const start = await post(h, '/v1/auth/otp/start', { phone: number, locale: 'fa' });
+      expect(start.statusCode).toBe(200);
+      return start.json<{ challengeId: string }>().challengeId;
+    };
+    await ask();
+    const late = h.sms.kavenegar.codeFor(number) ?? '';
+    const challengeId = await ask();
+    // The first message has not come: the other service of the route sends this one.
+    expect(h.sms.kavenegar.sent.filter((m) => m.phone === number)).toHaveLength(1);
+    expect(h.sms.smsir.codeFor(number)).toMatch(/^[0-9]{6}$/);
+    await ask();
+    expect(h.sms.kavenegar.sent.filter((m) => m.phone === number)).toHaveLength(2);
+    // Now it comes, two codes later, on a page that knows only the newer challenges.
+    const verified = await post(h, '/v1/auth/otp/verify', { challengeId, code: late, ...device() });
+    expect(verified.statusCode).toBe(200);
+    // It worked once, and the others ended with it.
+    const again = await post(h, '/v1/auth/otp/verify', { challengeId, code: h.sms.smsir.codeFor(number) ?? '', ...device() });
+    expect(again.statusCode).toBe(410);
   });
 
   it('holds the IP, install and prefix caps', async () => {
@@ -139,6 +172,14 @@ describe.skipIf(!hasInfrastructure)('OTP sign-in (PostgreSQL and Valkey)', () =>
     expect((await post(h, '/v1/auth/otp/start', { phone: phone('us'), locale: 'en' })).statusCode).toBe(429);
     expect((await post(h, '/v1/auth/otp/start', { phone: '+447700900123', locale: 'en' })).statusCode).toBe(200);
     expect((await post(h, '/v1/auth/otp/start', { phone: '+33612345678', locale: 'en' })).statusCode).toBe(429);
+  });
+
+  it('counts against an address only codes nobody entered: a carrier puts hundreds of phones behind one', async () => {
+    h = await authApp(db, { settings: settingsWith({ caps: { ip_hourly: 2, verify_ip_hourly: 2 } }) });
+    for (let i = 0; i < 5; i += 1) expect((await signInWithPhone(h, phone('ir'))).statusCode).toBe(200);
+    // Two codes that nobody enters fill it.
+    for (let i = 0; i < 2; i += 1) expect((await post(h, '/v1/auth/otp/start', { phone: phone('ir'), locale: 'fa' })).statusCode).toBe(200);
+    expect((await post(h, '/v1/auth/otp/start', { phone: phone('ir'), locale: 'fa' })).statusCode).toBe(429);
   });
 
   it('fails closed when Valkey is down: no code is sent and none is accepted', async () => {

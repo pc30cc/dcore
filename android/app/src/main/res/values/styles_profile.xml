@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Someone's page: it draws its own way in, so its window comes at once. Where the screen under it takes it
+      away (a like, a pass), the window fades instead of vanishing.
+    -->
+    <style name="Motion.Profile" parent="">
+        <item name="android:windowEnterAnimation">@null</item>
+        <item name="android:windowExitAnimation">@anim/fade_out_quick</item>
+    </style>
+</resources>

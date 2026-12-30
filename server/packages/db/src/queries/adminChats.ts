@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { one, sql, type SqlFragment } from '../query.js';
+import { maybeOne, one, sql, type SqlFragment } from '../query.js';
 import { defineQuery } from './define.js';
 import { adminEpochMs, adminIdText, adminUserKept, msOf } from './adminShared.js';
 import { adminUserRefRowSchema, type Found } from './adminUsers.js';
@@ -8,7 +8,8 @@ import { adminUserRefRowSchema, type Found } from './adminUsers.js';
  * A person's conversations in the admin panel (`/v1/admin/users/{id}/chats*`):
  * every match the person is in, in any state, newest first, and a page of
  * one conversation's stored messages. Both are pure reads, one statement
- * each; the API adds the messages still in the write-behind stream.
+ * each; the API adds the messages still in the write-behind stream, and
+ * answers either only to an admin with a pass ({@link adminChatPassUntil}).
  *
  * - The list reads the person's matches from `matches_pair_key` (user_lo)
  *   and `matches_hi_idx` (user_hi), keyset-paged by the match id; per row
@@ -46,6 +47,8 @@ export const adminChatRowSchema = z.object({
   storedSince: z.array(id).max(101),
   /** An active hold on the match or on either person. */
   held: z.boolean(),
+  /** A complaint of one of the two about the other names the match. */
+  reported: z.boolean(),
   subjectSeesOther: z.boolean(),
   otherSeesSubject: z.boolean(),
 });
@@ -77,6 +80,7 @@ const chatSummarySql = (subject: string, since: string | null) => sql`jsonb_buil
                             ORDER BY y.id DESC LIMIT ${ADMIN_CHAT_COUNT_CAP + 1}::integer))`
   },
   'held', legal_hold_active(p.user_lo, p.id) OR legal_hold_active(p.user_hi, NULL),
+  'reported', EXISTS (SELECT 1 FROM reports r WHERE r.target_id IN (p.user_lo, p.user_hi) AND r.match_id = p.id),
   'subjectSeesOther', can_see(${subject}::bigint, o.id, 2),
   'otherSeesSubject', can_see(o.id, ${subject}::bigint, 2))`;
 
@@ -263,5 +267,81 @@ export const adminUserChatRequests = defineQuery(
   async (db, userId: string, options: AdminUserChatRequestsOptions): Promise<Found<AdminChatRequestRow[]>> => {
     const row = await one<{ found: boolean; items: unknown }>(db, adminUserChatRequestsStatement(userId, options));
     return { found: row.found, value: z.array(adminChatRequestRowSchema).parse(row.items) };
+  },
+);
+
+// ─── The pass ─────────────────────────────────────────────────────────────
+
+/** audit_log.action of the row that opens a person's chats to the admin who wrote it. */
+const VIEW_CHATS = 'user.view_chats';
+
+/**
+ * Until when an admin may read a person's chats (null: closed): `minutes`
+ * from their own newest `user.view_chats` row about that person. The row is
+ * the pass, so nobody reads without leaving it (audit_log_target_idx, the
+ * newest partition only).
+ */
+export const adminChatPassUntil = defineQuery(
+  { name: 'adminChats.passUntil', statements: 1 },
+  async (db, adminId: number, userId: string, minutes: number): Promise<number | null> => {
+    const row = await one<{ until_ms: string | null }>(
+      db,
+      sql`SELECT ${msOf(sql`id_time(max(a.id)) + make_interval(mins => ${minutes}::integer)`)}::text AS until_ms
+            FROM audit_log a
+           WHERE a.target_type = 1 AND a.target_id = ${userId}::bigint AND a.admin_id = ${adminId}::integer AND a.action = ${VIEW_CHATS}
+             AND a.id > id_floor(now() - make_interval(mins => ${minutes}::integer))`,
+    );
+    return row.until_ms === null ? null : Number(row.until_ms);
+  },
+);
+
+const passSource = z.object({
+  id,
+  /** reports.reason, or support_tickets.category. */
+  code: z.number().int(),
+  atMs: epochMs,
+  open: z.boolean(),
+});
+export type AdminChatPassSource = z.infer<typeof passSource>;
+
+/** A complaint or a support request that is open, or closed within the last `days`. */
+const reportOpens = (days: number) => sql`(r.status IN (1, 2) OR r.resolved_at > now() - make_interval(days => ${days}::integer))`;
+const ticketOpens = (days: number) => sql`(t.status <> 3 OR t.closed_at > now() - make_interval(days => ${days}::integer))`;
+
+/** A request the person began themselves. One the team began opens nothing: writing to somebody must not be a way into their chats. */
+const theirTicket = sql`NOT coalesce((SELECT m.author_admin IS NOT NULL FROM support_messages m WHERE m.ticket_id = t.id AND m.kind = 1 ORDER BY m.id LIMIT 1), false)`;
+
+/** What opens a person's chats: complaints about them and requests of theirs, newest first, up to `limit` each (`reports_target_idx`, `support_tickets_user_idx`). */
+export const adminChatPassSources = defineQuery(
+  { name: 'adminChats.passSources', statements: 1 },
+  async (db, userId: string, options: { closedDays: number; limit: number }): Promise<Found<{ reports: AdminChatPassSource[]; tickets: AdminChatPassSource[] }>> => {
+    const row = await one<{ found: boolean; reports: unknown; tickets: unknown }>(
+      db,
+      sql`SELECT ${adminUserKept(userId)} AS found,
+                 coalesce((SELECT jsonb_agg(jsonb_build_object('id', x.id::text, 'code', x.reason, 'atMs', ${msOf(sql`id_time(x.id)`)}, 'open', x.open) ORDER BY x.id DESC)
+                             FROM (SELECT r.id, r.reason, r.status IN (1, 2) AS open FROM reports r
+                                    WHERE r.target_id = ${userId}::bigint AND ${reportOpens(options.closedDays)}
+                                    ORDER BY r.id DESC LIMIT ${options.limit}::integer) x), '[]'::jsonb) AS reports,
+                 coalesce((SELECT jsonb_agg(jsonb_build_object('id', x.id::text, 'code', x.category, 'atMs', ${msOf(sql`id_time(x.id)`)}, 'open', x.open) ORDER BY x.id DESC)
+                             FROM (SELECT t.id, t.category, t.status <> 3 AS open FROM support_tickets t
+                                    WHERE t.user_id = ${userId}::bigint AND ${ticketOpens(options.closedDays)} AND ${theirTicket}
+                                    ORDER BY t.id DESC LIMIT ${options.limit}::integer) x), '[]'::jsonb) AS tickets`,
+    );
+    return { found: row.found, value: { reports: z.array(passSource).parse(row.reports), tickets: z.array(passSource).parse(row.tickets) } };
+  },
+);
+
+/** Whether one complaint is about this person, or one support request theirs, and still opens their chats. */
+export const adminChatPassSourceFits = defineQuery(
+  { name: 'adminChats.passSourceFits', statements: 1 },
+  async (db, userId: string, source: { kind: 'report' | 'ticket'; id: string }, closedDays: number): Promise<'missing' | 'closed' | 'fits'> => {
+    const row = await maybeOne<{ fits: boolean }>(
+      db,
+      source.kind === 'report'
+        ? sql`SELECT ${reportOpens(closedDays)} AS fits FROM reports r WHERE r.id = ${source.id}::bigint AND r.target_id = ${userId}::bigint`
+        : sql`SELECT ${ticketOpens(closedDays)} AS fits FROM support_tickets t WHERE t.id = ${source.id}::bigint AND t.user_id = ${userId}::bigint AND ${theirTicket}`,
+    );
+    if (!row) return 'missing';
+    return row.fits ? 'fits' : 'closed';
   },
 );

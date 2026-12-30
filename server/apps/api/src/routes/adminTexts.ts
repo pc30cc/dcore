@@ -1,4 +1,4 @@
-import { adminDecideTexts, adminTextQueue, type AdminTextRow, type TextStateSnapshot } from '@app/db';
+import { adminDecideTexts, adminTextQueue, adminTextsWaiting, type AdminTextRow, type TextStateSnapshot } from '@app/db';
 import {
   adminTextApproveRequestSchema,
   adminTextDecisionSchema,
@@ -8,6 +8,8 @@ import {
   publicUidSchema,
   textRejectReason,
   textState,
+  wireTime,
+  type AdminCaughtTexts,
   type RealtimePayload,
 } from '@app/shared';
 import type { FastifyInstance } from 'fastify';
@@ -23,25 +25,52 @@ import { HttpProblem } from '../lib/problem.js';
 import type { ConfigSnapshot } from '../services/cfg.js';
 import { textRejectText } from '../services/me.js';
 import { adminIdOf } from './adminAuth.js';
+import type { DecideOptions } from './adminPhotos.js';
 
 /**
  * The text queue and the decisions on a person's texts (about, job title,
- * prompt answers), from the queue and the user page:
+ * prompt answers, the opening question), from the queue and the user page:
  *
  *   GET  /v1/admin/moderation/texts                people with a text waiting, by account
  *   POST /v1/admin/moderation/texts/{id}/approve   { version }
- *   POST /v1/admin/moderation/texts/{id}/reject    { version, reason, profile?, prompts? }
+ *   POST /v1/admin/moderation/texts/{id}/reject    { version, reason, profile?, prompts?, opener? }
  *
  * `{id}` is the person's public id and `version` the profile version the
  * admin read (a decision on texts they did not see is a 409). A rejection
  * names the parts it rejects (none named: every part that waits); the parts
  * that wait and are not named are approved. The person reads the reason in
- * their language in `GET /v1/me` and the `profile` event.
+ * their language in `GET /v1/me` (the question's in `GET /v1/me/opener`) and
+ * the `profile` event.
+ *
+ * The queue marks the words of the banned list in what waits (`caught`), for
+ * the eye of who reads it: nothing is decided by them.
  */
 
 const userParams = z.object({ id: publicUidSchema });
 // The queue goes by account: its cursor carries the last person's public id, never their raw id.
 const queueCursor = z.object({ u: publicUidSchema });
+/** Waiting texts are counted up to this many of each kind. */
+const WAITING_CAP = 10_000;
+
+/** The words of the banned list in the texts that wait (undefined: none), each in the scope its text was checked in. */
+export function caughtOf(cfg: ConfigSnapshot, row: AdminTextRow): AdminCaughtTexts | undefined {
+  const checking = textState.code('checking');
+  const marks = (text: string | null, scope: 'about' | 'job' | 'prompts') => (text === null ? [] : cfg.bannedTerms.marks(text, scope));
+  const about = row.textState === checking ? marks(row.about, 'about') : [];
+  const job = row.textState === checking ? marks(row.job, 'job') : [];
+  const prompts = row.prompts.flatMap((prompt) => {
+    const ranges = prompt.status === checking ? marks(prompt.answer, 'prompts') : [];
+    return ranges.length > 0 ? [{ position: prompt.position, ranges }] : [];
+  });
+  const opener = row.opener?.status === checking ? marks(row.opener.text, 'prompts') : [];
+  if (about.length + job.length + prompts.length + opener.length === 0) return undefined;
+  return {
+    ...(about.length > 0 ? { about } : {}),
+    ...(job.length > 0 ? { job } : {}),
+    ...(prompts.length > 0 ? { prompts } : {}),
+    ...(opener.length > 0 ? { opener } : {}),
+  };
+}
 
 /** The `profile` event of a decision: the states after it, and the reason's text in the person's language. */
 function profileEvent(cfg: ConfigSnapshot, after: TextStateSnapshot, locale: string): RealtimePayload<'profile'> {
@@ -55,6 +84,14 @@ function profileEvent(cfg: ConfigSnapshot, after: TextStateSnapshot, locale: str
       status: textState.name(p.status),
       ...(p.status === rejected ? { rejectReason: textRejectText(cfg, p.rejectReason, lang) } : {}),
     })),
+    ...(after.opener
+      ? {
+          opener: {
+            status: textState.name(after.opener.status),
+            ...(after.opener.status === rejected ? { rejectReason: textRejectText(cfg, after.opener.rejectReason, lang) } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -64,13 +101,15 @@ function snapshotOf(texts: AdminTextRow): TextStateSnapshot {
     textState: texts.textState,
     ...(texts.textRejectReason !== null ? { textRejectReason: texts.textRejectReason } : {}),
     prompts: texts.prompts.map((p) => ({ position: p.position, status: p.status, ...(p.rejectReason !== null ? { rejectReason: p.rejectReason } : {}) })),
+    ...(texts.opener ? { opener: { status: texts.opener.status, ...(texts.opener.rejectReason !== null ? { rejectReason: texts.opener.rejectReason } : {}) } } : {}),
   };
 }
 
-async function decide(
+export async function decideTexts(
   app: FastifyInstance,
   request: Parameters<typeof adminWrite>[1],
-  input: { publicUid: string; version: number; reject: null | { reason: number; profile: boolean | null; prompts: number[] | null; bodyPrompts: number[] } },
+  input: { publicUid: string; version: number; reject: null | { reason: number; profile: boolean | null; prompts: number[] | null; opener: boolean | null; bodyPrompts: number[] } },
+  { waitingOnly = false }: DecideOptions = {},
 ) {
   const userId = readUserParam(app, input.publicUid);
   const cfg = app.cfg.get();
@@ -84,6 +123,7 @@ async function decide(
       adminId,
       rejectProfile: reject ? reject.profile : false,
       rejectPrompts: reject ? reject.prompts : [],
+      rejectOpener: reject ? reject.opener : false,
       reasonCode: reject ? reject.reason : null,
       actionId,
       reasonText: reject ? englishReason(cfg, 'text', reject.reason) : null,
@@ -98,15 +138,18 @@ async function decide(
         const errors =
           outcome.part === 'profile'
             ? [{ in: 'body' as const, pointer: '/profile', code: 'not_a_part', message: 'There is no about or job text to reject.' }]
-            : (outcome.positions ?? []).map((position) => ({
-                in: 'body' as const,
-                pointer: `/prompts/${Math.max(0, reject?.bodyPrompts.indexOf(position) ?? 0)}`,
-                code: 'not_a_part',
-                message: 'There is no text answer at this position.',
-              }));
+            : outcome.part === 'opener'
+              ? [{ in: 'body' as const, pointer: '/opener', code: 'not_a_part', message: 'There is no opening question to reject.' }]
+              : (outcome.positions ?? []).map((position) => ({
+                  in: 'body' as const,
+                  pointer: `/prompts/${Math.max(0, reject?.bodyPrompts.indexOf(position) ?? 0)}`,
+                  code: 'not_a_part',
+                  message: 'There is no answer at this position.',
+                }));
         throw new HttpProblem('field_invalid', { detail: 'A part named is not there.', errors });
       }
       case 'unchanged':
+        if (waitingOnly) throw adminConflict('already_decided', 'Already decided.');
         trail.unchanged();
         break;
       case 'decided':
@@ -152,8 +195,9 @@ export const adminTextRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/moderation/texts',
     {
       preHandler: app.requirePermission('moderation.read'),
-      config: { pgBudget: 1 },
-      schema: { tags, summary: 'People with an about, job or prompt answer waiting for a human', querystring: adminTextQueueQuerySchema, response: { 200: adminTextQueueSchema } },
+      // The page, and how many wait since when.
+      config: { pgBudget: 2 },
+      schema: { tags, summary: 'People with an about, job, prompt answer or opening question waiting for a human', querystring: adminTextQueueQuerySchema, response: { 200: adminTextQueueSchema } },
     },
     async (request) => {
       const { limit, cursor } = request.query;
@@ -161,10 +205,15 @@ export const adminTextRoutes: FastifyPluginAsyncZod = async (app) => {
       const after = key ? app.publicIds.user.decodeId(key.u) : null;
       if (key && after === null) throw badCursor();
       const cfg = app.cfg.get();
-      const rows = await adminTextQueue(app.pg, { afterUserId: after, limit: limit + 1 });
+      const [rows, { waiting, oldestAtMs }] = await Promise.all([adminTextQueue(app.pg, { afterUserId: after, limit: limit + 1 }), adminTextsWaiting(app.pg, WAITING_CAP)]);
       // A person whose profile went in the meantime has no texts to show: the page keeps its place.
       const page = pageOf(rows, limit, (row) => row, (row) => ({ u: app.publicIds.user.encode(row.userId) }));
-      return { items: page.items.flatMap((row) => (row.texts ? [textItemOf(app, cfg, row.texts)] : [])), nextCursor: page.nextCursor };
+      const items = page.items.flatMap((row) => {
+        if (!row.texts) return [];
+        const caught = caughtOf(cfg, row.texts);
+        return [{ ...textItemOf(app, cfg, row.texts), ...(caught ? { caught } : {}) }];
+      });
+      return { items, nextCursor: page.nextCursor, waiting, ...(oldestAtMs === null ? {} : { oldestAt: wireTime(oldestAtMs) }) };
     },
   );
 
@@ -175,7 +224,7 @@ export const adminTextRoutes: FastifyPluginAsyncZod = async (app) => {
       config: { pgBudget: 2 },
       schema: { tags, summary: "Approve every part of a person's texts that waits", params: userParams, body: adminTextApproveRequestSchema, response: { 200: adminTextDecisionSchema } },
     },
-    async (request) => decide(app, request, { publicUid: request.params.id, version: request.body.version, reject: null }),
+    async (request) => decideTexts(app, request, { publicUid: request.params.id, version: request.body.version, reject: null }),
   );
 
   app.post(
@@ -186,15 +235,16 @@ export const adminTextRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: { tags, summary: "Reject parts of a person's texts (the rest that waits is approved)", params: userParams, body: adminTextRejectRequestSchema, response: { 200: adminTextDecisionSchema } },
     },
     async (request) => {
-      const { version, reason, profile, prompts } = request.body;
-      const named = profile !== undefined || prompts !== undefined;
-      return decide(app, request, {
+      const { version, reason, profile, prompts, opener } = request.body;
+      const named = profile !== undefined || prompts !== undefined || opener !== undefined;
+      return decideTexts(app, request, {
         publicUid: request.params.id,
         version,
         reject: {
           reason: textRejectReason.code(reason),
           profile: named ? (profile ?? false) : null,
           prompts: named ? (prompts ?? []) : null,
+          opener: named ? (opener ?? false) : null,
           bodyPrompts: prompts ?? [],
         },
       });

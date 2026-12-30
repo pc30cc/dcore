@@ -34,8 +34,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The deck at rest changes nothing from one frame to the next (no pulse, no
- * timer, nothing under the glass), in both templates; the loading sweep is
- * the one thing that runs, and it is not under the glass.
+ * timer, nothing under the glass), in both templates; the light of the card
+ * that is waited for is the one thing that runs, and it is not under the glass.
  *
  * The clock is held from the start where frames are counted: with it
  * advancing by itself the test rule cancels infinite animations.
@@ -111,16 +111,16 @@ class DeckIdleTest {
     }
 
     @Test
-    fun aBleedDeckAtRestChangesNothingFrameAfterFrame() {
+    fun aDarkDeckAtRestChangesNothingFrameAfterFrame() {
         atRest(Templates.NEON)
         assertNotNull("the cards are the glass's source", backdrop.source)
     }
 
     @Test
-    fun aCardDeckAtRestChangesNothingFrameAfterFrame() = atRest(Templates.WHITE)
+    fun aLightDeckAtRestChangesNothingFrameAfterFrame() = atRest(Templates.WHITE)
 
     @Test
-    fun theLoadingSweepIsSeenByThisHarness() {
+    fun theWaitingCardsBreathIsSeenByThisHarness() {
         compose.mainClock.autoAdvance = false
         show(Templates.NEON, loading)
         repeat(3) { compose.mainClock.advanceTimeByFrame() }
@@ -128,11 +128,11 @@ class DeckIdleTest {
     }
 
     @Test
-    fun whileTheFirstPageLoadsTheSkeletonIsNotAGlassSource() {
+    fun whileTheFirstPageLoadsTheWaitingCardIsNotAGlassSource() {
         show(Templates.NEON, loading)
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Loading").assertExists()
-        assertNull("the sweep would re-render every blur over it", backdrop.source)
+        assertNull("its breath would re-render every blur over it", backdrop.source)
         state = ready
         compose.waitForIdle()
         assertNotNull(backdrop.source)

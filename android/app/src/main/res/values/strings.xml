@@ -23,12 +23,27 @@
     <string name="action_try_again">Try again</string>
     <string name="error_generic">Something went wrong. Try again.</string>
     <string name="error_offline">You’re offline.</string>
+    <string name="tab_home">Home</string>
     <string name="tab_discover">Discover</string>
     <string name="tab_explore">Explore</string>
     <string name="discover_for_you">For you</string>
     <string name="tab_likes">Likes</string>
     <string name="tab_chats">Chats</string>
-    <string name="tab_profile">Profile</string>
+    <string name="home_hello">Hello, %1$s</string>
+    <string name="home_complete">%1$s complete</string>
+    <string name="home_likes">Likes for you</string>
+    <string name="home_views">Profile views</string>
+    <!-- On the likes tile: how many came since the Likes tab was last looked at. -->
+    <string name="home_new">%1$s new</string>
+    <!-- On the likes and the views tile, in place of a zero. -->
+    <string name="home_none">None yet</string>
+    <string name="home_all">All</string>
+    <!-- Under the profile's next step: what taking it brings. -->
+    <string name="home_step_gain">Reach %1$s and get seen more</string>
+    <!-- What a plan brings, on Home's plan card. -->
+    <string name="home_plan_offer">See who likes you, and like without limits</string>
+    <!-- TalkBack, on what is left of the messages, the boosts and the super likes. -->
+    <string name="home_get_more">Get more</string>
     <string name="likes_empty_title">No likes yet</string>
     <string name="chats_empty_title">No conversations yet</string>
     <string name="settings_language">Language</string>
@@ -47,4 +62,6 @@
     <string name="language_tr" translatable="false">Türkçe</string>
     <string name="a11y_range_from">%1$s, from %2$s</string>
     <string name="a11y_range_to">%1$s, up to %2$s</string>
+    <string name="licences_show">Show the licence</string>
+    <string name="licences_hide">Hide the licence</string>
 </resources>

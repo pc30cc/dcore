@@ -15,6 +15,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { nextId } from '../../auth/sessions.js';
 import { HttpProblem } from '../../lib/problem.js';
 import type { ActiveAccount } from '../active.js';
+import { salesOpen } from '../brakes.js';
 import { planLimit, sessionPlan } from '../plans.js';
 
 /**
@@ -90,7 +91,7 @@ export class BoostService {
         });
         if (!paid) {
           throw new HttpProblem('quota_exceeded', {
-            extensions: { feature: kind === 'boost' ? 'boosts' : 'spotlight', resetsAt: wireTime(boostPeriod(now).resetsAtMs), canBuy: true },
+            extensions: { feature: kind === 'boost' ? 'boosts' : 'spotlight', resetsAt: wireTime(boostPeriod(now).resetsAtMs), canBuy: salesOpen(cfg) },
           });
         }
       }

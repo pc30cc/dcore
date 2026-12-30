@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="push_channel_messages">پیام‌ها</string>
-    <string name="push_channel_messages_about">پیام‌های تازه، درخواست‌های پیام و تماس‌های بی‌پاسخ.</string>
+    <string name="push_channel_messages_about">پیام‌های تازه، اولین پیام‌ها و تماس‌های بی‌پاسخ.</string>
     <string name="push_channel_matches">مچ‌ها</string>
     <string name="push_channel_matches_about">وقتی با کسی مچ می‌شی.</string>
     <string name="push_channel_likes">لایک‌ها</string>
@@ -21,13 +21,13 @@
     <string name="push_match_body">تا داغه سلام کن.</string>
     <string name="push_like_title">یکی لایکت کرده</string>
     <string name="push_like_body">برای دیدن لایک‌هات بزن.</string>
-    <string name="push_request_title">درخواست پیام تازه</string>
-    <string name="push_request_body">یکی می‌خواد باهات حرف بزنه.</string>
+    <string name="push_request_title">یکی برات نوشته</string>
+    <string name="push_request_body">می‌خواد باهات حرف بزنه.</string>
     <string name="push_call_missed_title">تماس بی‌پاسخ</string>
     <string name="push_call_missed_body">برای زنگ زدن دوباره بزن.</string>
     <string name="push_account_title">حسابت</string>
     <string name="push_account_body">یه خبر درباره‌ی حسابت هست.</string>
-    <string name="push_support_title">پشتیبانی پاسخ داد</string>
+    <string name="push_support_title">پشتیبانی جواب داد</string>
     <string name="push_support_body">برای خوندن جواب بزن.</string>
     <string name="push_offer_title">یه پیشنهاد برای تو</string>
     <string name="push_offer_body">برای دیدنش بزن.</string>
@@ -36,11 +36,11 @@
     <string name="push_channel_safety">یادآوری‌های قرار</string>
     <string name="push_channel_safety_about">یادآوری برای خبر دادن وسط قراری که برنامه‌اش رو ریختی.</string>
     <string name="push_social_wave_title">یه نفر برات دست تکون داد</string>
-    <string name="push_social_wave_body">تو هم دست تکون بده تا گپ بزنید.</string>
+    <string name="push_social_wave_body">تو هم دست تکون بده تا گپ بزنین.</string>
     <string name="push_social_plan_request_title">یه نفر می‌خواد بیاد برنامه‌ات</string>
     <string name="push_social_plan_request_body">ببین کیه و جواب بده.</string>
-    <string name="push_social_plan_accepted_title">قبول شدی</string>
-    <string name="push_social_plan_accepted_body">میزبان قبول کرد. جزئیات رو توی گفتگو هماهنگ کنید.</string>
+    <string name="push_social_plan_accepted_title">تو هم میای</string>
+    <string name="push_social_plan_accepted_body">میزبان گفت بیا. جای قرار رو توی گفتگو هماهنگ کنین.</string>
     <string name="push_social_plan_cancelled_title">یه برنامه لغو شد</string>
     <string name="push_social_plan_cancelled_body">میزبان برنامه‌ای که قرار بود بری رو لغو کرد.</string>
     <string name="push_referral_reward_title">دعوتت جواب داد</string>
@@ -48,9 +48,76 @@
     <!-- A report this account filed was decided; it names nobody and never says which action. -->
     <string name="push_report_title">گزارشت بررسی شد</string>
     <string name="push_report_actioned_body">ممنون که گزارش دادی. بررسی کردیم و اقدام کردیم.</string>
-    <string name="push_report_reviewed_body">ممنون که گزارش دادی. بررسی کردیم و این بار خلافی از قوانین ندیدیم. هر وقت بخوای می‌تونی بلاکش کنی.</string>
+    <string name="push_report_reviewed_body">ممنون که گزارش دادی. بررسی کردیم و این بار خلافی از قوانین ندیدیم. هر وقت بخوای می‌تونی کاری کنی که دیگه نبینیش.</string>
     <string name="push_nudge_turn_title">یه گفتگو منتظر توئه</string>
     <string name="push_nudge_turn_body">نوبت توئه که جواب بدی.</string>
     <string name="push_nudge_match_title">یه سلام کافیه</string>
     <string name="push_nudge_match_body">مچ تازه‌ات منتظر اولین پیامه.</string>
+
+    <!-- A push of a kind this version does not know, on a locked screen. -->
+    <string name="push_news_title">یه خبر تازه داری</string>
+
+    <!-- «همیشه خبرم کن»: the small notification while the app stays connected, and its channel. -->
+    <string name="push_channel_connection">اتصال همیشگی</string>
+    <string name="push_channel_connection_about">نشون می‌ده که اپ برای پیام و تماس وصل مونده.</string>
+    <string name="push_live_title">گوش‌به‌زنگ خبرهای تو</string>
+    <string name="push_live_body">پیام و تماس همون لحظه می‌رسه.</string>
+    <string name="push_live_off">خاموش کن</string>
+
+    <!-- Settings → Notifications: whether news reaches this phone, and how. -->
+    <string name="news_off">خاموش</string>
+    <string name="news_fine">اعلان‌ها روشنن</string>
+    <string name="news_some_off">بعضی اعلان‌ها توی گوشیت خاموشن</string>
+    <string name="news_some_off_line">بزن تا روشنشون کنی.</string>
+    <string name="news_off_here">توی گوشیت خاموشه</string>
+    <string name="news_no_google">این گوشی خدمات گوگل نداره</string>
+    <string name="news_google_silent">اعلان‌های گوگل به این گوشی نمی‌رسن</string>
+    <string name="news_every_minutes">هر %1$s دقیقه نگاه می‌کنیم.</string>
+    <string name="news_every_hour">هر ساعت نگاه می‌کنیم.</string>
+    <string name="news_every_hours">هر %1$s ساعت نگاه می‌کنیم.</string>
+    <string name="news_at_once">ولی همون لحظه خبرت می‌کنیم.</string>
+    <string name="news_for_now">فعلاً هر چند دقیقه یه بار برات خبر می‌گیریم.</string>
+    <string name="news_only_open">خبرها فقط وقتی اپ بازه می‌رسن.</string>
+
+    <!-- «همیشه خبرم کن» in Settings: the switch, what it costs, and the phone's battery saver. -->
+    <string name="news_always">همیشه خبرم کن</string>
+    <string name="news_always_about">پیام و تماس همون لحظه می‌رسه. یه اعلان کوچیک همیشه می‌مونه.</string>
+    <string name="news_always_body">یه اتصال آروم باز می‌مونه تا پیام و تماس همون لحظه برسه، حتی وقتی اپ بسته‌ست.</string>
+    <string name="news_always_stays">یه اعلان کوچیک و بی‌صدا همیشه می‌مونه</string>
+    <string name="news_always_unseen">نگران نباش، «آنلاین» دیده نمی‌شی</string>
+    <string name="news_always_battery">یه کم بیشتر باتری می‌خوره</string>
+    <string name="news_always_on">روشن کن</string>
+    <string name="news_battery_title">یه قدم مونده</string>
+    <string name="news_battery_about">گوشی ممکنه برای صرفه‌جویی توی باتری اتصال رو ببنده.</string>
+    <string name="news_battery_body">گوشی ممکنه برای صرفه‌جویی توی باتری اتصال رو ببنده. بذار اپ بدون محدودیت کار کنه تا هیچ تماسی رو از دست ندی.</string>
+    <string name="news_battery_open">باز کردن تنظیمات باتری</string>
+
+    <!-- Phones that close apps by themselves: one short guide per maker, with the names its settings have. -->
+    <string name="phone_guide">خبرها دیر می‌رسن؟</string>
+    <string name="phone_guide_about">یه تنظیم کوچیک توی گوشی‌های %1$s درستش می‌کنه.</string>
+    <string name="phone_guide_title">تا خبرها سر وقت برسن</string>
+    <string name="phone_guide_body">گوشی‌های %1$s گاهی اپ‌های توی پس‌زمینه رو می‌بندن. یه بار این‌ها رو تنظیم کن:</string>
+    <string name="phone_guide_open">باز کردن تنظیمات گوشی</string>
+    <string name="phone_guide_lock">توی صفحه‌ی اپ‌های باز، این اپ رو قفل کن تا با بقیه بسته نشه.</string>
+    <string name="phone_guide_xiaomi">شیائومی</string>
+    <string name="phone_guide_xiaomi_start">«شروع خودکار» رو برای این اپ روشن کن.</string>
+    <string name="phone_guide_xiaomi_battery">توی «صرفه‌جویی باتری»، «بدون محدودیت» رو بزن.</string>
+    <string name="phone_guide_huawei">هواوی</string>
+    <string name="phone_guide_honor">آنر</string>
+    <string name="phone_guide_huawei_launch">توی «راه‌اندازی برنامه‌ها»، حالت خودکار رو برای این اپ خاموش کن.</string>
+    <string name="phone_guide_huawei_all">بعدش هر سه تا کلید رو روشن بذار.</string>
+    <string name="phone_guide_oppo">اوپو</string>
+    <string name="phone_guide_realme">ریلمی</string>
+    <string name="phone_guide_oneplus">وان‌پلاس</string>
+    <string name="phone_guide_oppo_start">«راه‌اندازی خودکار» رو برای این اپ روشن کن.</string>
+    <string name="phone_guide_oppo_battery">توی «مصرف باتری»، بذار توی پس‌زمینه کار کنه.</string>
+    <string name="phone_guide_vivo">ویوو</string>
+    <string name="phone_guide_vivo_start">«شروع خودکار» رو برای این اپ روشن کن.</string>
+    <string name="phone_guide_vivo_battery">توی تنظیمات باتری، «مصرف زیاد در پس‌زمینه» رو اجازه بده.</string>
+    <string name="phone_guide_samsung">سامسونگ</string>
+    <string name="phone_guide_samsung_limits">«محدودیت استفاده در پس‌زمینه» رو باز کن.</string>
+    <string name="phone_guide_samsung_awake">این اپ رو به «برنامه‌های همیشه بیدار» اضافه کن.</string>
+
+    <!-- Under the rules and the privacy policy: what a crash report holds. -->
+    <string name="crash_privacy">اگه اپ یهو بسته بشه، نسخه‌ی اپ، مدل گوشی و جای خطا به دستمون می‌رسه تا درستش کنیم. نه اسمت همراهشه، نه شماره‌ت، نه چیزی که نوشتی.</string>
 </resources>

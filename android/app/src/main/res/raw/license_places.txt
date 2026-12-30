@@ -1,0 +1,8 @@
+The cities of Iran, with their names, positions and number of people, come from GeoNames (https://www.geonames.org), published under the Creative Commons Attribution 4.0 International licence:
+https://creativecommons.org/licenses/by/4.0/
+
+Changes: only the cities of Iran were taken out of the table; each was given its province, Persian names were corrected, cities it did not hold were added, and the positions were rounded.
+
+The shapes of the provinces are drawn from Natural Earth (https://www.naturalearthdata.com), which is in the public domain, with the borders of today's provinces and fewer points.
+
+Both come without warranties of any kind.

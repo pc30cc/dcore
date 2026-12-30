@@ -1,5 +1,6 @@
 package app.core.feature.profile
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,16 +9,19 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.assertIsSelected
@@ -33,9 +37,13 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.viewModelScope
 import androidx.compose.ui.test.assertCountEquals
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.common.Clock
 import app.core.common.Diag
+import app.core.feature.auth.defaultCountry
+import app.core.i18n.AppLanguage
+import app.core.i18n.Countries
 import app.core.media.LocalPhotoCache
 import app.core.media.PhotoUploader
 import app.core.model.OwnProfile
@@ -46,6 +54,7 @@ import app.core.net.ApiError
 import app.core.net.SampleApi
 import app.core.net.SampleData
 import app.core.net.ServerApi
+import app.core.ui.LocalIoDispatcher
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
 import kotlinx.coroutines.CompletableDeferred
@@ -288,7 +297,7 @@ class EditSheetsTest {
         compose.onNodeWithText("Not approved: contact details or links").performScrollTo().assertIsDisplayed()
         // The answer still in review says nothing more.
         assertEquals(1, compose.onAllNodesWithText("Not approved", substring = true).fetchSemanticsNodes().size)
-        compose.onNodeWithText("Your bio or job wasn’t approved: contact details or links. Edit it and we’ll check it again.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Your text or job wasn’t approved: contact details or links. Edit it and we’ll check it again.").performScrollTo().assertIsDisplayed()
 
         compose.onNodeWithText("Choose a name").performScrollTo().performClick()
         compose.waitForIdle()
@@ -302,7 +311,7 @@ class EditSheetsTest {
         compose.waitForIdle()
         compose.onNodeWithText("Choose a name").assertDoesNotExist()
         // A changed text goes back to review without the old reason.
-        compose.onNodeWithText("Your bio or job wasn’t approved", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Your text or job wasn’t approved", substring = true).assertDoesNotExist()
     }
 
     /** The sample backend, refusing every job title as the server refuses an incomplete one. */
@@ -413,6 +422,9 @@ class EditSheetsTest {
         compose.onNodeWithText("Home country").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(EditSheet.Field(99), sheet)
+        // The country the phone is at home in leads the list: most people are done with one tap.
+        val here = defaultCountry(ApplicationProvider.getApplicationContext(), AppLanguage.EN).iso
+        compose.onAllNodes(isSelectable() and hasAnyAncestor(isDialog()))[0].assert(hasText(Countries.name(here, AppLanguage.EN)))
         // Searched by name; a code finds it too.
         compose.onNode(hasSetTextAction()).performTextInput("iran")
         compose.onNode(isSelectable() and hasText("Iran")).performClick()
@@ -423,6 +435,144 @@ class EditSheetsTest {
         // The editor names it.
         compose.waitForIdle()
         compose.onNode(hasText("Home country") and hasText("Iran")).assertExists()
+    }
+
+    /** Where somebody is from: a province or a city, kept with the tap that chooses it, shown by its name and taken away again. */
+    @Test
+    @Config(qualifiers = "fa-w411dp-h891dp")
+    fun aPlaceIsKeptWithTheTapThatChoosesIt() {
+        val config = SampleData.config("bazaar", "fa", 1)
+        val origin = config.catalog.fields.single { it.key == "origin" }
+        val model = editorWith(config)
+        var sheet by mutableStateOf<EditSheet?>(null)
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(LocalIoDispatcher provides Dispatchers.Main) {
+                    val state by model.state.collectAsState()
+                    state.profile?.let { profile ->
+                        EditorBody(model, profile, config.catalog) { sheet = it }
+                        EditSheets(sheet, model, profile, config.catalog, state.saving) { sheet = it }
+                    }
+                }
+            }
+        }
+        fun kept() = model.state.value.profile?.fields?.firstOrNull { it.fieldId == origin.id }
+        fun open() {
+            compose.waitForIdle()
+            compose.onNode(hasText("اصالتاً اهل") and hasClickAction()).performScrollTo().performClick()
+            compose.waitForIdle()
+            assertEquals(EditSheet.Field(origin.id), sheet)
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null }
+        open()
+        compose.onNode(hasSetTextAction()).performTextInput("شیراز")
+        compose.waitForIdle()
+        compose.onNode(isSelectable() and hasText("استان فارس")).performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertEquals("c:115019", kept()?.text)
+        compose.waitForIdle()
+        compose.onNode(hasText("اصالتاً اهل") and hasText("شیراز")).assertExists()
+
+        // A whole province, said as one.
+        open()
+        compose.onNode(hasSetTextAction()).performTextInput("گیلان")
+        compose.waitForIdle()
+        compose.onNode(hasText("استان گیلان") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        compose.onNode(isSelectable() and hasText("شهرش رو نمی‌گم")).performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertEquals("p:25", kept()?.text)
+        compose.waitForIdle()
+        compose.onNode(hasText("اصالتاً اهل") and hasText("استان گیلان")).assertExists()
+
+        open()
+        compose.onNode(hasContentDescription("برش دار")).performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertEquals(null, kept())
+    }
+
+    @Test
+    fun oneChoiceOfManyIsLookedForInAListAndAFewStayChips() {
+        val base = SampleData.config("bazaar", "en", 1)
+        val provinces = app.core.model.FieldDef(
+            id = 98, key = "origin_province", label = "Originally from", kind = "single",
+            options = listOf("آذربایجان شرقی", "آذربایجان غربی", "اردبیل", "اصفهان", "البرز", "ایلام", "بوشهر", "تهران", "فارس", "قم", "کردستان", "کرمان", "کرمانشاه")
+                .mapIndexed { i, name -> app.core.model.FieldOption(980 + i, name) },
+        )
+        assertTrue(provinces.isSearched())
+        assertTrue("one fewer are chips", !provinces.copy(options = provinces.options.drop(1)).isSearched())
+        assertTrue("so are several to choose", !provinces.copy(kind = "multi").isSearched())
+
+        val config = base.copy(catalog = base.catalog.copy(fields = base.catalog.fields + provinces))
+        val model = editorWith(config)
+        var sheet by mutableStateOf<EditSheet?>(EditSheet.Field(provinces.id))
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                val state by model.state.collectAsState()
+                state.profile?.let { profile -> EditSheets(sheet, model, profile, config.catalog, state.saving) { sheet = it } }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null }
+        compose.waitForIdle()
+        // However the keyboard writes it.
+        compose.onNode(hasSetTextAction()).performTextInput("اذربایجان غ")
+        compose.onNode(isSelectable() and hasText("تهران")).assertDoesNotExist()
+        compose.onNode(isSelectable() and hasText("آذربایجان غربی")).performClick()
+        compose.onNode(isSelectable() and hasText("آذربایجان غربی")).assertIsSelected()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertEquals(981, model.state.value.profile?.fields?.firstOrNull { it.fieldId == provinces.id }?.option)
+
+        // Opened again the answer leads the list, and a second tap on it takes it away.
+        sheet = EditSheet.Field(provinces.id)
+        compose.waitForIdle()
+        compose.onAllNodes(isSelectable() and hasAnyAncestor(isDialog()))[0].assert(hasText("آذربایجان غربی")).assertIsSelected().performClick()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertTrue(model.state.value.profile?.fields.orEmpty().none { it.fieldId == provinces.id })
+    }
+
+    @Test
+    fun aHeightCanBeTakenAwayAgain() {
+        val config = SampleData.config("bazaar", "en", 1)
+        val height = config.catalog.fields.single { it.key == "height" }
+        val model = editorWith(config)
+        var sheet by mutableStateOf<EditSheet?>(EditSheet.Field(height.id))
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                val state by model.state.collectAsState()
+                state.profile?.let { profile -> EditSheets(sheet, model, profile, config.catalog, state.saving) { sheet = it } }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.profile != null }
+        compose.waitForIdle()
+        assertTrue(model.state.value.profile?.fields.orEmpty().any { it.fieldId == height.id && it.number != null })
+        compose.onNodeWithText("Remove").performClick()
+        compose.waitUntil(5_000) { sheet == null }
+        assertTrue(model.state.value.profile?.fields.orEmpty().none { it.fieldId == height.id })
+        // Not answered: there is nothing to take away.
+        sheet = EditSheet.Field(height.id)
+        compose.waitForIdle()
+        compose.onNodeWithText("Save").assertIsDisplayed()
+        compose.onNodeWithText("Remove").assertDoesNotExist()
+    }
+
+    @Test
+    fun theCountriesStandByNameAfterTheAnswerThereWasAndTheHomeCountry() {
+        val all = listOf(CountryRow("DE", "آلمان"), CountryRow("IT", "ایتالیا"), CountryRow("IR", "ایران"), CountryRow("TR", "ترکیه"))
+        fun found(query: String, vararg first: String) = countriesFor(query, all, first.toList()).map { it.code }
+        assertEquals(listOf("TR", "IR", "DE", "IT"), found("", "TR", "IR"))
+        // Nothing chosen yet.
+        assertEquals(listOf("IR", "DE", "IT", "TR"), found("", "", "IR"))
+        // By its name here, however the keyboard writes it, by its English name or its code.
+        assertEquals(listOf("IR"), found(" ايران", "", "IR"))
+        assertEquals(listOf("DE"), found("المان", "", "IR"))
+        assertEquals(listOf("DE"), found("germ", "", "IR"))
+        assertEquals(listOf("IT"), found("IT", "", "IR"))
+        // The two that nobody calls by their names on the list.
+        val abroad = listOf(CountryRow("US", "ایالات متحده"), CountryRow("GB", "بریتانیا"))
+        assertEquals(listOf("US"), countriesFor("امریکا", abroad, emptyList()).map { it.code })
+        assertEquals(listOf("GB"), countriesFor("انگلیس", abroad, emptyList()).map { it.code })
     }
 
     @Test

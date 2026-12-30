@@ -370,7 +370,7 @@ describe.skipIf(!hasInfrastructure)('admin: bulk actions on people', () => {
 
   it('needs a session opened with the second factor', async () => {
     const routes = h.app.routesRequiringMfa();
-    for (const kind of ['warn', 'suspend', 'ban', 'shadowban', 'revoke-sessions']) expect(routes).toContain(`POST /v1/admin/users/bulk/${kind}`);
+    for (const kind of ['warn', 'suspend', 'ban', 'shadowban', 'revoke-sessions', 'gift']) expect(routes).toContain(`POST /v1/admin/users/bulk/${kind}`);
     const session = await signedIn();
     const [a, b] = await people(2, 'Second Factor');
     const { token } = await h.app.tokens.issue({ kind: 'admin', subject: String(session.account.id), sessionId: session.sessionId, roles: ['admin'], mfa: false, ttlSeconds: 60 });

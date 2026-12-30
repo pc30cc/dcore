@@ -116,6 +116,9 @@ class FakeBilling(override val store: Store) : StoreBilling {
 /** The server's store routes for the tests: answers by token, every call recorded. */
 class FakeStoreApi(private val store: Store) : StoreApi {
     val submitted = mutableListOf<String>()
+
+    /** What each submitted purchase said the store had asked for it. */
+    val prices = mutableListOf<app.core.model.ListPrice?>()
     val restored = mutableListOf<List<String>>()
     var productsCalls = 0
     var boosts = 0
@@ -144,6 +147,7 @@ class FakeStoreApi(private val store: Store) : StoreApi {
 
     override suspend fun submit(purchase: QueuedPurchase): PurchaseResult {
         submitted += purchase.token
+        prices += purchase.shownPrice
         onSubmit()
         if (offline) throw ApiError.Network(IOException("offline"))
         return when (val verdict = verdicts[purchase.token] ?: "active") {

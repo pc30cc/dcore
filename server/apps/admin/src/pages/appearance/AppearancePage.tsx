@@ -1,7 +1,8 @@
 import { uiTemplates, type AdminAppearance, type UiTemplate } from '@app/shared';
-import { Check, Contrast, Info, Save, SwatchBook, ToggleRight, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Check, Contrast, Info, Save, SwatchBook, ToggleRight, type LucideIcon } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { SaveBar } from '@/components/layout/SaveBar';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
@@ -10,7 +11,6 @@ import { Card, CardBody, CardHead } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
-import { Worded } from '@/i18n/Worded';
 import { apiRequest } from '@/lib/api';
 import {
   appearanceBody,
@@ -187,35 +187,23 @@ function AppearanceEditor({ view }: { view: AdminAppearance }) {
       </fieldset>
 
       {canWrite && (
-        <div className="sticky bottom-0 z-20 -mx-4 border-t bg-background/90 px-4 py-3 shadow-[0_-10px_24px_-18px_rgb(17_17_20/0.25)] backdrop-blur lg:-mx-8 lg:px-8">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3">
-            <div className="min-w-0 flex-1 text-sm" aria-live="polite">
-              {notice ? (
-                <span className="flex items-center gap-2 text-destructive">
-                  <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
-                  <Worded text={notice} />
-                </span>
-              ) : (
-                <span className="hidden text-muted-foreground sm:inline">{dirty ? t('form.unsaved') : t('form.noChanges')}</span>
-              )}
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={!dirty || saving}
-              onClick={() => {
-                setForm(initial);
-                setNotice(null);
-              }}
-            >
-              {t('form.discard')}
-            </Button>
-            <Button type="submit" variant={dirty ? 'default' : 'outline'} gradient={dirty} disabled={!dirty || saving}>
-              <Save aria-hidden="true" />
-              {saving ? t('common.saving') : t('form.save')}
-            </Button>
-          </div>
-        </div>
+        <SaveBar notice={notice} dirty={dirty}>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={!dirty || saving}
+            onClick={() => {
+              setForm(initial);
+              setNotice(null);
+            }}
+          >
+            {t('form.discard')}
+          </Button>
+          <Button type="submit" variant={dirty ? 'default' : 'outline'} gradient={dirty} disabled={!dirty || saving}>
+            <Save aria-hidden="true" />
+            {saving ? t('common.saving') : t('form.save')}
+          </Button>
+        </SaveBar>
       )}
 
       <ConfirmDialog

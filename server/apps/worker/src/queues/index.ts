@@ -76,6 +76,7 @@ export * from './push.js';
 export * from './safety.js';
 export * from './system.js';
 export * from './video.js';
+export * from './faceChecks.js';
 export * from '../video/pipeline.js';
 export * from '../video/tools.js';
 export * from './types.js';

@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { many, maybeOne, one, sql, type SqlFragment } from '../query.js';
+import { joinSql, many, maybeOne, one, sql, type SqlFragment } from '../query.js';
 import { defineQuery } from './define.js';
 import { adminEpochMs, adminIdText, adminRefRow, adminRefSql, adminUserKept, msOf } from './adminShared.js';
 import { accountViewSchema } from './account.js';
+import { openerRowSchema } from './openers.js';
 import { reportAwaitsEvidence } from './retention.js';
 import { moderationEffectSchema, revokeOutcomeSchema, type ModerationInput } from './safety.js';
 
@@ -44,6 +45,20 @@ export const adminUserSummaryRowSchema = adminUserRefRowSchema.extend({
   locale: z.string(),
 });
 export type AdminUserSummaryRow = z.infer<typeof adminUserSummaryRowSchema>;
+
+/** The best plan of a person that runs now, bought or given. */
+const planNowSchema = z.object({ key: z.string(), names: z.record(z.string(), z.string()), endsAtMs: epochMs, renews: z.boolean() });
+
+/** The summary with what the list says of a person at a glance. */
+export const adminPersonRowSchema = adminUserSummaryRowSchema.extend({
+  birthDate: z.string().nullable(),
+  gender: z.number().int().nullable(),
+  /** The home city (GeoNames id; the API knows its names). */
+  cityId: z.number().int().nullable(),
+  /** Null: the free one. */
+  plan: planNowSchema.nullable(),
+});
+export type AdminPersonRow = z.infer<typeof adminPersonRowSchema>;
 
 export const adminActionRowSchema = z.object({
   id,
@@ -92,6 +107,9 @@ export const adminUserDetailRowSchema = adminUserSummaryRowSchema.extend({
   deletedVia: z.number().int().nullable(),
   restoreStatus: z.number().int().nullable(),
   onboardingStep: z.number().int(),
+  /** The home city and the best plan running now: read for the page, absent from a write's answer. */
+  cityId: z.number().int().nullable().optional(),
+  plan: planNowSchema.nullable().optional(),
   /** users.install_source and users.install_campaign (0064); absent from a view that predates them. */
   installSource: z.number().int().nullable().optional(),
   installCampaign: z.string().nullable().optional(),
@@ -112,6 +130,8 @@ export const adminUserDetailRowSchema = adminUserSummaryRowSchema.extend({
       instagram: z.string().nullable().optional(),
       spotify: z.string().nullable().optional(),
       prompts: z.array(promptRow),
+      /** The opening question (0084; null: none); absent from a view that predates it. */
+      opener: openerRowSchema.nullable().optional(),
     })
     .nullable(),
   standing: z.array(adminActionRowSchema),
@@ -128,6 +148,8 @@ export const adminTextRowSchema = z.object({
   textState: z.number().int().min(1).max(3),
   textRejectReason: z.number().int().nullable(),
   prompts: z.array(promptRow),
+  /** The opening question (0084; null: none); absent from a view that predates it. */
+  opener: openerRowSchema.nullable().optional(),
 });
 export type AdminTextRow = z.infer<typeof adminTextRowSchema>;
 
@@ -138,7 +160,101 @@ const exists = adminUserKept;
 
 // ─── The list and search ──────────────────────────────────────────────────
 
+/** The best plan of the person `u` that runs now (subscriptions' key; at most one row per store). */
+const planNow = (user: SqlFragment) => sql`(SELECT jsonb_build_object('key', pl.key, 'names', pl.names, 'endsAtMs', ${ms(sql`s.expires_at`)}, 'renews', s.auto_renew)
+     FROM subscriptions s JOIN plans pl ON pl.id = s.plan_id
+    WHERE s.user_id = ${user} AND s.expires_at > now()
+    ORDER BY pl.rank DESC, s.expires_at DESC
+    LIMIT 1)`;
+
+/** The home city of a person (user_locations' key). */
+const homeCity = (user: SqlFragment) => sql`(SELECT l.home_city_id FROM user_locations l WHERE l.user_id = ${user})`;
+
+/** {@link adminPersonRowSchema} of `u` (users): the summary and three lookups by key. */
+export const adminPersonRowSql = sql`admin_user_summary(u) || jsonb_build_object(
+  'birthDate', u.birth_date, 'gender', u.gender, 'cityId', ${homeCity(sql`u.id`)}, 'plan', ${planNow(sql`u.id`)})`;
+
 export type AdminUserListFilter = 'pending_review' | 'suspended' | 'banned' | 'shadowbanned' | 'test';
+
+/** "New": accounts of the last week. */
+export const ADMIN_NEWCOMER_DAYS = 7;
+/** "Nobody's like yet" looks at accounts this young: likes are kept 37 days (0005), so for these none kept is none ever. */
+export const ADMIN_UNLIKED_DAYS = 35;
+
+/** What the list may be narrowed to, each part alone or with the others. */
+export interface AdminPeopleFilter {
+  /** One state of the account. */
+  filter?: AdminUserListFilter | undefined;
+  /** The home city (GeoNames id). */
+  cityId?: number | undefined;
+  /** users.gender. */
+  gender?: number | undefined;
+  /** Joined within {@link ADMIN_NEWCOMER_DAYS} days. */
+  newcomers?: boolean | undefined;
+  /** A plan runs now, bought or given. */
+  withPlan?: boolean | undefined;
+  /** An open complaint is about the person. */
+  complaint?: boolean | undefined;
+  /** Active, joined within {@link ADMIN_UNLIKED_DAYS} days, and nobody has liked them. */
+  unliked?: boolean | undefined;
+}
+
+/**
+ * The people a filter finds, as a FROM and a WHERE over `u` (users); with
+ * `among` (a SELECT of `id`), only of those people.
+ *
+ * The narrowest part drives: `among`, then the people complained about,
+ * then those with a plan, then a state of the account, then a city, then
+ * users itself. The bounds on the id stand on the driver's own key, and
+ * every other part is looked up by key for each of its rows (a scalar
+ * subquery, which the planner never turns into a join over a whole table).
+ * So each part reads its own index newest first, and parts together never
+ * read more than the narrowest one holds.
+ */
+export function adminPeopleOf(filter: AdminPeopleFilter, options: { beforeId?: string | null; among?: SqlFragment } = {}): { from: SqlFragment; where: SqlFragment } {
+  const youngest = [...(filter.newcomers ? [ADMIN_NEWCOMER_DAYS] : []), ...(filter.unliked ? [ADMIN_UNLIKED_DAYS] : [])];
+  const within = (key: SqlFragment): SqlFragment => {
+    const before = options.beforeId ? sql` AND ${key} < ${options.beforeId}::bigint` : sql``;
+    return youngest.length === 0 ? before : sql`${before} AND ${key} >= id_floor(now() - make_interval(days => ${Math.min(...youngest)}::integer))`;
+  };
+  const kept = filterOf(filter.filter);
+  const driver = options.among ? 'among' : filter.complaint ? 'complaint' : filter.withPlan ? 'plan' : filter.cityId !== undefined && filter.filter === undefined ? 'city' : 'users';
+  const parts: SqlFragment[] = [];
+  let from: SqlFragment;
+  switch (driver) {
+    case 'among':
+      from = sql`(${options.among}) d JOIN users u ON u.id = d.id`;
+      parts.push(sql`${kept}${within(sql`u.id`)}`);
+      break;
+    case 'complaint':
+      from = sql`(SELECT DISTINCT r.target_id AS id FROM reports r WHERE r.status IN (1, 2)${within(sql`r.target_id`)} ORDER BY 1 DESC) d JOIN users u ON u.id = d.id`;
+      parts.push(kept);
+      break;
+    case 'plan':
+      // A plan bought and one given are two rows of a person: the one of the lower store stands for them.
+      from = sql`subscriptions s JOIN users u ON u.id = s.user_id`;
+      parts.push(
+        sql`s.expires_at > now()${within(sql`s.user_id`)}`,
+        sql`NOT EXISTS (SELECT 1 FROM subscriptions x WHERE x.user_id = s.user_id AND x.store < s.store AND x.expires_at > now())`,
+        kept,
+      );
+      break;
+    case 'city':
+      from = sql`user_locations l JOIN users u ON u.id = l.user_id`;
+      parts.push(sql`l.home_city_id = ${filter.cityId}::integer${within(sql`l.user_id`)}`, kept);
+      break;
+    case 'users':
+      from = sql`users u`;
+      parts.push(sql`${kept}${within(sql`u.id`)}`);
+      break;
+  }
+  if (filter.gender !== undefined) parts.push(sql`u.gender = ${filter.gender}::smallint`);
+  if (filter.cityId !== undefined && driver !== 'city') parts.push(sql`${homeCity(sql`u.id`)} = ${filter.cityId}::integer`);
+  if (filter.withPlan && driver !== 'plan') parts.push(sql`(SELECT s.user_id FROM subscriptions s WHERE s.user_id = u.id AND s.expires_at > now() LIMIT 1) IS NOT NULL`);
+  if (filter.complaint && driver !== 'complaint') parts.push(sql`(SELECT r.id FROM reports r WHERE r.target_id = u.id AND r.status IN (1, 2) LIMIT 1) IS NOT NULL`);
+  if (filter.unliked) parts.push(sql`u.status = 3 AND (SELECT k.actor_id FROM likes k WHERE k.target_id = u.id LIMIT 1) IS NULL`);
+  return { from, where: joinSql(parts, sql` AND `) };
+}
 
 /**
  * The predicate of each filter, with constants the planner proves the
@@ -161,27 +277,45 @@ function filterOf(filter: AdminUserListFilter | undefined): SqlFragment {
   }
 }
 
-export interface AdminUserListOptions {
-  filter?: AdminUserListFilter | undefined;
+export interface AdminUserListOptions extends AdminPeopleFilter {
   beforeId?: string | null | undefined;
   limit: number;
 }
 
 /** The list's statement (exported for the plan checks of the tests). */
 export function adminUserListStatement(options: AdminUserListOptions): SqlFragment {
-  const after = options.beforeId ? sql` AND u.id < ${options.beforeId}::bigint` : sql``;
-  return sql`SELECT admin_user_summary(u) AS s FROM users u WHERE ${filterOf(options.filter)}${after} ORDER BY u.id DESC LIMIT ${options.limit}`;
+  const { from, where } = adminPeopleOf(options, { beforeId: options.beforeId ?? null });
+  return sql`SELECT ${adminPersonRowSql} AS s FROM ${from} WHERE ${where} ORDER BY u.id DESC LIMIT ${options.limit}`;
 }
 
 /** Newest first, `limit` rows after `beforeId` (pass the page size + 1). */
-export const adminUserList = defineQuery({ name: 'adminUsers.list', statements: 1 }, async (db, options: AdminUserListOptions): Promise<AdminUserSummaryRow[]> => {
+export const adminUserList = defineQuery({ name: 'adminUsers.list', statements: 1 }, async (db, options: AdminUserListOptions): Promise<AdminPersonRow[]> => {
   const rows = await many<{ s: unknown }>(db, adminUserListStatement(options));
-  return rows.map((r) => adminUserSummaryRowSchema.parse(r.s));
+  return rows.map((r) => adminPersonRowSchema.parse(r.s));
+});
+
+export interface AdminCityCount {
+  cityId: number;
+  people: number;
+}
+
+/** The cities people live in, the fullest first (user_locations_home_city_idx, its keys only). */
+export const adminPeopleCities = defineQuery({ name: 'adminUsers.cities', statements: 1 }, async (db, limit: number): Promise<AdminCityCount[]> => {
+  const rows = await many<{ city_id: number; people: number }>(
+    db,
+    sql`SELECT l.home_city_id AS city_id, count(l.user_id)::integer AS people
+          FROM user_locations l
+         WHERE l.home_city_id IS NOT NULL
+         GROUP BY l.home_city_id
+         ORDER BY people DESC, city_id
+         LIMIT ${limit}`,
+  );
+  return rows.map((r) => ({ cityId: Number(r.city_id), people: Number(r.people) }));
 });
 
 export type AdminUserMatch = 'id' | 'phone' | 'order' | 'token' | 'name' | 'device';
 export interface AdminUserHit {
-  summary: AdminUserSummaryRow;
+  summary: AdminPersonRow;
   matchedBy: AdminUserMatch;
 }
 
@@ -191,13 +325,13 @@ export const adminUserSearchByPhone = defineQuery(
   async (db, hashes: readonly Buffer[]): Promise<AdminUserHit[]> => {
     const rows = await many<{ s: unknown }>(
       db,
-      sql`SELECT admin_user_summary(u) AS s
+      sql`SELECT ${adminPersonRowSql} AS s
             FROM auth_identities ai JOIN users u ON u.id = ai.user_id
            WHERE ai.provider = 1 AND ai.subject_hash = ANY(${[...hashes]}::bytea[]) AND u.status <> 8
            ORDER BY u.id DESC
            LIMIT 50`,
     );
-    return rows.map((r) => ({ summary: adminUserSummaryRowSchema.parse(r.s), matchedBy: 'phone' }));
+    return rows.map((r) => ({ summary: adminPersonRowSchema.parse(r.s), matchedBy: 'phone' }));
   },
 );
 
@@ -230,13 +364,13 @@ export const adminUserSearchByText = defineQuery(
       db,
       sql`WITH m AS (${union}),
           best AS (SELECT DISTINCT ON (m.user_id) m.user_id, m.rank, m.d, m.by FROM m ORDER BY m.user_id, m.rank, m.d)
-          SELECT admin_user_summary(u) AS s, b.by
+          SELECT ${adminPersonRowSql} AS s, b.by
             FROM best b JOIN users u ON u.id = b.user_id
            WHERE u.status <> 8
            ORDER BY b.rank, b.d, u.id DESC
            LIMIT 50`,
     );
-    return rows.map((r) => ({ summary: adminUserSummaryRowSchema.parse(r.s), matchedBy: r.by }));
+    return rows.map((r) => ({ summary: adminPersonRowSchema.parse(r.s), matchedBy: r.by }));
   },
 );
 
@@ -279,22 +413,23 @@ export const adminUserSearchByDevice = defineQuery(
             SELECT DISTINCT ON (x.user_id) x.user_id, x.id, x.rank, x.last_used
               FROM used x
              ORDER BY x.user_id, x.rank, x.last_used DESC, x.id DESC)
-          SELECT admin_user_summary(u) AS s,
+          SELECT ${adminPersonRowSql} AS s,
                  jsonb_build_object('id', b.id::text, 'lastUsedAtMs', ${ms(sql`b.last_used`)}) AS device
             FROM best b JOIN users u ON u.id = b.user_id
            WHERE u.status <> 8
            ORDER BY b.rank, b.last_used DESC, u.id DESC
            LIMIT 50`,
     );
-    return rows.map((r) => ({ summary: adminUserSummaryRowSchema.parse(r.s), matchedBy: 'device', device: deviceUse.parse(r.device) }));
+    return rows.map((r) => ({ summary: adminPersonRowSchema.parse(r.s), matchedBy: 'device', device: deviceUse.parse(r.device) }));
   },
 );
 
 // ─── The user page ────────────────────────────────────────────────────────
 
-/** The user page's header and profile; null for no account or a purged one. */
+/** The user page's header (with the home city and the plan running now) and profile; null for no account or a purged one. */
 export const adminUserView = defineQuery({ name: 'adminUsers.view', statements: 1 }, async (db, userId: string): Promise<AdminUserDetailRow | null> => {
-  const row = await one<{ v: unknown }>(db, sql`SELECT admin_user_view(${userId}::bigint) AS v`);
+  const user = sql`${userId}::bigint`;
+  const row = await one<{ v: unknown }>(db, sql`SELECT admin_user_view(${user}) || jsonb_build_object('cityId', ${homeCity(user)}, 'plan', ${planNow(user)}) AS v`);
   return viewOrNull.parse(row.v);
 });
 
@@ -416,6 +551,43 @@ export const adminUserActions = defineQuery(
   },
 );
 
+/** Money of one currency in micros (text, never a float); `estimated`: the catalogue's price is among it. */
+const moneyRow = z.object({ micros: z.string().regex(/^-?[0-9]{1,19}$/), currency: z.string(), estimated: z.boolean() });
+export type AdminMoneyRow = z.infer<typeof moneyRow>;
+
+/** What a purchase was for: its product's plan and period, or its item and how many of it one gives. */
+const purchaseGives = z.object({ plan: z.object({ key: z.string(), names: z.record(z.string(), z.string()) }).nullable(), period: z.string().nullable(), item: z.number().int().nullable(), each: z.number().int().nullable() });
+
+export const adminLastPurchaseRowSchema = z.object({
+  id,
+  atMs: epochMs,
+  store: z.number().int(),
+  state: z.number().int(),
+  quantity: z.number().int(),
+  isTest: z.boolean(),
+  gives: purchaseGives,
+  paid: moneyRow.nullable(),
+});
+export type AdminLastPurchaseRow = z.infer<typeof adminLastPurchaseRowSchema>;
+
+/** {@link purchaseGives} of the product `pr`. */
+const givesSql = (pr: SqlFragment) => sql`jsonb_build_object('plan', (SELECT jsonb_build_object('key', gp.key, 'names', gp.names) FROM plans gp WHERE gp.id = ${pr}.plan_id), 'period', ${pr}.period, 'item', ${pr}.grant_item, 'each', ${pr}.grant_qty)`;
+
+/** Per currency: what the events of `where` paid, less what they gave back (event 10), the largest first. */
+const paidSql = (where: SqlFragment) => sql`SELECT e.currency, sum(CASE WHEN e.event = 10 THEN -e.amount_micros ELSE e.amount_micros END) AS micros, bool_or(e.amount_estimated) AS estimated
+     FROM store_events e WHERE ${where} AND e.amount_micros IS NOT NULL
+    GROUP BY e.currency ORDER BY micros DESC, e.currency`;
+const moneyJson = sql`jsonb_build_object('micros', y.micros::text, 'currency', y.currency, 'estimated', y.estimated)`;
+
+/** {@link adminLastPurchaseRowSchema} of a person's newest purchase (store_purchases_user_idx, store_events_purchase_idx); null without one. */
+export const adminLastPurchaseSql = (user: SqlFragment) => sql`(SELECT jsonb_build_object(
+      'id', sp.id::text, 'atMs', ${ms(sql`sp.purchased_at`)}, 'store', sp.store, 'state', sp.state, 'quantity', sp.quantity, 'isTest', sp.is_test,
+      'gives', ${givesSql(sql`pr`)}, 'paid', (SELECT ${moneyJson} FROM (${paidSql(sql`e.purchase_id = sp.id`)} LIMIT 1) y))
+     FROM store_purchases sp JOIN store_products pr ON pr.id = sp.product_ref
+    WHERE sp.user_id = ${user}
+    ORDER BY sp.id DESC
+    LIMIT 1)`;
+
 const purchasesRow = z.object({
   subscriptions: z.array(
     z.object({
@@ -441,16 +613,25 @@ const purchasesRow = z.object({
       autoRenew: z.boolean().nullable(),
       isTest: z.boolean(),
       region: z.string().nullable(),
+      gives: purchaseGives,
+      paid: moneyRow.nullable(),
     }),
   ),
+  spent: z.array(moneyRow),
 });
 export type AdminPurchasesRow = z.infer<typeof purchasesRow>;
 
-/** The person's subscriptions (one per source) and newest 50 purchases (store_purchases_user_idx); never a token. */
+/**
+ * The person's subscriptions (one per source), newest 50 purchases
+ * (store_purchases_user_idx) with what each was for and what was paid for
+ * it, and what they paid in all, test purchases left out; never a token.
+ */
 export const adminUserPurchases = defineQuery({ name: 'adminUsers.purchases', statements: 1 }, async (db, userId: string): Promise<Found<AdminPurchasesRow>> => {
-  const row = await one<{ found: boolean; subscriptions: unknown; items: unknown }>(
+  const row = await one<{ found: boolean; subscriptions: unknown; items: unknown; spent: unknown }>(
     db,
     sql`SELECT ${exists(userId)} AS found,
+               coalesce((SELECT jsonb_agg(${moneyJson})
+                           FROM (${paidSql(sql`e.purchase_id IN (SELECT sp.id FROM store_purchases sp WHERE sp.user_id = ${userId}::bigint AND NOT sp.is_test)`)}) y), '[]'::jsonb) AS spent,
                coalesce((SELECT jsonb_agg(jsonb_build_object(
                                   'store', s.store, 'plan', pl.key, 'status', s.status,
                                   'startedAtMs', ${ms(sql`s.started_at`)}, 'expiresAtMs', ${ms(sql`s.expires_at`)}, 'autoRenew', s.auto_renew)
@@ -462,13 +643,14 @@ export const adminUserPurchases = defineQuery({ name: 'adminUsers.purchases', st
                                           'id', sp.id::text, 'store', sp.store, 'productId', pr.product_id, 'kind', sp.kind,
                                           'state', sp.state, 'quantity', sp.quantity, 'purchasedAtMs', ${ms(sql`sp.purchased_at`)},
                                           'expiresAtMs', ${ms(sql`sp.expires_at`)}, 'orderId', sp.order_id, 'autoRenew', sp.auto_renew,
-                                          'isTest', sp.is_test, 'region', sp.region) AS item
+                                          'isTest', sp.is_test, 'region', sp.region, 'gives', ${givesSql(sql`pr`)},
+                                          'paid', (SELECT ${moneyJson} FROM (${paidSql(sql`e.purchase_id = sp.id`)} LIMIT 1) y)) AS item
                                    FROM store_purchases sp JOIN store_products pr ON pr.id = sp.product_ref
                                   WHERE sp.user_id = ${userId}::bigint
                                   ORDER BY sp.id DESC
                                   LIMIT 50) x), '[]'::jsonb) AS items`,
   );
-  return { found: row.found, value: purchasesRow.parse({ subscriptions: row.subscriptions, items: row.items }) };
+  return { found: row.found, value: purchasesRow.parse({ subscriptions: row.subscriptions, items: row.items, spent: row.spent }) };
 });
 
 const walletRow = z.object({
@@ -540,7 +722,7 @@ export const adminUserDevices = defineQuery({ name: 'adminUsers.devices', statem
                coalesce((SELECT jsonb_agg(jsonb_build_object(
                                   'id', d.id::text, 'platform', d.platform, 'store', d.store, 'appVersion', d.app_version,
                                   'integrity', d.integrity, 'locale', d.locale, 'updatedAtMs', ${ms(sql`d.updated_at`)},
-                                  'disabledAtMs', ${ms(sql`d.disabled_at`)}, 'push', d.push_token_hash IS NOT NULL,
+                                  'disabledAtMs', ${ms(sql`d.disabled_at`)}, 'push', d.push_token_hash IS NOT NULL OR d.news > 0,
                                   'linked', coalesce((SELECT jsonb_agg(admin_user_ref(o) ORDER BY o.id DESC)
                                                         FROM (SELECT DISTINCT d2.user_id FROM devices d2
                                                                WHERE d.fingerprint_hash IS NOT NULL AND d2.fingerprint_hash = d.fingerprint_hash
@@ -632,6 +814,8 @@ const detailsRow = z.object({
   preferences: accountViewSchema.shape.preferences,
   location: accountViewSchema.shape.location,
   fields: accountViewSchema.shape.fields,
+  /** How many phone numbers the person hides from: the count alone (never whose, never who hides from them). */
+  hiddenContacts: z.number().int().nonnegative(),
 });
 export type AdminUserDetailsRow = z.infer<typeof detailsRow>;
 
@@ -673,7 +857,8 @@ export const adminUserDetails = defineQuery({ name: 'adminUsers.details', statem
                  SELECT jsonb_agg(jsonb_build_object(
                           'fieldId', v.field_id, 'option', v.opt, 'options', v.opts, 'number', v.num, 'text', v.txt)
                         ORDER BY v.field_id)
-                   FROM profile_field_values v WHERE v.user_id = u.id), '[]'::jsonb))) AS v
+                   FROM profile_field_values v WHERE v.user_id = u.id), '[]'::jsonb),
+               'hiddenContacts', cardinality(ARRAY(SELECT h.id FROM hidden_contacts h WHERE h.owner_id = u.id)))) AS v
           FROM users u
          WHERE u.id = ${userId}::bigint AND u.status <> 8`,
   );
@@ -1119,6 +1304,44 @@ export const adminClearProfileLinks = defineQuery(
   },
 );
 
+export type AdminVerifiedMarkOutcome =
+  | { outcome: 'missing' }
+  /** No mark to take back (nothing written). */
+  | { outcome: 'not_verified' }
+  | { outcome: 'taken'; view: AdminUserDetailRow };
+
+/** moderation_actions of a mark taken back: kind 8, with the reason's words (its code is "other"). */
+const MARK_TAKEN = { kind: 8, reasonCode: 99 } as const;
+
+/**
+ * Takes the verified mark back: users.is_verified off (its triggers carry
+ * that to discovery and the card) and the record that says why, in one
+ * statement. The check behind the mark stays as it was decided, so the
+ * person may send a new one at once. The view is read before the write:
+ * the mark is off on it here.
+ */
+export const adminTakeVerifiedMark = defineQuery(
+  { name: 'adminUsers.takeVerifiedMark', statements: 1 },
+  async (db, input: { userId: string; actionId: string; adminId: number | null; reasonText: string }): Promise<AdminVerifiedMarkOutcome> => {
+    const row = await one<{ found: boolean; taken: boolean; view: unknown }>(
+      db,
+      sql`WITH u0 AS (
+            SELECT u.id, u.is_verified FROM users u WHERE u.id = ${input.userId}::bigint AND u.status <> 8 FOR NO KEY UPDATE),
+          upd AS (
+            UPDATE users u SET is_verified = false FROM u0 WHERE u.id = u0.id AND u0.is_verified RETURNING u.id),
+          ins AS (
+            INSERT INTO moderation_actions (id, user_id, admin_id, kind, reason_code, reason_text)
+            SELECT ${input.actionId}::bigint, upd.id, ${input.adminId}::integer, ${MARK_TAKEN.kind}::smallint, ${MARK_TAKEN.reasonCode}::smallint, ${input.reasonText}::text
+              FROM upd
+            RETURNING id)
+          SELECT EXISTS (SELECT 1 FROM u0) AS found, EXISTS (SELECT 1 FROM ins) AS taken, admin_user_view(${input.userId}::bigint) AS view`,
+    );
+    const view = viewOrNull.parse(row.view);
+    if (!row.found || view === null) return { outcome: 'missing' };
+    return row.taken ? { outcome: 'taken', view: { ...view, verified: false } } : { outcome: 'not_verified' };
+  },
+);
+
 export type AdminBasicsOutcome =
   | { outcome: 'missing' }
   | { outcome: 'not_editable'; status: number }
@@ -1177,13 +1400,15 @@ const stateSnapshot = z.object({
   textState: z.number().int(),
   textRejectReason: z.number().int().optional(),
   prompts: z.array(z.object({ position: z.number().int(), status: z.number().int(), rejectReason: z.number().int().optional() })),
+  /** Absent: no opening question. */
+  opener: z.object({ status: z.number().int(), rejectReason: z.number().int().optional() }).optional(),
 });
 export type TextStateSnapshot = z.infer<typeof stateSnapshot>;
 
 const decideSchema = z.union([
   z.object({ outcome: z.literal('missing') }),
   z.object({ outcome: z.literal('stale'), version: z.number().int() }),
-  z.object({ outcome: z.literal('invalid_part'), part: z.enum(['profile', 'prompts']), positions: z.array(z.number().int()).optional() }),
+  z.object({ outcome: z.literal('invalid_part'), part: z.enum(['profile', 'prompts', 'opener']), positions: z.array(z.number().int()).optional() }),
   z.object({ outcome: z.literal('unchanged'), version: z.number().int(), locale: z.string() }),
   z.object({
     outcome: z.literal('decided'),
@@ -1193,7 +1418,7 @@ const decideSchema = z.union([
     after: stateSnapshot,
     version: z.number().int(),
     /** The parts rejected (what the caller named, or every part that waited). */
-    rejected: z.object({ profile: z.boolean(), prompts: z.array(z.number().int()) }),
+    rejected: z.object({ profile: z.boolean(), prompts: z.array(z.number().int()), opener: z.boolean() }),
     actionId: id.nullable(),
   }),
 ]);
@@ -1203,15 +1428,16 @@ export interface TextDecisionInput {
   userId: string;
   version: number;
   adminId: number | null;
-  /** Both null: every part that waits is rejected. */
+  /** All three null: every part that waits is rejected. */
   rejectProfile: boolean | null;
   rejectPrompts: readonly number[] | null;
+  rejectOpener: boolean | null;
   reasonCode: number | null;
   actionId: string;
   reasonText: string | null;
 }
 
-/** profile_text_decide (0026) and the texts after it, in one statement. */
+/** profile_text_decide (0084) and the texts after it, in one statement. */
 export const adminDecideTexts = defineQuery(
   { name: 'adminUsers.decideTexts', statements: 1 },
   async (db, input: TextDecisionInput): Promise<{ outcome: TextDecideOutcome; texts: AdminTextRow | null }> => {
@@ -1220,7 +1446,8 @@ export const adminDecideTexts = defineQuery(
       sql`WITH d AS MATERIALIZED (
             SELECT profile_text_decide(${input.userId}::bigint, ${input.version}::integer, ${input.adminId}::integer,
                                        ${input.rejectProfile}::boolean, ${input.rejectPrompts === null ? null : [...input.rejectPrompts]}::smallint[],
-                                       ${input.reasonCode}::smallint, ${input.actionId}::bigint, ${input.reasonText}::text) AS out)
+                                       ${input.reasonCode}::smallint, ${input.actionId}::bigint, ${input.reasonText}::text,
+                                       ${input.rejectOpener}::boolean) AS out)
           SELECT d.out, admin_text_view(${input.userId}::bigint) AS texts FROM d`,
     );
     return { outcome: decideSchema.parse(row.out), texts: adminTextRowSchema.nullable().parse(row.texts) };

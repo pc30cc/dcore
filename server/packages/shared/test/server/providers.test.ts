@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { SignJWT, createLocalJWKSet, exportJWK, importPKCS8, jwtVerify, type JWK } from 'jose';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pushPayload, realtimeEnvelope } from '../../src/index.js';
 import {
   CentrifugoPublisher,
@@ -10,6 +10,8 @@ import {
   FakePushSender,
   FakeRealtimePublisher,
   FakeSmsSender,
+  FCM_REST_AFTER,
+  FCM_REST_MS,
   FcmSender,
   GoogleIdTokenError,
   JoseGoogleIdTokenVerifier,
@@ -163,6 +165,101 @@ describe('FCM sender', () => {
       tag: 'c:12',
       visibility: 'PRIVATE',
     });
+  });
+
+  describe('while Google does not answer', () => {
+    afterEach(() => vi.useRealTimers());
+
+    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    /** When a push job tries: at once, then 5 and 10 seconds after the try before (attempts 3, exponential from 5 s). */
+    const TRIES = [0, 5_000, 10_000];
+
+    /**
+     * A sender on the test's clock, and a Google that answers until `begin()`; from then on each request does what
+     * `way` says of its moment: it is answered, hangs until the sender gives up, or is refused at once.
+     */
+    async function outage(way: (atMs: number) => 'up' | 'hangs' | 'refuses') {
+      let began: number | null = null;
+      const asked: number[] = [];
+      const sender = new FcmSender({
+        account: parseServiceAccount(serviceAccount)!,
+        tokenUrl: 'https://oauth.test/token',
+        apiBase: 'https://fcm.test',
+        timeoutMs: 5_000,
+        now: () => Date.now(),
+        fetch: async (url) => {
+          if (String(url).endsWith('/token')) return Response.json({ access_token: 'ya29.test', expires_in: 3_600 });
+          if (began !== null) {
+            const at = Date.now() - began;
+            asked.push(at);
+            const now = way(at);
+            if (now === 'hangs') await sleep(5_000);
+            if (now !== 'up') throw new TypeError('fetch failed');
+          }
+          return Response.json({ name: 'projects/p/messages/1' });
+        },
+      });
+      const send = () => sender.send('t', pushPayload('like', { total: '1' }, { text: { title: 'a', body: 'b' } }));
+      expect(await send()).toMatchObject({ ok: true });
+      vi.useFakeTimers({ now: Date.now() });
+      began = Date.now();
+      /** Push jobs that come at these moments, each with its three tries: when each went, or null. */
+      const jobs = (moments: readonly number[]) =>
+        Promise.all(
+          moments.map(async (moment) => {
+            await sleep(moment);
+            for (const pause of TRIES) {
+              await sleep(pause);
+              if ((await send()).ok) return Date.now() - began;
+            }
+            return null;
+          }),
+        );
+      return { asked, send, jobs };
+    }
+
+    const each = (from: number, to: number, step: number) => Array.from({ length: Math.ceil((to - from) / step) }, (_, i) => from + i * step);
+
+    it.each(['refuses', 'hangs'] as const)('loses no push to a break its job outlives: a Google that %s for some seconds', async (how) => {
+      const { jobs } = await outage((at) => (at < 14_000 ? how : 'up'));
+      // Ten at once as it begins, and one every quarter of a second after that.
+      const went = jobs([...Array.from({ length: 10 }, () => 0), ...each(250, 30_000, 250)]);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect((await went).filter((at) => at === null)).toEqual([]);
+    });
+
+    it('stops waiting for one that stays away: one send at a time looks, and all go on as soon as it is back', async () => {
+      const back = 600_000;
+      const { asked, jobs } = await outage((at) => (at < back ? 'hangs' : 'up'));
+      const went = jobs(each(0, back + 60_000, 500));
+      await vi.advanceTimersByTimeAsync(back + 120_000);
+      // Whoever asks waits five seconds for nothing: never two at a time, and not without a rest between them.
+      const looks = asked.filter((at) => at >= 60_000 && at < back);
+      const apart = looks.slice(1).map((at, i) => at - looks[i]!);
+      expect(Math.min(...apart)).toBeGreaterThanOrEqual(5_000 + FCM_REST_MS);
+      // The last one that looked in vain, a rest, and the next job finds it: a push with a try left after that goes.
+      const found = 5_000 + FCM_REST_MS + 500;
+      expect(asked.find((at) => at >= back)! - back).toBeLessThanOrEqual(found);
+      const lost = (await went).flatMap((at, i) => (at === null ? [i * 500] : []));
+      expect(lost.length).toBeGreaterThan(0);
+      expect(Math.max(...lost) + 15_000).toBeLessThanOrEqual(back + found);
+    });
+  });
+
+  it('goes on asking a Google that answers, however it answers', async () => {
+    let asked = 0;
+    const sender = new FcmSender({
+      account: parseServiceAccount(serviceAccount)!,
+      tokenUrl: 'https://oauth.test/token',
+      apiBase: 'https://fcm.test',
+      fetch: async (url) => {
+        if (String(url).endsWith('/token')) return Response.json({ access_token: 'ya29.test', expires_in: 3_600 });
+        asked += 1;
+        return new Response('{"error":{"status":"UNAVAILABLE"}}', { status: 503 });
+      },
+    });
+    for (let i = 0; i < 2 * FCM_REST_AFTER; i += 1) await sender.send('t', pushPayload('like', { total: '1' }, { text: { title: 'a', body: 'b' } }));
+    expect(asked).toBe(2 * FCM_REST_AFTER);
   });
 
   it('never throws, and the fake marks dead tokens', async () => {

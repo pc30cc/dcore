@@ -18,6 +18,7 @@ import {
   Phone,
   Receipt,
   Scale,
+  ScanFace,
   TriangleAlert,
   Type,
   UserPlus,
@@ -41,6 +42,7 @@ import type { MessageKey } from '@/i18n/messages';
 import { hasMessage, type Translate } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { formatNumber, formatTime, joinFacts } from '@/lib/format';
+import { PROVIDER_ALERT, STREAM_ALERT_MS } from '@/lib/health';
 import { can } from '@/lib/session';
 import { formatMoney, formatPercent, formatSpan, ratio, useStatsLive } from '@/lib/stats';
 import { useSession } from '@/lib/useSession';
@@ -51,11 +53,6 @@ import { ApiHealth } from './ApiHealth';
 /** A table row's header cell (a code attribute, kept out of the JSX). */
 const ROW = 'row';
 
-/** A failure rate worth a look. */
-const PROVIDER_ALERT = 0.05;
-/** A saving queue this far behind is shown in red. */
-const STREAM_ALERT_MS = 60_000;
-
 /** A middle dot between facts stays with the fact before it, so a wrapped line never starts with it. */
 const keepDot = (text: string) => text.replace(/ · /g, '\u00a0· ');
 
@@ -63,8 +60,8 @@ const keepDot = (text: string) => text.replace(/ · /g, '\u00a0· ');
 const TONE = { people: 'violet', likes: 'pink', talk: 'blue', reports: 'red', quiet: 'neutral', ok: 'green' } as const satisfies Record<string, Tone>;
 
 /**
- * `/`: today (UTC) at a glance, read again every 30 s while the tab is
- * visible: people online and active, today's activity, the review queues,
+ * `/stats/now`: today's figures (UTC), read again every 30 s while the tab
+ * is visible: people online and active, today's activity, the review queues,
  * the background service and its queues, and the providers' calls. Money
  * only with `dashboard.revenue`. Figures the background service counts read
  * "—" with "Waiting for the background service" while it is not running or
@@ -80,7 +77,7 @@ export function DashboardPage() {
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       <PageHeader
-        title={t('nav.dashboard')}
+        title={t('nav.stats.now')}
         meta={
           <>
             <span>{t('dashboard.today')}</span>
@@ -314,6 +311,10 @@ function ReviewCard({ data }: { data: AdminStatsLive }) {
         locale,
       ) || undefined
     : undefined;
+  // How long the oldest photo has waited, and whether that is past the minutes of the photo rules (0: never).
+  const photoSince = q?.photoWait?.since ?? null;
+  const photoWaited = photoSince === null ? null : Math.max(0, Date.parse(data.at) - Date.parse(photoSince));
+  const photoLine = (q?.photoWait?.alertMinutes ?? 0) * 60_000;
   return (
     <Card className="gap-0 py-0">
       <CardHead icon={Inbox} title={t('dashboard.review.title')} />
@@ -321,9 +322,21 @@ function ReviewCard({ data }: { data: AdminStatsLive }) {
         <Waiting />
       ) : (
         <ul className="divide-y px-2 py-1.5 [&>li]:mx-1">
-          <Row icon={ImageIcon} label={t('nav.photos')} value={capped(q.photos)} zero={q.photos.count === 0} to={link('moderation/photos', 'moderation.read')} />
+          <Row
+            icon={ImageIcon}
+            label={t('nav.photos')}
+            value={capped(q.photos)}
+            zero={q.photos.count === 0}
+            sub={photoWaited === null ? undefined : t('dashboard.review.oldest', { time: formatSpan(photoWaited / 1_000, locale) })}
+            alert={photoWaited !== null && photoLine > 0 && photoWaited > photoLine}
+            to={link('moderation/photos', 'moderation.read')}
+          />
           {q.videos ? (
             <Row icon={Video} label={t('nav.videos')} value={capped(q.videos)} zero={q.videos.count === 0} to={link('moderation/videos', 'moderation.read')} />
+          ) : null}
+          {/* Counted while the face check is on. */}
+          {q.faces ? (
+            <Row icon={ScanFace} label={t('nav.faces')} value={capped(q.faces)} zero={q.faces.count === 0} to={link('moderation/faces', 'moderation.read')} />
           ) : null}
           <Row icon={Type} label={t('nav.texts')} value={capped(q.texts)} zero={q.texts.count === 0} to={link('moderation/texts', 'moderation.read')} />
           <Row

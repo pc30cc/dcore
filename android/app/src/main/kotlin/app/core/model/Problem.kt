@@ -206,7 +206,27 @@ object ProblemCodes {
     const val PROFILE_VIDEO_OFF = "profile_video_off"
     const val CONSENT_REQUIRED = "consent_required"
 
+    /** The opening question is switched off: nothing of it is shown. */
+    const val OPENER_OFF = "opener_off"
+
+    /** Hiding from phone numbers is switched off; whoever is hidden stays hidden. */
+    const val HIDDEN_CONTACTS_OFF = "hidden_contacts_off"
+
+    /** Crash reports are switched off: what was kept is thrown away. */
+    const val CRASH_REPORTS_OFF = "crash_reports_off"
+
+    /** News without Google is switched off: the phone stops asking. */
+    const val NEWS_OFF = "news_off"
+
+    /** The quiet connection is switched off: the phone asks now and then instead. */
+    const val NEWS_LIVE_OFF = "news_live_off"
+
     // 409
+    /** The face check: this account has its badge. */
+    const val ALREADY_VERIFIED = "already_verified"
+
+    /** The face check: the last clip still waits for the team. */
+    const val FACE_CHECK_OPEN = "face_check_open"
     const val ALREADY_SET = "already_set"
     const val POSITION_TAKEN = "position_taken"
     const val ALREADY_REQUESTED = "already_requested"
@@ -244,6 +264,11 @@ object ProblemCodes {
     const val REFERRAL_TOO_LATE = "referral_too_late"
 
     // 422
+    /** Hiding from the number this account signs in with. */
+    const val PHONE_OWN = "phone_own"
+
+    /** The face check compares with an approved main photo, and there is none. */
+    const val MAIN_PHOTO_REQUIRED = "main_photo_required"
     const val UNDER_AGE = "under_age"
     const val FIELD_INVALID = "field_invalid"
 
@@ -271,6 +296,8 @@ object ProblemCodes {
     const val QUOTA_EXCEEDED = "quota_exceeded"
     const val OTP_LOCKED = "otp_locked"
     const val MAINTENANCE = "maintenance"
+    /** The team holds this one part of the service closed for now (`part`, `until`). */
+    const val PAUSED = "paused"
     const val SMS_UNAVAILABLE = "sms_unavailable"
     const val STORE_UNAVAILABLE = "store_unavailable"
 

@@ -1,10 +1,12 @@
 package app.core.i18n
 
 import android.content.res.Resources
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.staticCompositionLocalOf
 import app.core.brand.AppBrand
 import java.util.IllegalFormatException
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -21,6 +23,10 @@ import java.util.concurrent.ConcurrentHashMap
  *   with the same conversion ([FormatSpecs]); the server checks this too,
  *   and a row written by hand into its database would bypass that check;
  * - formatting it succeeds.
+ *
+ * A sentence with a number ([resolvePlural]) is one text for every number,
+ * and a second one ([ONE]) where the language words it another way for one;
+ * it is used only while it still says its number.
  *
  * `{appName}` in an override is filled like the resources' own: by
  * [brandText], with the active brand's name ([appName], else the build's).
@@ -49,20 +55,41 @@ class TextOverrides(
      * `{appName}` is left for [brandText].
      */
     fun resolve(resources: Resources, @StringRes id: Int, args: Array<out Any?>): String? {
-        if (texts.isEmpty()) return null
-        val shown = resources.configuration.locales[0] ?: return null
-        if (AppLanguage.fromTag(shown.toLanguageTag())?.tag != locale) return null
+        val shown = languageOf(resources) ?: return null
         val name = entryName(resources, id) ?: return null
+        return filled(name, shown, args, counted = false) { resources.getString(id) }
+    }
+
+    /**
+     * The same for a sentence with a number (`Resources.getQuantityString`):
+     * the panel's words for any number, or, where the language words [count]
+     * another way (one person, two people), those written for it. A sentence
+     * whose own words for one were not changed keeps them, so one language's
+     * singular is never made of the plural's words.
+     */
+    fun resolvePlural(resources: Resources, @PluralsRes id: Int, count: Int, args: Array<out Any?>): String? {
+        val shown = languageOf(resources) ?: return null
+        val name = entryName(resources, id) ?: return null
+        if (name !in texts && name + ONE !in texts) return null
+        val words = words(resources, id, count) ?: return null
+        return filled(if (words == words(resources, id, MANY)) name else name + ONE, shown, args, counted = true) { words }
+    }
+
+    /** The language of [resources], where it is the one these overrides are in. */
+    private fun languageOf(resources: Resources): Locale? =
+        if (texts.isEmpty()) null else resources.configuration.locales[0]?.takeIf { AppLanguage.fromTag(it.toLanguageTag())?.tag == locale }
+
+    /** The override [name] with [args] in it, where it fits the text it replaces ([base]). */
+    private fun filled(name: String, shown: Locale, args: Array<out Any?>, counted: Boolean, base: () -> String?): String? {
         val override = texts[name] ?: return null
         val fit = fits.getOrPut(name) {
-            val base = try {
-                resources.getString(id)
+            val wanted = FormatSpecs.of(override)
+            val offered = try {
+                base()?.let(FormatSpecs::of)
             } catch (_: Resources.NotFoundException) {
                 null
             }
-            val wanted = FormatSpecs.of(override)
-            val offered = base?.let(FormatSpecs::of)
-            wanted != null && offered != null && FormatSpecs.fit(wanted, offered)
+            wanted != null && offered != null && FormatSpecs.fit(wanted, offered) && (!counted || FormatSpecs.keeps(wanted, offered))
         }
         if (!fit) return null
         return try {
@@ -84,10 +111,23 @@ class TextOverrides(
         @Volatile
         var current: TextOverrides = Empty
 
+        /** What follows a sentence's name in the name of its words for one (`paywall_likes__one`), as the server names them. */
+        const val ONE = "__one"
+
+        /** A number every language of the app counts as «many». */
+        private const val MANY = 5
+
         private const val CHANNEL_PREFIX = "push_channel_"
 
         /** Whether the panel's text may stand in for resource [name] at all. */
         fun overridable(name: String): Boolean = !LockedTexts.isLocked(name) && !name.startsWith(CHANNEL_PREFIX)
+
+        /** The words of the plural resource [id] for [count], its number not filled in. */
+        private fun words(resources: Resources, id: Int, count: Int): String? = try {
+            resources.getQuantityText(id, count).toString()
+        } catch (_: Resources.NotFoundException) {
+            null
+        }
 
         /** Resource ids to names; ids are fixed for the life of the process. */
         private val names = ConcurrentHashMap<Int, String>()
@@ -140,11 +180,14 @@ object LockedTexts {
         "settings_privacy_policy",
         "settings_delete",
         "manage_subscription",
+        // How long a subscription on sale lasts.
+        "paywall_months",
+        "paywall_weeks",
         // The marketing consent switch (Settings → Notifications); its line is a channel text, never overridden.
         "settings_notifications_offers",
     )
 
-    fun isLocked(name: String): Boolean = name in names || prefixes.any { name.startsWith(it) }
+    fun isLocked(name: String): Boolean = name.removeSuffix(TextOverrides.ONE) in names || prefixes.any { name.startsWith(it) }
 }
 
 /**
@@ -193,5 +236,11 @@ object FormatSpecs {
     fun fit(value: List<Spec>, base: List<Spec>): Boolean {
         val offered = base.associate { it.index to it.conversion }
         return value.all { offered[it.index] == it.conversion }
+    }
+
+    /** Whether [value] says every argument [base] says: a sentence with a number is its number. */
+    fun keeps(value: List<Spec>, base: List<Spec>): Boolean {
+        val said = value.mapTo(HashSet()) { it.index }
+        return base.all { it.index in said }
     }
 }

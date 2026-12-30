@@ -243,12 +243,12 @@ describe.skipIf(!hasInfrastructure)('message request details (PostgreSQL, Valkey
     expect(statements(told.response)).toBe(2);
     expect(eventFrom(to, told.request.id)).toMatchObject({ id: from.publicUid, age: 26, distance: { km: 2, lessThan: true } });
 
-    // A sender the recipient may not see: no event, and no read for it.
+    // A sender the recipient may not see: no event, and the same count of statements, which would tell the sender so.
     const quiet = await person('Quiet');
     await db.sql.query(`UPDATE users SET is_shadowbanned = true WHERE id = $1`, [quiet.id]);
     await warm(quiet);
     const unseen = await request(quiet, to);
-    expect(statements(unseen.response)).toBe(1);
+    expect(statements(unseen.response)).toBe(2);
     expect(eventsOf(realtime, to.publicUid, 'request').some((e) => e.id === unseen.request.id)).toBe(false);
   });
 

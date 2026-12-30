@@ -28,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -39,6 +41,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -46,6 +49,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.core.R
@@ -58,12 +62,16 @@ import app.core.ui.components.LogoMark
 import app.core.ui.components.PrimaryButton
 import app.core.ui.components.SecondaryButton
 import app.core.ui.components.filmGrain
+import app.core.ui.components.slowDrift
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.HeroStyle
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
+import app.core.ui.theme.Touch
 import app.core.ui.theme.outerShadow
+import app.core.ui.theme.rememberHaptics
+import kotlinx.coroutines.flow.drop
 
 /**
  * The welcome: one title, Sign up and Sign in, the terms line ([footer]).
@@ -73,9 +81,10 @@ import app.core.ui.theme.outerShadow
  * any, the orbit keeps its rings with the mark in the middle and the framed
  * hero shows the app's own photograph ([OwnPhoto]).
  *
- * Until the person has gone past it once ([intro] true) the three first-run
- * pages take the hero's and the title's place ([IntroPage]); null while that
- * is being read: the page and its buttons, nothing in the hero yet.
+ * Until the person has gone past it once ([intro] true) the first-run [pages]
+ * take the hero's and the title's place ([IntroPage]); null while that is
+ * being read: the page and its buttons, nothing in the hero yet. That the app
+ * is for adults is said on this page, small, under everything else.
  *
  * The hero takes the height the rest leaves and gives it up first: on a short
  * window (landscape, split screen, very large text) it shrinks, then goes,
@@ -88,6 +97,7 @@ fun WelcomeScreen(
     onSignIn: () -> Unit,
     enabled: Boolean,
     intro: Boolean? = false,
+    pages: List<IntroPage> = IntroPage.entries,
     footer: @Composable ColumnScope.() -> Unit,
 ) {
     val t = AppTheme.template
@@ -108,7 +118,7 @@ fun WelcomeScreen(
                 if (intro == null) {
                     Spacer(Modifier.weight(1f))
                 } else if (intro) {
-                    IntroHero(Modifier.weight(1f))
+                    IntroHero(pages)
                 } else when (t.switches.hero) {
                     HeroStyle.Bleed -> {
                         BleedHero(pictures, Modifier.weight(1f).fillMaxWidth())
@@ -140,24 +150,31 @@ fun WelcomeScreen(
                 ) {
                     PrimaryButton(brandString(R.string.welcome_sign_up), onSignUp, enabled = enabled)
                     SecondaryButton(brandString(R.string.welcome_sign_in), onSignIn, enabled = enabled)
-                    Column(Modifier.fillMaxWidth().padding(top = Layout.legalGap), horizontalAlignment = Alignment.CenterHorizontally, content = footer)
+                    Column(Modifier.fillMaxWidth().padding(top = Layout.legalGap), horizontalAlignment = Alignment.CenterHorizontally) {
+                        footer()
+                        Text(brandString(R.string.welcome_adults), style = t.type.legal, color = t.colors.text3, textAlign = TextAlign.Center, modifier = Modifier.padding(top = Layout.adultsTop))
+                    }
                 }
             }
         }
     }
 }
 
-/** The first-run pages: the mark, the scene, its words and the dots. */
+/** The first-run pages: the mark, the scene, its words and, for more than one, the dots. Another page in view is felt. */
 @Composable
-private fun ColumnScope.IntroHero(scene: Modifier) {
-    val pager = rememberPagerState { IntroPage.entries.size }
+private fun ColumnScope.IntroHero(pages: List<IntroPage>) {
+    val pager = rememberPagerState { pages.size }
+    val haptics = rememberHaptics()
+    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.drop(1).collect { haptics(Touch.Select) } }
     Spacer(Modifier.height(IntroLayout.markTop))
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { AppMark(IntroLayout.mark) }
-    IntroScenes(pager, scene.fillMaxWidth())
+    IntroScenes(pager, pages, Modifier.weight(1f).fillMaxWidth())
     Spacer(Modifier.height(IntroLayout.sceneGap))
-    IntroTexts(pager, Modifier.align(Alignment.CenterHorizontally).widthIn(max = IntroLayout.textMaxWidth).fillMaxWidth().padding(horizontal = Space.gutter))
-    Spacer(Modifier.height(IntroLayout.textToDots))
-    IntroDots(pager, Modifier.align(Alignment.CenterHorizontally))
+    IntroTexts(pager, pages, Modifier.align(Alignment.CenterHorizontally).widthIn(max = IntroLayout.textMaxWidth).fillMaxWidth().padding(horizontal = Space.gutter))
+    if (pages.size > 1) {
+        Spacer(Modifier.height(IntroLayout.textToDots))
+        IntroDots(pager, Modifier.align(Alignment.CenterHorizontally))
+    }
     Spacer(Modifier.height(IntroLayout.dotsToFoot))
 }
 
@@ -296,20 +313,24 @@ private fun FramedPhoto(pictures: WelcomeSources, modifier: Modifier) {
 
 /**
  * The app's own welcome photograph: from the top edge, behind the status bar,
- * melting into the page's colour before the title. Made for this app by a
- * model (Z-Image Turbo, Apache 2.0): the person is nobody. Says nothing to a
- * screen reader.
+ * melting into the page's colour before the title, and very slowly coming
+ * nearer and going again. Made for this app by a model (Z-Image Turbo, Apache
+ * 2.0): the person is nobody. Says nothing to a screen reader.
  */
 @Composable
 private fun OwnPhoto(modifier: Modifier) {
     val bg = AppTheme.template.colors.bg
-    Box(modifier.clearAndSetSemantics {}) {
+    val drift = slowDrift()
+    Box(modifier.clearAndSetSemantics {}.clipToBounds()) {
         Image(
             painterResource(R.drawable.welcome_photo),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             alignment = Alignment.TopCenter,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = 1f + Layout.OWN_PHOTO_DRIFT * drift.value
+                scaleY = scaleX
+            },
         )
         Box(
             Modifier.fillMaxSize().background(
@@ -335,11 +356,13 @@ private object Layout {
     val titleToBody = 6.dp
     /** The app's own photograph: its share of the page, and the page too short for it (landscape, split screen). */
     const val OWN_PHOTO_SHARE = 0.66f
+    const val OWN_PHOTO_DRIFT = 0.045f
     val ownPhotoMinPage = 560.dp
     /** Shorter than this (landscape, split screen) the frame would be a strip: the photo is left out. */
     val photoMinHeight = 160.dp
     val buttonGap = 10.dp
     val legalGap = 6.dp
+    val adultsTop = 4.dp
     val footBottom = 28.dp
 }
 

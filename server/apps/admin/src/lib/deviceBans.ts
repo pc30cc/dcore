@@ -1,14 +1,15 @@
-import { deviceBanKind, isAutomaticBanReason, moderationReason, type AdminDeviceBan, type DeviceBanKind, type ModerationReason } from '@app/shared';
+import { deviceBanKind, isAutomaticBanReason, moderationReason, type AdminDeviceBan, type AdminUserRef, type DeviceBanKind, type Locale, type ModerationReason } from '@app/shared';
 import type { MessageKey } from '@/i18n/messages';
 import type { Translate } from '@/i18n/translate';
+import { asciiDigits, formatDate, listOf } from './format';
+import { nameOf } from './moderation';
 
-/** Device, phone and Google-account bans in the panel: the kinds and the end a choice gives. */
+/** Blocked numbers, phones and Google accounts in the panel: what one cause closed, in a sentence, and until when. */
 
 export const banKinds: readonly DeviceBanKind[] = deviceBanKind.names;
 
-export const isBanKind = (value: string | null): value is DeviceBanKind => value !== null && deviceBanKind.has(value);
-
 export type BanExpiry = 'permanent' | '30d' | '1y' | 'date';
+export const banExpiries: readonly BanExpiry[] = ['permanent', '30d', '1y', 'date'];
 
 const DAY_MS = 86_400_000;
 
@@ -23,19 +24,76 @@ export function banExpiry(choice: BanExpiry, date: string, now: number): { expir
   return { expiresAt: new Date(at).toISOString() };
 }
 
-const DIGITS = /[\u06f0-\u06f9\u0660-\u0669]/g;
+const compact = (typed: string) => asciiDigits(typed.replace(/[\s\u200c\u200e\u200f().-]/g, ''));
 
 /**
- * A number written the local way (a leading 0, not 00): the API takes
- * numbers with their country code only, so the panel says so without
- * spending a lookup.
+ * A typed number as the API takes it, with its country code. A mobile
+ * number of Iran written the way it is said (0912…, eleven digits) gets
+ * its own; every other number goes as it was typed.
  */
-export function lacksCountryCode(value: string): boolean {
-  const compact = value.replace(/[\s\u200c\u200e\u200f().-]/g, '').replace(DIGITS, (d) => {
-    const code = d.charCodeAt(0);
-    return String(code - (code >= 0x06f0 ? 0x06f0 : 0x0660));
-  });
-  return /^0[1-9]/.test(compact);
+export function fullNumber(typed: string): string {
+  const number = compact(typed);
+  return /^09\d{9}$/.test(number) ? `+98${number.slice(1)}` : typed.trim();
+}
+
+/** A number that no country code goes with (a leading 0, not 00): the panel says so without spending a lookup. */
+export function lacksCountryCode(number: string): boolean {
+  return /^0[1-9]/.test(compact(number));
+}
+
+/** What one cause closed: a person's phones, their number and their Google account together, or a number somebody typed. */
+export interface BanCause {
+  key: string;
+  bans: readonly AdminDeviceBan[];
+  /** Each kind once, in their own order. */
+  kinds: readonly DeviceBanKind[];
+  user: AdminUserRef | null;
+  since: string;
+  until: string | null;
+  active: boolean;
+}
+
+/** One decision wrote these rows: the same record (or, without one, the same moment), author, words and end. */
+const causeOf = (ban: AdminDeviceBan) => JSON.stringify([ban.actionId ?? ban.createdAt, ban.createdBy?.id ?? null, ban.reason, ban.expiresAt]);
+
+/** The bans by what closed them, each where its newest stands. */
+export function banCauses(bans: readonly AdminDeviceBan[]): BanCause[] {
+  const causes = new Map<string, AdminDeviceBan[]>();
+  for (const ban of bans) {
+    const key = causeOf(ban);
+    const known = causes.get(key);
+    if (known) known.push(ban);
+    else causes.set(key, [ban]);
+  }
+  return [...causes].map(([key, of]) => ({
+    key,
+    bans: of,
+    kinds: banKinds.filter((kind) => of.some((ban) => ban.kind === kind)),
+    user: of.find((ban) => ban.user)?.user ?? null,
+    since: of.reduce((first, ban) => (ban.createdAt < first ? ban.createdAt : first), of[0]!.createdAt),
+    until: of[0]!.expiresAt,
+    active: of[0]!.active,
+  }));
+}
+
+const THEIRS: Readonly<Record<DeviceBanKind, MessageKey>> = { device: 'deviceBans.thing.device', phone: 'deviceBans.thing.phone', google: 'deviceBans.thing.google' };
+const SOME: Readonly<Record<DeviceBanKind, MessageKey>> = { device: 'deviceBans.a.device', phone: 'deviceBans.a.phone', google: 'deviceBans.a.google' };
+
+/** "Blocked: Nina’s phone and phone number."; of a number nobody is known by, "Blocked: a phone number." */
+export function banSentence(t: Translate, cause: BanCause, locale: Locale): string {
+  const { user, active } = cause;
+  if (!user) return t(active ? 'deviceBans.says.nobody' : 'deviceBans.said.nobody', { what: listOf(cause.kinds.map((kind) => t(SOME[kind])), locale) });
+  return t(active ? 'deviceBans.says.person' : 'deviceBans.said.person', { what: listOf(cause.kinds.map((kind) => t(THEIRS[kind])), locale), name: nameOf(t, user) });
+}
+
+/** Since when and until when, and who closed it. */
+export function banFacts(t: Translate, cause: BanCause, locale: Locale): string[] {
+  const date = formatDate(cause.since, locale);
+  const by = cause.bans[0]?.createdBy;
+  return [
+    cause.until ? t('deviceBans.until', { date, end: formatDate(cause.until, locale) }) : t('deviceBans.forGood', { date }),
+    by ? t('deviceBans.by', { name: by.displayName }) : t('deviceBans.byApp'),
+  ];
 }
 
 /**

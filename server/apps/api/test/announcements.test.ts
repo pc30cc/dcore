@@ -368,6 +368,28 @@ describe.skipIf(!hasInfrastructure)('admin announcements and the app side', () =
     await endAll();
   });
 
+  it('says on which pages a banner stands, and never of a dialog', async () => {
+    await endAll();
+    const audience = { plans: 'any', minVersion: null, maxVersion: null, places: ['home', 'chats'] };
+    const texts = { fa: { title: 'یلداتان مبارک', body: 'امشب همه‌ی سوپرلایک‌ها دو برابر است.' } };
+    const banner = await publish(await draft({ texts, audience }));
+    const dialog = await publish(await draft({ kind: 'dialog', texts, audience }));
+    expect(banner['audience']).toEqual(audience);
+    const shown = await documentOf('bazaar', 'fa');
+    expect(shown.find((a) => a.id === Number(banner.id))?.places).toEqual(['home', 'chats']);
+    expect(shown.find((a) => a.id === Number(dialog.id))).not.toHaveProperty('places');
+
+    // Its pages change while it runs; the same page twice or none at all is refused.
+    const moved = await as(marketing, 'PATCH', `/v1/admin/announcements/${banner.id}`, { baseRev: banner.rev, audience: { ...audience, places: ['likes'] } });
+    expect(moved.statusCode, moved.body).toBe(200);
+    expect((await documentOf('bazaar', 'fa')).find((a) => a.id === Number(banner.id))?.places).toEqual(['likes']);
+    for (const places of [[], ['likes', 'likes'], ['settings']]) {
+      const refused = await as(marketing, 'PATCH', `/v1/admin/announcements/${banner.id}`, { baseRev: result(moved).announcement.rev, audience: { ...audience, places } });
+      expect(refused.statusCode, JSON.stringify(places)).toBe(400);
+    }
+    await endAll();
+  });
+
   it('counts events of live announcements by person, always 204 with no statement, and shows the counts', async () => {
     await endAll();
     const live = await publish(await draft({ endsAt: at(2 * DAY) }));

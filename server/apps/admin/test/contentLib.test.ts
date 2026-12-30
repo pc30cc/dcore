@@ -29,6 +29,7 @@ describe('the field form', () => {
     expect(settleField({ ...number, heightFilter: true, filterable: true }).filterable).toBe(true);
     expect(settleField({ ...fieldFormOf(null), required: true, sensitive: true }).required).toBe(false);
     expect(settleField({ ...fieldFormOf(null), kind: 'country', required: true }).required).toBe(false);
+    expect(settleField({ ...fieldFormOf(null), kind: 'place', required: true }).required).toBe(false);
   });
 
   it('reads whole numbers typed in any digits, a minus sign included', () => {
@@ -77,6 +78,11 @@ describe('a text override', () => {
     expect(textIssue(block, 'all', 'Hi {appName} %1$s')).toBeNull();
     const push = text('push.match.named', { source: 'server', default: 'You and {name} matched.', placeholders: ['{name}'] });
     expect(textIssue(push, 'all', 'You and {other} matched.')).toBe('placeholder_unknown');
+    // A sentence with a number keeps it; any other text may leave out what the app fills in.
+    const likes = text('app.paywall_likes', { default: '%1$s people like you', count: 'other' });
+    expect(textIssue(likes, 'all', 'People like you')).toBe('number_missing');
+    expect(textIssue(likes, 'all', '%1$s hearts for you')).toBeNull();
+    expect(textIssue(block, 'all', 'Block this person?')).toBeNull();
   });
 
   it('is offered per build only for an app text of both builds; locked and unknown texts have none to write', () => {

@@ -143,10 +143,10 @@ export function bulkBody(
   return body;
 }
 
-/** The count typed in the review (Persian or Arabic digits too), or null for anything else. */
+/** The number typed to confirm (Persian or Arabic digits too, and as the panel groups them: «۱٬۵۰۰»), or null for anything else. */
 export function typedCount(text: string): number | null {
-  const digits = asciiDigits(text.trim());
-  return /^[0-9]{1,3}$/.test(digits) ? Number(digits) : null;
+  const digits = asciiDigits(text.trim()).replace(/(?<=\d)[٬,.\s](?=\d{3}(?!\d))/g, '');
+  return /^[0-9]{1,6}$/.test(digits) ? Number(digits) : null;
 }
 
 export function outcomeCounts(results: readonly AdminBulkItem[]): Record<AdminBulkOutcome, number> {

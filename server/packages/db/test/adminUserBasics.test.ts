@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
@@ -181,6 +182,7 @@ describe.skipIf(!hasDatabase)('admin user basics, details and the search by devi
       preferences: { interestedIn: 2, ageMin: 25, ageMax: 40, maxDistanceKm: expect.any(Number) as number, intents: 0, flags: 0, filters: { height: [160, 190] }, activeWithin: 7 },
       location: { cityId: 112931, country: 'IR', source: 2, travel: { cityId: 745044, country: 'TR', untilMs: expect.any(Number) as number } },
       fields: [{ fieldId: field, text: 'Carpe diem' }],
+      hiddenContacts: 0,
     });
     expect(JSON.stringify(result)).not.toMatch(/"(h3|geo|lat|lng|lon|cell|homeH3|travelH3|homeGeo|travelGeo|h3R7)"|608692970769612799|122\.42|37\.77/i);
 
@@ -188,7 +190,16 @@ describe.skipIf(!hasDatabase)('admin user basics, details and the search by devi
     await client.query(`UPDATE user_locations SET travel_until = now() - interval '1 minute' WHERE user_id = $1`, [person.id]);
     expect((await adminUserDetails(pool, person.id))?.location).toEqual({ cityId: 112931, country: 'IR', source: 2 });
     const onboarding = await scalar<string>(`INSERT INTO users (id, status) VALUES (id_next(), 1) RETURNING id::text AS v`);
-    expect(await adminUserDetails(pool, onboarding)).toEqual({ status: 1, locale: 'en', notifyFlags: expect.any(Number) as number, fields: [] });
+    expect(await adminUserDetails(pool, onboarding)).toEqual({ status: 1, locale: 'en', notifyFlags: expect.any(Number) as number, fields: [], hiddenContacts: 0 });
+    // How many numbers they hide from, never which.
+    await client.query(`INSERT INTO hidden_contacts (id, owner_id, viewer_id, subject_hash) VALUES (id_next(), $1, $2, $3), (id_next(), $1, NULL, $4)`, [
+      onboarding,
+      person.id,
+      randomBytes(32),
+      randomBytes(32),
+    ]);
+    expect((await adminUserDetails(pool, onboarding))?.hiddenContacts).toBe(2);
+    expect((await adminUserDetails(pool, person.id))?.hiddenContacts).toBe(0);
     const purged = await scalar<string>(`INSERT INTO users (id, status, deleted_at) VALUES (id_next(), 8, now()) RETURNING id::text AS v`);
     expect(await adminUserDetails(pool, purged)).toBeNull();
     expect(await adminUserDetails(pool, await newId())).toBeNull();

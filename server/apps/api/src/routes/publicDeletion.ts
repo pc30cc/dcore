@@ -8,6 +8,7 @@ import {
   accountDeletionStartBody,
   deletionScheduledSchema,
   isLocale,
+  onlyCountryOf,
   otpPrefixCap,
   publicDeletionChallengeSchema,
   smsProvidersFor,
@@ -61,8 +62,8 @@ import { deleteAndFinish } from '../services/deletion.js';
  * (`application/x-www-form-urlencoded`) gets `303 See Other` to the
  * website's page: the next step, or back with `?e=<code>#e-<code>`. CORS
  * allows the website's origin on these routes only. Challenges live in a
- * namespace of their own (`otp:del:*`), so starting a deletion never ends
- * a sign-in in progress.
+ * namespace of their own (`otp:deln:*`, `otp:delch:*`), so a code sent to
+ * delete an account signs nobody in, and the other way round.
  */
 
 type DeletionScheduled = z.infer<typeof deletionScheduledSchema>;
@@ -84,9 +85,9 @@ const REQUEST_TOKEN_BYTES = 24;
 const ISSUED_TOKEN = new RegExp(`^[A-Za-z0-9_-]{${Math.ceil((REQUEST_TOKEN_BYTES * 4) / 3)}}$`);
 const GOOGLE_IP_HOURLY = 10;
 
-/** The deletion challenges' own keys: `otp:del:<phoneHash>` and `otp:delc:<challengeId>`. */
+/** The deletion challenges' own keys: `otp:deln:<phoneHash>` and `otp:delch:<challengeId>`. */
 function deletionOtpKeys(keys: KeyBuilder): KeyBuilder {
-  return { ...keys, otp: (phoneHash: string) => keys.raw('otp', 'del', phoneHash), otpChallenge: (challengeId: string) => keys.raw('otp', 'delc', challengeId) };
+  return { ...keys, otpCodes: (phoneHash: string) => keys.raw('otp', 'deln', phoneHash), otpChallenge: (challengeId: string) => keys.raw('otp', 'delch', challengeId) };
 }
 
 function isForm(request: FastifyRequest): boolean {
@@ -177,7 +178,7 @@ export const publicDeletionRoutes: FastifyPluginAsyncZod = async (app) => {
 
   async function start(request: FastifyRequest): Promise<PublicDeletionChallenge> {
     const body = parsed(accountDeletionStartBody, request, 'phone_invalid');
-    const e164 = normalizePhone(body.phone);
+    const e164 = normalizePhone(body.phone, onlyCountryOf(app.brand));
     if (e164 === null) throw new HttpProblem('phone_invalid');
     const settings = app.authSettings.get();
     // Which providers serve the number depends on the number alone, never on an account.
@@ -280,7 +281,7 @@ export const publicDeletionRoutes: FastifyPluginAsyncZod = async (app) => {
         // Not a token this route issues: no request, as an expired one (after the IP's count below).
         token = ISSUED_TOKEN.test(body.requestToken) ? body.requestToken : null;
       } else {
-        const e164 = normalizePhone(body.phone);
+        const e164 = normalizePhone(body.phone, onlyCountryOf(app.brand));
         byPhone = e164 === null ? null : otp.phoneKeyHash(e164);
         token = byPhone === null ? null : await app.redis.get(app.keys.deletionRequestByPhone(byPhone));
       }

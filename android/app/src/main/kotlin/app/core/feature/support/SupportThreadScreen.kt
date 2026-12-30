@@ -1,12 +1,17 @@
 package app.core.feature.support
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,15 +48,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.Lifecycle
@@ -73,24 +80,37 @@ import app.core.model.CatalogEntry
 import app.core.model.Id
 import app.core.model.SupportMessage
 import app.core.model.TicketAuthor
+import app.core.model.TicketStatus
 import app.core.ui.components.AppDialog
 import app.core.ui.components.AppIconButton
 import app.core.ui.components.AppMenu
 import app.core.ui.components.AppMenuItem
 import app.core.ui.components.AppSnackbar
 import app.core.ui.components.BubbleSide
+import app.core.ui.components.BubbleTicks
+import app.core.ui.components.BubbleTime
+import app.core.ui.components.BubbleWords
 import app.core.ui.components.ChatBubbleFrame
 import app.core.ui.components.ChatBubbleMeta
 import app.core.ui.components.ChatSystemLine
 import app.core.ui.components.EmptyState
+import app.core.ui.components.FailedState
+import app.core.ui.components.IconTile
 import app.core.ui.components.PushedAppBar
 import app.core.ui.components.SecondaryButton
+import app.core.ui.components.SkeletonDisc
+import app.core.ui.components.SkeletonSwap
+import app.core.ui.components.SpotArt
 import app.core.ui.components.TextAction
+import app.core.ui.components.evenLines
+import app.core.ui.components.fieldFrame
 import app.core.ui.components.skeleton
+import app.core.ui.components.templateCard
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.LocalReducedMotion
+import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
-import app.core.ui.theme.insetShadow
 import java.time.LocalDate
 
 /** What a request's thread can be asked to do. */
@@ -131,13 +151,6 @@ fun SupportThreadRoute(ticketId: Id, onBack: () -> Unit, onOpenThread: (Id) -> U
     }
     var composing by rememberSaveable { mutableStateOf(false) }
     val open by rememberUpdatedState(onOpenThread)
-    LaunchedEffect(request.opened) {
-        request.opened?.let { id ->
-            composing = false
-            newRequest.openedShown()
-            open(id)
-        }
-    }
     val back by rememberUpdatedState(onBack)
     val actions = remember(model) {
         object : SupportThreadActions {
@@ -166,6 +179,10 @@ fun SupportThreadRoute(ticketId: Id, onBack: () -> Unit, onOpenThread: (Id) -> U
             onBody = newRequest::body,
             onSend = newRequest::send,
             onDismiss = { composing = false },
+            onOpened = { id ->
+                newRequest.openedShown()
+                open(id)
+            },
         )
     }
 }
@@ -178,20 +195,28 @@ private sealed interface ThreadLine {
         override val key: String get() = "day:$date"
     }
 
-    data class Sent(val message: SupportMessage) : ThreadLine {
+    /** [first] and [last] of the messages one side sent in a row. */
+    data class Sent(val message: SupportMessage, val first: Boolean, val last: Boolean) : ThreadLine {
         override val key: String get() = "m:${message.id}"
     }
 
-    data class Waiting(val pending: PendingSupportMessage) : ThreadLine {
+    data class Waiting(val pending: PendingSupportMessage, val first: Boolean, val last: Boolean) : ThreadLine {
         override val key: String get() = "p:${pending.clientId}"
+    }
+
+    /** The team has the person's last message and has not answered yet. */
+    data object Received : ThreadLine {
+        override val key: String get() = "received"
     }
 }
 
 /**
- * The thread: the bar with the topic and where the request stands (and «مشکلم
- * حل شد» in its menu while it is open); the messages, newest at the bottom,
- * the team's under «تیم {appName}», never a name; the composer, or once the
- * request is closed, that line and «یه درخواست جدید بفرست».
+ * The thread, as any talk in the app: the bar with the team's mark, the
+ * topic and where the request stands (and «مشکلم حل شد» in its menu while it
+ * is open); the messages, newest at the bottom, the team's under «تیم
+ * {appName}», never a name; a line that says the last one arrived until the
+ * team answers; the composer, or once the request is closed, that line and
+ * «یه درخواست جدید بفرست».
  */
 @Composable
 fun SupportThreadScreen(state: SupportThreadState, catalog: List<CatalogEntry>, actions: SupportThreadActions) {
@@ -221,15 +246,12 @@ fun SupportThreadScreen(state: SupportThreadState, catalog: List<CatalogEntry>, 
                         action = brandString(R.string.action_back),
                         onAction = actions::back,
                         modifier = Modifier.align(Alignment.Center),
+                        art = { SpotArt(AppIcons.Search, t.tints.sand, near = AppIcons.MessageSolid) },
                     )
-                    state.loading && state.messages.isEmpty() -> ThreadSkeleton()
-                    state.failed && state.messages.isEmpty() -> EmptyState(
-                        title = brandString(if (state.offline) R.string.error_offline else R.string.support_load_failed),
-                        action = brandString(R.string.action_try_again),
-                        onAction = actions::reload,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                    else -> Transcript(state, actions)
+                    state.failed && state.messages.isEmpty() -> FailedState(state.offline, actions::reload, Modifier.align(Alignment.Center))
+                    else -> SkeletonSwap(loading = state.loading && state.messages.isEmpty(), modifier = Modifier.fillMaxSize(), skeleton = { ThreadSkeleton() }) {
+                        Transcript(state, actions)
+                    }
                 }
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = Space.gutter, vertical = ThreadLayout.snackbarGap)) { data ->
                     AppSnackbar(data.visuals.message)
@@ -237,7 +259,8 @@ fun SupportThreadScreen(state: SupportThreadState, catalog: List<CatalogEntry>, 
             }
             Box(Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
                 when {
-                    state.missing || state.ticket == null -> Unit
+                    state.missing -> Unit
+                    state.ticket == null -> if (state.loading) WaitingComposer()
                     // Words the request did not take (refused when it closed, or left in the composer) go into the new one.
                     state.closed -> {
                         val carried = state.unsent ?: draft.trim().takeIf { it.isNotEmpty() }
@@ -273,7 +296,7 @@ fun SupportThreadScreen(state: SupportThreadState, catalog: List<CatalogEntry>, 
     }
 }
 
-/** The bar: back; the topic (`--type-h3`) over where the request stands; «مشکلم حل شد» in the menu while it is open. */
+/** The bar: back; the team's mark; the topic (`--type-h3`) over where the request stands; «مشکلم حل شد» in the menu while it is open. */
 @Composable
 private fun ThreadBar(state: SupportThreadState, catalog: List<CatalogEntry>, actions: SupportThreadActions, onClose: () -> Unit) {
     val t = AppTheme.template
@@ -286,7 +309,7 @@ private fun ThreadBar(state: SupportThreadState, catalog: List<CatalogEntry>, ac
                 Box {
                     AppIconButton(AppIcons.More, brandString(R.string.action_more), { menu = true }, enabled = !state.closing)
                     AppMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        AppMenuItem(brandString(R.string.support_mark_solved)) {
+                        AppMenuItem(brandString(R.string.support_mark_solved), icon = AppIcons.Check) {
                             menu = false
                             onClose()
                         }
@@ -295,7 +318,8 @@ private fun ThreadBar(state: SupportThreadState, catalog: List<CatalogEntry>, ac
             }
         },
     ) {
-        Column(Modifier.weight(1f).padding(start = ThreadLayout.titleStart)) {
+        TeamAvatar(ThreadLayout.avatar, Modifier.padding(start = ThreadLayout.titleStart))
+        Column(Modifier.weight(1f).padding(start = ThreadLayout.avatarGap)) {
             if (ticket != null) {
                 Text(
                     supportCategoryLabel(ticket.category, catalog),
@@ -338,14 +362,15 @@ private fun Transcript(state: SupportThreadState, actions: SupportThreadActions)
         reverseLayout = true,
         contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = ThreadLayout.listTop, bottom = ThreadLayout.listBottom),
         // A short thread sits at the bottom, by the composer, as a chat does.
-        verticalArrangement = Arrangement.spacedBy(ThreadLayout.lineGap, Alignment.Bottom),
+        verticalArrangement = Arrangement.Bottom,
         modifier = Modifier.fillMaxSize(),
     ) {
         items(lines.asReversed(), key = { it.key }) { line ->
             when (line) {
                 is ThreadLine.Day -> ChatSystemLine(dayHeader(clock, line.date, today))
-                is ThreadLine.Sent -> MessageBubble(line.message, clock, team)
-                is ThreadLine.Waiting -> PendingBubble(line.pending, onRetry = { actions.retry(line.pending.clientId) })
+                is ThreadLine.Sent -> MessageBubble(line, clock, team)
+                is ThreadLine.Waiting -> PendingBubble(line, onRetry = { actions.retry(line.pending.clientId) })
+                ThreadLine.Received -> ReceivedLine()
             }
         }
         if (state.olderCursor != null) {
@@ -354,67 +379,93 @@ private fun Transcript(state: SupportThreadState, actions: SupportThreadActions)
     }
 }
 
-/** The messages with a day line wherever the day changes, then the ones on their way. */
+/**
+ * The messages with a day line wherever the day changes, then the ones on
+ * their way; and, while the last word is the person's and it arrived, the
+ * line that says so.
+ */
 private fun threadLines(state: SupportThreadState, clock: ChatClockText): List<ThreadLine> {
+    data class Said(val mine: Boolean, val day: LocalDate, val line: (first: Boolean, last: Boolean) -> ThreadLine)
+
+    val said = state.messages.map { m -> Said(m.author == TicketAuthor.User, clock.date(m.at)) { first, last -> ThreadLine.Sent(m, first, last) } } +
+        state.pending.map { p -> Said(true, clock.date(p.at)) { first, last -> ThreadLine.Waiting(p, first, last) } }
     val out = mutableListOf<ThreadLine>()
-    var day: LocalDate? = null
-    fun dayOf(date: LocalDate) {
-        if (date != day) {
-            out += ThreadLine.Day(date)
-            day = date
-        }
+    said.forEachIndexed { i, one ->
+        val before = said.getOrNull(i - 1)
+        val after = said.getOrNull(i + 1)
+        if (before?.day != one.day) out += ThreadLine.Day(one.day)
+        out += one.line(before?.mine != one.mine || before.day != one.day, after?.mine != one.mine || after.day != one.day)
     }
-    for (message in state.messages) {
-        dayOf(clock.date(message.at))
-        out += ThreadLine.Sent(message)
-    }
-    for (pending in state.pending) {
-        dayOf(clock.date(pending.at))
-        out += ThreadLine.Waiting(pending)
-    }
+    val waiting = state.pending.isEmpty() && state.messages.lastOrNull()?.author == TicketAuthor.User
+    if (waiting && state.ticket?.status == TicketStatus.Open) out += ThreadLine.Received
     return out
 }
 
 /**
  * A message: the person's against the right edge; the team's against the left
- * edge under «تیم {appName}», in every layout direction ([BubbleSide]). Their
- * words keep their own direction.
+ * edge, the first of a run under «تیم {appName}», in every layout direction
+ * ([BubbleSide]). Its time stands in the end corner; its words keep their
+ * own direction.
  */
 @Composable
-private fun MessageBubble(message: SupportMessage, clock: ChatClockText, team: String) {
+private fun MessageBubble(line: ThreadLine.Sent, clock: ChatClockText, team: String) {
     val t = AppTheme.template
+    val message = line.message
     val mine = message.author == TicketAuthor.User
-    Box(Modifier.fillMaxWidth(), contentAlignment = BubbleSide.box(mine)) {
-        ChatBubbleFrame(mine, Modifier.semantics(mergeDescendants = true) { }) {
-            if (!mine) Text(team, style = t.type.captionStrong, color = t.colors.text2)
-            Text(
-                message.body,
+    Box(Modifier.fillMaxWidth().padding(top = if (line.first) ThreadLayout.runGap else ThreadLayout.lineGap), contentAlignment = BubbleSide.box(mine)) {
+        ChatBubbleFrame(mine, Modifier.semantics(mergeDescendants = true) { }, tail = line.last) {
+            if (!mine && line.first) Text(team, style = t.type.captionStrong, color = t.colors.primary)
+            BubbleWords(
+                AnnotatedString(message.body),
                 style = t.type.body.copy(textDirection = TextDirection.Content),
                 color = if (mine) t.colors.onBubbleOut else t.colors.onBubbleIn,
-            )
-            ChatBubbleMeta(clock.time(message.at), mine)
+            ) { BubbleTime(clock.time(message.at), mine, if (mine) BubbleTicks.Sent else null) }
         }
     }
 }
 
 /** A message on its way: «در حال فرستادن», or once it failed, «فرستاده نشد» and a tap sends it again. */
 @Composable
-private fun PendingBubble(pending: PendingSupportMessage, onRetry: () -> Unit) {
+private fun PendingBubble(line: ThreadLine.Waiting, onRetry: () -> Unit) {
     val t = AppTheme.template
+    val pending = line.pending
     val meta = brandString(if (pending.failed) R.string.support_not_sent else R.string.support_sending)
-    Box(Modifier.fillMaxWidth(), contentAlignment = BubbleSide.box(mine = true)) {
+    Box(Modifier.fillMaxWidth().padding(top = if (line.first) ThreadLayout.runGap else ThreadLayout.lineGap), contentAlignment = BubbleSide.box(mine = true)) {
         ChatBubbleFrame(
             mine = true,
             modifier = Modifier.semantics(mergeDescendants = true) { },
+            tail = line.last,
             interaction = if (pending.failed) Modifier.clickable(role = Role.Button, onClick = onRetry) else Modifier,
         ) {
             Text(pending.body, style = t.type.body.copy(textDirection = TextDirection.Content), color = t.colors.onBubbleOut)
             if (pending.failed) {
-                Text(meta, style = t.type.caption, color = t.colors.onBubbleOut)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ThreadLayout.failedGap)) {
+                    Icon(AppIcons.Rotate, contentDescription = null, tint = t.colors.onBubbleOut, modifier = Modifier.size(ThreadLayout.failedIcon))
+                    Text(meta, style = t.type.caption, color = t.colors.onBubbleOut)
+                }
             } else {
                 ChatBubbleMeta(meta, mine = true)
             }
         }
+    }
+}
+
+/** Under the person's last message until the team answers: it arrived, and where the answer comes. */
+@Composable
+private fun ReceivedLine() {
+    val t = AppTheme.template
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = ThreadLayout.receivedTop)
+            .background(t.tints.mint.fill, RoundedCornerShape(t.radii.tile))
+            .padding(horizontal = ThreadLayout.receivedPadH, vertical = ThreadLayout.receivedPadV)
+            .semantics(mergeDescendants = true) { },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ThreadLayout.receivedGap),
+    ) {
+        Icon(AppIcons.CheckBold, contentDescription = null, tint = t.tints.mint.ink, modifier = Modifier.size(ThreadLayout.receivedIcon))
+        Text(brandString(R.string.support_received), style = t.type.bodySm.evenLines(), color = t.colors.text, modifier = Modifier.weight(1f))
     }
 }
 
@@ -437,38 +488,46 @@ private fun Older(state: SupportThreadState, actions: SupportThreadActions) {
     }
 }
 
-/** The closed request's end: the line (and, when words of the person's were not taken, that they are kept), and the way to a new one. */
+/** The closed request's end, on a card: the line (and, when words of the person's were not taken, that they are kept), and the way to a new one. */
 @Composable
 private fun ClosedBar(kept: Boolean, onNew: () -> Unit) {
     val t = AppTheme.template
+    val shape = RoundedCornerShape(t.radii.card)
     Column(
-        Modifier.fillMaxWidth().background(t.colors.surface2).padding(horizontal = Space.gutter, vertical = ThreadLayout.closedPad),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        Modifier
+            .fillMaxWidth()
+            .padding(start = Space.gutter, end = Space.gutter, top = ThreadLayout.composerTop, bottom = ThreadLayout.closedBottom)
+            .templateCard(shape)
+            .padding(ThreadLayout.closedPad),
         verticalArrangement = Arrangement.spacedBy(ThreadLayout.closedGap),
     ) {
-        Text(brandString(R.string.support_closed_notice), style = t.type.bodyStrong, color = t.colors.text, textAlign = TextAlign.Center)
-        if (kept) Text(brandString(R.string.support_closed_kept), style = t.type.bodySm, color = t.colors.text2, textAlign = TextAlign.Center)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.md)) {
+            IconTile(AppIcons.CheckBold, t.tints.mint)
+            Column(Modifier.weight(1f)) {
+                Text(brandString(R.string.support_closed_notice), style = t.type.bodyStrong.evenLines(), color = t.colors.text)
+                if (kept) Text(brandString(R.string.support_closed_kept), style = t.type.bodySm.evenLines(), color = t.colors.text2)
+            }
+        }
         SecondaryButton(brandString(R.string.support_closed_new), onNew, medium = true)
     }
 }
 
 /**
- * The composer, as the chat's: the field (52 dp, «یه پیام بنویس»), growing
- * to five lines, and the send button at the end, filled once there is
- * something to send. The count shows near the limit.
+ * The composer: a calm field (52 dp, «یه پیام بنویس») that grows to five
+ * lines and takes the fields' edge while it is written in, and the send
+ * button at the end, which fills once there is something to send. The count
+ * shows near the limit.
  */
 @Composable
 private fun Composer(text: String, onText: (String) -> Unit, onSend: () -> Unit) {
     val t = AppTheme.template
     val number = rememberNumbers()
-    val shape = RoundedCornerShape(min(t.radii.button, ThreadLayout.composer / 2))
     val canSend = text.isNotBlank()
-    val density = LocalDensity.current
-    val navigation = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
-    val keyboard = WindowInsets.ime.getBottom(density) > 0
-    val bottom = if (keyboard) ThreadLayout.composerMinBottom else maxOf(ThreadLayout.composerMinBottom, ThreadLayout.composerBottom - navigation)
+    val filled = animateFloatAsState(if (canSend) 1f else 0f, tween(if (LocalReducedMotion.current) 0 else Motion.SHORT_MS, easing = Motion.Standard), label = "send")
+    val writing = remember { MutableInteractionSource() }
+    val focused by writing.collectIsFocusedAsState()
     val max = NewRequestModel.BODY_MAX
-    Column(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, top = ThreadLayout.composerTop, bottom = bottom)) {
+    Column(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, top = ThreadLayout.composerTop, bottom = underComposer())) {
         if (text.length >= max - COUNTER_AT) {
             Text(
                 number(text.length) + " / " + number(max),
@@ -485,12 +544,12 @@ private fun Composer(text: String, onText: (String) -> Unit, onSend: () -> Unit)
                 textStyle = t.type.field.copy(color = t.colors.text, textDirection = TextDirection.Content),
                 cursorBrush = SolidColor(t.colors.caret),
                 maxLines = COMPOSER_LINES,
+                interactionSource = writing,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = ThreadLayout.composer)
-                    .background(t.colors.surfaceField, shape)
-                    .insetShadow(shape, t.shadows.fieldLine)
+                    .fieldFrame(min(t.radii.button, ThreadLayout.composer / 2), focused, error = false)
                     .semantics { contentDescription = hint },
                 decorationBox = { field ->
                     Box(Modifier.padding(horizontal = ThreadLayout.fieldPadH, vertical = ThreadLayout.fieldPadV), contentAlignment = Alignment.CenterStart) {
@@ -504,14 +563,46 @@ private fun Composer(text: String, onText: (String) -> Unit, onSend: () -> Unit)
                 Modifier
                     .size(ThreadLayout.composer)
                     .clip(CircleShape)
-                    .then(if (canSend) Modifier.background(t.paints.primaryFill, CircleShape) else Modifier.background(t.colors.surface2, CircleShape))
+                    .background(t.colors.surface2, CircleShape)
                     .clickable(enabled = canSend, role = Role.Button, onClick = onSend)
                     .semantics { contentDescription = send },
                 contentAlignment = Alignment.Center,
             ) {
+                Spacer(
+                    Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            alpha = filled.value
+                            scaleX = SEND_FROM + (1f - SEND_FROM) * filled.value
+                            scaleY = SEND_FROM + (1f - SEND_FROM) * filled.value
+                        }
+                        .background(t.paints.primaryFill, CircleShape),
+                )
                 Icon(AppIcons.Forward, contentDescription = null, tint = if (canSend) t.colors.onPrimary else t.colors.text3, modifier = Modifier.size(ThreadLayout.sendIcon))
             }
         }
+    }
+}
+
+/** The room under the composer: what the bar of the phone leaves of its own, less over the keyboard. */
+@Composable
+private fun underComposer(): Dp {
+    val density = LocalDensity.current
+    val navigation = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+    val keyboard = WindowInsets.ime.getBottom(density) > 0
+    return if (keyboard) ThreadLayout.composerMinBottom else maxOf(ThreadLayout.composerMinBottom, ThreadLayout.composerBottom - navigation)
+}
+
+/** The composer's place before the request is here: the talk over it does not move when it comes. */
+@Composable
+private fun WaitingComposer() {
+    val t = AppTheme.template
+    Row(
+        Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, top = ThreadLayout.composerTop, bottom = underComposer()),
+        horizontalArrangement = Arrangement.spacedBy(ThreadLayout.composerGap),
+    ) {
+        Box(Modifier.weight(1f).height(ThreadLayout.composer).skeleton(RoundedCornerShape(min(t.radii.button, ThreadLayout.composer / 2))))
+        SkeletonDisc(ThreadLayout.composer)
     }
 }
 
@@ -521,7 +612,7 @@ private fun ThreadSkeleton() {
     val loading = brandString(R.string.support_title)
     Column(
         Modifier.fillMaxSize().padding(horizontal = Space.gutter, vertical = ThreadLayout.listTop).semantics { contentDescription = loading },
-        verticalArrangement = Arrangement.spacedBy(ThreadLayout.lineGap, Alignment.Bottom),
+        verticalArrangement = Arrangement.spacedBy(ThreadLayout.runGap, Alignment.Bottom),
     ) {
         for ((mine, width) in listOf(false to 220.dp, true to 180.dp, false to 240.dp)) {
             Box(Modifier.fillMaxWidth(), contentAlignment = BubbleSide.box(mine)) {
@@ -534,12 +625,25 @@ private fun ThreadSkeleton() {
 private const val COUNTER_AT = 200
 private const val COMPOSER_LINES = 5
 
+/** How small the send button's fill starts. */
+private const val SEND_FROM = 0.6f
+
 /** The thread's layout, as the chat's (`.cbar`, the bubbles). */
 private object ThreadLayout {
-    val titleStart = 4.dp
+    val titleStart = 2.dp
+    val avatar = 40.dp
+    val avatarGap = 10.dp
     val listTop = 12.dp
     val listBottom = 12.dp
-    val lineGap = 6.dp
+    val lineGap = 3.dp
+    val runGap = 10.dp
+    val failedGap = 4.dp
+    val failedIcon = 14.dp
+    val receivedTop = 16.dp
+    val receivedPadH = 14.dp
+    val receivedPadV = 10.dp
+    val receivedGap = 10.dp
+    val receivedIcon = 16.dp
     val composer = 52.dp
     val composerGap = 8.dp
     val composerTop = 8.dp
@@ -550,7 +654,8 @@ private object ThreadLayout {
     val fieldPadH = 18.dp
     val fieldPadV = 12.dp
     val closedPad = 16.dp
-    val closedGap = 12.dp
+    val closedGap = 14.dp
+    val closedBottom = 16.dp
     val skeletonBubble = 56.dp
     val snackbarGap = 12.dp
 }

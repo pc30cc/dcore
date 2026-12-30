@@ -1,11 +1,19 @@
 import { z } from 'zod';
-import { ANNOUNCEMENT_LIMITS, announcementPlanFilters } from '../growth.js';
+import { CRASH_REPORTS_DEFAULT } from '../crash.js';
+import { NEWS_SETTINGS_DEFAULT } from '../news.js';
+import { ANNOUNCEMENT_LIMITS, announcementPlaces, announcementPlanFilters } from '../growth.js';
+import { HIDDEN_CONTACTS_DEFAULT } from '../hiddenContacts.js';
 import { localeSchema } from '../locale.js';
+import { OPENER_IDEAS_COUNT, OPENER_MAX, openerSwitchSchema } from '../opener.js';
+import { POEMS_DEFAULT } from '../poems.js';
+import { pausedParts } from '../problem.js';
 import { profileLinksSwitchSchema } from '../profileLinks.js';
 import { PROFILE_VIDEO_DEFAULT, profileVideoSwitchSchema } from '../profileVideo.js';
+import { configSeasonsSchema } from '../seasons.js';
 import { templateIdSchema } from '../templates.js';
 import { campaignLinkSchema } from './adminGrowth.js';
 import { appStoreNameSchema, httpUrl, timeSchema } from './common.js';
+import { controlValueSchema } from './controlValue.js';
 import { gifConfigSchema } from './gif.js';
 import { socialConfigSchema } from './socialMode.js';
 
@@ -35,7 +43,7 @@ export const fieldDefSchema = z.object({
   id: z.number().int().positive(),
   key: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/),
   label: z.string(),
-  kind: z.enum(['single', 'multi', 'text', 'number', 'country']),
+  kind: z.enum(['single', 'multi', 'text', 'number', 'country', 'place']),
   /** The offered options, in order (turned-off ones are left out; answers that hold one keep it). */
   options: z.array(z.object({ id: z.number().int().min(1).max(255), label: z.string() })).optional(),
   /** A number field's range (both or neither). */
@@ -103,9 +111,10 @@ export type UiConfig = z.infer<typeof uiConfigSchema>;
  * for the store in the query (or both). The app shows it between `startsAt`
  * and `endsAt` by its own clock, to the plans in `plans` (free: no paid
  * plan; paid: any paid plan) and to version codes within `minVersion` and
- * `maxVersion` (inclusive; absent: no bound). `action` is the button's label
- * (absent: no button); `link` is where it, or a tap on a banner, leads
- * (absent: the button closes it).
+ * `maxVersion` (inclusive; absent: no bound). A banner stands on the pages in
+ * `places` (absent: Discover), closed on one it is closed on all. `action` is
+ * the button's label (absent: no button); `link` is where it, or a tap on a
+ * banner, leads (absent: the button closes it).
  */
 export const configAnnouncementSchema = z.object({
   id: z.number().int().positive(),
@@ -121,6 +130,7 @@ export const configAnnouncementSchema = z.object({
   plans: z.enum(announcementPlanFilters),
   minVersion: z.number().int().positive().optional(),
   maxVersion: z.number().int().positive().optional(),
+  places: z.array(z.enum(announcementPlaces)).min(1).optional(),
 });
 export type ConfigAnnouncement = z.infer<typeof configAnnouncementSchema>;
 
@@ -175,7 +185,15 @@ export const configSchema = z.object({
   planNames: z.record(z.string(), z.string()),
   /** Version codes of the store in the query: below `required` the app cannot be used. */
   minVersion: z.object({ required: z.number().int().nonnegative(), recommended: z.number().int().nonnegative() }),
-  maintenance: z.object({ enabled: z.boolean(), message: z.string().optional() }),
+  /** `until`: when the app opens again by itself, so that a closed page can say it and open; absent: nobody said when. */
+  maintenance: z.object({ enabled: z.boolean(), message: z.string().optional(), until: timeSchema.optional() }),
+  /**
+   * What the team closed for a while: the sentence for it (absent: the app
+   * has its own) and the moment it opens again by itself (absent: nobody
+   * said when). Absent: nothing is closed. The routes refuse it with
+   * `paused` whatever a copy of this document says.
+   */
+  paused: z.array(z.object({ part: z.enum(pausedParts), text: z.string().min(1).optional(), until: timeSchema.optional() })).optional(),
   auth: z.object({
     otpLength: z.number().int().min(4).max(8),
     methods: z.array(z.enum(['phone', 'google'])).min(1),
@@ -218,16 +236,61 @@ export const configSchema = z.object({
   /** GIF search (`GET /v1/gifs`, `kind: "gif"` messages); off when the document predates it. */
   gif: gifConfigSchema.default({ enabled: false }),
   /**
-   * Face verification. While it is off, the verified-profiles-only filter is
-   * not offered: `PATCH /v1/me/preferences` stores `verifiedOnly` false
-   * whatever it is sent. Off when the document predates it.
+   * The face check (app_config `profile.face_check`, `/v1/me/verification`).
+   * While it is off the app shows neither the check nor the badge, and the
+   * verified-profiles-only filter is not offered: `PATCH /v1/me/preferences`
+   * stores `verifiedOnly` false whatever it is sent, and a stored one narrows
+   * nothing. Off when the document predates it.
    */
   verification: z.object({ enabled: z.boolean() }).default({ enabled: false }),
   /** The safety page's emergency numbers (app_config `safety.emergency`), the same for everyone. */
   safety: safetyConfigSchema,
+  /**
+   * Hidden from people I know (app_config `safety.hide`, `/v1/me/hidden-contacts`):
+   * new numbers a person may hide from in a day, and numbers in all. Off
+   * when the document predates it.
+   */
+  hiddenContacts: z
+    .object({ enabled: z.boolean(), perDay: z.number().int().positive(), max: z.number().int().positive() })
+    .default({ enabled: false, perDay: HIDDEN_CONTACTS_DEFAULT.per_day, max: HIDDEN_CONTACTS_DEFAULT.max }),
   /** Which profile links people may set and see (app_config `profile.links`); a kind turned off is hidden everywhere. */
   profileLinks: profileLinksSwitchSchema,
+  /**
+   * The opening question (app_config `profile.opener`; `/v1/me/opener`): its
+   * longest length in characters and the questions the app offers to start
+   * from, in this language (none while it is off). Off when the document
+   * predates it.
+   */
+  opener: openerSwitchSchema
+    .extend({ maxLength: z.number().int().positive(), ideas: z.array(z.string().min(1)).max(OPENER_IDEAS_COUNT.max) })
+    .default({ enabled: false, maxLength: OPENER_MAX, ideas: [] }),
   /** The profile's short video (app_config `profile.video`); off when the document predates it. */
   profileVideo: profileVideoSwitchSchema.default({ ...PROFILE_VIDEO_DEFAULT }),
+  /**
+   * Crash reports (`POST /v1/events/crash`): while on, the app sends what it
+   * kept, at most `perDay` a day; while off it keeps and sends none. Off when
+   * the document predates them.
+   */
+  crashReports: z.object({ enabled: z.boolean(), perDay: z.number().int().positive() }).default({ enabled: false, perDay: CRASH_REPORTS_DEFAULT.per_day }),
+  /**
+   * News without Google (`GET /v1/devices/current/news`): while on, a phone
+   * may ask for its news every `checkMinutes`; `live`: it may also keep a
+   * quiet connection to be told at once (false whenever `enabled` is). Off
+   * when the document predates them.
+   */
+  news: z
+    .object({ enabled: z.boolean(), checkMinutes: z.number().int().positive(), live: z.boolean() })
+    .default({ enabled: false, checkMinutes: NEWS_SETTINGS_DEFAULT.check_minutes, live: false }),
+  /** The seasons still to come, each with its days (app_config `app.seasons`); none when the document predates them. */
+  seasons: configSeasonsSchema.default([]),
+  /** Where the poems the app carries are shown (app_config `app.poems`); everywhere when the document predates it. */
+  poems: z.object({ daily: z.boolean(), couplet: z.boolean() }).default({ ...POEMS_DEFAULT }),
+  /**
+   * What the control centre says about the app's order, buttons, pictures and
+   * ways, by the control's id (`../controls.ts`): every one, also those left
+   * as the app has them, but for a picture or sentences that are the app's
+   * own. The app reads each on its own and passes over what it does not know.
+   */
+  controls: z.record(z.string(), controlValueSchema).default({}),
 });
 export type Config = z.infer<typeof configSchema>;

@@ -1,6 +1,6 @@
 import { loadBrand } from '@app/config';
 import { applyStorePurchase, configSnapshot } from '@app/db';
-import { parseAppConfig, type AppStore, type Brand } from '@app/shared';
+import { parseAppConfig, rowsAt, type AppStore, type Brand } from '@app/shared';
 import { PurchaseCore, StoreCatalog, manageUrlByCode, type BillingSettings, type KeyBuilder, type PurchaseRef } from '@app/shared/server';
 import type { KnownPurchase, Pool } from '@app/db';
 import type { Redis } from 'ioredis';
@@ -51,7 +51,8 @@ export class BillingSettingsSource {
     }
     try {
       const rows = await configSnapshot(pg);
-      const { config } = parseAppConfig(Object.entries(rows.appConfig).map(([key, value]) => ({ key, value })));
+      // The rows as they count now: a broken one of the brakes never keeps a purchase from being settled.
+      const { config } = parseAppConfig(Object.entries(rowsAt(rows.appConfig, Date.now()).rows).map(([key, value]) => ({ key, value })));
       this.current = {
         version,
         plans: rows.plans,

@@ -5,6 +5,7 @@ import { AdminPasswords, DEFAULT_HASH_GATE, HashGate, type HashGateOptions } fro
 import { DEFAULT_ARGON2, type Argon2Params } from '../admin/password.js';
 import { AdminRoleCatalog } from '../admin/roles.js';
 import { TokenError } from '../auth/tokens.js';
+import { isFresh } from '../admin/fresh.js';
 import { adminForbidden } from '../admin/problems.js';
 import { HttpProblem } from '../lib/problem.js';
 import { unauthorized, type AuthGuard } from './auth.js';
@@ -55,7 +56,7 @@ export interface AdminAuthRuntime {
   sessionMaxSeconds: number;
   /** ADMIN_TOTP_REQUIRED: false lets the password alone sign in. */
   totpRequired: boolean;
-  /** The clock of the TOTP check. */
+  /** The clock of the TOTP check and of the password's age (`requireFresh`). */
   now: () => number;
 }
 
@@ -90,6 +91,16 @@ declare module 'fastify' {
     requireOwner: AuthGuard;
     /** The routes that carry {@link requireOwner} (`METHOD /path`), for their test. */
     routesRequiringOwner(): string[];
+    /**
+     * preHandler, the last one: the session gave its password or a passkey
+     * within the last ten minutes (`admin/fresh.ts`), else 403
+     * `fresh_required`; the panel then asks for it and sends the request once
+     * more. Without Valkey nobody is fresh (503). The plans and the store's
+     * prices use it, together with {@link requireOwner}.
+     */
+    requireFresh: AuthGuard;
+    /** The routes that carry {@link requireFresh} (`METHOD /path`), for their test. */
+    routesRequiringFresh(): string[];
   }
 }
 
@@ -172,6 +183,28 @@ export const adminAuthPlugin = fp<AdminAuthOptions>(
       for (const method of ([] as string[]).concat(route.method)) if (method !== 'HEAD') ownerRoutes.push(`${method} ${route.url}`);
     });
     app.decorate('routesRequiringOwner', () => [...ownerRoutes]);
+
+    const requireFresh: AuthGuard = async (request: FastifyRequest) => {
+      const principal = request.principal;
+      if (principal?.kind !== 'admin') {
+        throw unauthorized(principal ? new TokenError('invalid', 'not an admin token') : request.authFailure);
+      }
+      let fresh: boolean;
+      try {
+        fresh = await isFresh(app, principal.sessionId);
+      } catch (error) {
+        throw new HttpProblem('service_unavailable', { detail: 'Try again in a moment.', headers: { 'retry-after': '30' }, cause: error });
+      }
+      if (!fresh) throw adminForbidden('fresh_required', 'This change needs the password or a passkey again.');
+    };
+    app.decorate('requireFresh', requireFresh);
+    const freshRoutes: string[] = [];
+    app.addHook('onRoute', (route) => {
+      const handlers = ([] as unknown[]).concat(route.preHandler ?? []);
+      if (!handlers.includes(requireFresh)) return;
+      for (const method of ([] as string[]).concat(route.method)) if (method !== 'HEAD') freshRoutes.push(`${method} ${route.url}`);
+    });
+    app.decorate('routesRequiringFresh', () => [...freshRoutes]);
 
     // After the token was verified (and the deny list read): a session without a second factor counts only while none is required.
     app.addHook('onRequest', async (request: FastifyRequest) => {

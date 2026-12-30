@@ -10,6 +10,7 @@ import {
   deletionFanoutDataSchema,
   EXPORT_JOB,
   MATCH_ENDED_TTL_SECONDS,
+  newsKeys,
   photoUploadKey,
   photoVariantKeys,
   purgeDataSchema,
@@ -33,6 +34,8 @@ import { referralCheckJob, referralSweepJob, type ReferralCheckResult, type Refe
 import { supportSweepJob, type SupportSweepResult } from './supportSweep.js';
 import { unmatchPurgeJob, type UnmatchPurgeResult } from './unmatch.js';
 import { purgeVoicePrompts } from './voicePrompts.js';
+import { purgeFaceChecks } from './faceChecks.js';
+import { GIFT_SWEEP_EVERY_MS, giftGroupJob, giftSweepJob, type GiftGroupResult, type GiftSweepResult } from './gifts.js';
 import { purgeProfileVideos } from './video.js';
 import type { JobContext, QueueDefinition } from './types.js';
 
@@ -67,6 +70,9 @@ import type { JobContext, QueueDefinition } from './types.js';
  * - `referral` (queued when something may qualify an invited account) and
  *   `referral-sweep` (daily, 03:17 UTC, under a lease): invite claims
  *   decided, expired or checked again (`referral.ts`).
+ * - `gift-group` (queued when the owner begins a gift to a group) and
+ *   `gift-sweep` (every ten minutes): each person of it given theirs once
+ *   (`gifts.ts`).
  * - `realtime-end` (queued by the API when its own kick failed): expires
  *   every Centrifugo connection of the person; a failure throws, so BullMQ
  *   retries it. No statement.
@@ -269,7 +275,7 @@ export async function purgeJob(job: Job<PurgeData>, context: JobContext, now: ()
   // Out of the shadowbanned ids and the quality job's queue (the counters themselves went above).
   pipeline.srem(keys.shadowbanned(), data.userId);
   pipeline.srem(keys.decisionsDirty(), data.userId);
-  for (const deviceId of outcome.deviceIds) pipeline.del(keys.device(deviceId));
+  for (const deviceId of outcome.deviceIds) pipeline.del(keys.device(deviceId), ...newsKeys(keys, [deviceId]));
   for (const sessionId of outcome.sessionIds) pipeline.del(keys.refreshGrace(sessionId));
   const replies = await pipeline.exec();
   const failed = replies?.find(([error]) => error !== null)?.[0];
@@ -297,10 +303,11 @@ export async function purgeJob(job: Job<PurgeData>, context: JobContext, now: ()
   let objects = 0;
   // Any data export an admin asked for that the deletion left (archives and keys).
   objects += await removeAdminExports(context, data.userId);
-  // The voice prompts' and the profile video's files (no ledger: the mirrors hold photos only).
+  // The voice prompts', the profile video's and the face checks' files (no ledger: the mirrors hold photos only).
   if (services.media) {
     objects += await purgeVoicePrompts(services.media, services.publicIds, data.userId);
     objects += await purgeProfileVideos(services.media, services.publicIds, data.userId);
+    objects += await purgeFaceChecks(services.media, services.publicIds, data.userId);
   }
   if (outcome.photos.length > 0) {
     const media = services.media;
@@ -376,6 +383,8 @@ export function accountQueue(
   | SupportSweepResult
   | ReferralCheckResult
   | ReferralSweepResult
+  | GiftGroupResult
+  | GiftSweepResult
 > {
   const now = options.now ?? Date.now;
   return {
@@ -397,6 +406,8 @@ export function accountQueue(
         repeat: { pattern: '17 3 * * *', tz: 'UTC' },
         opts: { attempts: 3, backoff: { type: 'exponential', delay: 600_000 } },
       },
+      // A gift to a group whose job was lost.
+      { id: accountJobNames.giftSweep, name: accountJobNames.giftSweep, repeat: { every: GIFT_SWEEP_EVERY_MS } },
     ],
     async process(job, context) {
       if (job.name === accountJobNames.fanout) return deletionFanoutJob(job as Job<DeletionFanoutData>, context);
@@ -408,6 +419,8 @@ export function accountQueue(
       if (job.name === accountJobNames.supportSweep) return supportSweepJob(context);
       if (job.name === accountJobNames.referral) return referralCheckJob(job as Job<ReferralCheckData>, context, now);
       if (job.name === accountJobNames.referralSweep) return referralSweepJob(context, { now });
+      if (job.name === accountJobNames.giftGroup) return giftGroupJob(job, context);
+      if (job.name === accountJobNames.giftSweep) return giftSweepJob(context);
       throw new Error(`the account queue has no job named "${job.name}"`);
     },
   };

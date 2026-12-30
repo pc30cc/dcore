@@ -1,42 +1,49 @@
-import { FREE_PLAN_KEY, planFlagKeys, type AdminPlan } from '@app/shared';
-import { ArrowUpDown, ChevronLeft, ChevronRight, Layers, Plus, Users } from 'lucide-react';
+import type { AdminPlan } from '@app/shared';
+import { ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, Hourglass, Layers, Plus } from 'lucide-react';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { LoadError, TableSkeleton } from '@/components/QueryState';
-import { Badge } from '@/components/ui/badge';
+import { LoadError } from '@/components/QueryState';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { IconChip } from '@/components/ui/icon-chip';
-import { Switch } from '@/components/ui/switch';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useI18n } from '@/i18n/useI18n';
-import { formatDateTime, formatNumber, localized } from '@/lib/format';
-import { planStatus } from '@/lib/plans';
+import { formatDate, formatNumber } from '@/lib/format';
+import { mayChangeCatalogue, planName, plansBefore, plansSideBySide, waitsFor } from '@/lib/plans';
+import { useShop } from '@/lib/products';
 import { usePlans } from '@/lib/queries';
-import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
-import { cn } from '@/lib/utils';
-import { StatePill } from '../revenue/parts';
-import { badgeText, statusText } from './planText';
-import { PlanRanksDialog } from './PlanRanksDialog';
+import { useWide } from '@/lib/useWide';
+import { ShopNotice } from '../products/ShopNotice';
+import { PlanBoard, PlanCards } from './PlanBoard';
+import { PlanOrderDialog } from './PlanOrderDialog';
+import { WaitingNote } from './WaitingNote';
 
 /**
- * Every plan: what it is called, where it stands in the upgrade order,
- * whether it is on sale, and whether anyone holds it. New plans are made
- * here; a plan is archived, never deleted.
+ * The plans as the app shows them, side by side: what each gives, what it
+ * costs and how many have it. A new one that waits to take another's place
+ * is said above them; the ones no longer sold are under them.
  */
 export function PlansPage() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { me } = useSession();
+  const wide = useWide('xl');
   const plans = usePlans();
-  const [showArchived, setShowArchived] = useState(false);
-  const [reorder, setReorder] = useState(false);
-  const canWrite = can(me, 'billing.catalog');
+  const shop = useShop();
+  const [params, setParams] = useSearchParams();
+  const [ordering, setOrdering] = useState(false);
+  const mayChange = mayChangeCatalogue(me);
 
   const items = plans.data?.items ?? [];
-  const archivedCount = items.filter((plan) => plan.archivedAt !== null).length;
-  const shown = items.filter((plan) => showArchived || plan.archivedAt === null);
+  const beside = plansSideBySide(items);
+  const failed = plans.isError ? plans : shop.isError ? shop : null;
+  const ready = plans.data !== undefined && shop.data !== undefined;
+  const board = {
+    plans: beside,
+    products: shop.data?.items ?? [],
+    off: new Set(plans.data?.catalog.flags.filter((flag) => flag.off).map((flag) => flag.key)),
+    mayChange,
+  };
 
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
@@ -45,13 +52,13 @@ export function PlansPage() {
         title={t('plans.title')}
         description={t('plans.intro')}
         actions={
-          canWrite && (
+          mayChange && (
             <>
-              <Button variant="outline" onClick={() => setReorder(true)} disabled={!plans.data}>
+              <Button variant="outline" onClick={() => setOrdering(true)} disabled={!ready || beside.length < 3}>
                 <ArrowUpDown aria-hidden="true" />
-                {t('plans.reorder')}
+                {t('plans.order')}
               </Button>
-              <Button asChild gradient>
+              <Button asChild variant="outline">
                 <Link to="/revenue/plans/new">
                   <Plus aria-hidden="true" />
                   {t('plans.new')}
@@ -62,117 +69,88 @@ export function PlansPage() {
         }
       />
 
-      {plans.isError && <LoadError error={plans.error} onRetry={() => void plans.refetch()} />}
-
-      <Card className="gap-0 overflow-hidden py-0">
-        <div className="flex min-h-14 flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
-          <p className="flex items-center gap-2.5 text-sm font-medium text-secondary-foreground">
-            <IconChip icon={Layers} size="sm" />
-            {plans.data ? t('plans.count', { count: formatNumber(items.length - archivedCount, locale), archived: formatNumber(archivedCount, locale) }) : t('common.loading')}
-          </p>
-          {archivedCount > 0 && (
-            <label className="flex items-center gap-2.5 text-sm">
-              <Switch checked={showArchived} onCheckedChange={setShowArchived} aria-label={t('plans.showArchived')} />
-              {t('plans.showArchived')}
-            </label>
+      {failed && !ready ? (
+        <LoadError error={failed.error} onRetry={() => void failed.refetch()} />
+      ) : !ready ? (
+        <BoardSkeleton />
+      ) : (
+        <>
+          <ShopNotice list={shop.data} prices />
+          {items.map((plan) => {
+            const old = waitsFor(plan, items);
+            return old && <WaitingNote key={plan.key} plan={plan} old={old} beside={beside} mayChange={mayChange} />;
+          })}
+          {wide ? (
+            <PlanBoard {...board} />
+          ) : (
+            <PlanCards {...board} shown={params.get('plan') ?? beside[1]?.key ?? ''} onShow={(key) => setParams({ plan: key }, { replace: true, preventScrollReset: true })} />
           )}
-        </div>
-        {plans.isPending ? (
-          <TableSkeleton />
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead>{t('plans.col.plan')}</TableHead>
-                <TableHead className="hidden sm:table-cell">{t('plans.col.rank')}</TableHead>
-                <TableHead>{t('plans.col.status')}</TableHead>
-                <TableHead className="hidden md:table-cell">{t('plans.col.features')}</TableHead>
-                <TableHead className="hidden md:table-cell">{t('plans.col.holders')}</TableHead>
-                <TableHead className="hidden lg:table-cell">{t('plans.col.updated')}</TableHead>
-                <TableHead className="hidden sm:table-cell">
-                  <span className="sr-only">{t('common.actions')}</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {shown.map((plan) => (
-                <PlanRow key={plan.key} plan={plan} />
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </Card>
+          <Before plans={plansBefore(items)} />
+        </>
+      )}
 
-      {plans.data && reorder && <PlanRanksDialog open={reorder} onOpenChange={setReorder} plans={plans.data.items} />}
+      {ordering && plans.data && <PlanOrderDialog open onOpenChange={setOrdering} plans={plans.data.items} />}
     </div>
   );
 }
 
-function PlanRow({ plan }: { plan: AdminPlan }) {
-  const { t, locale, dir } = useI18n();
-  const status = statusText[planStatus(plan)];
-  const on = planFlagKeys.filter((key) => plan.features[key]).length;
-  const name = localized(plan.names, locale, plan.key);
-  const Chevron = dir === 'rtl' ? ChevronLeft : ChevronRight;
-  const archived = plan.archivedAt !== null;
+/** The plans no longer sold: who still has one, until when; those nobody has stay folded. */
+function Before({ plans }: { plans: readonly AdminPlan[] }) {
+  const { t, locale } = useI18n();
+  const [open, setOpen] = useState(false);
+  if (plans.length === 0) return null;
+  const held = plans.filter((plan) => plan.holders.people > 0);
+  const empty = plans.filter((plan) => plan.holders.people === 0);
   return (
-    <TableRow className={cn(archived && 'bg-muted/40')}>
-      <TableCell className="py-3.5">
-        <Link to={`/revenue/plans/${plan.key}`} className="group grid justify-items-start gap-0.5 rounded-sm">
-          <span className={cn('flex flex-wrap items-center gap-2 font-semibold group-hover:text-primary group-hover:underline', archived ? 'text-secondary-foreground' : 'text-foreground')}>
-            {name}
-            {plan.badge && <Badge>{t(badgeText[plan.badge])}</Badge>}
-          </span>
-          <code className="font-mono text-xs text-muted-foreground" dir="ltr">
-            {plan.key}
-          </code>
-        </Link>
-        {/* On a phone the place in the upgrade order sits here (its column is hidden). */}
-        <span className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground sm:hidden">
-          {t('plans.col.rank')}
-          <span className="font-semibold text-secondary-foreground tabular-nums">{plan.key === FREE_PLAN_KEY ? t('plans.baseline') : formatNumber(plan.rank, locale)}</span>
-        </span>
-      </TableCell>
-      <TableCell className="hidden sm:table-cell">
-        {plan.key === FREE_PLAN_KEY ? (
-          <span className="text-sm text-muted-foreground">{t('plans.baseline')}</span>
-        ) : (
-          <span className="inline-grid h-7 min-w-7 place-items-center rounded-md bg-muted px-1.5 text-xs font-semibold text-secondary-foreground tabular-nums ring-1 ring-border ring-inset">
-            {formatNumber(plan.rank, locale)}
-          </span>
-        )}
-      </TableCell>
-      <TableCell>
-        <StatePill tone={status.tone}>{t(status.label)}</StatePill>
-      </TableCell>
-      <TableCell className="hidden md:table-cell">
-        <span className="grid w-28 gap-1.5">
-          <span className="text-sm whitespace-nowrap text-secondary-foreground tabular-nums">{t('plans.featuresOn', { on: formatNumber(on, locale), total: formatNumber(planFlagKeys.length, locale) })}</span>
-          {/* The share of features on, at a glance (the words above say it). */}
-          <span aria-hidden="true" className="block h-1.5 w-full overflow-hidden rounded-full bg-accent">
-            <span className="block h-full rounded-full bg-tint-violet" style={{ width: `${(on / planFlagKeys.length) * 100}%` }} />
-          </span>
-        </span>
-      </TableCell>
-      <TableCell className="hidden md:table-cell">
-        {plan.hasLiveSubscriptions ? (
-          <span className="inline-flex items-center gap-1.5 text-sm font-medium">
-            <Users className="size-4 text-tint-violet" aria-hidden="true" />
-            {t('plans.holders.yes')}
-          </span>
-        ) : (
-          <span className="text-sm text-muted-foreground">{t('plans.holders.none')}</span>
-        )}
-      </TableCell>
-      <TableCell className="hidden text-sm whitespace-nowrap text-secondary-foreground lg:table-cell">{formatDateTime(plan.updatedAt, locale)}</TableCell>
-      <TableCell className="hidden text-end sm:table-cell">
-        <Button asChild variant="ghost" size="sm">
-          <Link to={`/revenue/plans/${plan.key}`} aria-label={t('plans.editNamed', { name })}>
-            {t('common.edit')}
-            <Chevron aria-hidden="true" />
-          </Link>
-        </Button>
-      </TableCell>
-    </TableRow>
+    <section aria-label={t('plans.before.title')} className="overflow-hidden rounded-2xl border bg-card shadow-card">
+      <div className="flex min-h-18 items-center gap-3.5 px-4 py-3 sm:px-5">
+        <IconChip icon={Hourglass} size="lg" />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base leading-7 font-bold">{t('plans.before.title')}</h2>
+          <p className="text-[0.8125rem] leading-[1.7] text-muted-foreground">{t('plans.before.about')}</p>
+        </div>
+      </div>
+      <ul className="divide-y border-t">
+        {[...held, ...(open || held.length === 0 ? empty : [])].map((plan) => (
+          <li key={plan.key}>
+            <PlanLine plan={plan} />
+          </li>
+        ))}
+      </ul>
+      {empty.length > 0 && held.length > 0 && !open && (
+        <button type="button" onClick={() => setOpen(true)} className="flex min-h-11 w-full items-center justify-center gap-1.5 border-t text-sm font-medium text-secondary-foreground transition-colors duration-160 ease-standard hover:bg-accent">
+          {t('plans.before.more', { count: formatNumber(empty.length, locale) })}
+          <ChevronDown className="size-4" aria-hidden="true" />
+        </button>
+      )}
+    </section>
+  );
+}
+
+function PlanLine({ plan }: { plan: AdminPlan }) {
+  const { t, locale, dir } = useI18n();
+  const Chevron = dir === 'rtl' ? ChevronLeft : ChevronRight;
+  const { people, lastEndsAt } = plan.holders;
+  const facts = people === 0 ? t('plans.before.nobody') : lastEndsAt === null ? t('plans.before.held', { count: formatNumber(people, locale) }) : t('plans.before.heldUntil', { count: formatNumber(people, locale), date: formatDate(lastEndsAt, locale) });
+  return (
+    <Link to={`/revenue/plans/${plan.key}`} className="flex min-h-17 items-center gap-3.5 px-4 py-3 transition-colors duration-160 ease-standard hover:bg-accent sm:px-5">
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="truncate text-[0.9375rem] leading-6 font-semibold">{planName(plan, locale)}</span>
+        <span className="text-[0.8125rem] leading-[1.7] text-muted-foreground">{facts}</span>
+      </span>
+      <Chevron className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+    </Link>
+  );
+}
+
+/** As tall as what comes, so nothing jumps. */
+function BoardSkeleton() {
+  const { t } = useI18n();
+  return (
+    <div className="grid gap-6" aria-busy="true">
+      <span className="sr-only">{t('common.loading')}</span>
+      <Skeleton className="h-[74px] rounded-2xl" />
+      <Skeleton className="h-[1180px] rounded-2xl" />
+    </div>
   );
 }

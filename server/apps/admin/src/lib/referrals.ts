@@ -25,7 +25,7 @@ export const referralRanges = ['7', '30', '90'] as const;
 export type ReferralRange = (typeof referralRanges)[number];
 
 /** The refusals a count shows: `self` is never stored (such a claim is refused outright). */
-export const referralRefusals = ['same_device', 'inviter_inactive', 'cap_reached', 'invitee_left'] as const;
+export const referralRefusals = ['same_device', 'inviter_inactive', 'cap_reached', 'invitee_left', 'inviter_hidden'] as const;
 
 export const referralRefusalWord: Readonly<Record<(typeof referralRefuseReason.names)[number], MessageKey>> = {
   self: 'referrals.refused.self',
@@ -33,6 +33,7 @@ export const referralRefusalWord: Readonly<Record<(typeof referralRefuseReason.n
   inviter_inactive: 'referrals.refused.inviter_inactive',
   cap_reached: 'referrals.refused.cap_reached',
   invitee_left: 'referrals.refused.invitee_left',
+  inviter_hidden: 'referrals.refused.inviter_hidden',
 };
 
 export const referralStatusWord: Readonly<Record<(typeof referralStatus.names)[number], MessageKey>> = {

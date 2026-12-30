@@ -16,4 +16,8 @@
          purpose; raising it is a reviewed change with its own behaviour tests,
          not a lint suggestion. compileSdk is already the newest (37). -->
     <issue id="OldTargetApi" severity="ignore" />
+
+    <!-- A phone app: the native code is only for the processors phones have
+         (see abiFilters), not for Chromebooks. -->
+    <issue id="ChromeOsAbiSupport" severity="ignore" />
 </lint>

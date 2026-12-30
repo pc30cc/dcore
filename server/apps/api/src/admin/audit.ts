@@ -93,12 +93,17 @@ export function actorOf(request: FastifyRequest): AdminActor {
   };
 }
 
+export interface AdminWriteOptions extends TransactionOptions {
+  /** Runs when everything is written, right before the commit: what must be done also should the process die after it. */
+  beforeCommit?: () => Promise<void>;
+}
+
 /** Runs `body` in a transaction whose audit rows `actor` signs; see the module comment. */
 export async function auditedTransaction<T>(
   app: FastifyInstance,
   actor: AdminActor,
   body: (tx: PoolClient, trail: AuditTrail) => Promise<T>,
-  options: TransactionOptions = {},
+  { beforeCommit, ...options }: AdminWriteOptions = {},
 ): Promise<T> {
   return withTransaction(
     app.pg,
@@ -108,6 +113,7 @@ export async function auditedTransaction<T>(
       if (trail.empty) return result;
       if (trail.rows.length === 0) throw new UnauditedWriteError();
       await insertAuditRows(tx, trail.rows);
+      await beforeCommit?.();
       return result;
     },
     options,
@@ -119,7 +125,7 @@ export async function adminWrite<T>(
   app: FastifyInstance,
   request: FastifyRequest,
   body: (tx: PoolClient, trail: AuditTrail) => Promise<T>,
-  options: TransactionOptions = {},
+  options: AdminWriteOptions = {},
 ): Promise<T> {
   return auditedTransaction(app, actorOf(request), body, options);
 }

@@ -1,9 +1,9 @@
-import { gender as genders, type AdminUserDetail, type Gender, type SideEffects } from '@app/shared';
+import type { AdminUserDetail, SideEffects } from '@app/shared';
 import { useId, useState, type FormEvent } from 'react';
 import { DayField } from '@/components/form/DayField';
 import { Field } from '@/components/form/Field';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { NativeSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import type { MessageKey } from '@/i18n/messages';
@@ -11,12 +11,14 @@ import { useI18n } from '@/i18n/useI18n';
 import { apiRequest } from '@/lib/api';
 import { ageOn, BIRTH_DATE_MIN, latestBirthDate, REASON_MAX, REASON_MIN, type BasicsPart } from '@/lib/basics';
 import { formatDate, joinFacts } from '@/lib/format';
+import { gendersOffered } from '@/lib/genders';
 import { asApiError } from '@/lib/http';
 import { problemText } from '@/lib/problemText';
 import { can } from '@/lib/session';
 import { ticketTitle, useUserTickets } from '@/lib/support';
 import { showToast } from '@/lib/toast';
 import { useSession } from '@/lib/useSession';
+import { SheetFooter, SheetForm } from './Sheet';
 
 interface Problems {
   value?: string;
@@ -49,7 +51,7 @@ export function BasicsDialog({
   const [ticketId, setTicketId] = useState('');
   const [error, setError] = useState<Problems>({});
   const [busy, setBusy] = useState(false);
-  const name = user.name ?? user.id;
+  const name = user.name ?? t('users.noName');
   const latest = latestBirthDate(user.createdAt);
 
   function check(): Problems {
@@ -96,7 +98,7 @@ export function BasicsDialog({
           <DialogTitle>{part === 'birthDate' ? t('basics.title.birthDate', { name }) : t('basics.title.gender', { name })}</DialogTitle>
           <DialogDescription>{t('basics.intro')}</DialogDescription>
         </DialogHeader>
-        <form className="grid gap-5" onSubmit={(event) => void submit(event)} noValidate>
+        <SheetForm onSubmit={(event) => void submit(event)}>
           {part === 'birthDate' ? (
             <Field id={`${id}-value`} label={t('user.field.birthDate')} error={error.value} hint={age !== null && age >= 0 ? t('basics.ageToday', { age }) : undefined}>
               {(control) => <DayField {...control} value={value} min={BIRTH_DATE_MIN} max={latest} onChange={setValue} />}
@@ -106,7 +108,7 @@ export function BasicsDialog({
               {(control) => (
                 <NativeSelect {...control} value={value} onChange={(event) => setValue(event.target.value)}>
                   {!current && <option value="">{t('form.choose')}</option>}
-                  {genders.names.map((g: Gender) => (
+                  {gendersOffered(user.gender ? [user.gender] : []).map((g) => (
                     <option key={g} value={g}>
                       {t(`gender.${g}` as MessageKey)}
                     </option>
@@ -119,15 +121,15 @@ export function BasicsDialog({
             {(control) => <Textarea {...control} rows={3} maxLength={REASON_MAX} value={reason} onChange={(event) => setReason(event.target.value)} />}
           </Field>
           {can(me, 'support.read') && <TicketField userId={user.id} id={`${id}-ticket`} value={ticketId} error={error.ticket} onChange={setTicketId} />}
-          <DialogFooter>
+          <SheetFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
               {t('common.cancel')}
             </Button>
             <Button type="submit" disabled={busy}>
               {busy ? t('common.saving') : t('basics.correct')}
             </Button>
-          </DialogFooter>
-        </form>
+          </SheetFooter>
+        </SheetForm>
       </DialogContent>
     </Dialog>
   );

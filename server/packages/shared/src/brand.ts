@@ -1,5 +1,8 @@
 import { z } from 'zod';
+import { storeIds, type StoreId } from './brandBasics.js';
 import { localeSchema } from './locale.js';
+
+export * from './brandBasics.js';
 
 /**
  * The shape of `brands/<id>/brand.json`. No brand name, colour or domain is
@@ -16,16 +19,19 @@ const httpsUrl = z.url({ protocol: /^https$/ });
 /** A short text per locale; a locale may be missing (the default locale's is used). */
 const localizedText = z.partialRecord(localeSchema, z.string().min(1));
 
-/** What a storage processor of `brand.legal.processors` keeps: member photos, database backups. */
-export const processorHolds = ['photos', 'backups'] as const;
+/** What a company of `brand.legal.processors` keeps or is handed: member photos, database backups, the text messages it sends. */
+export const processorHolds = ['photos', 'backups', 'sms'] as const;
 export type ProcessorHold = (typeof processorHolds)[number];
 
+/** One line of a legal page in every locale (who runs the app, their address, the law): written in full or left out, never in one language only. */
+const legalLine = z.record(localeSchema, z.string().trim().min(1).max(300));
+
 /**
- * A company that stores data for the brand, as the privacy page names it:
- * its name, its country in every locale, whether it holds only encrypted
- * copies, and what it holds (one value or a list, each value once: the page
- * prints the list as given). Real entries come from the deployment's own
- * brand.json, never from the repository.
+ * A company that stores or handles data for the brand, as the privacy page
+ * names it: its name, its country in every locale, whether it holds only
+ * encrypted copies, and what it holds (one value or a list, each value once:
+ * the page prints the list as given). Real entries come from the
+ * deployment's own brand.json, never from the repository.
  */
 const storageProcessor = z.strictObject({
   name: z.string().trim().min(1).max(80),
@@ -36,10 +42,6 @@ const storageProcessor = z.strictObject({
     .refine((holds) => new Set(holds).size === holds.length, 'lists a value more than once'),
 });
 export type StorageProcessor = z.infer<typeof storageProcessor>;
-
-/** The two stores the Android app ships in. */
-export const storeIds = ['play', 'bazaar'] as const;
-export type StoreId = (typeof storeIds)[number];
 
 /** An Android application id, as Gradle accepts it. */
 const applicationId = z
@@ -171,6 +173,18 @@ export const brandSchema = z
     id: z.string().regex(/^[a-z0-9_][a-z0-9_-]{0,39}$/),
     appName: z.string().min(1).max(30),
     shortName: z.string().min(1).max(12),
+    /**
+     * The countries the brand is for (ISO 3166-1 alpha-2). With one, nobody is
+     * asked for a country anywhere: the app and the panel speak of its
+     * provinces and cities, and a position or a city elsewhere is answered
+     * `country_not_supported`. Absent: every country.
+     */
+    countries: z
+      .array(z.string().regex(/^[A-Z]{2}$/, 'must be an ISO 3166-1 alpha-2 code'))
+      .min(1)
+      .max(250)
+      .refine((codes) => new Set(codes).size === codes.length, 'lists a country more than once')
+      .optional(),
     /** The one-line pitch on the website's home page. */
     tagline: localizedText.optional(),
     /** The website's meta description, and what the app is on its home page. */
@@ -209,6 +223,14 @@ export const brandSchema = z
       securityEmail: z.email().optional(),
       /** The storage processors the privacy page lists; without them it says they will be listed. */
       processors: z.array(storageProcessor).max(12).optional(),
+      /** Who runs the app, a person or a company, as the legal pages name them; without it they say the name will be written there. */
+      operator: legalLine.optional(),
+      /** The operator's postal address, beside the name. */
+      address: legalLine.optional(),
+      /** The law and the court of the terms, one sentence; without it the terms name none. */
+      law: legalLine.optional(),
+      /** The day the legal pages come into force (YYYY-MM-DD). Until it is set each of them says it is a draft. */
+      inForceSince: z.iso.date().optional(),
     }),
     /** The website's product copy. Everything here is shown as written (with `{appName}` filled in). */
     site: z
@@ -233,6 +255,17 @@ export const brandSchema = z
   });
 
 export type Brand = z.infer<typeof brandSchema>;
+
+/** Whether the brand is for people in `country`; every country when it names none. */
+export function brandServes(brand: Pick<Brand, 'countries'>, country: string | null | undefined): boolean {
+  return brand.countries === undefined || (country !== null && country !== undefined && brand.countries.includes(country));
+}
+
+/** The countries a search of cities keeps to: the brand's own, and the one asked for among them. Absent: all. */
+export function searchedCountries(brand: Pick<Brand, 'countries'>, asked?: string): readonly string[] | undefined {
+  if (asked === undefined) return brand.countries;
+  return brandServes(brand, asked) ? [asked] : [];
+}
 
 const publicStoreSchema = z.object({
   listingUrl: z.string().optional(),
@@ -264,6 +297,8 @@ export const publicBrandSchema = z.object({
   apiDomain: z.string(),
   defaultLocale: localeSchema,
   locales: z.array(localeSchema),
+  /** The countries the brand is for; absent: every country. */
+  countries: z.array(z.string()).optional(),
 });
 
 export type PublicBrand = z.infer<typeof publicBrandSchema>;
@@ -302,6 +337,7 @@ export function toPublicBrand(brand: Brand): PublicBrand {
     apiDomain: brand.domains.api,
     defaultLocale: brand.defaultLocale,
     locales: [...brand.locales],
+    ...(brand.countries === undefined ? {} : { countries: [...brand.countries] }),
   };
 }
 

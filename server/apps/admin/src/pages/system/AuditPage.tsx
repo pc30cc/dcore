@@ -273,6 +273,8 @@ const targetLinks: Partial<Record<AuditTarget, (entry: AuditEntry) => string | n
   help_article: (entry) =>
     can(sessionState().me, 'content.read') ? (entry.targetRef && entry.action !== 'help.delete' ? `/content/help/${entry.targetRef}` : '/content/help') : null,
 
+  picture: () => (can(sessionState().me, 'content.read') ? '/content/pictures' : null),
+
   // revenue
   purchase: (entry) => (entry.targetRef && can(sessionState().me, 'billing.read') ? `/revenue/purchases/${entry.targetRef}` : null),
 
@@ -293,6 +295,7 @@ const targetLinks: Partial<Record<AuditTarget, (entry: AuditEntry) => string | n
   support_tag: () => (can(sessionState().me, 'support.read') ? '/support/settings' : null),
 
   // system
+  app_fault: (entry) => (entry.targetRef && can(sessionState().me, 'system.read') ? `/system/crashes/${entry.targetRef}` : null),
 };
 
 /**

@@ -23,7 +23,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 /**
- * «گزارش‌هایم»: one card per report with what it was about, the reason (the
+ * «گزارش‌هام»: one card per report with what it was about, the reason (the
  * panel's words first) and where it stands; that the person reported is
  * never told who reported them; what «بررسی شد» means only when one reads
  * so; an empty page and a failed read with its retry. Help opens it.
@@ -76,7 +76,7 @@ class MyReportsScreenTest {
         }
         compose.onAllNodes(hasText("Being reviewed", substring = true)).assertCountEquals(1)
         compose.onAllNodes(hasText("Action taken", substring = true)).assertCountEquals(1)
-        compose.onAllNodes(hasText("Reviewed,", substring = true)).assertCountEquals(1)
+        compose.onAllNodes(hasText("Reviewed")).assertCountEquals(1)
         compose.onAllNodes(hasText("The person you reported is never told who reported them.")).assertCountEquals(1)
         compose.onAllNodes(hasText("“Reviewed” means", substring = true)).assertCountEquals(1)
     }
@@ -109,7 +109,7 @@ class MyReportsScreenTest {
     @Test
     fun aFailedFirstReadOffersARetry() {
         show(MyReportsState(failed = true, offline = true))
-        compose.onAllNodes(hasText("You’re offline.")).assertCountEquals(1)
+        compose.onAllNodes(hasText("You’re offline")).assertCountEquals(1)
         compose.onNode(hasText("Try again")).performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(1, retries.size)
     }
@@ -132,7 +132,9 @@ class MyReportsScreenTest {
             }
         }
         compose.waitForIdle()
-        compose.onNode(hasText("گزارش‌هایم")).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(hasText("گزارش‌هام")).performSemanticsAction(SemanticsActions.OnClick)
+        // The sheet slides away first, then the page opens.
+        compose.waitForIdle()
         assertEquals(listOf("reports"), opened)
     }
 }

@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { androidApplicationId, toPublicBrand } from '@app/shared';
+import { androidApplicationId, brandServes, searchedCountries, toPublicBrand } from '@app/shared';
 import { BrandError, TEMPLATE_BRAND_ID, findBrandsDir, loadBrand } from '../src/index.js';
 
 const brandsDir = findBrandsDir(import.meta.dirname);
@@ -46,6 +46,27 @@ describe('loadBrand', () => {
     expect(message).toMatch(/defaultLocale/);
     expect(message).toMatch(/colors\.brand\.light: must be #RRGGBB/);
     expect(message).toMatch(/colors\.onBrand/);
+  });
+
+  it('serves the countries it names, and every country when it names none', () => {
+    const everywhere = loadBrand({ brandId: TEMPLATE_BRAND_ID, brandsDir });
+    expect(toPublicBrand(everywhere)).not.toHaveProperty('countries');
+    expect(brandServes(everywhere, 'TR')).toBe(true);
+    expect(searchedCountries(everywhere, undefined)).toBeUndefined();
+    expect(searchedCountries(everywhere, 'TR')).toEqual(['TR']);
+
+    writeBrand('one-country', { ...readTemplate(), id: 'one-country', countries: ['IR'] });
+    const iran = loadBrand({ brandId: 'one-country', brandsDir: tmp });
+    expect(toPublicBrand(iran).countries).toEqual(['IR']);
+    expect([brandServes(iran, 'IR'), brandServes(iran, 'TR')]).toEqual([true, false]);
+    expect(searchedCountries(iran, undefined)).toEqual(['IR']);
+    expect(searchedCountries(iran, 'IR')).toEqual(['IR']);
+    expect(searchedCountries(iran, 'TR')).toEqual([]);
+
+    for (const [i, countries] of [[], ['iran'], ['IR', 'IR']].entries()) {
+      writeBrand(`countries-${i}`, { ...readTemplate(), id: `countries-${i}`, countries });
+      expect(() => loadBrand({ brandId: `countries-${i}`, brandsDir: tmp }), JSON.stringify(countries)).toThrow(/countries/);
+    }
   });
 
   it('rejects a brand whose id does not match its folder', () => {
@@ -135,6 +156,46 @@ describe('loadBrand', () => {
     expect(message).toMatch(/legal\.processors\.1\.encrypted/);
     expect(message).toMatch(/legal\.processors\.1\.holds/);
     expect(message).toMatch(/legal\.processors\.2/);
+  });
+
+  it('reads who runs the app, the law of the terms and the day the legal pages come into force, and keeps them off the public brand', () => {
+    const template = readTemplate();
+    const legal = template['legal'] as Record<string, unknown>;
+    const line = (en: string, fa: string, tr: string) => ({ en, fa, tr });
+    const filled = {
+      operator: line('Example Person', 'شخص نمونه', 'Örnek Kişi'),
+      address: line('1 Example Street', 'خیابان نمونه', 'Örnek Sokak 1'),
+      law: line('The law of Exampleland applies.', 'قانون کشور نمونه حاکم است.', 'Örnek Ülke hukuku geçerlidir.'),
+      inForceSince: '2027-03-21',
+    };
+    const country = line('Country One', 'کشور یک', 'Birinci Ülke');
+    writeBrand('legalnames', {
+      ...template,
+      id: 'legalnames',
+      legal: { ...legal, ...filled, processors: [{ name: 'Text West', country, encrypted: false, holds: 'sms' }] },
+    });
+    const brand = loadBrand({ brandId: 'legalnames', brandsDir: tmp });
+    expect(brand.legal).toMatchObject(filled);
+    // The company that sends the text messages is one of the processors.
+    expect(brand.legal.processors?.[0]?.holds).toEqual(['sms']);
+    for (const name of Object.keys(filled)) expect(toPublicBrand(brand).legal, name).not.toHaveProperty(name);
+    // The template leaves them out: nobody's name, address or law is made up in the repository.
+    for (const name of Object.keys(filled)) expect(loadBrand({ brandId: TEMPLATE_BRAND_ID, brandsDir }).legal, name).not.toHaveProperty(name);
+
+    // Written in every language or left out, and a real day.
+    writeBrand('badlegalnames', {
+      ...template,
+      id: 'badlegalnames',
+      legal: { ...legal, operator: { en: 'Example Person' }, address: line(' ', 'خیابان نمونه', 'Örnek Sokak 1'), law: 'The law of Exampleland applies.', inForceSince: '21-03-2027' },
+    });
+    let message = '';
+    try {
+      loadBrand({ brandId: 'badlegalnames', brandsDir: tmp });
+    } catch (error) {
+      expect(error).toBeInstanceOf(BrandError);
+      message = (error as Error).message;
+    }
+    for (const field of ['operator', 'address', 'law', 'inForceSince']) expect(message, field).toMatch(new RegExp(`legal\\.${field}`));
   });
 
   it('refuses a storage processor that lists a hold twice (the privacy page prints the list as given)', () => {

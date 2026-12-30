@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { useQueueKeys } from '../src/lib/queueKeys';
 import { setSingleKeys } from '../src/lib/singleKeys';
@@ -28,21 +28,27 @@ function Harness({ handlers }: { handlers: Parameters<typeof useQueueKeys>[0] })
 }
 
 function handlers() {
-  return { onApprove: vi.fn(), onReject: vi.fn(), onNext: vi.fn(), onPrevious: vi.fn() };
+  return { onApprove: vi.fn(), onReject: vi.fn(), onNext: vi.fn(), onPrevious: vi.fn(), onUndo: vi.fn() };
 }
 
 describe('the queue keys', () => {
-  it('approve with A, reject with R, move with J and K', () => {
+  it('approve with A, reject with R, move with J and K, take back with Z', () => {
     const h = handlers();
     render(<Harness handlers={h} />);
     fireEvent.keyDown(window, { code: 'KeyA', key: 'a' });
     fireEvent.keyDown(window, { code: 'KeyR', key: 'r' });
     fireEvent.keyDown(window, { code: 'KeyJ', key: 'j' });
     fireEvent.keyDown(window, { code: 'KeyK', key: 'k' });
-    expect(h.onApprove).toHaveBeenCalledTimes(1);
-    expect(h.onReject).toHaveBeenCalledTimes(1);
-    expect(h.onNext).toHaveBeenCalledTimes(1);
-    expect(h.onPrevious).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(window, { code: 'KeyZ', key: 'z' });
+    for (const handler of Object.values(h)) expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('take nothing back with Ctrl+Z or while somebody types: those undo what was typed', () => {
+    const h = handlers();
+    render(<Harness handlers={h} />);
+    fireEvent.keyDown(window, { code: 'KeyZ', key: 'z', ctrlKey: true });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'note' }), { code: 'KeyZ', key: 'z' });
+    expect(h.onUndo).not.toHaveBeenCalled();
   });
 
   it('do nothing while the single-key shortcuts are turned off (account menu), and act again once on', () => {
@@ -114,5 +120,20 @@ describe('the queue keys', () => {
     fireEvent.keyDown(window, { code: 'KeyR', key: 'r', repeat: true });
     expect(h.onApprove).toHaveBeenCalledTimes(1);
     expect(h.onReject).not.toHaveBeenCalled();
+  });
+
+  it('do what the page shows from the moment it shows it', () => {
+    const yes = vi.fn();
+    function Page({ there }: { there: boolean }) {
+      useQueueKeys({ onApprove: there ? yes : undefined });
+      // A hand as fast as the screen.
+      useLayoutEffect(() => {
+        if (there) window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA', key: 'a' }));
+      }, [there]);
+      return null;
+    }
+    const { rerender } = render(<Page there={false} />);
+    rerender(<Page there />);
+    expect(yes).toHaveBeenCalledTimes(1);
   });
 });

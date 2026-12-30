@@ -36,6 +36,8 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   stale: 'texts.stale',
   lifted: 'appeals.lifted',
   files_gone: 'videos.filesGone',
+  photo_changed: 'faces.photoChanged',
+  check_expired: 'faces.expired',
   account_not_editable: 'basics.error.notEditable',
   self_change: 'admins.error.self',
   last_owner: 'admins.error.lastOwner',
@@ -48,16 +50,19 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   term_exists: 'terms.error.exists',
   rank_taken: 'plan.error.rankTaken',
   key_taken: 'plan.error.keyTaken',
-  plan_archived: 'plan.active.archived',
+  plan_archived: 'plan.error.archived',
   free_plan_archive: 'plan.error.freeArchive',
   product_exists: 'product.error.conflict',
   plan_not_sold: 'product.error.archivedPlan',
+  paid_holders: 'plan.error.paidHolders',
   product_locked: 'product.error.lockedConflict',
 
   // dashboard
 
   // content
   height_taken: 'content.problem.heightTaken',
+  picture_in_use: 'pictures.error.inUse',
+  pictures_full: 'pictures.error.full',
 
   // revenue
   purchase_changed: 'purchase.error.changed',
@@ -73,9 +78,13 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   flag_exists: 'flags.error.keyTaken',
   announcement_locked: 'announcement.error.locked',
   too_many: 'announcement.error.tooMany',
+  brake_closed: 'campaign.error.brakeClosed',
 
   // app
   settings_changed: 'settings.conflict',
+  changed_since: 'changes.way.changed',
+  time_over: 'changes.way.over',
+  value_gone: 'changes.way.gone',
   brand_mismatch: 'brand.mismatch',
   storage_changed: 'storage.error.storage_changed',
   walk_running: 'storage.error.walk_running',
@@ -91,6 +100,7 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   ticket_closed: 'ticket.error.closed',
   account_purged: 'ticket.error.purged',
   support_settings_changed: 'supportSettings.conflict',
+  support_replies_changed: 'supportReplies.changed',
   tag_exists: 'supportTags.exists',
 
   // system
@@ -98,6 +108,13 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
   role_changed: 'roles.error.changed',
   alerts_not_set_up: 'jobs.alerts.notSetUp.error',
   phone_in_use: 'reviewAccounts.error.phoneInUse',
+
+  // people
+  not_verified: 'user.verified.error.none',
+  gift_changed: 'gift.error.changed',
+  gift_running: 'gift.error.running',
+  gift_ended: 'gift.error.ended',
+  ticket_open: 'ticket.error.open',
 };
 
 /** Every reason a 403 of the admin API names (`beyond_grants` lists the permissions too). */
@@ -117,6 +134,7 @@ export const FORBIDDEN_TEXT: Readonly<Record<AdminForbiddenReason, MessageKey>> 
   // content
 
   // revenue
+  fresh_required: 'fresh.refused',
 
   // growth
 
@@ -132,6 +150,9 @@ export const FORBIDDEN_TEXT: Readonly<Record<AdminForbiddenReason, MessageKey>> 
   beyond_role: 'roles.error.beyondRole',
   restricted_permission: 'roles.error.restricted',
   beyond_holders: 'roles.error.beyondHolders',
+
+  // people
+  chat_pass_needed: 'chats.pass.error.needed',
 };
 
 /** Every field code the admin API writes, in general words (a form may say more at its field). */
@@ -180,7 +201,7 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   phone_invalid: 'deviceBans.error.phone',
   unknown_action: 'deviceBans.error.unknownAction',
   nothing_to_ban: 'deviceBans.error.nothing',
-  wrong_reason: 'photos.error.autoReason',
+  wrong_reason: 'photos.error.reasonGone',
   not_a_part: 'texts.error.notAPart',
   name_refused: 'action.error.nameRefused',
   unknown_report: 'holds.error.reportId',
@@ -226,9 +247,15 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   catalogue_full: 'content.problem.catalogueFull',
   slots_full: 'content.problem.slotsFull',
   text_locked: 'content.problem.locked',
+  picture_format: 'pictures.error.format',
+  picture_unreadable: 'pictures.error.unreadable',
+  picture_too_large: 'pictures.error.tooLarge',
+  picture_too_small: 'pictures.error.tooSmall',
+  picture_missing: 'pictures.error.missing',
   control_chars: 'content.problem.control',
   same_as_default: 'content.problem.same',
   format_invalid: 'content.problem.format',
+  number_missing: 'content.problem.number',
   placeholder_unknown: 'content.problem.placeholder',
   store_named: 'content.problem.store',
   unknown_field: 'content.problem.unknownField',
@@ -311,7 +338,15 @@ export const FIELD_TEXT: Readonly<Record<AdminFieldCode, MessageKey>> = {
   not_retryable: 'jobs.failed.notRetryable',
   not_runnable: 'jobs.task.notRunnable',
   unknown_job: 'jobs.error.unknownJob',
+  already_reported: 'crashes.error.alreadyReported',
   already_listed: 'reviewAccounts.error.listed',
+
+  // people
+  not_their_report: 'chats.pass.error.notTheirs',
+  closed_long_ago: 'chats.pass.error.longAgo',
+  gift_too_big: 'gift.error.tooBig',
+  gift_nobody: 'gift.error.nobody',
+  gift_too_many: 'gift.error.tooMany',
 };
 
 /** The problem codes worded here (the shared ones, and those only the admin API sends); any other the panel treats by its HTTP status. */
@@ -390,7 +425,7 @@ export function conflictText(error: ApiError, t: Translate): string | null {
   return t(CONFLICT_TEXT[error.reason as AdminConflictReason]);
 }
 
-/** A 409 of a profile video's decision: "still processing" in the video's words, the rest as {@link conflictText}. */
+/** A 409 about a profile video or a face check's clip: "still processing" in the video's words, the rest as {@link conflictText}. */
 export function videoConflictText(error: ApiError, t: Translate): string | null {
   if (error.code === 'conflict' && error.reason === 'processing') return t('videos.processing');
   return conflictText(error, t);

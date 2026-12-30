@@ -20,7 +20,19 @@ interface ResponseCache {
     suspend fun write(key: String, response: CachedResponse)
     suspend fun touch(key: String, storedAtMillis: Long)
     suspend fun remove(key: String)
-    suspend fun clear()
+
+    /** Forgets what was answered to an account; the rows under [PUBLIC] stay. */
+    suspend fun forgetAccount()
+
+    companion object {
+        /**
+         * What the keys of answers anybody gets begin with (the configuration,
+         * the help page). They outlive a sign-in and a sign-out: without the
+         * configuration the next start would show this build's own order,
+         * pictures and texts until the server answers.
+         */
+        const val PUBLIC = "public:"
+    }
 }
 
 /**
@@ -64,7 +76,7 @@ class RoomResponseCache(
 
     override suspend fun remove(key: String) = guarded("remove", Unit) { dao -> dao.delete(key) }
 
-    override suspend fun clear() = guarded("clear", Unit) { dao -> dao.clear() }
+    override suspend fun forgetAccount() = guarded("forget", Unit) { dao -> dao.forgetAccount() }
 
     private companion object {
         const val AREA = "Cache"
@@ -89,7 +101,7 @@ class MemoryResponseCache : ResponseCache {
         synchronized(entries) { entries.remove(key) }
     }
 
-    override suspend fun clear() {
-        synchronized(entries) { entries.clear() }
+    override suspend fun forgetAccount() {
+        synchronized(entries) { entries.keys.removeAll { !it.startsWith(ResponseCache.PUBLIC) } }
     }
 }

@@ -4,12 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { marketer, VERSION } from './growthFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Handler } from './panel';
-import { detail, readOnlyAdmin, SARA } from './userFixtures';
+import { personApi, readOnlyAdmin, SARA } from './userFixtures';
 
 /**
  * `/growth/referrals`: the settings (a save sends every value with the
  * version read; a refusal lands at its field; a change meanwhile reloads;
- * face verification offered only once the server has it; read-only without
+ * face verification offered only while the face check is on; read-only without
  * `campaigns.write`), the counts of the last days with the top inviters
  * (linked to their pages for a reader of people only), the area's
  * navigation, and a person's invites on their page.
@@ -35,7 +35,7 @@ function settingsOf(overrides: Partial<AdminReferralSettings> = {}): AdminReferr
   };
 }
 
-const zero = { self: 0, same_device: 0, inviter_inactive: 0, cap_reached: 0, invitee_left: 0 };
+const zero = { self: 0, same_device: 0, inviter_inactive: 0, cap_reached: 0, invitee_left: 0, inviter_hidden: 0 };
 const MINA_REF = { id: 'minaaaaaaaaaa', name: 'Mina', status: 'active' as const };
 
 function statsOf(from: string, to: string): AdminReferralStats {
@@ -55,7 +55,6 @@ function api(handlers: Record<string, Handler> = {}) {
   return fakeApi({
     'GET /v1/admin/referrals/settings': () => settingsOf(),
     'GET /v1/admin/referrals/stats': (call) => statsOf(call.query.from!, call.query.to!),
-    'GET /v1/admin/stats/live': () => ({}),
     ...handlers,
   });
 }
@@ -111,12 +110,12 @@ describe('the referral settings', () => {
     expect(field('Days a claim waits').getAttribute('aria-invalid')).toBe('true');
   });
 
-  it('offers face verification only once the server has it', async () => {
+  it('offers face verification only while the face check is on, and says where it is turned on', async () => {
     renderPanel('/growth/referrals', api());
     const qualify = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'An invited account qualifies when' });
     const verified = within(qualify).getByRole<HTMLOptionElement>('option', { name: 'Its face is verified' });
     expect(verified.disabled).toBe(true);
-    expect(screen.getByText('Face verification is not available on this server yet.')).toBeTruthy();
+    expect(screen.getByText('The face check is off. Turn it on in the app settings first.')).toBeTruthy();
   });
 
   it('reloads settings saved meanwhile', async () => {
@@ -153,7 +152,7 @@ describe('the referral counts', () => {
     renderPanel('/growth/referrals', fake);
     const total = await screen.findByText('Total (2 refused)');
     const cells = within(total.closest('tr')!).getAllByRole('cell').map((cell) => cell.textContent);
-    expect(cells).toEqual(['Total (2 refused)', '5', '2', '1', '0', '1', '0', '3']);
+    expect(cells).toEqual(['Total (2 refused)', '5', '2', '1', '0', '1', '0', '0', '3']);
     const query = fake.of('GET /v1/admin/referrals/stats')[0]!.query;
     expect(Date.parse(`${query.to}T00:00:00Z`) - Date.parse(`${query.from}T00:00:00Z`)).toBe(29 * 86_400_000);
     expect(screen.getByText('Mina')).toBeTruthy();
@@ -211,13 +210,7 @@ describe('a person’s invites on their page', () => {
     rewarded: 4,
     ...overrides,
   });
-  const userApi = (handlers: Record<string, Handler> = {}) =>
-    fakeApi({
-      [`GET /v1/admin/users/${SARA}`]: () => detail(),
-      [`GET /v1/admin/users/${SARA}/photos`]: () => ({ items: [] }),
-      [`GET /v1/admin/users/${SARA}/referral`]: () => referral(),
-      ...handlers,
-    });
+  const userApi = (handlers: Record<string, Handler> = {}) => personApi({ [`GET /v1/admin/users/${SARA}/referral`]: () => referral(), ...handlers });
 
   it('shows the code, who invited them and how it stands, and how many they invited', async () => {
     signInAs(adminWith(['users.read', 'campaigns.read'], ['custom']));
@@ -231,18 +224,36 @@ describe('a person’s invites on their page', () => {
     expect(within(card).getByText('4')).toBeTruthy();
   });
 
-  it('says none for a person who never opened their invite and claimed no code', async () => {
+  it('says only that a claim was refused when the API gives no reason', async () => {
     signInAs(adminWith(['users.read', 'campaigns.read'], ['custom']));
-    renderPanel(`/users/${SARA}`, userApi({ [`GET /v1/admin/users/${SARA}/referral`]: () => referral({ code: null, invitedBy: null, invited: 0, rewarded: 0 }) }));
+    const invitedBy = { ...referral().invitedBy!, refuseReason: null };
+    renderPanel(`/users/${SARA}`, userApi({ [`GET /v1/admin/users/${SARA}/referral`]: () => referral({ invitedBy }) }));
     const card = (await screen.findByRole('heading', { name: 'Invites' })).closest('section')!;
-    await waitFor(() => expect(within(card).getAllByText('—')).toHaveLength(2));
+    const status = await within(card).findByText('Refused');
+    expect(status.closest('dd')!.textContent).toMatch(/^Mina.*Refused.{0,3}Claimed/);
   });
+
+  it('has no card for a person who never opened their invite and claimed no code', async () => {
+    signInAs(adminWith(['users.read', 'campaigns.read'], ['custom']));
+    const fake = userApi({ [`GET /v1/admin/users/${SARA}/referral`]: () => referral({ code: null, invitedBy: null, invited: 0, rewarded: 0 }) });
+    renderPanel(`/users/${SARA}`, fake);
+    await screen.findByRole('heading', { name: 'About them' });
+    await waitFor(() => expect(fake.of(`GET /v1/admin/users/${SARA}/referral`).length).toBeGreaterThan(0));
+    expect(screen.queryByRole('heading', { name: 'Invites' })).toBeNull();
+  });
+
+  it('says that the invites could not be read, instead of looking like there are none', async () => {
+    signInAs(adminWith(['users.read', 'campaigns.read'], ['custom']));
+    renderPanel(`/users/${SARA}`, userApi({ [`GET /v1/admin/users/${SARA}/referral`]: () => problem(500, 'internal') }));
+    const card = (await screen.findByRole('heading', { name: 'Invites' }, { timeout: 8_000 })).closest('section')!;
+    expect(within(card).getByRole('button', { name: 'Try again' })).toBeTruthy();
+  }, 15_000);
 
   it('is not shown, nor asked for, without the growth pages’ permission', async () => {
     signInAs(readOnlyAdmin);
     const fake = userApi();
     renderPanel(`/users/${SARA}`, fake);
-    await screen.findByRole('heading', { name: 'Details' });
+    await screen.findByRole('heading', { name: 'About them' });
     expect(screen.queryByRole('heading', { name: 'Invites' })).toBeNull();
     expect(fake.of(`GET /v1/admin/users/${SARA}/referral`)).toHaveLength(0);
   });

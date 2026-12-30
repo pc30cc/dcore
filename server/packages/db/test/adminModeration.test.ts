@@ -10,6 +10,7 @@ import {
   adminDecidePhoto,
   adminHoldAndFile,
   adminPhotoQueueStatement,
+  adminPhotosWaitingStatement,
   adminReleaseHold,
   adminReportListStatement,
   adminTextQueue,
@@ -228,6 +229,9 @@ describe.skipIf(!hasDatabase)('admin moderation (migration 0027)', () => {
     const photoQueue = await plan(adminPhotoQueueStatement({ afterId: '1', limit: 25 }));
     expect(photoQueue).toContain('photos_review_queue_idx');
     expect(photoQueue).not.toMatch(/Seq Scan on photos/);
+    const photosWaiting = await plan(adminPhotosWaitingStatement(10_000));
+    expect(photosWaiting).toContain('photos_review_queue_idx');
+    expect(photosWaiting).not.toMatch(/Seq Scan on photos/);
     const expected = { queue: 'reports_queue_idx', unassigned: 'reports_queue_idx', mine: 'reports_assignee_idx', resolved: 'reports_resolved_idx' } as const;
     for (const [view, index] of Object.entries(expected)) {
       const cursor = view === 'resolved' ? { at: '2026-11-26T10:00:00.000000Z', id: '99999999999' } : { p: 60, id: '1' };

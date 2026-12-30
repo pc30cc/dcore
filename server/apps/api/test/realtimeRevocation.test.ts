@@ -4,7 +4,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BROADCAST_CHANNEL, realtimeEnvelope, realtimeTokenSchema, userChannel } from '@app/shared';
+import { BROADCAST_CHANNEL, newsTokenSchema, realtimeEnvelope, realtimeTokenSchema, userChannel } from '@app/shared';
+import { centrifugoOnlineUsers } from '@app/shared/server';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildSubscribeProxy, type SubscribeProxy } from '../src/realtime/subscribeProxy.js';
@@ -25,7 +26,9 @@ import { hasInfrastructure } from './support.js';
  * and the same token, used again, still connects (the open-source server
  * checks a JWT itself) but its subscription is closed with 4501 and it
  * receives nothing. A person whose access was not revoked connects and
- * subscribes with no PostgreSQL statement.
+ * subscribes with no PostgreSQL statement. A phone's quiet connection (news
+ * without Google) is told at once that something waits, hears nothing else
+ * and never makes its person online.
  *
  * Needs the Centrifugo release of the deploy image (CENTRIFUGO_BIN, else
  * $STATE_DIR/bin, else PATH; infra/dev/native.sh install puts it there);
@@ -182,6 +185,9 @@ describe.skipIf(!hasInfrastructure || !binary)('revocation end to end on Centrif
     await h.app.realtime!.publish(userChannel(user.publicUid), envelope);
     return envelope.id;
   }
+
+  /** The dashboard's count of the people with the app open. */
+  const online = () => centrifugoOnlineUsers({ apiUrl: `http://127.0.0.1:${ports.internal}`, apiKey: API_KEY });
 
   const delivered = (client: RealtimeClient, id: string) => client.pushes.some((p) => ((p['pub'] as Frame | undefined)?.['data'] as Frame | undefined)?.['id'] === id);
 
@@ -348,6 +354,49 @@ describe.skipIf(!hasInfrastructure || !binary)('revocation end to end on Centrif
     expect(JSON.stringify(history)).not.toContain(envelope.id);
   });
 
+  it("a phone's quiet connection is told at once that something waits, does not make its person online, and ends with the session", async () => {
+    const user = await seedUser(h, { name: 'E2E Quiet' });
+    const res = await call(h, '/v1/devices/current/news/token', { method: 'POST', token: user.token });
+    expect(statements(res)).toBe(0);
+    const { token, channel } = newsTokenSchema.parse(res.json());
+    const others = await online();
+    const quiet = await RealtimeClient.open(wsUrl);
+    clients.push(quiet);
+    expect((await quiet.connect(token))['connect']).toBeDefined();
+    const subscribed = await quiet.subscribe(channel);
+    expect(subscribed['subscribe'], JSON.stringify(subscribed)).toBeDefined();
+    // Nothing to recover: what waits is asked for after every connect.
+    expect(subscribed['subscribe']).not.toHaveProperty('recoverable');
+    // The person's own channel is what says that somebody is online: this connection may not have it.
+    const refused = await quiet.subscribe(userChannel(user.publicUid));
+    expect((refused['error'] as Frame | undefined)?.['code'], JSON.stringify(refused)).toBe(403);
+    expect(await presence(user)).toBe(0);
+    expect(await online()).toBe(others);
+
+    const envelope = realtimeEnvelope('news', h.app.ids.nextId(), Date.now(), {});
+    await h.app.realtime!.publish(channel, envelope);
+    await eventually(() => (delivered(quiet, envelope.id) ? true : undefined), 2_000, 'the word that something waits');
+
+    // The app opened on the same phone is what makes the person online, and only for as long as it is open.
+    const open = await live(user, await mint(user.token));
+    expect(await presence(user)).toBe(1);
+    expect(await online()).toBe(others + 1);
+    const event = await publish(user);
+    await eventually(() => (delivered(open, event) ? true : undefined), 3_000, 'the event in the open app');
+    expect(delivered(quiet, event)).toBe(false);
+    open.close();
+    await eventually(async () => ((await presence(user)) === 0 ? true : undefined), 5_000, 'the open app to be gone');
+    expect(quiet.closed).toBeNull();
+    expect(await online()).toBe(others);
+
+    expect((await call(h, '/v1/auth/logout', { method: 'POST', token: user.token, body: {} })).statusCode).toBe(204);
+    expect(await quiet.closedWith()).toMatchObject({ code: 3005 });
+    const again = await RealtimeClient.open(wsUrl);
+    clients.push(again);
+    expect((await again.connect(token))['connect']).toBeDefined();
+    expect(await again.subscribe(channel)).toEqual({ closed: { code: 4501, reason: 'revoked' } });
+  });
+
   it("refuses someone else's channel", async () => {
     const user = await seedUser(h, { name: 'Curious' });
     const other = await seedUser(h, { name: 'Private' });
@@ -406,7 +455,10 @@ describe.skipIf(!hasInfrastructure || !binary)('revocation end to end on Centrif
     const connectionToken = await mint(user.token);
     const client = await live(user, connectionToken);
     const refreshToken = await refreshTokenFor(h, user);
-    expect((await call(h, '/v1/auth/refresh', { method: 'POST', body: { refreshToken } })).statusCode).toBe(200);
+    const first = await call(h, '/v1/auth/refresh', { method: 'POST', body: { refreshToken } });
+    expect(first.statusCode, first.body).toBe(200);
+    // The new pair is used once: until then a lost answer is given again, and no token counts as reused.
+    await mint(first.json<{ accessToken: string }>().accessToken);
     await sleep(1_200);
     expect((await call(h, '/v1/auth/refresh', { method: 'POST', body: { refreshToken } })).json()).toMatchObject({ code: 'refresh_reused' });
     expect(await client.closedWith()).toMatchObject({ code: 3005 });

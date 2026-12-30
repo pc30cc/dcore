@@ -22,6 +22,9 @@ sealed interface OpenTarget {
 
     /** One's own profile (the end of sign-up's «پروفایلم رو ببینم»; no notification opens it). */
     data object Profile : OpenTarget
+
+    /** The face check's result (its push). */
+    data object FaceCheck : OpenTarget
     data class Support(val ticketId: Id?) : OpenTarget
 
     /**
@@ -115,6 +118,7 @@ object OpenTargets {
         is PushData.NewRequest -> OpenTarget.FirstMessage(push.requestId)
         is PushData.NewLike -> OpenTarget.Likes
         is PushData.AccountNotice -> OpenTarget.Account
+        PushData.VerificationResult -> OpenTarget.FaceCheck
         is PushData.SupportReply -> OpenTarget.Support(push.ticketId)
         is PushData.Social -> OpenTarget.Social(push.planId)
         PushData.ReferralReward -> OpenTarget.Invite

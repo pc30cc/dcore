@@ -5,12 +5,16 @@ import app.core.model.CallKind
 import app.core.model.CallOutcome
 import app.core.model.CallRole
 import app.core.model.CallState
+import app.core.model.CallSwitches
+import app.core.model.Photo
 import app.core.push.RingStopReason
+import app.core.ui.theme.Touch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /** How the server's call states read on each side, the permissions a call asks for, and the service's types. */
 class CallRulesTest {
@@ -134,24 +138,130 @@ class CallRulesTest {
     }
 
     @Test
+    fun callingBackFollowsWhatThePanelHasOn() {
+        assertEquals(CallKind.Video, CallSwitches(audio = true, video = true).callBack(CallKind.Video))
+        assertEquals("video was turned off since", CallKind.Audio, CallSwitches(audio = true, video = false).callBack(CallKind.Video))
+        assertEquals(CallKind.Audio, CallSwitches(audio = true, video = false).callBack(CallKind.Audio))
+        assertNull(CallSwitches(audio = false, video = false).callBack(CallKind.Audio))
+        assertEquals(CallKind.Video, CallSwitches(audio = false, video = true).callBack(CallKind.Video))
+        assertNull("voice was turned off since: nobody asked for a camera", CallSwitches(audio = false, video = true).callBack(CallKind.Audio))
+    }
+
+    @Test
+    fun whatBecomesOfACallWithoutATouchIsFeltOnce() {
+        val live = CallPhase.Live(at(0))
+        fun over(end: CallEnd) = CallPhase.Ended(end)
+        assertEquals("the two are connected", Touch.Success, feltAs(CallPhase.Connecting, live, placedHere = true))
+        assertNull("a second of bad network and back is no new call", feltAs(live.copy(reconnecting = true), live, placedHere = true))
+        assertEquals("they hung up", Touch.Refuse, feltAs(live, over(CallEnd.PEER_ENDED), placedHere = false))
+        assertEquals(Touch.Refuse, feltAs(live, over(CallEnd.CONNECTION_LOST), placedHere = true))
+        assertEquals("nobody picked up", Touch.Refuse, feltAs(CallPhase.Ringing, over(CallEnd.NO_ANSWER), placedHere = true))
+        assertNull("their own press was felt on the button", feltAs(live, over(CallEnd.HUNG_UP), placedHere = true))
+        assertNull("a ring that stops shook the phone enough", feltAs(CallPhase.Ringing, over(CallEnd.MISSED), placedHere = false))
+        assertNull(feltAs(CallPhase.Placing, CallPhase.Ringing, placedHere = true))
+        assertNull(feltAs(over(CallEnd.NO_ANSWER), over(CallEnd.NO_ANSWER), placedHere = true))
+    }
+
+    @Test
     fun aRingsFaceIsFilledInFromTheStoredConversation() {
         val blur = "LEHV6nWB2yk8pyo0adR*.7kCMdnj"
-        val stored = "https://cdn.example.test/p/1/1/320.webp?sig=old"
+        val url = "https://cdn.example.test/p/1/1/320.webp?sig=old"
+        // A server that names one size only.
+        val stored = Photo("1", blurhash = blur, url = url)
         val bare = CallPeer("500", "Negar")
         // Nothing in the ring: the stored photo and its blurhash.
-        assertEquals(CallPeer("500", "Negar", stored, blur), bare.withCachedFace(stored, blur))
+        assertEquals(CallPeer("500", "Negar", url, blur), bare.withCachedFace(stored))
         // The same photo, signed again: the ring's fresher address, the stored blurhash.
         val fresh = bare.copy(photoUrl = "https://cdn.example.test/p/1/1/320.webp?sig=new")
-        assertEquals(fresh.copy(blurhash = blur), fresh.withCachedFace(stored, blur))
+        assertEquals(fresh.copy(blurhash = blur), fresh.withCachedFace(stored))
         // Another photo (changed since): no blurhash of the old face.
         val other = bare.copy(photoUrl = "https://cdn.example.test/p/9/1/320.webp?sig=new")
-        assertEquals(other, other.withCachedFace(stored, blur))
+        assertEquals(other, other.withCachedFace(stored))
         // Nothing stored: nothing changes, and the screen keeps its silhouette.
-        assertEquals(bare, bare.withCachedFace(null, null))
-        assertEquals(bare, bare.withCachedFace(null, blur))
+        assertEquals(bare, bare.withCachedFace(null))
+        assertEquals(bare, bare.withCachedFace(stored.copy(url = "")))
         // What the peer already has wins.
         val full = fresh.copy(blurhash = "L00000fQfQfQfQfQfQfQfQfQfQfQ")
-        assertEquals(full, full.withCachedFace(stored, blur))
+        assertEquals(full, full.withCachedFace(stored))
+    }
+
+    @Test
+    fun theRingsSmallCopyAndTheChatsLargeOneAreOneFace() {
+        fun size(width: Int, sig: String) = "https://cdn.example.test/p/1/1/$width.webp?sig=$sig"
+        val stored = Photo("1", w = 1080, h = 1350, blurhash = "LEHV6nWB2yk8pyo0adR*.7kCMdnj", url = size(1080, "a"), small = size(640, "b"), thumb = size(320, "c"))
+        // The ring brought the small copy: it is on the phone and drawn at once, the sharp one comes over it.
+        val rung = CallPeer("500", "Negar", photoUrl = size(320, "new"))
+        assertEquals(rung.copy(blurhash = stored.blurhash, sharpUrl = size(640, "b")), rung.withCachedFace(stored))
+        // A ring without a photo, and a call placed from the chat: the copy the chat's list has fetched.
+        val bare = CallPeer("500", "Negar")
+        assertEquals(bare.copy(photoUrl = size(320, "c"), blurhash = stored.blurhash, sharpUrl = size(640, "b")), bare.withCachedFace(stored))
+        // Rung with the sharp copy: nothing sharper to fetch.
+        val sharp = CallPeer("500", "Negar", photoUrl = size(640, "new"))
+        assertEquals(sharp.copy(blurhash = stored.blurhash), sharp.withCachedFace(stored))
+        // Another photo's folder is another face.
+        val other = bare.copy(photoUrl = "https://cdn.example.test/p/2/1/320.webp?sig=new")
+        assertEquals(other, other.withCachedFace(stored))
+    }
+
+    @Test
+    fun whatACallStillNeedsIsAskedInOneSheet() {
+        val microphone = CallPermissions.MICROPHONE
+        val camera = CallPermissions.CAMERA
+        assertEquals(CallNeed.Microphone, CallNeed.of(listOf(microphone)))
+        assertEquals(CallNeed.Camera, CallNeed.of(listOf(camera)))
+        assertEquals(CallNeed.Both, CallNeed.of(listOf(microphone, camera)))
+        assertNull("all of it allowed already", CallNeed.of(emptyList()))
+        // What each request may ask for: a voice call never the camera.
+        val peer = CallPeer("500", "Negar")
+        assertEquals(listOf(microphone), CallRequest.Place(peer, CallKind.Audio).needs)
+        assertEquals(setOf(microphone, camera), CallRequest.Place(peer, CallKind.Video).needs.toSet())
+    }
+
+    @Test
+    fun theMostPressingNoticeComesFirst() {
+        val live = CallScreenState(CallPhase.Live(at(0)), incoming = false, kind = CallKind.Audio, peer = CallPeer("500", "Negar"))
+        assertEquals(emptyList<Notice>(), live.notices())
+        val sounds = live.copy(muted = true, relayWarning = true, weakNetwork = true)
+        assertEquals(listOf(Notice.Weak, Notice.Muted), sounds.notices())
+        assertEquals("another call has the sound: how this one sounds is no news", listOf(Notice.OnHold), sounds.copy(onHold = true).notices())
+        // A network that may block calls is news until the two hear each other, and again while the line is lost.
+        val blocked = live.copy(relayWarning = true)
+        assertEquals(listOf(Notice.Relay), blocked.copy(phase = CallPhase.Connecting).notices())
+        assertEquals(emptyList<Notice>(), blocked.notices())
+        assertEquals(listOf(Notice.Relay), blocked.copy(phase = CallPhase.Live(at(0), reconnecting = true)).notices())
+        assertEquals("the other person dropped out, not this network", emptyList<Notice>(), blocked.copy(phase = CallPhase.Live(at(0), peerAway = true)).notices())
+        // The line itself says that it reconnects; a microphone that did not start says so on its own.
+        assertEquals(emptyList<Notice>(), live.copy(phase = CallPhase.Live(at(0), reconnecting = true), weakNetwork = true).notices())
+        assertEquals(emptyList<Notice>(), live.copy(muted = true, degraded = CallDegradation.MICROPHONE_REFUSED).notices())
+        // Muted while it rings is where the call starts, not news; over, nothing holds any more.
+        assertEquals(emptyList<Notice>(), live.copy(phase = CallPhase.Ringing, muted = true).notices())
+        assertEquals(emptyList<Notice>(), live.copy(phase = CallPhase.Ended(CallEnd.HUNG_UP), muted = true, weakNetwork = true).notices())
+    }
+
+    @Test
+    fun theRingsRiseWithAVoiceAndSettleAfterIt() {
+        val beat = CallBeat()
+        repeat(10) { beat.advance(0.033f, level = 0.5f) }
+        val loud = beat.voice
+        assertTrue("quick to rise: $loud", loud > 0.6f)
+        beat.advance(0.033f, level = 0f)
+        assertTrue("slow to fall: ${beat.voice}", beat.voice > loud * 0.8f)
+        repeat(60) { beat.advance(0.033f, level = 0f) }
+        assertEquals("then quite still, and nothing is drawn", 0f, beat.voice)
+        // Whatever a media server says stays within the rings' room.
+        beat.hear(7f)
+        assertEquals(1f, beat.voice)
+        beat.hear(-1f)
+        assertEquals(0f, beat.voice)
+    }
+
+    @Test
+    fun theAnswersPhoneSwingsAndRests() {
+        assertEquals(0f, swing(0f), 0.01f)
+        val lean = (0..240).map { swing(it / 100f) }
+        assertTrue("both ways", lean.max() > 5f && lean.min() < -5f)
+        assertTrue("never far", lean.all { abs(it) <= 17f })
+        assertTrue("still before it begins again", lean.takeLast(30).all { abs(it) < 0.6f })
     }
 
     @Test

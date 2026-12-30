@@ -1,7 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { adminUserDetailsSchema, adminUserSearchResultSchema, problemSchemaFor, type AdminUserDetails } from '@app/shared';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { migratedDatabase, row, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { migratedDatabase, row, seedUser, setAppConfig, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, auditRows, startAdminHarness, type AdminHarness } from './adminSupport.js';
 import { reloadConfig } from './moderationSupport.js';
 import { hasInfrastructure } from './support.js';
@@ -16,6 +17,8 @@ const CELL = '608692970769612799';
 const POINT = 'ST_SetSRID(ST_MakePoint(-122.42, 37.77), 4326)::geography';
 const TEHRAN = 112931;
 const ISTANBUL = 745044;
+/** On: "verified only" means something. */
+const FACE_CHECK = { enabled: true, keep_days: 7, super_like: true };
 
 describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by device', () => {
   let db: TestDatabase;
@@ -32,6 +35,7 @@ describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by de
   beforeAll(async () => {
     db = await migratedDatabase();
     h = await startAdminHarness(db);
+    await setAppConfig(h, 'profile.face_check', FACE_CHECK);
     for (const role of ['superadmin', 'support', 'moderator', 'marketing']) tokens.set(role, (await adminAs(h, role)).accessToken);
 
     const define = async (key: string, columns: Record<string, unknown>) => {
@@ -59,8 +63,10 @@ describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by de
     await define('nickname', { type: 3, sort: 4, is_public: false, i18n: { en: 'Nickname' } });
     await define('faith', { type: 1, sort: 5, is_sensitive: true, is_filterable: true, i18n: { en: 'Faith' }, options: [option(1, { en: 'Some' })] });
     await define('origin', { type: 5, sort: 6, i18n: { en: 'From' } });
+    await define('roots', { type: 6, sort: 7, i18n: { en: 'Roots' } });
+    await define('gone', { type: 6, sort: 8, i18n: { en: 'Gone' } });
     // Made sensitive while answered: the answers of people without the consent are still being deleted.
-    await define('diet', { type: 1, sort: 7, is_sensitive: true, purge_unconsented: true, i18n: { en: 'Diet' }, options: [option(1, { en: 'Plain' })] });
+    await define('diet', { type: 1, sort: 9, is_sensitive: true, purge_unconsented: true, i18n: { en: 'Diet' }, options: [option(1, { en: 'Plain' })] });
     await reloadConfig(h);
 
     nia = await seedUser(h, { name: 'Nia' });
@@ -80,8 +86,8 @@ describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by de
       `INSERT INTO profile_field_values (user_id, field_id, opt, opts, num, txt) VALUES
          ($1, $2, 2, NULL, NULL, NULL), ($1, $3, NULL, '{3,1}', NULL, NULL), ($1, $4, NULL, NULL, 172, NULL),
          ($1, $5, NULL, NULL, NULL, 'Nini'), ($1, $6, 1, NULL, NULL, NULL), ($1, $7, NULL, NULL, NULL, 'TR'),
-         ($1, $8, 1, NULL, NULL, NULL)`,
-      [nia.id, fields.kids, fields.tongues, fields.height, fields.nickname, fields.faith, fields.origin, fields.diet],
+         ($1, $8, 1, NULL, NULL, NULL), ($1, $9, NULL, NULL, NULL, 'p:4'), ($1, $10, NULL, NULL, NULL, 'c:9')`,
+      [nia.id, fields.kids, fields.tongues, fields.height, fields.nickname, fields.faith, fields.origin, fields.diet, fields.roots, fields.gone],
     );
     await db.sql.query(
       `INSERT INTO user_locations (user_id, home_h3, home_city_id, source, country, home_geo, travel_until, travel_h3, travel_city_id, travel_country, travel_geo)
@@ -110,6 +116,16 @@ describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by de
     expect(response.headers['cache-control']).toBe('no-store');
     return { value: adminUserDetailsSchema.parse(response.json()), body: response.body };
   }
+
+  it('shows "verified only" as the deck takes it: not while the face check is off', async () => {
+    expect((await details(nia)).value.preferences?.verifiedOnly).toBe(true);
+    await setAppConfig(h, 'profile.face_check', { ...FACE_CHECK, enabled: false });
+    try {
+      expect((await details(nia)).value.preferences?.verifiedOnly).toBe(false);
+    } finally {
+      await setAppConfig(h, 'profile.face_check', FACE_CHECK);
+    }
+  });
 
   describe('the details tab', () => {
     it('answers the preferences, the place, every answer and the settings in one statement, uncached and unaudited', async () => {
@@ -158,6 +174,9 @@ describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by de
             { id: fields.nickname, key: 'nickname', label: { en: 'Nickname' }, kind: 'text', public: false, sensitive: false, text: 'Nini' },
             { id: fields.faith, key: 'faith', label: { en: 'Faith' }, kind: 'single', public: true, sensitive: true, options: [{ id: 1, label: { en: 'Some' } }] },
             { id: fields.origin, key: 'origin', label: { en: 'From' }, kind: 'country', public: true, sensitive: false, country: 'TR' },
+            { id: fields.roots, key: 'roots', label: { en: 'Roots' }, kind: 'place', public: true, sensitive: false, place: { fa: 'اصفهان', en: 'Isfahan', tr: 'İsfahan' } },
+            // A place the tables no longer hold: its field without a name.
+            { id: fields.gone, key: 'gone', label: { en: 'Gone' }, kind: 'place', public: true, sensitive: false },
           ],
           hidden: 0,
         },
@@ -174,13 +193,41 @@ describe.skipIf(!hasInfrastructure)('admin: the details tab and the search by de
           notifications: { messages: true, matches: true, likes: false, calls: false, offers: false, previews: false },
           language: 'fa',
           distanceUnit: 'km',
+          hiddenContacts: 0,
         },
       });
     });
 
+    it('counts the phone numbers a person hides from, and says nothing else of them on either person’s page', async () => {
+      const [hers, nobodys] = [randomBytes(32), randomBytes(32)];
+      const hidden = [h.app.ids.nextId(), h.app.ids.nextId()];
+      await db.sql.query(`INSERT INTO hidden_contacts (id, owner_id, viewer_id, subject_hash) VALUES ($1, $2, $3, $4), ($5, $2, NULL, $6)`, [
+        hidden[0],
+        nia.id,
+        fresh.id,
+        hers,
+        hidden[1],
+        nobodys,
+      ]);
+      try {
+        const owner = await details(nia, 'support');
+        expect(owner.value.settings.hiddenContacts).toBe(2);
+        // Whoever signs in with one of the numbers: not a word of it.
+        const holder = await details(fresh);
+        expect(holder.value.settings.hiddenContacts).toBe(0);
+        for (const { body } of [owner, holder]) {
+          for (const told of [...hidden, ...[hers, nobodys].flatMap((hash) => [hash.toString('hex'), hash.toString('base64')])]) expect(body.includes(told), told).toBe(false);
+        }
+        expect(owner.body.includes(fresh.publicUid)).toBe(false);
+        expect(holder.body.includes(nia.publicUid)).toBe(false);
+      } finally {
+        await db.sql.query(`DELETE FROM hidden_contacts WHERE owner_id = $1`, [nia.id]);
+      }
+    });
+
     it('leaves private answers, sensitive fields and filters on them out for a role without moderation.read, counting them', async () => {
       const { value } = await details(nia, 'support');
-      expect(value.fields.items.map((f) => f.key)).toEqual(['kids', 'tongues', 'height', 'origin']);
+      expect(value.fields.items.map((f) => f.key)).toEqual(['kids', 'tongues', 'height', 'origin', 'roots', 'gone']);
       expect(value.fields.hidden).toBe(2);
       // What a person asks for tells their own answer: a filter on a sensitive field is hidden like the answer.
       expect(value.preferences?.filters.map((f) => f.key)).toEqual(['kids', 'height']);

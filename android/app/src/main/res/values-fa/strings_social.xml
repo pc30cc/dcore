@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The second mode beside dating: company and plans with people nearby. -->
+    <string name="social_title">دوستی</string>
+    <string name="social_closed">دوستی فعلاً بسته‌ست.</string>
+    <string name="social_closed_body">بقیه‌ی چیزها سر جاشه. باز که شد، همین‌جا می‌بینیش.</string>
+    <!-- The page that turns it on, and the same page later as its settings. -->
+    <string name="social_setup_title">یه هم‌پا همین نزدیکی‌هاست</string>
+    <string name="social_setup_body">جدا از آشنایی: برای کوه، قهوه یا یه گپ خوب. جای دقیقت رو هیچ‌کس نمی‌بینه.</string>
+    <string name="social_purposes_label">پایه‌ی چی هستی؟</string>
+    <string name="social_purposes_most">تا سه‌تا</string>
+    <string name="social_line_label">یه جمله بنویس، اگه خواستی</string>
+    <string name="social_line_placeholder">جمعه‌ها کوه، کی پایه‌ست؟</string>
+    <string name="social_line_example_walk">عصرها پیاده‌روی با یه لیوان چای</string>
+    <string name="social_line_example_game">دنبال یه هم‌بازی تخته‌نردم</string>
+    <string name="social_line_example_new">تازه اومدم این شهر؛ قهوه‌ی خوب کجاست؟</string>
+    <string name="social_on_map">توی نقشه هم باشم</string>
+    <string name="social_on_map_hint">فقط یه عدد دیده می‌شه، نه خودت و نه جات.</string>
+    <string name="social_start">بزن بریم</string>
+    <string name="social_save">ذخیره</string>
+    <string name="social_edit">تنظیمات دوستی</string>
+    <string name="social_turn_off">خاموش کردن دوستی</string>
+    <string name="social_turn_off_hint">دیگه کسی اینجا نمی‌بینتت. هر وقت خواستی دوباره روشنش کن.</string>
+    <string name="social_line_rejected">این رو نمی‌شه گذاشت. با کلمه‌های دیگه بنویس.</string>
+    <string name="social_line_removed">جمله‌ات رو برداشتیم</string>
+    <string name="social_line_removed_edit">یکی دیگه بنویس</string>
+    <!-- The views, and what somebody is up for as their filter. -->
+    <string name="social_view_plans">برنامه‌ها</string>
+    <string name="social_view_list">آدم‌ها</string>
+    <string name="social_view_waves">سلام‌ها</string>
+    <string name="social_view_map">نقشه</string>
+    <string name="social_all">همه</string>
+    <string name="social_show_all">همه رو نشونم بده</string>
+    <!-- People nearby, and waving. -->
+    <string name="social_more">بیشتر درباره‌ی %1$s</string>
+    <string name="social_wave">دست تکون بده</string>
+    <string name="social_wave_to">برای %1$s دست تکون بده</string>
+    <string name="social_waved">دست تکون دادی</string>
+    <string name="social_wave_sent">دست تکون دادی. اگه جواب بده می‌تونین گپ بزنین.</string>
+    <string name="social_waves_used_up">دست‌تکون‌های امروزت تموم شد. فردا دوباره.</string>
+    <string name="social_waves_used_up_at">دست‌تکون‌های امروزت تموم شد. %1$s دوباره پر می‌شه.</string>
+    <string name="social_gone">دیگه اینجا نیست.</string>
+    <string name="social_blocked">دیگه همدیگه رو نمی‌بینین.</string>
+    <string name="social_empty">فعلاً کسی اینجا نیست</string>
+    <string name="social_empty_body">هر کی این دور و بر پیداش بشه، همین‌جا می‌بینیش.</string>
+    <string name="social_empty_purpose">هنوز این دور و بر کسی پایه‌ی این نیست.</string>
+    <string name="social_waved_at_you">برات دست تکون داده</string>
+    <string name="social_wave_back">تو هم دست تکون بده</string>
+    <string name="social_hide_wave">پنهان کن</string>
+    <string name="social_hide_wave_of">%1$s رو پنهان کن</string>
+    <string name="social_more_failed">بقیه‌ش نیومد.</string>
+    <string name="social_waves_empty">هنوز کسی سلام نکرده</string>
+    <string name="social_waves_empty_body">اول تو دست تکون بده. جواب که بدن، می‌تونین گپ بزنین.</string>
+    <string name="social_see_people">ببین کیا این دور و برن</string>
+    <string name="social_met_title">هر دو دست تکون دادین</string>
+    <string name="social_met_body">حالا می‌تونی با %1$s گپ بزنی.</string>
+    <!-- The map of how many people are where. -->
+    <string name="social_map_zoom_in">بزرگ‌تر</string>
+    <string name="social_map_zoom_out">کوچک‌تر</string>
+    <string name="social_map_cell">%1$s نفر اینجان</string>
+    <string name="social_map_empty">این دور و بر هنوز کسی نیست</string>
+    <string name="social_cell_title">این دور و بر</string>
+    <!-- Plans: a ticket with its day, its places and where it stands with the reader. -->
+    <string name="social_plan_new">برنامه‌ی تازه</string>
+    <string name="social_plan_open">دیدن برنامه: %1$s</string>
+    <string name="social_plan_of">برنامه‌ی %1$s</string>
+    <string name="social_plan_at">ساعت %1$s</string>
+    <string name="social_plan_host">میزبان: %1$s</string>
+    <string name="social_plan_going">%1$s از %2$s نفر میان</string>
+    <plurals name="social_plan_seats_left">
+        <item quantity="one">%1$s جا مونده</item>
+        <item quantity="other">%1$s جا مونده</item>
+    </plurals>
+    <string name="social_plan_full">پر شد</string>
+    <string name="social_plan_cancelled">لغو شد</string>
+    <string name="social_plan_ended">تموم شد</string>
+    <string name="social_plan_request_pending">گفتی میای</string>
+    <string name="social_plan_request_accepted">تو هم میای</string>
+    <string name="social_plan_request_declined">این بار نشد</string>
+    <string name="social_plans_empty">فعلاً این دور و بر برنامه‌ای نیست</string>
+    <string name="social_plans_empty_body">اولیش رو تو بذار: کوه، قهوه، یه پیاده‌روی. هر کی پایه باشه می‌گه «منم میام».</string>
+    <string name="social_plan_message_label">یه چیزی به %1$s بگو، اگه خواستی</string>
+    <string name="social_plan_message_hint">سلام، منم پایه‌ام</string>
+    <string name="social_plan_ask">منم میام</string>
+    <string name="social_plan_asked">به میزبان گفتیم میای. جواب که بده خبرت می‌کنیم.</string>
+    <string name="social_plan_pending_body">%1$s که جواب بده، خبرت می‌کنیم.</string>
+    <string name="social_plan_withdraw">نظرم عوض شد</string>
+    <string name="social_plan_accepted_body">جای قرار رو توی گفتگو با %1$s هماهنگ کنین.</string>
+    <string name="social_plan_declined_body">این بار جور نشد. برنامه‌های دیگه‌ای هم هست.</string>
+    <string name="social_plan_full_body">این برنامه پر شده.</string>
+    <string name="social_plans_closed">برنامه‌ها فعلاً بسته‌ست.</string>
+    <string name="social_plan_gone">این برنامه دیگه نیست.</string>
+    <string name="social_plan_changed">این برنامه همین الان عوض شد. یه نگاه دیگه بنداز.</string>
+    <string name="social_plan_asks_used_up">برای امروز بسه. فردا دوباره می‌تونی بگی «منم میام».</string>
+    <string name="social_plan_asks_used_up_at">برای امروز بسه. %1$s دوباره می‌تونی بگی «منم میام».</string>
+    <string name="social_plan_place_note">توی برنامه جای قرار نمیاد؛ میزبان توی گفتگو به کسایی که میان می‌گه.</string>
+    <string name="social_first_meeting">قرار اول، جای شلوغ</string>
+    <!-- Posting a plan, in three steps. -->
+    <string name="social_plan_purpose">چی کار کنیم؟</string>
+    <string name="social_plan_title_label">یه اسم براش بذار</string>
+    <string name="social_plan_title_hint">جمعه کوه</string>
+    <string name="social_plan_note_label">توضیح، اگه لازمه</string>
+    <string name="social_plan_note_hint">چی بیارن، چقدر طول می‌کشه</string>
+    <string name="social_plan_when">کی و چند نفر؟</string>
+    <string name="social_plan_time_invalid">یه وقت دیرتر انتخاب کن؛ زودتر از نیم ساعت دیگه نمی‌شه.</string>
+    <string name="social_plan_capacity">چند نفر بیان؟</string>
+    <string name="social_plan_capacity_hint">به‌جز خودت</string>
+    <plurals name="social_plan_people">
+        <item quantity="one">%1$s نفر</item>
+        <item quantity="other">%1$s نفر</item>
+    </plurals>
+    <string name="social_plan_fewer">یه نفر کمتر</string>
+    <string name="social_plan_more">یه نفر بیشتر</string>
+    <string name="social_plan_look">همین خوبه؟</string>
+    <string name="social_plan_post">برنامه رو بذار</string>
+    <string name="social_plan_posted">برنامه‌ات رو گذاشتیم. هر کی بخواد بیاد، خبرت می‌کنیم.</string>
+    <string name="social_plans_used_up">فعلاً بیشتر از این نمی‌شه برنامه گذاشت. یکی که تموم بشه یا لغوش کنی، می‌تونی تازه بذاری.</string>
+    <string name="social_plan_needs_city">اول شهرت رو توی تنظیمات مشخص کن، بعد برنامه بذار.</string>
+    <!-- One’s own plans, and the host’s answers. -->
+    <string name="social_plans_mine">برنامه‌های من</string>
+    <string name="social_plans_mine_empty">هنوز برنامه‌ای نداری</string>
+    <string name="social_plans_mine_empty_body">خودت یکی بذار، یا با برنامه‌ی یکی دیگه برو.</string>
+    <string name="social_plans_hosting">خودت گذاشتی</string>
+    <string name="social_plans_joined">می‌خوای بری</string>
+    <plurals name="social_plan_waiting">
+        <item quantity="one">%1$s نفر می‌خواد بیاد</item>
+        <item quantity="other">%1$s نفر می‌خوان بیان</item>
+    </plurals>
+    <string name="social_plan_own">برنامه‌ی تو</string>
+    <string name="social_plan_requests">کیا می‌خوان بیان</string>
+    <string name="social_plan_requests_empty">هنوز کسی نگفته میاد. تا بگن خبرت می‌کنیم.</string>
+    <string name="social_plan_accept">بیا</string>
+    <string name="social_plan_accept_who">به %1$s بگو بیا</string>
+    <string name="social_plan_decline">این بار نه</string>
+    <string name="social_plan_decline_who">به %1$s بگو این بار نه</string>
+    <string name="social_plan_accepted_host">میاد. می‌تونین گپ بزنین.</string>
+    <string name="social_plan_was_coming">قرار بود بیاد</string>
+    <string name="social_plan_declined_host">گفتی این بار نه</string>
+    <string name="social_plan_cancel">لغو برنامه</string>
+    <string name="social_plan_cancel_title">این برنامه لغو بشه؟</string>
+    <string name="social_plan_cancel_body">به کسایی که قرار بود بیان خبر می‌دیم.</string>
+    <string name="social_plan_keep">نه، بمونه</string>
+    <string name="social_plan_cancelled_notice">برنامه لغو شد.</string>
+</resources>

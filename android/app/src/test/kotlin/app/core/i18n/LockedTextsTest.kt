@@ -35,13 +35,18 @@ class LockedTextsTest {
 
     @Test
     fun everyLockedNameAndPrefixIsAString() {
-        val names = R.string::class.java.fields.map { it.name }.toSet()
+        val names = (R.string::class.java.fields + R.plurals::class.java.fields).map { it.name }.toSet()
         for (name in LockedTexts.names) assertTrue("$name is no string of the app", name in names)
         for (prefix in LockedTexts.prefixes) assertTrue("no string starts with $prefix", names.any { it.startsWith(prefix) })
         // The consent and deletion texts are among them.
         assertTrue(LockedTexts.isLocked("auth_legal_notice_links"))
         assertTrue(LockedTexts.isLocked("settings_delete"))
         assertTrue(!LockedTexts.isLocked("deck_filters"))
+        // A locked sentence with a number is locked in its words for one too.
+        assertTrue(LockedTexts.isLocked("paywall_months"))
+        assertTrue(LockedTexts.isLocked("paywall_months__one"))
+        assertTrue(LockedTexts.isLocked("restore_days_left__one"))
+        assertTrue(!LockedTexts.isLocked("packs_quantity_dm__one"))
     }
 
     /** The marketing consent's words: the Offers switch is locked, and its line (the offers channel's text) is never overridden either. */

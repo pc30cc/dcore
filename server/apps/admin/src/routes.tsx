@@ -6,14 +6,18 @@ import {
   AppealsPage,
   AppearancePage,
   AuditPage,
+  ChatsPage,
   DeviceBansPage,
   EnrollPage,
+  FaceQueuePage,
   HoldsPage,
   HostsPage,
   Loading,
+  NewPlanPage,
+  PeoplePage,
   PhotoQueuePage,
   VideoQueuePage,
-  PlanEditorPage,
+  PlanPage,
   PlansPage,
   ProductsPage,
   ReportPage,
@@ -27,6 +31,7 @@ import {
 } from '@/pages/lazy';
 import * as app from '@/pages/app/area';
 import * as content from '@/pages/content/area';
+import * as control from '@/pages/control/area';
 import * as dashboard from '@/pages/dashboard/area';
 import * as growth from '@/pages/growth/area';
 import { CredentialsPage } from '@/pages/login/CredentialsPage';
@@ -84,10 +89,22 @@ export const routes: RouteObject[] = withErrorElement([
           </RequirePermission>
         ),
       },
+      {
+        path: 'users/:id/chats',
+        element: (
+          <RequirePermission permission="users.chats">
+            <Loading>
+              <ChatsPage />
+            </Loading>
+          </RequirePermission>
+        ),
+      },
       ...(
         [
+          ['moderation/people', 'moderation.read', <PeoplePage key="people" />],
           ['moderation/photos', 'moderation.read', <PhotoQueuePage key="photos" />],
           ['moderation/videos', 'moderation.read', <VideoQueuePage key="videos" />],
+          ['moderation/faces', 'moderation.read', <FaceQueuePage key="faces" />],
           ['moderation/texts', 'moderation.read', <TextQueuePage key="texts" />],
           ['moderation/reports', 'reports.read', <ReportsPage key="reports" />],
           ['moderation/reports/:id', 'reports.read', <ReportPage key="report" />],
@@ -120,9 +137,9 @@ export const routes: RouteObject[] = withErrorElement([
       {
         path: 'revenue/plans/new',
         element: (
-          <RequirePermission permission="billing.catalog">
+          <RequirePermission owner>
             <Loading>
-              <PlanEditorPage mode="create" />
+              <NewPlanPage />
             </Loading>
           </RequirePermission>
         ),
@@ -132,7 +149,7 @@ export const routes: RouteObject[] = withErrorElement([
         element: (
           <RequirePermission permission="billing.read">
             <Loading>
-              <PlanEditorPage mode="edit" />
+              <PlanPage />
             </Loading>
           </RequirePermission>
         ),
@@ -187,6 +204,7 @@ export const routes: RouteObject[] = withErrorElement([
         ),
       },
       ...dashboard.routes,
+      ...control.routes,
       ...content.routes,
       ...revenue.routes,
       ...growth.routes,

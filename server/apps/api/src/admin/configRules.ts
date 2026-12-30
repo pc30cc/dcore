@@ -70,6 +70,8 @@ function boundedNumbers(key: AdminConfigKey): readonly (readonly [path: readonly
       return (['terms', 'privacy', 'guidelines'] as const).map((field) => [[field], { min: 1, max: ADMIN_CONFIG_BOUNDS.legalVersionMax }] as const);
     case 'limits.rates':
       return (Object.keys(ADMIN_CONFIG_BOUNDS.limits) as (keyof typeof ADMIN_CONFIG_BOUNDS.limits)[]).map((field) => [[field], ADMIN_CONFIG_BOUNDS.limits[field]] as const);
+    case 'safety.hide':
+      return (['per_day', 'max'] as const).map((field) => [[field], ADMIN_CONFIG_BOUNDS.hiddenContacts[field]] as const);
     case 'chat.gif':
       return [[['dailySearchCap'], ADMIN_CONFIG_BOUNDS.gifDailySearchCap]];
     case 'chat.view_once_days':
@@ -78,8 +80,12 @@ function boundedNumbers(key: AdminConfigKey): readonly (readonly [path: readonly
       return [[['afterHours'], ADMIN_CONFIG_BOUNDS.nudgeAfterHours]];
     case 'deck.quick_pass_ms':
       return [[[], ADMIN_CONFIG_BOUNDS.quickPassMs]];
+    case 'photos.rules':
+      return [[['alert_minutes'], ADMIN_CONFIG_BOUNDS.photoAlertMinutes]];
     case 'profile.video':
       return [[['maxSeconds'], ADMIN_CONFIG_BOUNDS.profileVideoMaxSeconds]];
+    case 'profile.face_check':
+      return [[['keep_days'], ADMIN_CONFIG_BOUNDS.faceCheckKeepDays]];
     case 'spam':
       return [
         [['likeBurst', 'minSwipes'], ADMIN_CONFIG_BOUNDS.spam.likeBurstMinSwipes],
@@ -90,6 +96,14 @@ function boundedNumbers(key: AdminConfigKey): readonly (readonly [path: readonly
         [['sharedDevice', 'accounts'], ADMIN_CONFIG_BOUNDS.spam.sharedDeviceAccounts],
         [['sharedDevice', 'days'], ADMIN_CONFIG_BOUNDS.spam.sharedDeviceDays],
       ];
+    // system
+    case 'crash.reports':
+      return [
+        [['per_day'], ADMIN_CONFIG_BOUNDS.crashReports.perDay],
+        [['keep_days'], ADMIN_CONFIG_BOUNDS.crashReports.keepDays],
+      ];
+    case 'news.settings':
+      return [[['check_minutes'], ADMIN_CONFIG_BOUNDS.news.checkMinutes]];
     default:
       return [];
   }

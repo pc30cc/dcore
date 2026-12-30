@@ -38,6 +38,8 @@ export const adminChatSummarySchema = z.object({
   countComplete: z.boolean(),
   /** An active legal hold names the conversation or either person (false for a caller without reports.hold). */
   held: z.boolean(),
+  /** One of the two complained about the other from this conversation; absent for a caller without reports.read, and from an API that predates it. */
+  reported: z.boolean().optional(),
   /** The visibility rule (context 2) each way, now; absent for a caller who may not see shadowbans. */
   visibility: z.object({ subjectSeesOther: z.boolean(), otherSeesSubject: z.boolean() }).optional(),
   /**

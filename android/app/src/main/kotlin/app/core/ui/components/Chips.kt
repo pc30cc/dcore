@@ -1,5 +1,7 @@
 package app.core.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
@@ -8,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -25,12 +29,19 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.LocalReducedMotion
+import app.core.ui.theme.Motion
+import app.core.ui.theme.Touch
 import app.core.ui.theme.insetShadow
+import app.core.ui.theme.rememberHaptics
+import kotlin.math.roundToInt
 
 /**
  * Chips wrap onto whole rows (never clipped at the edge): 8 dp between
@@ -52,7 +63,8 @@ fun ChipRow(modifier: Modifier = Modifier, centered: Boolean = false, group: Boo
 /**
  * A choice or filter chip: 44 dp to see in a 48 dp target, `--r-chip`; at
  * rest a 1 dp `--line-strong` edge; selected, the one selected treatment
- * ([choiceFrame]) and a 17 dp check before the label. [count] follows the
+ * ([choiceFrame]) comes over it and a 17 dp check makes itself room before
+ * the label. [count] follows the
  * label in `--text-3` («همه ۱۲»). Never an icon of its own. [kind] is
  * what TalkBack calls it: a checkbox among several choices, a radio button
  * in a single choice, a tab for a filter that switches the list. A chip
@@ -71,10 +83,20 @@ fun ChoiceChip(
 ) {
     val t = AppTheme.template
     val shape = RoundedCornerShape(t.radii.chip)
+    val haptics = rememberHaptics()
+    val chosen = animateFloatAsState(
+        if (selected) 1f else 0f,
+        tween(if (LocalReducedMotion.current) 0 else Motion.SHORT_MS, easing = Motion.Standard),
+        label = "chip",
+    )
+    val tap = {
+        if (kind == ChoiceKind.Multi || !selected) haptics(Touch.Select)
+        onClick()
+    }
     val choose = when (kind) {
-        ChoiceKind.Multi -> Modifier.toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
-        ChoiceKind.Single -> Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-        ChoiceKind.Tab -> Modifier.selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick)
+        ChoiceKind.Multi -> Modifier.toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { tap() })
+        ChoiceKind.Single -> Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = tap)
+        ChoiceKind.Tab -> Modifier.selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = tap)
     }
     Box(
         modifier
@@ -84,17 +106,30 @@ fun ChoiceChip(
             .then(choose),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            Modifier
-                .height(44.dp)
-                .choiceFrame(selected, shape, restFill = Color.Transparent)
-                .padding(horizontal = if (selected) 14.dp else 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (selected) Icon(AppIcons.CheckBold, contentDescription = null, tint = t.colors.text, modifier = Modifier.size(17.dp))
-            Text(label, style = t.type.labelSm, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (count != null) Text(count, style = t.type.labelSm, color = t.colors.text3, maxLines = 1)
+        Box(Modifier.height(44.dp).choiceFrame(false, shape, restFill = Color.Transparent)) {
+            Spacer(Modifier.matchParentSize().graphicsLayer { alpha = chosen.value }.choiceFrame(true, shape))
+            Row(Modifier.fillMaxHeight().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    AppIcons.CheckBold,
+                    contentDescription = null,
+                    tint = t.colors.text,
+                    modifier = Modifier
+                        // As wide as it is chosen, so the label moves aside for it and back.
+                        .layout { measurable, constraints ->
+                            val check = measurable.measure(constraints.copy(minWidth = 0))
+                            layout((check.width * chosen.value).roundToInt(), check.height) { check.placeRelative(0, 0) }
+                        }
+                        .graphicsLayer {
+                            alpha = chosen.value
+                            scaleX = chosen.value
+                            scaleY = chosen.value
+                        }
+                        .padding(end = 6.dp)
+                        .size(17.dp),
+                )
+                Text(label, style = t.type.labelSm, color = t.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (count != null) Text(count, style = t.type.labelSm, color = t.colors.text3, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+            }
         }
     }
 }
@@ -116,27 +151,27 @@ fun InterestChip(label: String, modifier: Modifier = Modifier, shared: Boolean =
     val shape = RoundedCornerShape(t.radii.chip)
     // The same 48 dp line as a choice chip, so rows of either kind keep 12 dp between them.
     Box(modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-    Box(
-        Modifier
-            .height(44.dp)
-            .then(
-                if (shared) {
-                    Modifier.background(t.colors.primaryTint.compositeOver(t.colors.surface1), shape)
-                } else {
-                    Modifier.background(t.colors.surface1, shape).insetShadow(shape, listOf(hairline(t.colors.line)))
-                },
+        Box(
+            Modifier
+                .height(44.dp)
+                .then(
+                    if (shared) {
+                        Modifier.background(t.colors.primaryTint.compositeOver(t.colors.surface1), shape)
+                    } else {
+                        Modifier.background(t.colors.surface1, shape).insetShadow(shape, listOf(hairline(t.colors.line)))
+                    },
+                )
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label,
+                style = if (shared) t.type.chipStrong else t.type.labelSm,
+                color = if (shared) t.colors.primary else t.colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            style = if (shared) t.type.chipStrong else t.type.labelSm,
-            color = if (shared) t.colors.primary else t.colors.text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+        }
     }
 }
 

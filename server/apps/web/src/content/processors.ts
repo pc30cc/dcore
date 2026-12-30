@@ -20,22 +20,22 @@ export const processorTexts: Localized<ProcessorTexts> = {
   en: {
     line: '{name} ({country}): {holds}',
     encrypted: '{line}; encrypted copies only',
-    holds: { photos: 'photos', backups: 'database backups' },
+    holds: { photos: 'photos', backups: 'database backups', sms: 'text messages' },
     and: ' and ',
-    none: 'The companies that store copies of photos and backups, and their countries, will be listed here.',
+    none: 'The companies that store photos and backups and send the text messages, and their countries, will be listed here.',
   },
   fa: {
     line: '{name} ({country}): {holds}',
     encrypted: '{line}؛ فقط نسخه‌های رمزگذاری‌شده',
-    holds: { photos: 'عکس‌ها', backups: 'نسخه‌های پشتیبان پایگاه داده' },
+    holds: { photos: 'عکس‌ها', backups: 'نسخه‌های پشتیبان پایگاه داده', sms: 'پیامک‌ها' },
     and: ' و ',
-    none: 'شرکت‌هایی که نسخه‌هایی از عکس‌ها و نسخه‌های پشتیبان را نگه می‌دارند، همراه با کشورشان، این‌جا فهرست می‌شوند.',
+    none: 'شرکت‌هایی که عکس‌ها و نسخه‌های پشتیبان را نگه می‌دارند و پیامک‌ها را می‌فرستند، همراه با کشورشان، این‌جا فهرست می‌شوند.',
   },
   tr: {
     line: '{name} ({country}): {holds}',
     encrypted: '{line}; yalnızca şifreli kopyalar',
-    holds: { photos: 'fotoğraflar', backups: 'veritabanı yedekleri' },
+    holds: { photos: 'fotoğraflar', backups: 'veritabanı yedekleri', sms: 'SMS mesajları' },
     and: ' ve ',
-    none: 'Fotoğrafların ve yedeklerin kopyalarını saklayan şirketler ve ülkeleri burada listelenecek.',
+    none: 'Fotoğrafları ve yedekleri saklayan, SMS gönderen şirketler ve ülkeleri burada listelenecek.',
   },
 };

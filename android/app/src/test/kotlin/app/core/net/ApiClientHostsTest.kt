@@ -234,7 +234,7 @@ class ApiClientHostsTest {
     }
 
     @Test
-    fun aRefreshMovesToAnotherHostOnlyWhileNothingWasSent() = runTest {
+    fun aRefreshMovesToAnotherHost() = runTest {
         val origins = origins()
         val tokens = session()
         // A token ten seconds from its deadline: renewed before the request.

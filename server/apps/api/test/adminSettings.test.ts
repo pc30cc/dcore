@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { adminConfigListSchema, adminConfigResultSchema, adminConfigKeyList, configSchema, type AdminConfigItem, type AppConfig } from '@app/shared';
+import { adminConfigListSchema, adminConfigResultSchema, adminConfigKeyList, configSchema, SEASONS_DEFAULT, type AdminConfigItem, type AppConfig } from '@app/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { checkConfigRules, parseConfigValue, settingsVersion, stableJson } from '../src/admin/configRules.js';
@@ -145,6 +145,29 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
     await save('explore.tabs', value);
   });
 
+  it('lets the content writers set the photo rules, the minutes between none and a week', async () => {
+    const rules = await item('photos.rules');
+    expect(rules).toMatchObject({ write: 'content.write', value: { dress: false, alert_minutes: 120 } });
+    // The team that decides photos reads them with the reasons, never here.
+    const moderator = await adminAs(h, 'moderator');
+    expect((await read(moderator, 'photos.rules')).res.statusCode).toBe(403);
+    expect((await put(moderator, 'photos.rules', { dress: true, alert_minutes: 0 }, rules.version)).statusCode).toBe(403);
+    for (const alert_minutes of [-1, 10_081]) {
+      const res = await put(adminRole, 'photos.rules', { dress: true, alert_minutes }, rules.version);
+      expect(res.statusCode, String(alert_minutes)).toBe(422);
+      expect(fieldOf(res)).toMatchObject({ pointer: '/value/alert_minutes', code: 'out_of_range' });
+    }
+    expect((await put(adminRole, 'photos.rules', { dress: 'yes', alert_minutes: 5 }, rules.version)).statusCode).toBe(422);
+    const res = await put(adminRole, 'photos.rules', { dress: true, alert_minutes: 45 }, rules.version);
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await lastAudit(db, { action: 'config.update', targetType: 6 }))?.detail).toMatchObject({ key: 'photos.rules', before: rules.value, after: { dress: true, alert_minutes: 45 } });
+    // Every process of the API has it at once: the reasons a reviewer is offered follow.
+    for (let i = 0; i < 300 && !h.app.cfg.peek()?.app['photos.rules'].dress; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    const reasons = await admin(h, '/v1/admin/moderation/reasons', undefined, { token: moderator.accessToken });
+    expect(reasons.json()).toMatchObject({ photoRules: { dress: true, alertMinutes: 45 } });
+    await save('photos.rules', rules.value);
+  });
+
   it('lets the content writers set the weekly collections, each a public choice field and answers still offered', async () => {
     const make = async (body: object) => {
       const res = await admin(h, '/v1/admin/fields', body, { token: superadmin.accessToken });
@@ -205,6 +228,45 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
     expect((await put(adminRole, 'explore.tabs', [...list, weekly], tabs.version)).statusCode).toBe(200);
     await save('explore.tabs', list);
     await save('explore.collections', []);
+  });
+
+  it('lets the content writers set the seasons of the year, and the app reads today\'s on its own', async () => {
+    const seasons = await item('app.seasons');
+    // Nothing is stored until the panel saves: the first set of the shared package applies.
+    expect(seasons).toMatchObject({ write: 'content.write', value: null });
+    const value = SEASONS_DEFAULT;
+    const marketing = await adminAs(h, 'marketing');
+    expect((await read(marketing, 'app.seasons')).res.statusCode).toBe(200);
+    expect((await put(marketing, 'app.seasons', value, seasons.version)).statusCode).toBe(403);
+
+    // What the phones get: only what is on, in their language, with its days counted.
+    const config = async (locale: string) => configSchema.parse((await call(h, `/v1/config?store=bazaar&locale=${locale}`)).json());
+    const nowruz = (await config('fa')).seasons.find((season) => season.id === 'nowruz')!;
+    expect(nowruz).toMatchObject({ mood: 'bright', motif: 'petals' });
+    expect(nowruz.days.length).toBeGreaterThan(0);
+
+    const one = value.list.find((season) => season.id === 'nowruz')!;
+    // One id twice, half a light, a day the calendar does not have, a picture from somewhere else.
+    for (const bad of [[one, one], [{ ...one, lights: ['#2FA36B'] }], [{ ...one, when: { kind: 'persian', month: 13, day: 1, days: 1 } }], [{ ...one, picture: 'https://elsewhere.example.org/a.webp' }]]) {
+      expect((await put(adminRole, 'app.seasons', { ...value, list: bad }, seasons.version)).statusCode, JSON.stringify(bad)).toBe(422);
+    }
+    await save('app.seasons', { enabled: true, list: [{ ...one, name: { fa: 'عید' } }] });
+    expect((await config('fa')).seasons.map((season) => [season.id, season.name])).toEqual([['nowruz', 'عید']]);
+    await save('app.seasons', { ...value, enabled: false });
+    expect((await config('fa')).seasons).toEqual([]);
+    await save('app.seasons', value);
+  });
+
+  it('shows the poems until a content writer turns one off', async () => {
+    const config = async () => configSchema.parse((await call(h, '/v1/config?store=bazaar&locale=fa')).json());
+    expect((await config()).poems).toEqual({ daily: true, couplet: true });
+    const poems = await item('app.poems');
+    expect(poems).toMatchObject({ write: 'content.write' });
+    expect((await put(support, 'app.poems', { daily: false, couplet: true }, poems.version)).statusCode).toBe(403);
+    expect((await put(adminRole, 'app.poems', { daily: false }, poems.version)).statusCode).toBe(422);
+    await save('app.poems', { daily: false, couplet: true });
+    expect((await config()).poems).toEqual({ daily: false, couplet: true });
+    await save('app.poems', { daily: true, couplet: true });
   });
 
   it('serves the emergency numbers in every configuration document, as saved', async () => {
@@ -312,6 +374,52 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
     await save('chat.nudge', { enabled: true, afterHours: 6 });
     expect(h.app.cfg.get().app['chat.nudge']).toEqual({ enabled: true, afterHours: 6 });
     await save('chat.nudge', stored.value);
+  });
+
+  it("saves the face check's switch within its 1 to 30 days, audited, and the app config follows it", async () => {
+    const stored = await item('profile.face_check');
+    expect(stored.value).toEqual({ enabled: false, keep_days: 7, super_like: true });
+    expect(stored.write).toBe('config.write');
+    for (const days of [0, 31]) {
+      expect(fieldOf(await put(superadmin, 'profile.face_check', { enabled: true, keep_days: days, super_like: true }, stored.version)), String(days)).toMatchObject({ pointer: '/value/keep_days', code: 'out_of_range' });
+    }
+    expect((await put(support, 'profile.face_check', { enabled: true, keep_days: 7, super_like: true }, stored.version)).statusCode).toBe(403);
+    const told = async () => configSchema.parse((await call(h, '/v1/config?store=bazaar&locale=fa')).json()).verification;
+    expect(await told()).toEqual({ enabled: false });
+    const next = { enabled: true, keep_days: 14, super_like: false };
+    const res = await put(adminRole, 'profile.face_check', next, stored.version);
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await lastAudit(db, { action: 'config.update', targetType: 6 }))?.detail).toMatchObject({ key: 'profile.face_check', before: stored.value, after: next });
+    await save('profile.face_check', { ...next, keep_days: 30 });
+    expect(await told()).toEqual({ enabled: true });
+    await save('profile.face_check', stored.value);
+    expect(await told()).toEqual({ enabled: false });
+  });
+
+  it('saves how news goes without FCM and how crash reports are taken, within their bounds, and the app config carries both', async () => {
+    const config = async () => configSchema.parse((await call(h, '/v1/config?store=bazaar&locale=en')).json());
+    const news = await item('news.settings');
+    expect(news).toMatchObject({ value: { enabled: true, check_minutes: 15, live: true }, write: 'config.write' });
+    for (const minutes of [14, 721]) {
+      expect(fieldOf(await put(superadmin, 'news.settings', { enabled: true, check_minutes: minutes, live: true }, news.version)), String(minutes)).toMatchObject({ pointer: '/value/check_minutes', code: 'out_of_range' });
+    }
+    expect((await put(support, 'news.settings', { enabled: false, check_minutes: 15, live: true }, news.version)).statusCode).toBe(403);
+    const slower = { enabled: true, check_minutes: 60, live: false };
+    expect((await put(adminRole, 'news.settings', slower, news.version)).statusCode).toBe(200);
+    expect((await lastAudit(db, { action: 'config.update', targetType: 6 }))?.detail).toMatchObject({ key: 'news.settings', after: slower });
+    await save('news.settings', { ...slower, check_minutes: 30 });
+    expect((await config()).news).toEqual({ enabled: true, checkMinutes: 30, live: false });
+    await save('news.settings', news.value);
+
+    const crash = await item('crash.reports');
+    expect(crash).toMatchObject({ value: { enabled: true, per_day: 5, keep_days: 90 }, write: 'config.write' });
+    expect(fieldOf(await put(superadmin, 'crash.reports', { enabled: true, per_day: 51, keep_days: 90 }, crash.version))).toMatchObject({ pointer: '/value/per_day', code: 'out_of_range' });
+    expect(fieldOf(await put(superadmin, 'crash.reports', { enabled: true, per_day: 5, keep_days: 6 }, crash.version))).toMatchObject({ pointer: '/value/keep_days', code: 'out_of_range' });
+    expect((await put(support, 'crash.reports', { enabled: false, per_day: 5, keep_days: 90 }, crash.version)).statusCode).toBe(403);
+    await save('crash.reports', { enabled: false, per_day: 3, keep_days: 30 });
+    // How long they are kept is the server's own business.
+    expect((await config()).crashReports).toEqual({ enabled: false, perDay: 3 });
+    await save('crash.reports', crash.value);
   });
 
   it('saves the quick-pass threshold from 0 (off) to 5000 ms, absent until then (1500 served), and the app config carries it', async () => {
@@ -473,12 +581,15 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
         'POST /v1/admin/system/tasks/run',
         'POST /v1/admin/system/alerts/mute',
         'POST /v1/admin/system/alerts/test',
+        'PUT /v1/admin/system/crashes/:id/solved',
         // users: the same action on many people at once
         'POST /v1/admin/users/bulk/warn',
         'POST /v1/admin/users/bulk/suspend',
         'POST /v1/admin/users/bulk/ban',
         'POST /v1/admin/users/bulk/shadowban',
         'POST /v1/admin/users/bulk/revoke-sessions',
+        'POST /v1/admin/users/bulk/gift',
+        'POST /v1/admin/gifts',
         // app: the review numbers
         'POST /v1/admin/review-accounts',
         'DELETE /v1/admin/review-accounts/:id',
@@ -553,6 +664,10 @@ describe('admin: app setting bounds', () => {
     expect(issueOf('chat.nudge', { enabled: true, afterHours: 73 })).toMatchObject({ pointer: '/value/afterHours', code: 'out_of_range' });
     expect(issueOf('chat.nudge', { enabled: false, afterHours: 6 })).toBeNull();
     expect(issueOf('chat.nudge', { enabled: true, afterHours: 72 })).toBeNull();
+    // Stored schema 1..30 days, the panel's the same.
+    expect(issueOf('profile.face_check', { enabled: true, keep_days: 0, super_like: true })).toMatchObject({ pointer: '/value/keep_days', code: 'out_of_range' });
+    expect(issueOf('profile.face_check', { enabled: true, keep_days: 31, super_like: true })).toMatchObject({ pointer: '/value/keep_days', code: 'out_of_range' });
+    expect(issueOf('profile.face_check', { enabled: false, keep_days: 30, super_like: false })).toBeNull();
   });
 
   it('leaves what is not a number in range to the schema', () => {

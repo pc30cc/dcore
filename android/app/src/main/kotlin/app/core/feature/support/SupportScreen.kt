@@ -1,6 +1,5 @@
 package app.core.feature.support
 
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,23 +12,22 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -46,15 +44,10 @@ import app.core.i18n.brandString
 import app.core.model.CatalogEntry
 import app.core.model.Id
 import app.core.model.SupportTicket
-import app.core.ui.components.AppBarTitle
+import app.core.model.TicketStatus
 import app.core.ui.components.EmptyState
-import app.core.ui.components.PagePhotoBox
 import app.core.ui.components.PrimaryButton
-import app.core.ui.components.PushedAppBar
-import app.core.ui.components.SettingsGroup
-import app.core.ui.components.SettingsRow
 import app.core.ui.components.TextAction
-import app.core.ui.components.skeleton
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
 import java.time.Instant
@@ -87,15 +80,8 @@ fun SupportRoute(onBack: () -> Unit, onOpenThread: (Id) -> Unit) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refresh() }
     var composing by rememberSaveable { mutableStateOf(false) }
     val open by rememberUpdatedState(onOpenThread)
-    LaunchedEffect(request.opened) {
-        request.opened?.let { id ->
-            composing = false
-            newRequest.openedShown()
-            open(id)
-        }
-    }
     val back by rememberUpdatedState(onBack)
-    val actions = androidx.compose.runtime.remember(model) {
+    val actions = remember(model) {
         object : SupportListActions {
             override fun back() = back()
             override fun open(ticketId: Id) = open(ticketId)
@@ -118,6 +104,10 @@ fun SupportRoute(onBack: () -> Unit, onOpenThread: (Id) -> Unit) {
             onBody = newRequest::body,
             onSend = newRequest::send,
             onDismiss = { composing = false },
+            onOpened = { id ->
+                newRequest.openedShown()
+                open(id)
+            },
         )
     }
 }
@@ -126,10 +116,11 @@ fun SupportRoute(onBack: () -> Unit, onOpenThread: (Id) -> Unit) {
 internal const val NEW_REQUEST_KEY = "support:new"
 
 /**
- * The requests list: the bar with «پشتیبانی», one card per request (its
- * topic, the subject when there is one, where it stands and when it last
- * moved, a dot while an answer is unseen), newest filed first, and «درخواست
- * جدید» pinned at the bottom, in reach of the thumb.
+ * The requests list, read as a list of talks: what each is about (its icon
+ * and colour, the subject when there is one), when it last moved and where
+ * it stands, a dot while an answer is unseen, newest filed first; «درخواست
+ * جدید» pinned at the bottom, in reach of the thumb. An empty list says what
+ * comes here and carries that button in its middle.
  */
 @Composable
 fun SupportScreen(
@@ -139,74 +130,86 @@ fun SupportScreen(
     now: Instant = rememberMinuteNow(),
     today: LocalDate = rememberToday(now),
 ) {
-    val t = AppTheme.template
-    PagePhotoBox(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            PushedAppBar(onBack = actions::back, clear = true) { AppBarTitle(brandString(R.string.support_title)) }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    !state.loaded && !state.failed -> SkeletonTickets()
-                    state.items.isEmpty() && state.failed -> Pane(
-                        title = brandString(if (state.offline) R.string.error_offline else R.string.support_load_failed),
-                        action = brandString(R.string.action_try_again),
-                        onAction = actions::retry,
-                    )
-                    state.items.isEmpty() -> Pane(
-                        title = brandString(R.string.support_empty_title),
-                        body = brandString(R.string.support_empty_body),
-                        photo = R.drawable.empty_support,
-                    )
-                    else -> LazyColumn(
-                        contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = SupportLayout.listTop, bottom = SupportLayout.listBottom),
-                        verticalArrangement = Arrangement.spacedBy(SupportLayout.cardGap),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(state.items, key = { it.id }) { ticket ->
-                            TicketCard(ticket, catalog, today, now) { actions.open(ticket.id) }
-                        }
-                        if (state.nextCursor != null) {
-                            item(key = "more") { MoreTickets(state, actions) }
-                        }
-                    }
-                }
+    val list = rememberLazyListState()
+    ListPage(
+        title = brandString(R.string.support_title),
+        loaded = state.loaded || state.items.isNotEmpty(),
+        failed = state.failed,
+        offline = state.offline,
+        onBack = actions::back,
+        onRetry = actions::retry,
+        waiting = { WaitingCards() },
+        under = { list.canScrollBackward },
+    ) {
+        if (state.items.isEmpty()) {
+            PageMiddle {
+                EmptyState(
+                    title = brandString(R.string.support_empty_title),
+                    body = brandString(R.string.support_empty_body),
+                    photo = R.drawable.empty_support,
+                    action = brandString(R.string.support_new),
+                    onAction = actions::newRequest,
+                )
             }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .background(t.colors.bg)
-                    .navigationBarsPadding()
-                    .padding(start = Space.gutter, end = Space.gutter, top = SupportLayout.buttonTop, bottom = SupportLayout.buttonBottom),
-            ) {
-                PrimaryButton(brandString(R.string.support_new), actions::newRequest)
-            }
+        } else {
+            Tickets(state, list, catalog, actions, now, today)
         }
     }
 }
 
-/**
- * A request: its topic (small) over the subject, or the topic alone; where
- * it stands and when it last moved under them; the `--like` dot while an
- * answer is unseen; a chevron to its thread.
- */
 @Composable
-private fun TicketCard(ticket: SupportTicket, catalog: List<CatalogEntry>, today: LocalDate, now: Instant, onClick: () -> Unit) {
+private fun Tickets(state: SupportListState, list: LazyListState, catalog: List<CatalogEntry>, actions: SupportListActions, now: Instant, today: LocalDate) {
+    val t = AppTheme.template
     val clock = rememberChatClock()
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                state = list,
+                contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = SupportLayout.listTop, bottom = SupportLayout.listBottom),
+                verticalArrangement = Arrangement.spacedBy(SupportLayout.cardGap),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(state.items, key = { it.id }) { ticket ->
+                    TicketCard(ticket, catalog, listTime(clock, ticket.updatedAt ?: ticket.createdAt, today, now, hoursToday = true)) { actions.open(ticket.id) }
+                }
+                if (state.nextCursor != null) {
+                    item(key = "more") { MoreTickets(state, actions) }
+                }
+            }
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(SupportLayout.listBottom)
+                    .background(Brush.verticalGradient(listOf(t.colors.bg.copy(alpha = 0f), t.colors.bg))),
+            )
+        }
+        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = Space.gutter, end = Space.gutter, bottom = SupportLayout.buttonBottom)) {
+            PrimaryButton(brandString(R.string.support_new), actions::newRequest)
+        }
+    }
+}
+
+/** A request: the subject over the topic, or the topic alone, and who has the next word. */
+@Composable
+private fun TicketCard(ticket: SupportTicket, catalog: List<CatalogEntry>, time: String, onClick: () -> Unit) {
     val topic = supportCategoryLabel(ticket.category, catalog)
     val subject = ticket.subject?.takeIf { it.isNotBlank() }
-    val status = supportStatusText(ticket.status)
-    val time = listTime(clock, ticket.updatedAt ?: ticket.createdAt, today, now, hoursToday = true)
-    SettingsGroup {
-        SettingsRow(
-            title = subject ?: topic,
-            overline = if (subject != null) topic else null,
-            subtitle = brandString(R.string.support_row_meta, status, time),
-            titleLines = 2,
-            ownWords = subject != null,
-            dot = if (ticket.unread > 0) brandString(R.string.support_unread) else null,
-            minHeight = SupportLayout.row,
-            onClick = onClick,
-        )
-    }
+    SentCard(
+        look = supportCategoryLook(ticket.category),
+        title = subject ?: topic,
+        line = if (subject != null) topic else null,
+        ownWords = subject != null,
+        time = time,
+        status = supportStatusText(ticket.status),
+        statusTint = when (ticket.status) {
+            TicketStatus.Answered -> StandTints.done
+            TicketStatus.Closed -> StandTints.over
+            TicketStatus.Open, TicketStatus.Unknown -> StandTints.waiting
+        },
+        news = if (ticket.unread > 0) brandString(R.string.support_unread) else null,
+        onClick = onClick,
+    )
 }
 
 /** The end of the list with more on the server: read on its own when it comes into view; a retry when that failed. */
@@ -227,40 +230,27 @@ private fun MoreTickets(state: SupportListState, actions: SupportListActions) {
     }
 }
 
-/** A title, at most one line under it and the one thing that helps, centred. */
-@Composable
-private fun Pane(title: String, body: String? = null, action: String? = null, onAction: (() -> Unit)? = null, @DrawableRes photo: Int? = null) {
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-        EmptyState(title = title, body = body, action = action, onAction = onAction, photo = photo)
-    }
-}
-
-@Composable
-private fun SkeletonTickets() {
-    val t = AppTheme.template
-    val loading = brandString(R.string.support_title)
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(start = Space.gutter, end = Space.gutter, top = SupportLayout.listTop)
-            .clearAndSetSemantics { contentDescription = loading },
-        verticalArrangement = Arrangement.spacedBy(SupportLayout.cardGap),
-    ) {
-        repeat(SKELETON_CARDS) {
-            Box(Modifier.fillMaxWidth().height(SupportLayout.skeletonCard).skeleton(RoundedCornerShape(t.radii.card)))
-        }
-    }
-}
-
-private const val SKELETON_CARDS = 3
-
 /** The support screens' layout on the design's phone (dp). */
 internal object SupportLayout {
     val listTop = 8.dp
-    val listBottom = 16.dp
+    val listBottom = 24.dp
     val cardGap = 12.dp
-    val row = 64.dp
-    val skeletonCard = 84.dp
-    val buttonTop = 8.dp
+    val card = 104.dp
+    val rowPad = 14.dp
+    val tile = 44.dp
+    val statusTop = 8.dp
+    val pillPadH = 10.dp
+    val pillPadV = 3.dp
+    val dot = 10.dp
+    val noteIcon = 20.dp
     val buttonBottom = 16.dp
+
+    /** The shapes on a card that is not here yet. */
+    val waitTop = 5.dp
+    val waitGap = 10.dp
+    val waitTitle = 148.dp
+    val waitLine = 88.dp
+    val waitStatus = 72.dp
+    val waitSmall = 12.dp
+    val waitPill = 22.dp
 }

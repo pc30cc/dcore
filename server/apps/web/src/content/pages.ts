@@ -1,329 +1,16 @@
 import type { DocumentSlug } from '../lib/i18n';
+import { privacy } from './privacy';
+import { terms } from './terms';
 import type { SitePage } from './types';
 
 /**
  * The site's pages. Every brand value is a placeholder (`{appName}`,
- * `{supportEmail}`); no brand name is written here. The legal pages are
- * drafts until counsel has reviewed them, and say so on the page.
+ * `{supportEmail}`); no brand name is written here. The legal pages say of
+ * themselves whether they are in force yet (components/LegalNotice.astro).
  */
 
-const privacy: SitePage = {
-  draft: true,
-  content: {
-    en: {
-      title: 'Privacy Policy',
-      description: 'What {appName} collects, why, who sees it, and the choices you have.',
-      sections: [
-        {
-          heading: 'Who we are',
-          body: ['{appName} ("we") runs the {appName} app and this website. Questions about privacy go to {supportEmail}.'],
-        },
-        {
-          heading: 'What we collect',
-          body: ['Only what the service needs:'],
-          list: [
-            'Account data: your phone number, or the Google account you sign in with.',
-            'Profile data you choose to share: name, birth date, gender, photos, prompts and profile fields.',
-            'Approximate location, to show people near you. Your exact position never leaves our servers: other members see a rounded distance and your city.',
-            'Your activity: likes, matches, messages, reports and blocks.',
-            'Purchases: the app store tells us what you bought. We never see your card.',
-            'Device data: app version, crash reports and a token to send you notifications.',
-            'Support requests you send in the app: the topic, your messages, the app version and language.',
-            'The days you open the app (a date on your account, and for three days in a cache), used to count active members; staff see only totals, and places with fewer than five people are hidden.',
-            'When we review a new profile we may send you a message about it; we keep it with the record of that decision.',
-          ],
-        },
-        {
-          heading: 'Why we use it',
-          body: [
-            'To run the service (suggestions, matches, chat and calls), to keep it safe (photo and message moderation, verification, fraud and abuse prevention), to process purchases and to answer you. We do not sell personal data.',
-          ],
-        },
-        {
-          heading: 'Who sees it',
-          body: [
-            'Other members see what you put on your profile. Companies that host or process data for us (storage, SMS, moderation, notifications) do so under contract and only on our instructions. We disclose data to authorities only when the law requires it or to protect someone from serious harm.',
-            'Our staff may view messages when this is needed to keep the service safe or to comply with the law.',
-            'Our support team reads your requests; internal notes are never shown to you.',
-            'Staff may grant, correct or refund purchases and keep an internal note of why; these notes are not shown to you.',
-          ],
-        },
-        {
-          heading: 'Where photos and backups are stored',
-          body: ['Photos and copies of our database are stored by these companies, under contract and only on our instructions:'],
-          list: ['{processors}'],
-        },
-        {
-          heading: 'How long we keep it',
-          body: [
-            'While your account exists. When you delete it, it is hidden from everyone at once, and {graceDays} days later we delete your profile, photos, matches and messages; likes you gave disappear within two more weeks. Purchase records (tax and refund rules) and safety records (reports, moderation decisions and bans, which are kept in a form that does not show your number) are kept for the period the law requires. The exact periods will be listed here before launch.',
-            'Closed support requests are deleted {supportClosedDays} days after they close, unless the law requires us to keep them.',
-            'A deleted photo is deleted from every copy, normally within an hour; copies cached by our delivery network expire within two days. A copy at a provider we cannot reach is deleted when that provider is reachable again. If we stop using a provider that has shut us out, copies we could not delete may stay with it: encrypted copies can no longer be read once we destroy their key and our database backups from before that expire; unencrypted ones are listed in our records of processing. Photos kept under a legal obligation are deleted when it ends.',
-            'Photos we reject, and the photos of suspended or banned accounts, stay only on our main store (for appeals and evidence) and are removed from the other copies; the copies come back if the suspension or ban is lifted.',
-          ],
-        },
-        {
-          heading: 'Your choices and rights',
-          body: [
-            'In the app you can edit your profile, hide your distance or age, pause your account, download your data and delete your account. Without the app, you can delete your account at {deleteAccountPath}. You can also write to {supportEmail} to access, correct or delete your data.',
-          ],
-        },
-        { heading: 'Adults only', body: ['{appName} is only for people aged 18 and over.'] },
-      ],
-    },
-    fa: {
-      title: 'سیاست حریم خصوصی',
-      description: '{appName} چه اطلاعاتی جمع می‌کند، چرا، چه کسی آن را می‌بیند و چه اختیاری دارید.',
-      sections: [
-        {
-          heading: 'ما چه کسی هستیم',
-          body: ['{appName} («ما») اپ {appName} و این وب‌سایت را اداره می‌کند. پرسش‌های مربوط به حریم خصوصی را به {supportEmail} بفرستید.'],
-        },
-        {
-          heading: 'چه اطلاعاتی جمع می‌کنیم',
-          body: ['فقط آنچه سرویس به آن نیاز دارد:'],
-          list: [
-            'اطلاعات حساب: شماره تلفن، یا حساب Google که با آن وارد می‌شوید.',
-            'اطلاعات پروفایل که خودتان به اشتراک می‌گذارید: نام، تاریخ تولد، جنسیت، عکس‌ها، پاسخ پرسش‌ها و فیلدهای پروفایل.',
-            'موقعیت تقریبی، برای نشان دادن افراد نزدیک. موقعیت دقیق شما هرگز از سرورهای ما بیرون نمی‌رود: دیگران فقط فاصله‌ی گردشده و شهر شما را می‌بینند.',
-            'فعالیت شما: لایک‌ها، مچ‌ها، پیام‌ها، گزارش‌ها و مسدودسازی‌ها.',
-            'خریدها: فروشگاه اپ به ما می‌گوید چه خریده‌اید. ما هرگز کارت شما را نمی‌بینیم.',
-            'اطلاعات دستگاه: نسخه‌ی اپ، گزارش خطا و توکنی برای ارسال اعلان.',
-            'درخواست‌های پشتیبانی که در اپ می‌فرستید: موضوع، پیام‌هایتان، نسخه‌ی اپ و زبان آن.',
-            'روزهایی که اپ را باز می‌کنید (یک تاریخ روی حسابتان، و به مدت سه روز در حافظه‌ی موقت)، برای شمردن کاربران فعال؛ کارکنان فقط جمع کل را می‌بینند و جاهایی که کمتر از پنج نفر دارند پنهان می‌مانند.',
-            'وقتی پروفایل تازه‌ای را بررسی می‌کنیم، ممکن است درباره‌اش پیامی برایتان بفرستیم؛ این پیام را همراه سابقه‌ی همان تصمیم نگه می‌داریم.',
-          ],
-        },
-        {
-          heading: 'چرا از آن استفاده می‌کنیم',
-          body: [
-            'برای اجرای سرویس (پیشنهادها، مچ‌ها، گفتگو و تماس)، حفظ امنیت (نظارت بر عکس و پیام، تأیید هویت، جلوگیری از کلاهبرداری و آزار)، پردازش خریدها و پاسخ به شما. ما اطلاعات شخصی را نمی‌فروشیم.',
-          ],
-        },
-        {
-          heading: 'چه کسی آن را می‌بیند',
-          body: [
-            'دیگر کاربران آنچه را در پروفایل خود گذاشته‌اید می‌بینند. شرکت‌هایی که داده را برای ما نگه‌داری یا پردازش می‌کنند (ذخیره‌سازی، پیامک، نظارت، اعلان) طبق قرارداد و فقط به دستور ما این کار را می‌کنند. اطلاعات را فقط وقتی قانون الزام کند یا برای جلوگیری از آسیب جدی به کسی، در اختیار مراجع قرار می‌دهیم.',
-            'کارکنان ما ممکن است در صورت لزوم، برای حفظ امنیت سرویس یا رعایت قانون، پیام‌ها را ببینند.',
-            'تیم پشتیبانی ما درخواست‌هایتان را می‌خواند؛ یادداشت‌های داخلی هرگز به شما نشان داده نمی‌شوند.',
-            'کارکنان ممکن است خریدی را به شما بدهند، اصلاح کنند یا مبلغش را برگردانند و دلیل آن را در یادداشتی داخلی ثبت کنند؛ این یادداشت‌ها به شما نشان داده نمی‌شوند.',
-          ],
-        },
-        {
-          heading: 'عکس‌ها و نسخه‌های پشتیبان کجا نگه‌داری می‌شوند',
-          body: ['عکس‌ها و نسخه‌های پشتیبان پایگاه داده‌ی ما نزد این شرکت‌ها نگه‌داری می‌شوند، طبق قرارداد و فقط به دستور ما:'],
-          list: ['{processors}'],
-        },
-        {
-          heading: 'تا کی نگه‌اش می‌داریم',
-          body: [
-            'تا وقتی حساب شما وجود دارد. وقتی آن را حذف کنید، بلافاصله از دید همه پنهان می‌شود و {graceDays} روز بعد پروفایل، عکس‌ها، مچ‌ها و پیام‌هایتان را حذف می‌کنیم؛ لایک‌هایی که داده‌اید تا دو هفته‌ی بعد از آن پاک می‌شوند. سوابق خرید (طبق قوانین مالیات و بازپرداخت) و سوابق ایمنی (گزارش‌ها، تصمیم‌های نظارتی و محرومیت‌ها، به شکلی که شماره‌ی شما در آن دیده نمی‌شود) به مدتی که قانون تعیین می‌کند نگه داشته می‌شوند. مدت‌های دقیق پیش از راه‌اندازی این‌جا اعلام می‌شود.',
-            'درخواست‌های پشتیبانیِ بسته‌شده {supportClosedDays} روز پس از بسته شدن حذف می‌شوند، مگر آن‌که قانون نگه‌داشتنشان را الزام کند.',
-            'عکسی که حذف می‌شود از همه‌ی نسخه‌ها پاک می‌شود، معمولاً ظرف یک ساعت؛ نسخه‌هایی که شبکه‌ی توزیع ما موقتاً نگه داشته، ظرف دو روز منقضی می‌شوند. نسخه‌ای که نزد ارائه‌دهنده‌ای است که به آن دسترسی نداریم، وقتی آن ارائه‌دهنده دوباره در دسترس باشد حذف می‌شود. اگر استفاده از ارائه‌دهنده‌ای را که دسترسی ما را بسته کنار بگذاریم، نسخه‌هایی که نتوانستیم حذف کنیم ممکن است نزد آن بمانند: نسخه‌های رمزگذاری‌شده وقتی کلیدشان را از بین ببریم و نسخه‌های پشتیبانِ پیش از آن از پایگاه داده‌ی ما منقضی شوند، دیگر خواندنی نیستند؛ نسخه‌های رمزگذاری‌نشده در سوابق پردازش ما ثبت شده‌اند. عکس‌هایی که به حکم قانون نگه داشته می‌شوند، با پایان آن الزام حذف می‌شوند.',
-            'عکس‌هایی که رد می‌کنیم و عکس‌های حساب‌های تعلیق‌شده یا محروم‌شده فقط در مخزن اصلی ما می‌مانند (برای رسیدگی به اعتراض و به‌عنوان مدرک) و از نسخه‌های دیگر برداشته می‌شوند؛ اگر تعلیق یا محرومیت لغو شود، این نسخه‌ها برمی‌گردند.',
-          ],
-        },
-        {
-          heading: 'اختیارات و حقوق شما',
-          body: [
-            'در اپ می‌توانید پروفایل خود را ویرایش کنید، فاصله یا سن خود را پنهان کنید، حساب را موقتاً متوقف کنید، داده‌هایتان را دریافت کنید و حساب را حذف کنید. بدون اپ هم می‌توانید حسابتان را در {deleteAccountPath} حذف کنید. برای دسترسی، اصلاح یا حذف داده‌ها می‌توانید به {supportEmail} هم بنویسید.',
-          ],
-        },
-        { heading: 'فقط بزرگسالان', body: ['{appName} فقط برای افراد ۱۸ سال به بالاست.'] },
-      ],
-    },
-    tr: {
-      title: 'Gizlilik Politikası',
-      description: '{appName} neleri, neden topluyor, kimler görüyor ve hangi seçeneklerin var.',
-      sections: [
-        {
-          heading: 'Biz kimiz',
-          body: ['{appName} ("biz"), {appName} uygulamasını ve bu web sitesini işletir. Gizlilikle ilgili soruların için: {supportEmail}.'],
-        },
-        {
-          heading: 'Neleri topluyoruz',
-          body: ['Yalnızca hizmetin ihtiyaç duyduklarını:'],
-          list: [
-            'Hesap bilgileri: telefon numaran ya da giriş yaptığın Google hesabı.',
-            'Paylaşmayı seçtiğin profil bilgileri: ad, doğum tarihi, cinsiyet, fotoğraflar, sorulara yanıtlar ve profil alanları.',
-            'Yakınındaki insanları göstermek için yaklaşık konum. Tam konumun sunucularımızdan asla çıkmaz: diğer üyeler yuvarlanmış bir mesafe ve şehrini görür.',
-            'Etkinliğin: beğeniler, eşleşmeler, mesajlar, şikâyetler ve engellemeler.',
-            'Satın almalar: uygulama mağazası neyi satın aldığını bize bildirir. Kartını asla görmeyiz.',
-            'Cihaz bilgileri: uygulama sürümü, hata raporları ve bildirim göndermek için bir anahtar.',
-            'Uygulamada gönderdiğin destek talepleri: konu, mesajların, uygulama sürümü ve dili.',
-            'Uygulamayı açtığın günler (hesabında bir tarih ve üç gün boyunca bir önbellekte); aktif üyeleri saymak için kullanılır. Ekibimiz yalnızca toplamları görür, beş kişiden az olan yerler gizlenir.',
-            'Yeni bir profili incelediğimizde sana bununla ilgili bir mesaj gönderebiliriz; bu mesajı o kararın kaydıyla birlikte saklarız.',
-          ],
-        },
-        {
-          heading: 'Neden kullanıyoruz',
-          body: [
-            'Hizmeti çalıştırmak (öneriler, eşleşmeler, sohbet ve aramalar), güvenli tutmak (fotoğraf ve mesaj denetimi, doğrulama, dolandırıcılık ve tacizin önlenmesi), satın almaları işlemek ve sana yanıt vermek için. Kişisel verileri satmayız.',
-          ],
-        },
-        {
-          heading: 'Kimler görüyor',
-          body: [
-            'Diğer üyeler profiline koyduklarını görür. Verileri bizim için barındıran veya işleyen şirketler (depolama, SMS, denetim, bildirimler) bunu sözleşmeyle ve yalnızca bizim talimatımızla yapar. Verileri resmî makamlarla yalnızca yasa gerektirdiğinde ya da birini ciddi bir zarardan korumak için paylaşırız.',
-            'Ekibimiz, hizmeti güvende tutmak ya da yasalara uymak için gerektiğinde mesajları görüntüleyebilir.',
-            'Destek ekibimiz taleplerini okur; iç notlar sana asla gösterilmez.',
-            'Ekibimiz satın almaları tanımlayabilir, düzeltebilir veya iade edebilir ve nedenini bir iç notta tutar; bu notlar sana gösterilmez.',
-          ],
-        },
-        {
-          heading: 'Fotoğraflar ve yedekler nerede saklanıyor',
-          body: ['Fotoğraflar ve veritabanımızın yedekleri, sözleşmeyle ve yalnızca bizim talimatımızla şu şirketlerde saklanır:'],
-          list: ['{processors}'],
-        },
-        {
-          heading: 'Ne kadar süre saklıyoruz',
-          body: [
-            'Hesabın var olduğu sürece. Hesabını sildiğinde hesabın hemen herkesten gizlenir; {graceDays} gün sonra profilini, fotoğraflarını, eşleşmelerini ve mesajlarını sileriz, verdiğin beğeniler de bundan sonraki iki hafta içinde kaybolur. Satın alma kayıtları (vergi ve iade kuralları) ve güvenlik kayıtları (şikâyetler, denetim kararları ve numaranı göstermeyen bir biçimde saklanan yasaklar) yasanın öngördüğü süre boyunca saklanır. Kesin süreler yayından önce burada listelenecek.',
-            'Kapatılan destek talepleri, yasa saklamamızı gerektirmedikçe kapandıktan {supportClosedDays} gün sonra silinir.',
-            'Silinen bir fotoğraf tüm kopyalardan, genellikle bir saat içinde silinir; dağıtım ağımızın önbelleğindeki kopyaların süresi iki gün içinde dolar. Ulaşamadığımız bir sağlayıcıdaki kopya, o sağlayıcıya yeniden ulaşılabildiğinde silinir. Bize erişimi kapatan bir sağlayıcıyı kullanmayı bırakırsak, silemediğimiz kopyalar orada kalabilir: şifreli kopyalar, anahtarlarını yok ettiğimizde ve o tarihten önceki veritabanı yedeklerimizin süresi dolduğunda artık okunamaz; şifresiz olanlar işleme kayıtlarımızda listelenir. Yasal bir yükümlülük nedeniyle saklanan fotoğraflar, bu yükümlülük sona erdiğinde silinir.',
-            'Reddettiğimiz fotoğraflar ile askıya alınmış veya yasaklanmış hesapların fotoğrafları yalnızca ana depomuzda kalır (itirazlar ve kanıt için) ve diğer kopyalardan kaldırılır; askı veya yasak kaldırılırsa kopyalar geri gelir.',
-          ],
-        },
-        {
-          heading: 'Seçeneklerin ve hakların',
-          body: [
-            'Uygulamada profilini düzenleyebilir, mesafeni veya yaşını gizleyebilir, hesabını duraklatabilir, verilerini indirebilir ve hesabını silebilirsin. Uygulama olmadan da hesabını {deleteAccountPath} adresinde silebilirsin. Verilerine erişmek, düzeltmek veya silmek için {supportEmail} adresine de yazabilirsin.',
-          ],
-        },
-        { heading: 'Yalnızca yetişkinler', body: ['{appName} yalnızca 18 yaş ve üzerindeki kişiler içindir.'] },
-      ],
-    },
-  },
-};
-
-const terms: SitePage = {
-  draft: true,
-  content: {
-    en: {
-      title: 'Terms of Use',
-      description: 'The rules for using {appName}.',
-      sections: [
-        { heading: 'Agreement', body: ['By creating an account you accept these terms and the Community Guidelines.'] },
-        {
-          heading: 'Who may use {appName}',
-          body: ['You must be 18 or older, able to make a binding agreement, and not barred from the service.'],
-        },
-        {
-          heading: 'Your account',
-          body: ['One person, one account. Give true information about yourself and keep your sign-in safe.'],
-        },
-        {
-          heading: 'What you post',
-          body: [
-            'You keep the rights to what you post and allow {appName} to show it within the service. Content that breaks the Community Guidelines may be removed.',
-          ],
-        },
-        {
-          heading: 'Subscriptions and purchases',
-          body: [
-            'Paid features are sold only through the app store you installed {appName} from. Subscriptions renew automatically until you cancel them in that store’s settings, and refunds follow the store’s rules.',
-          ],
-        },
-        {
-          heading: 'Suspension and closing an account',
-          body: [
-            'We may suspend or close an account that breaks these terms. We always tell you the reason, and you can appeal in the app. You can delete your account at any time.',
-          ],
-        },
-        {
-          heading: 'Safety',
-          body: [
-            'We work to keep {appName} safe, but we cannot vouch for every member. Meet in public places, tell a friend where you are going, and report anything that worries you.',
-          ],
-        },
-        { heading: 'Contact', body: ['Questions about these terms: {supportEmail}.'] },
-      ],
-    },
-    fa: {
-      title: 'شرایط استفاده',
-      description: 'قواعد استفاده از {appName}.',
-      sections: [
-        { heading: 'توافق', body: ['با ساختن حساب، این شرایط و قوانین جامعه را می‌پذیرید.'] },
-        {
-          heading: 'چه کسی می‌تواند از {appName} استفاده کند',
-          body: ['باید ۱۸ سال یا بیشتر داشته باشید، بتوانید توافقی الزام‌آور ببندید و از سرویس محروم نشده باشید.'],
-        },
-        {
-          heading: 'حساب شما',
-          body: ['هر نفر یک حساب. اطلاعات درست درباره‌ی خودتان بدهید و ورود به حسابتان را امن نگه دارید.'],
-        },
-        {
-          heading: 'آنچه منتشر می‌کنید',
-          body: [
-            'حقوق آنچه منتشر می‌کنید با خودتان می‌ماند و به {appName} اجازه می‌دهید آن را درون سرویس نمایش دهد. محتوایی که قوانین جامعه را نقض کند ممکن است حذف شود.',
-          ],
-        },
-        {
-          heading: 'اشتراک‌ها و خریدها',
-          body: [
-            'امکانات پولی فقط از طریق فروشگاهی فروخته می‌شوند که {appName} را از آن نصب کرده‌اید. اشتراک‌ها تا وقتی در تنظیمات همان فروشگاه لغوشان نکنید خودکار تمدید می‌شوند و بازپرداخت طبق قوانین فروشگاه است.',
-          ],
-        },
-        {
-          heading: 'تعلیق و بستن حساب',
-          body: [
-            'ممکن است حسابی را که این شرایط را نقض کند تعلیق کنیم یا ببندیم. همیشه دلیلش را به شما می‌گوییم و می‌توانید در اپ اعتراض کنید. هر زمان بخواهید می‌توانید حساب خود را حذف کنید.',
-          ],
-        },
-        {
-          heading: 'ایمنی',
-          body: [
-            'برای امن نگه داشتن {appName} تلاش می‌کنیم، اما نمی‌توانیم رفتار هر کاربر را تضمین کنیم. در مکان‌های عمومی قرار بگذارید، به یک دوست بگویید کجا می‌روید و هر چیزی را که نگرانتان می‌کند گزارش دهید.',
-          ],
-        },
-        { heading: 'تماس', body: ['پرسش‌ها درباره‌ی این شرایط: {supportEmail}.'] },
-      ],
-    },
-    tr: {
-      title: 'Kullanım Koşulları',
-      description: '{appName} kullanım kuralları.',
-      sections: [
-        { heading: 'Sözleşme', body: ['Hesap oluşturarak bu koşulları ve Topluluk Kuralları’nı kabul etmiş olursun.'] },
-        {
-          heading: '{appName} kimler kullanabilir',
-          body: ['18 yaşında veya daha büyük olmalı, bağlayıcı bir sözleşme yapabilmeli ve hizmetten men edilmemiş olmalısın.'],
-        },
-        {
-          heading: 'Hesabın',
-          body: ['Bir kişi, bir hesap. Kendin hakkında doğru bilgi ver ve girişini güvende tut.'],
-        },
-        {
-          heading: 'Paylaştıkların',
-          body: [
-            'Paylaştıklarının hakları sende kalır; {appName} uygulamasının bunları hizmet içinde göstermesine izin verirsin. Topluluk Kuralları’nı ihlal eden içerik kaldırılabilir.',
-          ],
-        },
-        {
-          heading: 'Abonelikler ve satın almalar',
-          body: [
-            'Ücretli özellikler yalnızca {appName} uygulamasını yüklediğin mağaza üzerinden satılır. Abonelikler, o mağazanın ayarlarından iptal edene kadar otomatik olarak yenilenir; iadeler mağazanın kurallarına tabidir.',
-          ],
-        },
-        {
-          heading: 'Askıya alma ve hesabın kapatılması',
-          body: [
-            'Bu koşulları ihlal eden bir hesabı askıya alabilir veya kapatabiliriz. Nedenini her zaman bildiririz ve uygulamada itiraz edebilirsin. Hesabını istediğin zaman silebilirsin.',
-          ],
-        },
-        {
-          heading: 'Güvenlik',
-          body: [
-            '{appName} uygulamasını güvenli tutmak için çalışıyoruz, ancak her üyeye kefil olamayız. Halka açık yerlerde buluş, nereye gittiğini bir arkadaşına söyle ve seni endişelendiren her şeyi bildir.',
-          ],
-        },
-        { heading: 'İletişim', body: ['Bu koşullarla ilgili sorular: {supportEmail}.'] },
-      ],
-    },
-  },
-};
-
 const communityGuidelines: SitePage = {
-  draft: true,
+  legal: true,
   content: {
     en: {
       title: 'Community Guidelines',
@@ -338,10 +25,19 @@ const communityGuidelines: SitePage = {
           heading: 'Respect others',
           body: ['No harassment, hate speech, threats or bullying, and no unwanted sexual messages. A “no” ends the conversation.'],
         },
-        { heading: 'Keep it clean', body: ['No nudity or sexual content in photos, prompts or messages.'] },
+        {
+          heading: 'Keep it clean',
+          body: ['No nudity or sexual content in photos, prompts or messages. In profile photos and videos, wear what you would wear in the street.'],
+        },
+        {
+          heading: 'No numbers or links in your profile',
+          body: ['Leave phone numbers, addresses and links out of your name and your profile texts; they are not accepted. Social accounts have their own place in the profile, and only your matches see them.'],
+        },
         {
           heading: 'No scams, no selling',
-          body: ['Never ask members for money, investments or cryptocurrency, and do not advertise or recruit for other services.'],
+          body: [
+            'Never ask members for money, investments or cryptocurrency, and do not advertise or recruit for other services. Money or gifts in return for a meeting or a relationship are not allowed either, offered or asked for.',
+          ],
         },
         { heading: 'Nothing illegal or violent', body: ['No violence, weapons, drugs or anything else illegal.'] },
         {
@@ -353,7 +49,7 @@ const communityGuidelines: SitePage = {
         {
           heading: 'What happens when rules are broken',
           body: [
-            'Depending on how serious it is: content removal, a warning, a suspension or a permanent ban. Every action comes with its reason, and you can appeal in the app.',
+            'Depending on how serious it is: content removal, a warning, a suspension or a permanent ban. The app tells you the reason, and you can appeal there. Only an account that looks like a robot or a danger to others may be hidden from them without a word to its owner.',
           ],
         },
       ],
@@ -371,10 +67,19 @@ const communityGuidelines: SitePage = {
           heading: 'به دیگران احترام بگذارید',
           body: ['آزار، نفرت‌پراکنی، تهدید و قلدری ممنوع است و پیام جنسیِ ناخواسته هم. «نه» یعنی پایان گفتگو.'],
         },
-        { heading: 'پاکیزه بمانید', body: ['برهنگی و محتوای جنسی در عکس‌ها، پاسخ‌ها و پیام‌ها ممنوع است.'] },
+        {
+          heading: 'پاکیزه بمانید',
+          body: ['برهنگی و محتوای جنسی در عکس‌ها، پاسخ‌ها و پیام‌ها ممنوع است. در عکس و ویدیوی پروفایل با پوشش معمولی باشید، مثل وقتی که در خیابان هستید.'],
+        },
+        {
+          heading: 'شماره و پیوند در پروفایل نگذارید',
+          body: ['در نام و نوشته‌های پروفایل شماره‌ی تلفن، نشانی و پیوند ننویسید؛ پذیرفته نمی‌شوند. شبکه‌های اجتماعی در پروفایل جای خودشان را دارند و فقط مچ‌هایتان آن‌ها را می‌بینند.'],
+        },
         {
           heading: 'نه کلاهبرداری، نه فروش',
-          body: ['هرگز از کاربران پول، سرمایه‌گذاری یا رمزارز نخواهید و برای سرویس‌های دیگر تبلیغ یا عضوگیری نکنید.'],
+          body: [
+            'هرگز از کاربران پول، سرمایه‌گذاری یا رمزارز نخواهید و برای سرویس‌های دیگر تبلیغ یا عضوگیری نکنید. پول یا هدیه در برابر دیدار یا رابطه هم ممنوع است؛ نه پیشنهادش کنید و نه بخواهید.',
+          ],
         },
         { heading: 'هیچ کار غیرقانونی یا خشونت‌آمیز', body: ['خشونت، سلاح، مواد مخدر و هر چیز غیرقانونی دیگر ممنوع است.'] },
         {
@@ -384,7 +89,7 @@ const communityGuidelines: SitePage = {
         {
           heading: 'وقتی قانونی نقض شود',
           body: [
-            'بسته به شدت آن: حذف محتوا، هشدار، تعلیق یا محرومیت دائمی. هر اقدام همراه با دلیلش است و می‌توانید در اپ اعتراض کنید.',
+            'بسته به شدت آن: حذف محتوا، هشدار، تعلیق یا محرومیت دائمی. اپ دلیلش را به شما می‌گوید و همان‌جا می‌توانید اعتراض کنید. فقط حسابی که شبیه ربات باشد یا برای دیگران خطرناک به نظر برسد ممکن است بدون خبر دادن به صاحبش از دید دیگران پنهان شود.',
           ],
         },
       ],
@@ -402,10 +107,19 @@ const communityGuidelines: SitePage = {
           heading: 'Başkalarına saygı göster',
           body: ['Taciz, nefret söylemi, tehdit ve zorbalık yok; istenmeyen cinsel mesajlar da yok. “Hayır” sohbeti bitirir.'],
         },
-        { heading: 'Temiz tut', body: ['Fotoğraflarda, yanıtlarda ve mesajlarda çıplaklık veya cinsel içerik yok.'] },
+        {
+          heading: 'Temiz tut',
+          body: ['Fotoğraflarda, yanıtlarda ve mesajlarda çıplaklık veya cinsel içerik yok. Profil fotoğraflarında ve videolarında sokakta giydiğin gibi giyin.'],
+        },
+        {
+          heading: 'Profilinde numara ve bağlantı yok',
+          body: ['Adına ve profil metinlerine telefon numarası, adres ve bağlantı yazma; kabul edilmez. Sosyal hesapların profilde kendi yeri var ve onları yalnızca eşleştiğin kişiler görür.'],
+        },
         {
           heading: 'Dolandırıcılık yok, satış yok',
-          body: ['Üyelerden asla para, yatırım veya kripto para isteme; başka hizmetlerin reklamını yapma ya da onlara üye toplama.'],
+          body: [
+            'Üyelerden asla para, yatırım veya kripto para isteme; başka hizmetlerin reklamını yapma ya da onlara üye toplama. Bir buluşma ya da ilişki karşılığında para veya hediye de yasaktır; ne öner ne iste.',
+          ],
         },
         { heading: 'Yasa dışı veya şiddet içeren hiçbir şey', body: ['Şiddet, silah, uyuşturucu ve yasa dışı her şey yasaktır.'] },
         {
@@ -415,7 +129,7 @@ const communityGuidelines: SitePage = {
         {
           heading: 'Kurallar ihlal edildiğinde',
           body: [
-            'Ciddiyetine göre: içeriğin kaldırılması, uyarı, askıya alma veya kalıcı yasak. Her işlemin nedeni bildirilir ve uygulamada itiraz edebilirsin.',
+            'Ciddiyetine göre: içeriğin kaldırılması, uyarı, askıya alma veya kalıcı yasak. Uygulama sana nedenini söyler ve orada itiraz edebilirsin. Yalnızca robota benzeyen ya da başkaları için tehlikeli görünen bir hesap, sahibine haber verilmeden başkalarından gizlenebilir.',
           ],
         },
       ],
@@ -424,7 +138,7 @@ const communityGuidelines: SitePage = {
 };
 
 const childSafety: SitePage = {
-  draft: true,
+  legal: true,
   content: {
     en: {
       title: '{appName} Child Safety Standards',
@@ -445,7 +159,7 @@ const childSafety: SitePage = {
         {
           heading: 'Prevention',
           body: [
-            'Photos are checked before other members can see them, and profile texts and messages are screened for known abuse. Accounts that appear to belong to a minor are removed.',
+            'A person checks profile photos and videos before other members can see them, and a program checks profile texts and messages against a list of forbidden words. Accounts that appear to belong to a minor are removed.',
           ],
         },
         {
@@ -495,7 +209,7 @@ const childSafety: SitePage = {
         {
           heading: 'پیشگیری',
           body: [
-            'عکس‌ها پیش از آن‌که دیگر کاربران ببینندشان بررسی می‌شوند و متن پروفایل‌ها و پیام‌ها از نظر نمونه‌های شناخته‌شده‌ی سوءاستفاده بررسی می‌شود. حساب‌هایی که به نظر برسد متعلق به افراد زیر سن قانونی‌اند حذف می‌شوند.',
+            'عکس‌ها و ویدیوهای پروفایل را پیش از آن‌که دیگر کاربران ببینند یک نفر بررسی می‌کند و یک برنامه نوشته‌های پروفایل و پیام‌ها را با فهرستی از واژه‌های ممنوع می‌سنجد. حساب‌هایی که به نظر برسد متعلق به افراد زیر سن قانونی‌اند حذف می‌شوند.',
           ],
         },
         {
@@ -539,7 +253,7 @@ const childSafety: SitePage = {
         {
           heading: 'Önleme',
           body: [
-            'Fotoğraflar diğer üyeler görmeden önce kontrol edilir; profil metinleri ve mesajlar bilinen istismar örneklerine karşı taranır. Reşit olmayan birine ait görünen hesaplar kaldırılır.',
+            'Profil fotoğraflarını ve videolarını diğer üyeler görmeden önce bir kişi kontrol eder; bir program profil metinlerini ve mesajları yasaklı kelimelerin listesiyle karşılaştırır. Reşit olmayan birine ait görünen hesaplar kaldırılır.',
           ],
         },
         {
@@ -570,7 +284,7 @@ const childSafety: SitePage = {
 };
 
 const support: SitePage = {
-  draft: false,
+  legal: false,
   content: {
     en: {
       title: 'Support',
@@ -660,7 +374,7 @@ const support: SitePage = {
             {
               question: 'کد ورود به دستم نرسید.',
               answer:
-                'مطمئن شوید شماره، همراه با کد کشور، درست است. پیامک ممکن است یک دقیقه طول بکشد؛ پس از ۶۰ ثانیه می‌توانید کد تازه بخواهید. اگر باز هم نرسید، با ذکر کشور آن شماره به {supportEmail} بنویسید.',
+                'مطمئن شوید شماره درست است. پیامک ممکن است یک دقیقه طول بکشد؛ پس از ۶۰ ثانیه می‌توانید کد تازه بخواهید. اگر باز هم نرسید، با ذکر نام اپراتور آن شماره به {supportEmail} بنویسید.',
             },
             {
               question: 'اشتراک را چطور لغو کنم؟',

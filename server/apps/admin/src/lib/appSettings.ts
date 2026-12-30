@@ -21,8 +21,10 @@ export const CONFIG_PAGE_KEYS = [
   'chat.view_once_days',
   'chat.nudge',
   'deck.quick_pass_ms',
+  'profile.face_check',
   'profile.links',
   'limits.rates',
+  'safety.hide',
   'legal.versions',
   'safety.child_safety_contact',
   'safety.emergency',
@@ -33,12 +35,18 @@ export const CONFIG_PAGE_KEYS = [
   'retention.report_evidence_days',
   'retention.unmatched_messages_days',
   'retention.support_closed_days',
+  // system
+  'crash.reports',
+  'news.settings',
 ] as const satisfies readonly AdminConfigKey[];
 
 export const ROUTING_KEY = 'auth.sms_routing' satisfies AdminConfigKey;
 export const EXPLORE_KEY = 'explore.tabs' satisfies AdminConfigKey;
 export const COLLECTIONS_KEY = 'explore.collections' satisfies AdminConfigKey;
 export const PROFILE_VIDEO_KEY = 'profile.video' satisfies AdminConfigKey;
+export const OPENER_KEY = 'profile.opener' satisfies AdminConfigKey;
+export const OPENER_IDEAS_KEY = 'profile.opener_ideas' satisfies AdminConfigKey;
+export const PHOTO_RULES_KEY = 'photos.rules' satisfies AdminConfigKey;
 
 export const appKeys = {
   config: ['app', 'config'] as const,
@@ -50,6 +58,8 @@ export const appKeys = {
   explore: ['content', 'explore'] as const,
   collections: ['content', 'collections'] as const,
   profileVideo: ['content', 'profileVideo'] as const,
+  opener: ['content', 'opener'] as const,
+  photoRules: ['content', 'photoRules'] as const,
 };
 
 function readConfig(keys: readonly AdminConfigKey[], signal: AbortSignal) {
@@ -88,6 +98,22 @@ export function useProfileVideoSetting() {
   return useQuery({
     queryKey: appKeys.profileVideo,
     queryFn: ({ signal }) => readConfig([PROFILE_VIDEO_KEY], signal),
+  });
+}
+
+/** The opening question's switch and its suggested questions (read with `content.read` or `config.read`, written with `content.write`). */
+export function useOpenerSettings() {
+  return useQuery({
+    queryKey: appKeys.opener,
+    queryFn: ({ signal }) => readConfig([OPENER_KEY, OPENER_IDEAS_KEY], signal),
+  });
+}
+
+/** The photo rules: whether a photo can be refused for its dress, and the minutes one may wait (read with `content.read` or `config.read`, written with `content.write`). */
+export function usePhotoRules() {
+  return useQuery({
+    queryKey: appKeys.photoRules,
+    queryFn: ({ signal }) => readConfig([PHOTO_RULES_KEY], signal),
   });
 }
 
@@ -132,7 +158,7 @@ export function useRtcSettings() {
 
 /** One setting as the API now has it, in every read that holds it. */
 export function storeConfigItem(item: AdminConfigItem): void {
-  for (const key of [appKeys.config, appKeys.routing, appKeys.explore, appKeys.collections, appKeys.profileVideo]) {
+  for (const key of [appKeys.config, appKeys.routing, appKeys.explore, appKeys.collections, appKeys.profileVideo, appKeys.opener, appKeys.photoRules]) {
     queryClient.setQueryData<AdminConfigList>(key, (list) =>
       list
         ? {

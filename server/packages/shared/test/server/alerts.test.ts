@@ -1,6 +1,8 @@
 import { Redis, ReplyError } from 'ioredis';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ALERT_BRAKE_REMINDER_MS,
+  ALERT_CRASH_LINE,
   ALERT_DB_DOWN_CHECKS,
   ALERT_DEAD_LETTER_WINDOW_MS,
   ALERT_JOBS_FAILED_LINE,
@@ -17,7 +19,9 @@ import {
   RESTORE_DRILL_LATE_MS,
   alertKinds,
   backupOutcome,
+  brakeIds,
   restoreDrillOutcome,
+  type ClosedBrake,
 } from '../../src/index.js';
 import {
   ALERT_CLEAR_AFTER_CHECKS,
@@ -31,7 +35,10 @@ import {
   alertText,
   alertTime,
   alertDbReadsOf,
+  appCrashVerdict,
   backupVerdict,
+  brakeStep,
+  countNewCrash,
   createKeys,
   dbDownVerdict,
   deadLettersVerdict,
@@ -44,6 +51,7 @@ import {
   partitionXidAgeVerdict,
   partitionsVerdict,
   readAlertStatus,
+  photosWaitingVerdict,
   reportsOverdueVerdict,
   restoreDrillVerdict,
   sendAlert,
@@ -133,7 +141,10 @@ const FIGURES: AlertFigure[] = [
   { kind: 'partitions', parents: [], late: [{ parent: 'likes', days: 3 }] },
   { kind: 'partitions', parents: [{ parent: 'messages', ahead: 0 }], late: [{ parent: 'likes', days: 40 }] },
   { kind: 'jobs_failed', jobs: [{ queue: 'photo', name: 'process', count: 25 }] },
+  { kind: 'photos_waiting', waitedMs: 121 * MIN, lineMinutes: 120 },
+  { kind: 'photos_waiting', waitedMs: 95 * MIN, lineMinutes: 90 },
   { kind: 'reports_overdue', count: 3 },
+  { kind: 'app_crash', faults: [{ faultId: '1204', reports: 37 }, { faultId: '9', reports: 21 }] },
   { kind: 'kv_down', role: 'api', reason: 'unreachable', usedRatio: null },
   { kind: 'kv_down', role: 'worker', reason: 'refusing', usedRatio: 0.995 },
   { kind: 'kv_down', role: 'api', reason: 'refusing', usedRatio: null },
@@ -354,9 +365,27 @@ describe('the alert conditions, at and under their lines', () => {
     expect(jobsFailedVerdict([{ queue: 'photo', name: 'process', count: ALERT_JOBS_FAILED_LINE + 1 }]).firing).toBe(true);
   });
 
+  it('app_crash: a new fault with more than 20 reports in an hour', () => {
+    expect(appCrashVerdict([])).toEqual({ firing: false });
+    expect(appCrashVerdict([{ faultId: '7', reports: ALERT_CRASH_LINE }])).toEqual({ firing: false });
+    expect(appCrashVerdict([{ faultId: '7', reports: ALERT_CRASH_LINE + 1 }, { faultId: '8', reports: 3 }])).toEqual({
+      firing: true,
+      figure: { kind: 'app_crash', faults: [{ faultId: '7', reports: ALERT_CRASH_LINE + 1 }] },
+    });
+  });
+
   it('reports_overdue: any open report past its answer time', () => {
     expect(reportsOverdueVerdict(0)).toEqual({ firing: false });
     expect(reportsOverdueVerdict(1)).toEqual({ firing: true, figure: { kind: 'reports_overdue', count: 1 } });
+  });
+
+  it('photos_waiting: the oldest photo waited longer than the minutes set, never with none waiting or the minutes at 0', () => {
+    const wait = (waitedMs: number, alertMinutes: number) => photosWaitingVerdict({ sinceMs: T0 - waitedMs, alertMinutes }, T0);
+    expect(wait(120 * MIN, 120)).toEqual({ firing: false });
+    expect(wait(120 * MIN + 1, 120)).toEqual({ firing: true, figure: { kind: 'photos_waiting', waitedMs: 120 * MIN + 1, lineMinutes: 120 } });
+    expect(wait(2 * MIN, 1).firing).toBe(true);
+    expect(wait(30 * DAY, 0)).toEqual({ firing: false });
+    expect(photosWaitingVerdict({ sinceMs: null, alertMinutes: 120 }, T0)).toEqual({ firing: false });
   });
 });
 
@@ -419,6 +448,45 @@ describe('a kind\'s step', () => {
     expect(alertStep(FINE, true, T0, { muted: true, repeatKeyHeld: false }).send).toBeNull();
     const told: AlertEntry = { since: T0, sentAt: T0, told: true, clearDue: false, fine: ALERT_CLEAR_AFTER_CHECKS - 1 };
     expect(alertStep(told, false, T0 + MIN, { muted: true, repeatKeyHeld: true })).toMatchObject({ send: null, ended: true, entry: { clearDue: false } });
+  });
+});
+
+describe('the reminder of what is closed', () => {
+  const none = { remindedAt: null, closed: {} };
+  const sales = (untilMs: number | null, sinceMs: number | null = T0): ClosedBrake => ({ id: 'open.sales', untilMs, sinceMs, by: 1 });
+
+  it('is due an hour after the closing and every hour after that, and never says who', () => {
+    const start = brakeStep(none, [sales(null)], T0, false);
+    expect(start).toMatchObject({ remind: null, opened: [] });
+    expect(brakeStep(start.seen, [sales(null)], T0 + ALERT_BRAKE_REMINDER_MS - 1, false).remind).toBeNull();
+    const first = brakeStep(start.seen, [sales(null)], T0 + ALERT_BRAKE_REMINDER_MS, false);
+    expect(first.remind).toEqual({ kind: 'brake', closed: [{ id: 'open.sales', forMs: ALERT_BRAKE_REMINDER_MS, leftMs: null }] });
+    const told = { ...first.seen, remindedAt: T0 + HOUR };
+    expect(brakeStep(told, [sales(null)], T0 + 2 * HOUR - 1, false).remind).toBeNull();
+    expect(brakeStep(told, [sales(null)], T0 + 2 * HOUR, false).remind).not.toBeNull();
+  });
+
+  it('counts from when it was first seen closed where nobody noted the time', () => {
+    const start = brakeStep(none, [sales(null, null)], T0, false);
+    expect(brakeStep(start.seen, [sales(null, null)], T0 + HOUR - 1, false).remind).toBeNull();
+    expect(brakeStep(start.seen, [sales(null, null)], T0 + HOUR, false).remind).not.toBeNull();
+  });
+
+  it('says once what opened because its time was over, and nothing of what somebody opened', () => {
+    const { seen } = brakeStep(none, [sales(T0 + HOUR), { id: 'open.uploads', untilMs: null, sinceMs: T0, by: 1 }], T0, false);
+    expect(brakeStep(seen, [], T0 + HOUR, false).opened).toEqual(['open.sales']);
+    // Opened by hand, before its time.
+    expect(brakeStep(seen, [], T0 + HOUR - 1, false).opened).toEqual([]);
+    // Longer closed than it was to be.
+    expect(brakeStep(seen, [sales(T0 + 3 * HOUR)], T0 + HOUR, false).opened).toEqual([]);
+  });
+
+  it('is silent while muted, and does not catch up later', () => {
+    const { seen } = brakeStep(none, [sales(T0 + 2 * HOUR)], T0, false);
+    expect(brakeStep(seen, [sales(T0 + 2 * HOUR)], T0 + HOUR, true).remind).toBeNull();
+    const over = brakeStep(seen, [], T0 + 2 * HOUR, true);
+    expect(over.opened).toEqual([]);
+    expect(brakeStep(over.seen, [], T0 + 2 * HOUR + MIN, false).opened).toEqual([]);
   });
 });
 
@@ -492,8 +560,17 @@ describe('the alert texts', () => {
     expect(line({ kind: 'partitions', parents: [], late: [{ parent: 'likes', days: 3 }] })[1]).toBe('likes: a partition kept 3 days past its drop time');
     expect(line(partitions, 'fa')).toEqual(['هشدار: نگهداری پارتیشن\u200cها عقب افتاده است', 'messages: ۱ دوره جلوتر؛ likes: پارتیشنی ۳ روز پس از زمان حذفش مانده است']);
     expect(line(partitions, 'tr')[1]).toBe('messages: 1 dönem ileride; likes: bir bölüm silinme zamanından 3 gün sonra hâlâ duruyor');
+    // photos_waiting: how long the oldest has waited, and the minutes set for it as they were set.
+    expect(line({ kind: 'photos_waiting', waitedMs: 5 * HOUR + 40 * MIN, lineMinutes: 120 })).toEqual(['Alert: Photos are waiting too long for review', 'The oldest photo in the queue has waited 5 h (alert after 2 h)']);
+    expect(line({ kind: 'photos_waiting', waitedMs: 119 * MIN, lineMinutes: 90 })[1]).toBe('The oldest photo in the queue has waited 119 min (alert after 90 min)');
+    expect(line({ kind: 'photos_waiting', waitedMs: 3 * HOUR, lineMinutes: 150 })[1]).toBe('The oldest photo in the queue has waited 3 h (alert after 150 min)');
+    expect(line({ kind: 'photos_waiting', waitedMs: 5 * HOUR, lineMinutes: 120 }, 'fa')).toEqual([
+      'هشدار: عکس\u200cها منتظر بررسی مانده\u200cاند',
+      'قدیمی\u200cترین عکس صف ۵ ساعت منتظر مانده است (مرز هشدار: ۲ ساعت)',
+    ]);
+    expect(line({ kind: 'photos_waiting', waitedMs: 95 * MIN, lineMinutes: 90 }, 'tr')[1]).toBe('Kuyruktaki en eski fotoğraf 95 dk bekledi (uyarı sınırı: 90 dk)');
     for (const locale of alertLocales) {
-      for (const kind of ['db_down', 'write_behind_stuck', 'store_ack', 'partition_xid_age', 'partitions'] as const) {
+      for (const kind of ['db_down', 'write_behind_stuck', 'store_ack', 'partition_xid_age', 'partitions', 'photos_waiting'] as const) {
         expect(alertText(locale, alertMessage(locale, kind, 'cleared', T0)).split('\n'), `${locale} ${kind}`).toHaveLength(2);
       }
     }
@@ -508,6 +585,34 @@ describe('the alert texts', () => {
     for (const locale of alertLocales) {
       const titles = new Set([alertMessage(locale, refusing(0.9), 'firing', T0).title, alertMessage(locale, 'kv_down', 'firing', T0).title]);
       expect(titles.size, locale).toBe(2);
+    }
+  });
+
+  it('name everything that is closed, each on a line of its own, with how long and until when', () => {
+    const closed = [
+      { id: 'open.signups' as const, forMs: 2 * HOUR + 5 * MIN, leftMs: 40 * MIN },
+      { id: 'open.sales' as const, forMs: HOUR, leftMs: null },
+    ];
+    const text = (locale: 'fa' | 'en' | 'tr') => alertText(locale, alertMessage(locale, { kind: 'brake', closed }, 'firing', T0)).split('\n');
+    expect(text('en')).toEqual([
+      'Alert: Part of the app is still closed',
+      'new sign-ups: closed for 2 h, opens by itself in 40 min',
+      'sales: closed for 60 min, until somebody opens it',
+      'Time: 14/12/2026, 10:00 UTC',
+    ]);
+    expect(text('fa')[1]).toBe('ثبت\u200cنام تازه: ۲ ساعت است که بسته است و ۴۰ دقیقه دیگر خودش باز می\u200cشود');
+    expect(text('tr')).toHaveLength(4);
+    expect(alertText('fa', alertMessage('fa', { kind: 'brake', opened: ['open.signups', 'open.sales'] }, 'cleared', T0)).split('\n')[0]).toBe('برطرف شد: ثبت\u200cنام تازه، فروش دوباره باز شد؛ زمانش تمام شده بود');
+    // A campaign that stopped stays so, and nobody was there to read it on the page.
+    const again = (id: (typeof brakeIds)[number]) => alertText('fa', alertMessage('fa', { kind: 'brake', opened: [id] }, 'cleared', T0)).split('\n')[0];
+    expect(again('open.campaigns')).toBe('برطرف شد: اعلان به مردم دوباره باز شد؛ زمانش تمام شده بود. اعلانی که ایستاده بود تا نگویید ادامه نمی\u200cدهد');
+    expect(again('open.pushes')).toMatch(/ادامه نمی\u200cدهد$/);
+    expect(again('open.sales')).not.toContain('ایستاده');
+    // All of them at once still fits a message.
+    for (const locale of alertLocales) {
+      const all = alertText(locale, alertMessage(locale, { kind: 'brake', closed: brakeIds.map((id) => ({ id, forMs: 30 * HOUR, leftMs: 9 * HOUR })) }, 'firing', T0));
+      expect(all.split('\n')).toHaveLength(brakeIds.length + 2);
+      expect(all.length).toBeLessThan(1_200);
     }
   });
 
@@ -785,6 +890,65 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     expect((await a.status(clock)).kinds.find((k) => k.kind === 'partitions')!.state).toBe('fine');
   });
 
+  it('reminds of what is closed every hour until somebody opens it, and says once when it opened by itself', async () => {
+    let closed: ClosedBrake[] | null = [{ id: 'open.signups', untilMs: T0 + 90 * MIN, sinceMs: T0, by: 4 }];
+    const { checker: a, calls } = checker({ brakes: () => closed });
+    const run = async (minute: number) => {
+      clock = T0 + minute * MIN;
+      await beat();
+      return (await a.tick()).sent;
+    };
+    expect(await run(0)).toEqual([]);
+    expect((await a.status(clock)).kinds.find((k) => k.kind === 'brake')).toMatchObject({ state: 'firing', since: new Date(T0).toISOString(), lastSentAt: null });
+    expect(await run(59)).toEqual([]);
+    expect(await run(60)).toEqual([{ kind: 'brake', state: 'firing', delivered: true }]);
+    expect(await run(61)).toEqual([]);
+    expect(String(calls[0]!.body['text'])).toContain('new sign-ups: closed for 60 min, opens by itself in 30 min');
+    // Nobody can say what is closed: nothing changes.
+    closed = null;
+    expect(await run(80)).toEqual([]);
+    closed = [];
+    expect(await run(90)).toEqual([{ kind: 'brake', state: 'cleared', delivered: true }]);
+    expect(texts(calls)[1]).toBe('Resolved: open again, the time was over: new sign-ups');
+    expect(await run(91)).toEqual([]);
+    expect((await a.status(clock)).kinds.find((k) => k.kind === 'brake')).toMatchObject({ state: 'fine', since: null, lastSentAt: new Date(T0 + 90 * MIN).toISOString() });
+
+    // The next one is opened by hand: not a word.
+    closed = [{ id: 'open.sales', untilMs: null, sinceMs: clock, by: 4 }];
+    expect(await run(92)).toEqual([]);
+    closed = [];
+    expect(await run(93)).toEqual([]);
+  });
+
+  it('says what opened by itself again on the next check when no channel took it, beside a reminder of the rest', async () => {
+    const sales: ClosedBrake = { id: 'open.sales', untilMs: null, sinceMs: T0, by: null };
+    let closed: ClosedBrake[] = [sales, { id: 'open.uploads', untilMs: T0 + HOUR, sinceMs: T0, by: null }];
+    let up = false;
+    const sentTexts: string[] = [];
+    const fetch: Fetch = (_url, init) => {
+      sentTexts.push((JSON.parse(init?.body as string) as { text: string }).text);
+      return Promise.resolve(new Response('{}', { status: up ? 200 : 502 }));
+    };
+    const { checker: a } = checker({ brakes: () => closed, fetch });
+    await a.tick();
+    closed = [sales];
+    clock = T0 + HOUR;
+    await beat();
+    expect((await a.tick()).sent).toEqual([
+      { kind: 'brake', state: 'cleared', delivered: false },
+      { kind: 'brake', state: 'firing', delivered: false },
+    ]);
+    up = true;
+    expect(await minutes(a, 2)).toEqual([
+      [
+        { kind: 'brake', state: 'cleared', delivered: true },
+        { kind: 'brake', state: 'firing', delivered: true },
+      ],
+      [],
+    ]);
+    expect(sentTexts.at(-1)).toContain('sales: closed for 61 min, until somebody opens it');
+  });
+
   it('writes the clear in the language ALERT_LOCALE names', async () => {
     const { checker: a, calls } = checker({ settings: { ...telegramOnly, locale: 'fa' } });
     db.backup = { newest: { outcome: backupOutcome.code('not_written'), finishedAtMs: T0 - HOUR }, lastDoneMs: T0 - 2 * HOUR };
@@ -889,6 +1053,30 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'reports_overdue', state: 'cleared', delivered: true }]]);
     // The figure comes from Valkey: the one statement a check is all the database is asked.
     expect(readDb).toHaveBeenCalledTimes(3 + 3 * ALERT_CLEAR_AFTER_CHECKS);
+  });
+
+  /** The worker's live snapshot with the oldest photo's wait (undefined: one written before it was recorded). */
+  async function photoSnapshot(photoWait: { sinceMs: number | null; alertMinutes: number } | undefined): Promise<void> {
+    const db = { signups: 0, matches: 0, calls: 0, callsAnswered: 0, reports: 0, photos: 1, texts: 0, reportsOpen: 0, reportsUrgent: 0, appeals: 0, tickets: 0, revenue: [], ...(photoWait === undefined ? {} : { photoWait }) };
+    await redis.set(keys.statsLive(), JSON.stringify({ at: new Date(clock).toISOString(), day: '2026-12-14', online: null, testActive: 0, db, streams: [], jobs: [] }), 'EX', 600);
+  }
+
+  it('reads photos_waiting from the live snapshot: it fires once the oldest photo has waited longer than the minutes set, and clears when it is decided', async () => {
+    const { checker: a, calls } = checker({ readDb: () => Promise.resolve(db) });
+    const since = T0 - 119 * MIN;
+    await photoSnapshot({ sinceMs: since, alertMinutes: 120 });
+    expect((await a.tick()).sent).toEqual([]);
+    // The same snapshot two minutes on: the wait is counted to the check, not to the snapshot.
+    expect(await minutes(a, 2)).toEqual([[], [{ kind: 'photos_waiting', state: 'firing', delivered: true }]]);
+    expect(String(calls[0]!.body['text']).split('\n').slice(0, 2)).toEqual(['Alert: Photos are waiting too long for review', 'The oldest photo in the queue has waited 2 h (alert after 2 h)']);
+    // An older worker's snapshot says nothing either way.
+    await photoSnapshot(undefined);
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], []]);
+    await photoSnapshot({ sinceMs: null, alertMinutes: 120 });
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'photos_waiting', state: 'cleared', delivered: true }]]);
+    // Turned off on the photo queue: however old, nothing is sent.
+    await photoSnapshot({ sinceMs: T0 - 40 * DAY, alertMinutes: 0 });
+    expect(await minutes(a, 3)).toEqual([[], [], []]);
   });
 
   it('sends db_down once the database read failed on 3 checks in a row, without the database, and clears once reads answer again', async () => {
@@ -1028,6 +1216,23 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     expect(String(calls.at(-1)!.body['text']).split('\n')[1]).toBe('Play purchases not acknowledged after 48 h: 2');
     db.playUnacknowledged = 0;
     expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'store_ack', state: 'cleared', delivered: true }]]);
+  });
+
+  it('sends app_crash once a new fault passed 20 reports in an hour, by its number alone, and clears when the hour is over', async () => {
+    const { checker: a, calls } = checker();
+    for (let i = 0; i < 12; i += 1) await countNewCrash(redis, keys, '1204', clock);
+    await countNewCrash(redis, keys, '9', clock);
+    expect(await minutes(a, 1)).toEqual([[]]);
+    // The rest of the 21 come twenty minutes later: the hour is counted across its ten-minute parts.
+    clock += 20 * MIN;
+    for (let i = 0; i < 9; i += 1) await countNewCrash(redis, keys, '1204', clock);
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'app_crash', state: 'firing', delivered: true }]]);
+    expect(String(calls.at(-1)!.body['text']).split('\n').slice(0, 2)).toEqual(['Alert: A new fault keeps crashing the app', 'Crash 1204: 21 reports in an hour']);
+    expect(alertText('fa', alertMessage('fa', { kind: 'app_crash', faults: [{ faultId: '1204', reports: 21 }] }, 'firing', T0))).toContain('کرش شمارهٔ ۱۲۰۴: ۲۱ گزارش در یک ساعت');
+    clock += 50 * MIN;
+    expect(await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).toEqual([[], [], [], [], [{ kind: 'app_crash', state: 'cleared', delivered: true }]]);
+    // The counts are gone by themselves, not kept for ever.
+    expect(await redis.ttl(keys.crashNew(Math.floor(T0 / 600_000)))).toBeLessThanOrEqual(7_200);
   });
 
   it('sends partition_xid_age when a partition\'s transaction age is over the server\'s autovacuum_freeze_max_age plus 50 million, and clears under it', async () => {

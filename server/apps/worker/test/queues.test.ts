@@ -105,6 +105,7 @@ describe('the queues the worker runs', () => {
       'maint/fields-resync',
 
       // revenue
+      'account/gift-sweep',
 
       // growth
       'account/referral-sweep',
@@ -112,6 +113,7 @@ describe('the queues the worker runs', () => {
       'maint/social-sweep',
 
       // app
+      'video/face-sweep',
       'storage-ctl/daily',
       'storage-ctl/tick',
       'storage-ctl/weekly',
@@ -120,6 +122,7 @@ describe('the queues the worker runs', () => {
       // support
 
       // system
+      'maint/crash-sweep',
     ].sort());
   });
 

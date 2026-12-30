@@ -282,6 +282,7 @@ interface CachedResponseDao {
     @Query("DELETE FROM http_cache WHERE stored_at < :beforeMillis")
     suspend fun deleteOlderThan(beforeMillis: Long): Int
 
-    @Query("DELETE FROM http_cache")
-    suspend fun clear()
+    /** Every answer but the ones anybody gets ([app.core.net.ResponseCache.PUBLIC]). */
+    @Query("DELETE FROM http_cache WHERE cache_key NOT LIKE 'public:%'")
+    suspend fun forgetAccount()
 }

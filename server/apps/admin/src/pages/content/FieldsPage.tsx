@@ -1,5 +1,5 @@
 import type { AdminField, AdminStarterResult, FieldType } from '@app/shared';
-import { ArrowUpDown, CircleDot, Crown, EyeOff, Globe, Hash, ListChecks, MoreHorizontal, PackagePlus, Plus, RefreshCw, SlidersHorizontal, Type, type LucideIcon } from 'lucide-react';
+import { ArrowUpDown, CircleDot, Crown, EyeOff, Globe, Hash, ListChecks, MapPinned, MoreHorizontal, PackagePlus, Plus, RefreshCw, SlidersHorizontal, Type, type LucideIcon } from 'lucide-react';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { LoadError, TableSkeleton } from '@/components/QueryState';
@@ -390,7 +390,7 @@ function StarterSection({ title, note, children }: { title: string; note?: strin
 }
 
 /** A field's type as the icon of its row (decorative: the Type column and the dialog say it in words). */
-const KIND_ICON: Readonly<Record<FieldType, LucideIcon>> = { single: CircleDot, multi: ListChecks, text: Type, number: Hash, country: Globe };
+const KIND_ICON: Readonly<Record<FieldType, LucideIcon>> = { single: CircleDot, multi: ListChecks, text: Type, number: Hash, place: MapPinned, country: Globe };
 
 type Flag = { key: MessageKey; tone: 'secondary' | 'outline' | 'default' | 'warning' | 'destructive'; icon?: LucideIcon; dot?: boolean };
 

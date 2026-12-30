@@ -26,6 +26,7 @@ import app.core.model.ConsentVersions
 import app.core.model.Conversation
 import app.core.model.ConversationPatch
 import app.core.model.ConversationsPage
+import app.core.model.CrashReport
 import app.core.model.DeckPage
 import app.core.model.DeletionPreflight
 import app.core.model.DeletionScheduled
@@ -39,6 +40,7 @@ import app.core.model.ExportStarted
 import app.core.model.ExportStatus
 import app.core.model.Gender
 import app.core.model.HelpDocument
+import app.core.model.HiddenContact
 import app.core.model.GifLimits
 import app.core.model.GifPage
 import app.core.model.GoogleNonce
@@ -54,10 +56,14 @@ import app.core.model.ModerationHistory
 import app.core.model.MyPlans
 import app.core.model.MyReports
 import app.core.model.NewPlanBody
+import app.core.model.NewsPage
+import app.core.model.NewsToken
 import app.core.model.NotificationPrefs
 import app.core.model.NotificationPrefsPatch
 import app.core.model.OtpChallenge
 import app.core.model.OtpStartRequest
+import app.core.model.Opener
+import app.core.model.OwnOpener
 import app.core.model.OwnProfile
 import app.core.model.PhoneStartRequest
 import app.core.model.PhotoMime
@@ -100,8 +106,9 @@ import app.core.model.SupportTickets
 import app.core.model.Swipe
 import app.core.model.SwipesResult
 import app.core.model.TravelUpdate
-import app.core.model.VerificationSession
-import app.core.model.VerificationState
+import app.core.model.UploadTarget
+import app.core.model.Verification
+import app.core.model.VerificationTicket
 import app.core.model.QuickPassesPage
 import app.core.model.ViewsPage
 import app.core.model.VoicePromptTicket
@@ -291,14 +298,59 @@ interface ServerApi {
     /** `GET /v1/profiles/:publicUid`: a profile opened from chat, likes or requests. */
     suspend fun profile(id: PublicUid): ProfileCard
 
-    /** `POST /v1/verification/sessions`: starts face verification with the server's provider. */
-    suspend fun startVerification(): VerificationSession
+    // MARK: - The face check (only while `config.verification.enabled`; otherwise 404)
 
-    /** `POST /v1/verification/:id/submit`. */
-    suspend fun submitVerification(sessionId: Id): VerificationState
+    /** `GET /v1/me/verification`: where the person stands. */
+    suspend fun verification(): Verification
 
-    /** `GET /v1/verification/status`. */
-    suspend fun verificationStatus(): VerificationState
+    /**
+     * `POST /v1/me/verification`: the movements to film. Each one that worked
+     * is one of three in 24 hours, so it is never sent again by itself, not
+     * even when the answer was lost: the person decides.
+     */
+    suspend fun startVerification(): VerificationTicket
+
+    /**
+     * `POST /v1/me/verification/:checkId/upload`: where a clip of exactly
+     * [bytes] bytes goes. Costs nothing and may be asked for again; 404 once
+     * the check was sent, or its hour is over.
+     */
+    suspend fun verificationUpload(checkId: Id, bytes: Long): UploadTarget
+
+    /** `POST /v1/me/verification/:checkId/submit`, after the upload; one that was sent answers where it stands. */
+    suspend fun submitVerification(checkId: Id): Verification
+
+    // MARK: - Hidden from people I know (only while `config.hiddenContacts.enabled`)
+
+    /** `GET /v1/me/hidden-contacts`: all of them, the newest first. */
+    suspend fun hiddenContacts(): List<HiddenContact>
+
+    /**
+     * `POST /v1/me/hidden-contacts`: whoever signs in with [phone] (with its
+     * country code) does not find this person. A number that is in the list
+     * already answers with the row it has; nothing says whether it is a member's.
+     */
+    suspend fun hideContact(phone: String): HiddenContact
+
+    /** `DELETE /v1/me/hidden-contacts/:id`. */
+    suspend fun unhideContact(id: Id)
+
+    /** `DELETE /v1/me/hidden-contacts`: all of them. */
+    suspend fun unhideAllContacts()
+
+    // MARK: - The opening question (only while `config.opener.enabled`)
+
+    /** `GET /v1/me/opener`: the person's own question with its state, or null. */
+    suspend fun ownOpener(): OwnOpener?
+
+    /** `PUT /v1/me/opener`: what is stored now, which may read differently from [text] (trimmed, one line). */
+    suspend fun setOpener(text: String): OwnOpener?
+
+    /** `DELETE /v1/me/opener`: also when there is none, and while the switch is off. */
+    suspend fun deleteOpener()
+
+    /** `GET /v1/profiles/:publicUid/opener`: somebody's approved question, or null. */
+    suspend fun openerOf(id: PublicUid): Opener?
 
     // MARK: - Devices
 
@@ -307,6 +359,17 @@ interface ServerApi {
      * fingerprint changed, or weekly.
      */
     suspend fun updateDevice(update: DeviceUpdate)
+
+    /**
+     * `GET /v1/devices/current/news`: the pushes that wait for this phone, the
+     * oldest first. [after] is the last item of the last answer that was
+     * handled: the server lets go of everything up to it. Asking is no sign of
+     * use. `news_off` while the switch is off.
+     */
+    suspend fun news(after: Id? = null): NewsPage
+
+    /** `POST /v1/devices/current/news/token`: the quiet connection's token; `news_live_off` while that is off. */
+    suspend fun newsToken(): NewsToken
 
     // MARK: - Deck and swipes
 
@@ -535,6 +598,13 @@ interface ServerApi {
 
     /** `POST /v1/events`: at most 100 first-party analytics events. Never retried. */
     suspend fun sendEvents(events: List<AppEvent>)
+
+    /**
+     * `POST /v1/events/crash`: one report, without the session. Not sent again
+     * here: a report that got no answer waits for the next try of its keeper.
+     * `crash_reports_off`: everything that was kept is thrown away.
+     */
+    suspend fun sendCrash(report: CrashReport)
 
     // content
 

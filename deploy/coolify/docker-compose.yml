@@ -187,6 +187,8 @@ services:
       - KV_ROLE=cache
       - KV_PASSWORD=${SERVICE_PASSWORD_KVCACHE}
       - KV_MAXMEMORY=${KV_CACHE_MAXMEMORY:-1gb}
+    volumes:
+      - kv-cache-data:/data
     healthcheck:
       test: ["CMD", "/usr/local/bin/env-scrub", "sh", "-c", "REDISCLI_AUTH=\"$$KV_PASSWORD\" valkey-cli -p 6379 ping | grep -q PONG"]
       interval: 10s
@@ -628,6 +630,8 @@ services:
         GOOGLE_WEB_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
         DELETION_GRACE_DAYS: ${DELETION_GRACE_DAYS:-30}
         SUPPORT_CLOSED_DAYS: ${SUPPORT_CLOSED_DAYS:-730}
+        BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+        SITE_PERIODS: ${SITE_PERIODS:-}
     restart: unless-stopped
     logging: *logging
     environment:
@@ -643,4 +647,5 @@ volumes:
   pg-data:
   pg-backups:
   kv-core-data:
+  kv-cache-data:
   minio-data:

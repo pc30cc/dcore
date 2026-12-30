@@ -1,28 +1,20 @@
 package app.core.feature.safety
 
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
@@ -37,6 +29,15 @@ import app.core.feature.chat.listTime
 import app.core.feature.chat.rememberChatClock
 import app.core.feature.chat.rememberMinuteNow
 import app.core.feature.chat.rememberToday
+import app.core.feature.settings.PageIcons
+import app.core.feature.support.ListPage
+import app.core.feature.support.Look
+import app.core.feature.support.PageMiddle
+import app.core.feature.support.PageNote
+import app.core.feature.support.SentCard
+import app.core.feature.support.StandTints
+import app.core.feature.support.SupportLayout
+import app.core.feature.support.WaitingCards
 import app.core.i18n.brandString
 import app.core.model.CatalogEntry
 import app.core.model.MyReport
@@ -45,24 +46,19 @@ import app.core.model.ReportReason
 import app.core.model.ReportState
 import app.core.net.ApiError
 import app.core.net.ServerApi
-import app.core.ui.components.AppBarTitle
 import app.core.ui.components.EmptyState
-import app.core.ui.components.PagePhotoBox
-import app.core.ui.components.PushedAppBar
-import app.core.ui.components.RowEnd
-import app.core.ui.components.SettingsGroup
-import app.core.ui.components.SettingsRow
-import app.core.ui.components.skeleton
+import app.core.ui.components.evenLines
+import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
+import java.time.Instant
+import java.time.LocalDate
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.LocalDate
 
 /** The reports this account filed, as the page shows them. */
 data class MyReportsState(
@@ -92,6 +88,8 @@ class MyReportsModel(private val api: ServerApi) : ViewModel() {
             if (again) this.again = true
             return
         }
+        // A retry shows its reading again, not the last failure.
+        _state.update { it.copy(failed = false, offline = false) }
         reading = viewModelScope.launch {
             do {
                 this@MyReportsModel.again = false
@@ -108,7 +106,7 @@ class MyReportsModel(private val api: ServerApi) : ViewModel() {
     }
 }
 
-/** Settings → Help → «گزارش‌هایم», or a decided report's notification. */
+/** Settings → Help → «گزارش‌هام», or a decided report's notification. */
 @Composable
 fun MyReportsRoute(onBack: () -> Unit) {
     val graph = LocalAppGraph.current
@@ -121,8 +119,8 @@ fun MyReportsRoute(onBack: () -> Unit) {
 }
 
 /**
- * The page: one card per report, newest first (what it was about, the
- * reason, where it stands and when it last moved); under them, that the
+ * The page: one card per report, newest first (the reason, what it was
+ * about, when it last moved and where it stands); under them, that the
  * person reported is never told who reported them, and what «بررسی شد»
  * means when one reads so. It names nobody.
  */
@@ -135,51 +133,50 @@ fun MyReportsScreen(
     now: Instant = rememberMinuteNow(),
     today: LocalDate = rememberToday(now),
 ) {
-    val t = AppTheme.template
-    PagePhotoBox(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            PushedAppBar(onBack = onBack, clear = true) { AppBarTitle(brandString(R.string.my_reports_title)) }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    !state.loaded && !state.failed -> SkeletonReports()
-                    !state.loaded -> Pane(
-                        title = brandString(if (state.offline) R.string.error_offline else R.string.support_load_failed),
-                        action = brandString(R.string.action_try_again),
-                        onAction = onRetry,
-                    )
-                    state.items.isEmpty() -> Pane(
-                        title = brandString(R.string.my_reports_empty_title),
-                        body = brandString(R.string.my_reports_empty_body),
-                        photo = R.drawable.empty_calm,
-                    )
-                    else -> LazyColumn(
-                        contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = MyReportsLayout.listTop),
-                        verticalArrangement = Arrangement.spacedBy(MyReportsLayout.cardGap),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(state.items, key = { it.id }) { report -> ReportCard(report, reasons, today, now) }
-                        item(key = "notes") { Notes(reviewed = state.items.any { it.state == ReportState.Reviewed }) }
-                    }
-                }
+    val list = rememberLazyListState()
+    ListPage(
+        title = brandString(R.string.my_reports_title),
+        loaded = state.loaded,
+        failed = state.failed,
+        offline = state.offline,
+        onBack = onBack,
+        onRetry = onRetry,
+        waiting = { WaitingCards() },
+        under = { list.canScrollBackward },
+    ) {
+        if (state.items.isEmpty()) {
+            PageMiddle {
+                EmptyState(title = brandString(R.string.my_reports_empty_title), body = brandString(R.string.my_reports_empty_body), photo = R.drawable.empty_calm)
+            }
+        } else {
+            LazyColumn(
+                state = list,
+                contentPadding = PaddingValues(start = Space.gutter, end = Space.gutter, top = SupportLayout.listTop),
+                verticalArrangement = Arrangement.spacedBy(SupportLayout.cardGap),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(state.items, key = { it.id }) { report -> ReportCard(report, reasons, today, now) }
+                item(key = "notes") { Notes(reviewed = state.items.any { it.state == ReportState.Reviewed }) }
             }
         }
     }
 }
 
-/** A report: what it was about (small) over the reason; where it stands and when it last moved under them. */
 @Composable
 private fun ReportCard(report: MyReport, reasons: List<CatalogEntry>, today: LocalDate, now: Instant) {
     val clock = rememberChatClock()
-    val time = listTime(clock, report.decidedAt ?: report.filedAt, today, now, hoursToday = true)
-    SettingsGroup {
-        SettingsRow(
-            title = reportReasonLabel(report.reason, reasons),
-            overline = reportContextLabel(report.context),
-            subtitle = brandString(R.string.support_row_meta, reportStateText(report.state), time),
-            end = RowEnd.None,
-            minHeight = MyReportsLayout.row,
-        )
-    }
+    SentCard(
+        look = reportContextLook(report.context),
+        title = reportReasonLabel(report.reason, reasons),
+        line = reportContextLabel(report.context),
+        time = listTime(clock, report.decidedAt ?: report.filedAt, today, now, hoursToday = true),
+        status = reportStateText(report.state),
+        statusTint = when (report.state) {
+            ReportState.Actioned -> StandTints.done
+            ReportState.Reviewed -> StandTints.over
+            else -> StandTints.waiting
+        },
+    )
 }
 
 @Composable
@@ -189,11 +186,11 @@ private fun Notes(reviewed: Boolean) {
         Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = Space.xs, end = Space.xs, top = MyReportsLayout.notesTop, bottom = MyReportsLayout.listBottom),
-        verticalArrangement = Arrangement.spacedBy(MyReportsLayout.noteGap),
+            .padding(top = MyReportsLayout.top, bottom = MyReportsLayout.bottom),
+        verticalArrangement = Arrangement.spacedBy(MyReportsLayout.gap),
     ) {
-        Text(brandString(R.string.my_reports_private), style = t.type.bodySm, color = t.colors.text2)
-        if (reviewed) Text(brandString(R.string.my_reports_reviewed_note), style = t.type.bodySm, color = t.colors.text2)
+        PageNote(brandString(R.string.my_reports_private), AppIcons.Lock)
+        if (reviewed) Text(brandString(R.string.my_reports_reviewed_note), style = t.type.bodySm.evenLines(), color = t.colors.text3, modifier = Modifier.padding(horizontal = Space.xs))
     }
 }
 
@@ -225,6 +222,20 @@ internal fun reportContextLabel(context: ReportContext): String? = when (context
     ReportContext.Unknown -> null
 }?.let { brandString(it) }
 
+/** What stands for the place a report was sent from. */
+@Composable
+private fun reportContextLook(context: ReportContext): Look {
+    val tints = AppTheme.template.tints
+    return when (context) {
+        ReportContext.Profile -> Look(AppIcons.Person, tints.violet)
+        ReportContext.Chat -> Look(AppIcons.Message, tints.sky)
+        ReportContext.Photo -> Look(AppIcons.Image, tints.rose)
+        ReportContext.Call -> Look(AppIcons.Phone, tints.mint)
+        ReportContext.Social -> Look(AppIcons.Wave, tints.sand)
+        ReportContext.Unknown -> Look(PageIcons.Flag, tints.violet)
+    }
+}
+
 /** An unknown state (a newer server) reads as still open: the team has not told this app more. */
 @Composable
 internal fun reportStateText(state: ReportState): String = brandString(
@@ -235,40 +246,9 @@ internal fun reportStateText(state: ReportState): String = brandString(
     },
 )
 
-/** A title, at most one line under it and the one thing that helps, centred. */
-@Composable
-private fun Pane(title: String, body: String? = null, action: String? = null, onAction: (() -> Unit)? = null, @DrawableRes photo: Int? = null) {
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-        EmptyState(title = title, body = body, action = action, onAction = onAction, photo = photo)
-    }
-}
-
-@Composable
-private fun SkeletonReports() {
-    val t = AppTheme.template
-    val loading = brandString(R.string.my_reports_title)
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(start = Space.gutter, end = Space.gutter, top = MyReportsLayout.listTop)
-            .clearAndSetSemantics { contentDescription = loading },
-        verticalArrangement = Arrangement.spacedBy(MyReportsLayout.cardGap),
-    ) {
-        repeat(SKELETON_CARDS) {
-            Box(Modifier.fillMaxWidth().height(MyReportsLayout.skeletonCard).skeleton(RoundedCornerShape(t.radii.card)))
-        }
-    }
-}
-
-private const val SKELETON_CARDS = 3
-
-/** The page's layout on the design's phone (dp). */
-internal object MyReportsLayout {
-    val listTop = 8.dp
-    val listBottom = 16.dp
-    val cardGap = 12.dp
-    val row = 64.dp
-    val skeletonCard = 84.dp
-    val notesTop = 4.dp
-    val noteGap = 8.dp
+/** The notes under the cards (dp). */
+private object MyReportsLayout {
+    val top = 4.dp
+    val bottom = 24.dp
+    val gap = 8.dp
 }

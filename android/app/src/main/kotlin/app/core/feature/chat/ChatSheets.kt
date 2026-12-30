@@ -1,10 +1,6 @@
 package app.core.feature.chat
 
-import app.core.feature.safety.DatePlanSheet
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,11 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
@@ -27,18 +21,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.core.R
+import app.core.feature.safety.DatePlanSheet
 import app.core.i18n.brandString
 import app.core.model.Catalog
 import app.core.model.Id
-import app.core.model.MessageKind
 import app.core.model.ReportReason
 import app.core.sync.ChatMessage
 import app.core.ui.components.AppBottomSheet
@@ -51,7 +43,6 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
 
 sealed interface ChatSheet {
-    data class Message(val item: ChatItem.Bubble) : ChatSheet
     /** [reason]: the one preselected (a word of care's «گزارش» names harassment or a scam). */
     data class Report(val message: ChatMessage?, val reason: ReportReason? = null) : ChatSheet
 
@@ -63,23 +54,17 @@ sealed interface ChatSheet {
     data object DateSafety : ChatSheet
 }
 
-/** The quick reactions, in this order in every language. */
-val QUICK_REACTIONS = listOf("❤️", "😂", "😮", "😢", "👍", "🔥")
-
 @Composable
 internal fun ChatSheets(
     sheet: ChatSheet?,
     state: ChatUiState,
     catalog: Catalog,
     actions: ChatActions,
-    onEdit: (String) -> Unit,
     onDismiss: () -> Unit,
-    onSheet: (ChatSheet) -> Unit,
 ) {
     val name = peerName(state)
     when (sheet) {
         null -> Unit
-        is ChatSheet.Message -> MessageSheet(sheet.item, state, actions, onEdit, onDismiss, onSheet)
         is ChatSheet.Report -> ReportSheet(
             name = name,
             catalog = catalog,
@@ -138,98 +123,6 @@ internal fun ChatSheets(
             },
             onDismiss = onDismiss,
         )
-    }
-}
-
-/** What can be done with one message: the quick reactions, then plain rows (no icons). */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MessageSheet(
-    item: ChatItem.Bubble,
-    state: ChatUiState,
-    actions: ChatActions,
-    onEdit: (String) -> Unit,
-    onDismiss: () -> Unit,
-    onSheet: (ChatSheet) -> Unit,
-) {
-    val t = AppTheme.template
-    val message = item.message
-    val copy = rememberCopy(actions)
-    val live = !state.ended && !state.gone
-    val text = message.body?.takeIf { it.isNotBlank() && item.unsent == null && (message.kind == MessageKind.Text || message.kind == MessageKind.LikeNote) }
-    AppBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, bottom = SheetLayout.bottom)) {
-            if (message.sent && item.unsent == null && live && state.first == null) {
-                Row(Modifier.fillMaxWidth().padding(bottom = SheetLayout.reactionsBottom), horizontalArrangement = Arrangement.SpaceBetween) {
-                    QUICK_REACTIONS.forEach { emoji ->
-                        val selected = emoji == item.mine
-                        val label = if (selected) brandString(R.string.chat_action_remove_reaction) else brandString(R.string.chat_action_react, emoji)
-                        Box(
-                            Modifier
-                                .size(SheetLayout.reaction)
-                                .clip(CircleShape)
-                                .background(if (selected) t.colors.primaryTint else t.colors.surface2)
-                                .clickable(onClickLabel = label, role = Role.Button) {
-                                    actions.react(message, emoji, item.mine)
-                                    onDismiss()
-                                }
-                                .semantics { contentDescription = label },
-                            contentAlignment = Alignment.Center,
-                        ) { Text(emoji, style = t.type.h2) }
-                    }
-                }
-            }
-            val rows = buildList {
-                when (message.state) {
-                    app.core.cache.SendState.FAILED -> {
-                        if (message.errorCode !in NOT_RETRIED && live) {
-                            add(SheetAction(brandString(R.string.chat_action_retry)) { actions.retry(message); onDismiss() })
-                        }
-                        if (message.body != null) {
-                            add(
-                                SheetAction(brandString(R.string.chat_confirm_edit)) {
-                                    onEdit(message.body)
-                                    actions.delete(message)
-                                    onDismiss()
-                                },
-                            )
-                        }
-                        add(SheetAction(brandString(R.string.chat_action_delete), danger = true) { actions.delete(message); onDismiss() })
-                    }
-                    app.core.cache.SendState.PENDING -> add(SheetAction(brandString(R.string.chat_action_cancel_send), danger = true) { actions.delete(message); onDismiss() })
-                    app.core.cache.SendState.CONFIRM -> {
-                        add(SheetAction(brandString(R.string.chat_confirm_send)) { actions.sendAnyway(message); onDismiss() })
-                        add(SheetAction(brandString(R.string.chat_action_delete), danger = true) { actions.delete(message); onDismiss() })
-                    }
-                    app.core.cache.SendState.SENT -> Unit
-                }
-                if (text != null) add(SheetAction(brandString(R.string.chat_action_copy)) { copy(text); onDismiss() })
-                if (message.mine && message.sent && item.unsent == null && live && state.first == null) add(SheetAction(brandString(R.string.chat_action_unsend)) { onSheet(ChatSheet.Unsend(message)) })
-                // A message stays reportable after the conversation ended (its evidence is kept for that).
-                if (!message.mine && message.sent && !state.gone) add(SheetAction(brandString(R.string.chat_action_report), danger = true) { onSheet(ChatSheet.Report(message)) })
-            }
-            rows.forEachIndexed { index, row -> SheetRow(row, divider = index > 0) }
-        }
-    }
-}
-
-/** One row of the message sheet. */
-private class SheetAction(val text: String, val danger: Boolean = false, val onClick: () -> Unit)
-
-@Composable
-private fun SheetRow(action: SheetAction, divider: Boolean) {
-    val t = AppTheme.template
-    Column(Modifier.fillMaxWidth()) {
-        if (divider) Box(Modifier.fillMaxWidth().height(1.dp).background(t.colors.line))
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = SheetLayout.row)
-                .clickable(role = Role.Button, onClick = action.onClick),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(action.text, style = t.type.bodyStrong, color = if (action.danger) t.colors.error else t.colors.text)
-        }
     }
 }
 
@@ -337,8 +230,6 @@ fun ReportSheet(
 /** The chat's sheets, laid out as the design's sheets are. */
 private object SheetLayout {
     val bottom = 30.dp
-    val reaction = 48.dp
-    val reactionsBottom = 8.dp
     val row = 52.dp
     val lineTop = 4.dp
     val listTop = 8.dp
@@ -370,15 +261,3 @@ private fun reportReasons(catalog: Catalog): List<Pair<String, String>> {
         reason.wire to label
     }
 }
-
-/**
- * Failures a retry cannot fix: the server's no, an ended conversation, a
- * recording or photo no longer on the phone, a photo the server cannot read.
- */
-private val NOT_RETRIED = setOf(
-    app.core.model.ProblemCodes.MESSAGE_REFUSED,
-    app.core.model.ProblemCodes.CONVERSATION_ENDED,
-    app.core.model.ProblemCodes.UNSUPPORTED_MEDIA_TYPE,
-    app.core.sync.ChatErrors.RECORDING_LOST,
-    app.core.sync.ChatErrors.PHOTO_LOST,
-)

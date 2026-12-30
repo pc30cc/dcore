@@ -21,14 +21,25 @@ import app.core.feature.announce.AnnouncementMarks
 import app.core.feature.announce.Announcements
 import app.core.feature.auth.AuthGate
 import app.core.feature.call.CallGraph
+import app.core.feature.hide.HiddenNotes
+import app.core.feature.hide.HiddenPeople
+import app.core.feature.hints.Beginnings
+import app.core.feature.hints.OpeningQuestions
+import app.core.feature.hints.QuietMatches
+import app.core.feature.poem.DailyPoem
+import app.core.feature.poem.PoemBook
 import app.core.feature.referral.Referrals
 import app.core.feature.legal.LegalAcceptance
 import app.core.feature.likes.LikesFeed
+import app.core.feature.onboarding.CoarseLocation
+import app.core.feature.onboarding.SignUpDrafts
 import app.core.feature.settings.OffersConsent
 import app.core.i18n.AppLocales
+import app.core.media.SharedPictures
 import app.core.media.BlobTransport
 import app.core.media.ChatPhotoPrep
 import app.core.media.HttpBlobTransport
+import app.core.media.ImageLoading
 import app.core.media.LocalPhotoCache
 import app.core.media.PhotoUploader
 import app.core.media.MediaVoiceEngine
@@ -40,15 +51,18 @@ import app.core.media.TransformerClips
 import app.core.media.ProfileVoiceUploads
 import app.core.media.VoicePromptUploads
 import app.core.media.VoiceRecorder
+import app.core.net.Arranged
 import app.core.net.AndroidDeviceIdentity
 import app.core.net.ApiClient
 import app.core.net.Backend
 import app.core.net.ConfigRepository
 import app.core.net.HttpServerApi
+import app.core.net.Lines
 import app.core.net.ResponseCache
 import app.core.net.RoomResponseCache
 import app.core.net.ServerApi
 import app.core.net.SettingsTap
+import app.core.net.internetAvailability
 import app.core.net.origins.FileOriginsStore
 import app.core.net.origins.KtorOriginsTransport
 import app.core.net.origins.OriginsRepository
@@ -62,6 +76,7 @@ import app.core.billing.PurchaseSyncWorker
 import app.core.billing.Purchases
 import app.core.billing.ServerStoreApi
 import app.core.feature.paywall.PaywallController
+import app.core.model.Controls
 import app.core.model.DistanceUnit
 import app.core.model.SettingsPatch
 import app.core.model.SwipeOutcome
@@ -73,6 +88,7 @@ import app.core.store.StoreBilling
 import app.core.store.StoreModule
 import app.core.store.StoreServices
 import app.core.store.UpdatePacing
+import app.core.places.HomeFollows
 import app.core.push.CampaignOpens
 import app.core.push.PushGraph
 import app.core.push.SupportPushHandler
@@ -86,18 +102,25 @@ import app.core.sync.DeckRepository
 import app.core.sync.EntitlementRepository
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
-import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import app.core.feature.profile.OwnPhotos
 import app.core.feature.profile.ProfileVideoWork
+import app.core.feature.verify.FaceClips
+import app.core.feature.verify.FaceMarks
+import app.core.feature.verify.FaceSender
+import app.core.feature.verify.OwnFaceCheck
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Everything the app holds once, for the life of the process (plain
@@ -123,12 +146,19 @@ class AppGraph(private val app: Application) {
     val session = SessionStore(secureStore, clock, diag)
     val preferences = Preferences(secureStore)
 
+    /** The poems the app carries, and the one of today. */
+    val poems by lazy { PoemBook(app) }
+    val dailyPoem by lazy { DailyPoem(poems, preferences) }
+
     /** The cache database, opened on first use, rebuilt if damaged. */
     val cacheDatabase = CacheDatabaseHolder(app, diag = diag)
 
     val responseCache: ResponseCache = RoomResponseCache(cacheDatabase, diag)
 
     private fun language(): String = AppLocales.current(app).tag
+
+    /** The connections the app holds open. */
+    private val lines = Lines(inFront = ::inFront)
 
     /**
      * The signed origins list (net/origins): where the API, realtime and the
@@ -142,28 +172,41 @@ class AppGraph(private val app: Application) {
             compiledBootstrap = OriginsTrust.buildBootstrap(),
             // A fixed neutral name, never the brand's.
             store = FileOriginsStore(java.io.File(app.noBackupFilesDir, "origins.json")),
-            transport = KtorOriginsTransport(OkHttp.create()),
+            transport = KtorOriginsTransport(lines.other()),
             clock = clock,
             diag = diag,
         )
     }
 
-    /** The origins checks: now (the cold start, alongside the config), on every new config `v`, and every six hours in front. */
-    fun startOrigins() {
+    /**
+     * What keeps the way to the server open: the origins checks, now (the cold
+     * start, alongside the config), on every new config `v` and every six hours
+     * in front; and the lines that are no good any more, closed when the phone
+     * changes its network and when the app leaves the screen.
+     */
+    fun startNetwork() {
         if (Backend.isSample(app)) return
+        val state = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
         origins.start(
             scope = appScope,
-            foreground = ProcessLifecycleOwner.get().lifecycle.currentStateFlow.map { it.isAtLeast(Lifecycle.State.STARTED) },
+            foreground = state.map { it.isAtLeast(Lifecycle.State.STARTED) },
             configVersions = config.config.map { it?.v },
         )
+        appScope.launch {
+            // The first value is the state at registration, not news.
+            app.internetAvailability().drop(1).collect { lines.renew() }
+        }
+        appScope.launch { state.map { inFront() }.distinctUntilChanged().filterNot { it }.collect { lines.renew() } }
     }
+
+    private fun inFront(): Boolean = ProcessLifecycleOwner.get().lifecycle.currentStateFlow.value.isAtLeast(Lifecycle.State.STARTED)
 
     private val http: ApiClient by lazy {
         ApiClient(
             baseUrl = AppBrand.apiBaseUrl,
             tokens = session,
             cache = responseCache,
-            engine = OkHttp.create(),
+            engine = lines.api(),
             clientHeader = ApiClient.clientHeader(AppBrand.store.id, BuildConfig.VERSION_CODE),
             language = ::language,
             diag = diag,
@@ -204,6 +247,8 @@ class AppGraph(private val app: Application) {
         .stateIn(appScope, SharingStarted.Eagerly, DistanceUnit.Km)
 
     init {
+        ImageLoading.hosts = { origins.apiHosts }
+        ImageLoading.client = { lines.pictures() }
         appScope.launch { _unitChoice.value = UnitChoice.of(preferences.units()) }
     }
 
@@ -237,14 +282,23 @@ class AppGraph(private val app: Application) {
         )
     }
 
-    val config: ConfigRepository by lazy { ConfigRepository(api, appScope, diag, clock, ::language) }
+    val config: ConfigRepository by lazy { ConfigRepository(api, appScope, diag, clock, { Arranged.read(app) }, ::language) }
+
+    /** What the people somebody is about to write to ask of whoever writes to them, while the app runs. */
+    val openingQuestions by lazy {
+        OpeningQuestions(ask = { api.openerOf(it)?.text }, config.config, turnedOff = { config.refresh() })
+    }
+
+    /** Matches nobody has written in yet, and the first words each was offered. */
+    val quietMatches by lazy { QuietMatches(secureStore) }
+    val beginnings by lazy { Beginnings(openingQuestions, quietMatches, { config.config.value?.controls ?: Controls.Own }, clock) }
 
     /** The store this build was made for: Cafe Bazaar or Google Play, from the flavor's `StoreModule`. */
     val store: StoreServices by lazy { StoreModule.create(app, diag) }
 
     /** Where the app's root is: signed out, signing up, restricted, in (feature/auth). */
     val auth: AuthGate by lazy {
-        AuthGate(api, store.externalSignIn, store.smsCodes, appScope, diag).also { gate ->
+        AuthGate(api, store.externalSignIn, store.smsCodes, appScope, diag, ready = config::awaitFirst).also { gate ->
             // Another account's plan, quotas and purchase in progress are never shown to the next one.
             gate.onSignOut(after = {
                 templates.onSignedOut()
@@ -252,19 +306,35 @@ class AppGraph(private val app: Application) {
                 if (purchasesHolder.isInitialized()) purchases.clear()
                 if (ownPhotosHolder.isInitialized()) ownPhotos.reset()
                 if (profileVideoHolder.isInitialized()) profileVideo.reset()
+                faceClips.forget()
+                faceCheck.clear()
                 preferences.rememberSignIn(null)
                 support.clear()
                 referrals.clear()
                 safetyCheckIns.clear()
+                openingQuestions.clear()
+                quietMatches.clear()
+                homeFollows.clear()
+            })
+            // Whom somebody hides from, on its own, so that nothing failing above keeps it here, and what is below goes even where this fails.
+            gate.onSignOut(after = { hiddenPeople.clear() })
+            // And so do what was typed in sign-up and the pictures sent from this phone.
+            gate.onSignOut(after = {
+                signUpDrafts.forget()
+                withContext(Dispatchers.IO) { photoCache.clear() }
+                SharedPictures.forget(app)
             })
         }
     }
+
+    /** What somebody has typed in sign-up and not sent yet (feature/onboarding). */
+    val signUpDrafts: SignUpDrafts by lazy { SignUpDrafts(secureStore) }
 
     /** The privacy notice and terms accepted on this install, before an account exists. */
     val legal: LegalAcceptance by lazy { LegalAcceptance(secureStore, clock) }
 
     /** Where photo bytes go: the presigned URL, never the API (on the sample backend, the sample). */
-    val blobs: BlobTransport by lazy { (api as? BlobTransport) ?: HttpBlobTransport(OkHttp.create()) }
+    val blobs: BlobTransport by lazy { (api as? BlobTransport) ?: HttpBlobTransport(lines.other()) }
 
     val photoUploader: PhotoUploader by lazy { PhotoUploader(api, blobs, clock, diag) }
 
@@ -298,6 +368,22 @@ class AppGraph(private val app: Application) {
     /** The profile video on its way up: it outlives the editor (feature/profile). */
     val profileVideo: ProfileVideoWork by profileVideoHolder
 
+    /** The face check's film, for the minutes it exists: a folder of its own in the cache (feature/verify). */
+    val faceClips: FaceClips by lazy { FaceClips(java.io.File(app.cacheDir, FaceClips.FOLDER), appScope, diag) }
+
+    /** Where the person stands with the face check, for its page and every way to it (feature/verify). */
+    val faceCheck: OwnFaceCheck by lazy {
+        OwnFaceCheck(api, FaceMarks(secureStore), clock, onSwitchedOff = { appScope.launch { config.refresh() } }).also { it.follow(realtime.events, appScope) }
+    }
+
+    /** Takes that film to the team. */
+    val faceSender: FaceSender by lazy { FaceSender(api, blobs, clock, diag) }
+
+    /** Whom the person is hidden from, for its page and every way to it (feature/hide). */
+    val hiddenPeople: HiddenPeople by lazy {
+        HiddenPeople(api, HiddenNotes(secureStore), clock, appScope, account = { api.sessionUser()?.id }, onSwitchedOff = { appScope.launch { config.refresh() } })
+    }
+
     /** The cards' video players (two at most) and their disk cache. */
     val videoPlayers: ProfileVideoPlayers by lazy { ProfileVideoPlayers(app, java.io.File(app.cacheDir, ProfileVideoPlayers.FOLDER)) }
 
@@ -322,6 +408,19 @@ class AppGraph(private val app: Application) {
             store = CachedDeckSnapshotStore(responseCache, diag),
             onQuotas = { result -> entitlements.applyQuotas(result.quotas) },
             clock = clock,
+            diag = diag,
+        )
+    }
+
+    /** Somebody who moves is shown where they are, without a visit to the settings (places/). */
+    val homeFollows: HomeFollows by lazy {
+        HomeFollows(
+            api = api,
+            preferences = preferences,
+            permitted = { CoarseLocation.permitted(app) },
+            find = { CoarseLocation.current(app, HomeFollows.FIND_MS) },
+            clock = clock,
+            onMoved = { deck.filtersChanged() },
             diag = diag,
         )
     }
@@ -367,6 +466,11 @@ class AppGraph(private val app: Application) {
             realtimeAlternates = { origins.realtimeSockets() },
             // An answer lights the dot; a status change alone (a close, a reopen) only makes open screens read again.
             onSupport = { event -> if (event.reply) support.onReply(event.ticketId) else support.changed(event.ticketId) },
+            onNetwork = {
+                deck.online()
+                ImageLoading.online()
+            },
+            onGone = { quietMatches.forget(it) },
         )
     }
 
@@ -421,10 +525,15 @@ class AppGraph(private val app: Application) {
      */
     val likesFeed: LikesFeed by lazy { LikesFeed(clock).also { it.follow(realtime.events, appScope) } }
 
-    /** Push: the FCM transport, the registration, the router and the notification taps (push/). */
+    /** Push: the FCM transport, the news the phone asks for itself, the registration, the router and the notification taps (push/). */
     val push: PushGraph by lazy {
         // Rings and their stops go to the calls, even for a push that cold-started the process.
-        PushGraph(app, api, secureStore, chat.sync, appScope, clock, diag).also {
+        PushGraph(
+            app, api, secureStore, chat.sync, appScope, clock, diag,
+            readNewsConfig = { config.refresh()?.news },
+            sockets = { realtimeTransport },
+            socketAlternates = { origins.realtimeSockets() },
+        ).also {
             it.router.calls = calls.pushHandler
             it.router.support = SupportPushHandler(support::onReply)
             it.router.likes = likesFeed::arrived

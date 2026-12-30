@@ -1,7 +1,23 @@
 import { randomBytes } from 'node:crypto';
 import { createPool, instrumentPool, statementCounter, type Pool } from '@app/db';
 import { campaignSegmentArgs } from '@app/shared';
-import { FakePushSender, FakeRealtimePublisher, IdGenerator, campaignOpenKey, campaignOpenSig, countersOf, createKeys, createPublicIds, jobId, utcDay } from '@app/shared/server';
+import {
+  FakePushSender,
+  FakeRealtimePublisher,
+  IdGenerator,
+  campaignOpenKey,
+  campaignOpenSig,
+  countersOf,
+  createKeys,
+  createPublicIds,
+  jobId,
+  localMinute,
+  openNews,
+  pauseDueCampaigns,
+  resumeCampaign,
+  takeNews,
+  utcDay,
+} from '@app/shared/server';
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import pino from 'pino';
@@ -11,8 +27,9 @@ import { CityZones, campaignPrepare, campaignResults, campaignSend, campaignSwee
 import { FakePhotoModerator } from '../src/photos/moderation.js';
 import { releaseLease } from '../src/lease.js';
 import type { WorkerServices } from '../src/services.js';
+import { closedRows, openRows, writeRows } from './brakeRows.js';
 import { ensureGroupRoles, hasDatabase, loginRole, migratedDatabase, type TestDatabase } from './db.js';
-import { TEST_REDIS_URL, baseEnv, connect, hasRedis } from './support.js';
+import { TEST_REDIS_URL, baseEnv, connect, eventually, hasRedis } from './support.js';
 
 /**
  * Push campaigns in the worker as the application's role runs them (AC5):
@@ -21,8 +38,10 @@ import { TEST_REDIS_URL, baseEnv, connect, hasRedis } from './support.js';
  * withdrawn consents, offers off, other stores, inactive accounts and
  * countries or home cities out of the segment are not; who moved home city
  * after the walk is skipped at send time), sends go once per person per
- * device in their language with the destination and TTL, the per-person
- * daily cap holds across campaigns, a cancel stops the next batch, results
+ * device in their language with the destination and TTL (to a phone that
+ * asks for its pushes itself by that way too), the per-person
+ * daily cap holds across campaigns, a cancel stops the next batch, a closed
+ * brake stops it too and only somebody's word lets it go on, results
  * count who came back from a sample, a lost set of counters ends the
  * campaign as failed without sending again, and no row per recipient is
  * ever written.
@@ -126,9 +145,10 @@ describe.skipIf(!hasDatabase || !hasRedis)('campaigns (PostgreSQL as app_rw, Val
   interface Person {
     id: string;
     token: string | null;
+    deviceId: string;
   }
 
-  async function person(options: { status?: number; test?: boolean; consent?: boolean; offers?: boolean; store?: number; country?: string; token?: boolean; locale?: string; withdrawn?: boolean } = {}): Promise<Person> {
+  async function person(options: { status?: number; test?: boolean; consent?: boolean; offers?: boolean; store?: number; country?: string; token?: boolean; news?: number; locale?: string; withdrawn?: boolean } = {}): Promise<Person> {
     const id = ids.nextId();
     const deviceId = ids.nextId();
     seq += 1;
@@ -140,10 +160,11 @@ describe.skipIf(!hasDatabase || !hasRedis)('campaigns (PostgreSQL as app_rw, Val
     fingerprint.writeUInt32BE(seq, 0);
     const token = options.token === false ? null : `tok-${id}`;
     await db.admin.query(
-      `INSERT INTO devices (id, user_id, app_version, platform, store, fingerprint_hash, locale, push_token, push_token_hash)
-       VALUES ($1, $2, 100, 1, $3, $4, $5, $6, CASE WHEN $6::text IS NULL THEN NULL ELSE sha256(convert_to($6::text, 'UTF8')) END)`,
-      [deviceId, id, options.store ?? 2, fingerprint, options.locale ?? 'en', token],
+      `INSERT INTO devices (id, user_id, app_version, platform, store, fingerprint_hash, locale, push_token, push_token_hash, news)
+       VALUES ($1, $2, 100, 1, $3, $4, $5, $6, CASE WHEN $6::text IS NULL THEN NULL ELSE sha256(convert_to($6::text, 'UTF8')) END, $7)`,
+      [deviceId, id, options.store ?? 2, fingerprint, options.locale ?? 'en', token, options.news ?? 0],
     );
+    if (options.news) await openNews(redis, keys, deviceId);
     await db.admin.query(`INSERT INTO sessions (id, user_id, device_id, expires_at, store, refresh_hash) VALUES ($1, $2, $3, now() + interval '30 days', $4, $5)`, [
       ids.nextId(),
       id,
@@ -154,7 +175,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('campaigns (PostgreSQL as app_rw, Val
     if (options.consent !== false) {
       await db.admin.query(`INSERT INTO user_consents (user_id, kind, version, withdrawn_at) VALUES ($1, 6, 1, CASE WHEN $2 THEN now() END)`, [id, options.withdrawn === true]);
     }
-    return { id, token };
+    return { id, token, deviceId };
   }
 
   /** The person's home city (the cell and point are any valid ones). */
@@ -297,6 +318,27 @@ describe.skipIf(!hasDatabase || !hasRedis)('campaigns (PostgreSQL as app_rw, Val
     // The campaign and one check of the batch, as without cities.
     expect(checked.statements).toBe(2);
     expect(pushesOf(id).map((p) => p.token)).toEqual([stays.token]);
+  });
+
+  it('reaches the phones that ask for their pushes themselves: one without a token too, and one with both by both, as one push', async () => {
+    await fresh();
+    const only = await person({ country: 'SE', token: false, news: 1 });
+    const both = await person({ country: 'SE', news: 1 });
+    await person({ country: 'SE', token: false });
+    const id = await campaign({ store: 2, countries: ['SE'] });
+    expect((await tick()).started).toBe(1);
+    expect(await campaignPrepare(context, { campaignId: id, n: 0 })).toEqual({ outcome: 'prepared', chunks: 1 });
+    expect(await redis.hgetall(keys.campaignCounters(id))).toMatchObject({ targeted: '3', noDevice: '1' });
+    const { result, tally } = await statementCounter.measure(() => campaignSend(context, { campaignId: id }));
+    expect(result).toMatchObject({ outcome: 'sent', popped: 2, sent: 2, devices: 2 });
+    // The campaign and the one check of the batch, as for any campaign.
+    expect(tally.statements).toBe(2);
+    const [alone] = (await takeNews(redis, keys, only.deviceId, undefined, Date.now())).items;
+    expect(alone!.data).toMatchObject({ type: 'offer', campaignId: id, title: 'Hi', body: 'Come back', channel: 'offers' });
+    const [listed] = (await takeNews(redis, keys, both.deviceId, undefined, Date.now())).items;
+    const [byToken, ...more] = pushesOf(id);
+    expect(more).toEqual([]);
+    expect(byToken).toMatchObject({ token: both.token, payload: { kind: 'data', data: listed!.data } });
   });
 
   it('stops at the next batch once cancelled, and never sends again when Valkey lost a campaign', async () => {
@@ -480,5 +522,176 @@ describe.skipIf(!hasDatabase || !hasRedis)('campaigns (PostgreSQL as app_rw, Val
     expect(sender.sent.find((p) => p.token === onPlay.token)?.payload.data).toMatchObject({ campaignId: '0', deeplink: '/likes' });
     // No open proof: a test push's open is never counted.
     expect(sender.sent.find((p) => p.token === onPlay.token)?.payload.data).not.toHaveProperty('openSig');
+  });
+
+  // ─── The brakes ───
+
+  /** The due campaigns are looked at now, whenever their next look was. */
+  async function lookNow(id: string): Promise<Awaited<ReturnType<typeof campaignTick>>> {
+    await redis.zadd(keys.campaignDue(), 0, id);
+    return tick();
+  }
+
+  it('starts nothing while campaigns are closed, and what came due meanwhile waits for somebody to say so', async () => {
+    await fresh();
+    await person({ country: 'NO' });
+    // Closed for a moment only: nobody opens it, its time is over.
+    const until = Date.now() + 900;
+    await writeRows(db, context, closedRows('open.campaigns', until));
+    const id = await campaign({ store: 2, countries: ['NO'] });
+    expect(await tick()).toMatchObject({ started: 0, held: 1 });
+    expect(await redis.hget(keys.campaignHold(), id)).toBe('paused');
+    expect((await status(id)).status).toBe(2);
+    // One whose time comes later is not touched.
+    const later = await campaign({ store: 2, countries: ['NO'] });
+    await redis.zadd(keys.campaignDue(), Date.now() + 3_600_000, later);
+    await tick();
+    expect(await redis.hget(keys.campaignHold(), later)).toBeNull();
+
+    await eventually(() => Date.now() > until);
+    expect(await lookNow(id)).toMatchObject({ started: 0, held: 1 });
+    expect((await status(id)).status).toBe(2);
+    // One scheduled since then starts beside it.
+    const other = await campaign({ store: 2, countries: ['NO'] });
+    expect(await tick()).toMatchObject({ started: 1 });
+    expect((await status(other)).status).toBe(3);
+
+    await resumeCampaign(redis, keys, id, false, Date.now());
+    expect(await tick()).toMatchObject({ started: 1 });
+    expect((await status(id)).status).toBe(3);
+  });
+
+  it('stops one on its way before its next batch, keeps what is left, and goes on only when somebody says so', async () => {
+    await fresh();
+    const people = [await person({ country: 'DK' }), await person({ country: 'DK' }), await person({ country: 'DK' })];
+    const id = await campaign({ store: 2, countries: ['DK'] });
+    await tick();
+    await campaignPrepare(context, { campaignId: id, n: 0 });
+    // Two of them are due later: a campaign by local time, half way round the world.
+    const [, second, third] = await redis.zrange(keys.campaignQueue(id), '0', '-1');
+    await redis.zadd(keys.campaignQueue(id), Date.now() + 60_000, second!, Date.now() + 60_000, third!);
+    expect(await campaignSend(context, { campaignId: id })).toMatchObject({ popped: 1, sent: 1 });
+
+    const until = Date.now() + 900;
+    await writeRows(db, context, closedRows('open.campaigns', until));
+    await redis.zadd(keys.campaignQueue(id), 1, second!, 1, third!);
+    expect(await campaignSend(context, { campaignId: id })).toMatchObject({ popped: 0 });
+    expect(await redis.hget(keys.campaignHold(), id)).toBe('paused');
+    // It is none of the three that may be sent at once, and slows down none of them.
+    expect(await redis.sismember(keys.campaignRunning(), id)).toBe(0);
+    expect(await lookNow(id)).toMatchObject({ sends: 0, finished: 0, held: 1 });
+
+    // The brake is open again, with nobody near: it stands still, whoever asks.
+    await eventually(() => Date.now() > until);
+    expect(await lookNow(id)).toMatchObject({ sends: 0, finished: 0, held: 1 });
+    expect(await campaignSend(context, { campaignId: id })).toMatchObject({ popped: 0 });
+    await releaseLease(redis, keys.jobLease('campaign-sweep'), context.config.workerId);
+    await campaignSweep(context);
+    expect(await redis.sismember(keys.campaignRunning(), id)).toBe(0);
+    expect(await redis.hget(keys.campaignHold(), id)).toBe('paused');
+    expect(pushesOf(id)).toHaveLength(1);
+    expect(await redis.zcard(keys.campaignQueue(id))).toBe(2);
+
+    await resumeCampaign(redis, keys, id, true, Date.now());
+    expect(await tick()).toMatchObject({ sends: 1 });
+    // Long due by now, and late for nobody: it counts from the moment it went on.
+    expect(await campaignSend(context, { campaignId: id })).toMatchObject({ popped: 2, sent: 2 });
+    expect(pushesOf(id).map((push) => push.token).sort()).toEqual(people.map((p) => p.token).sort());
+    expect(await lookNow(id)).toMatchObject({ finished: 1 });
+    expect(await redis.hexists(keys.campaignResumed(), id)).toBe(0);
+  });
+
+  it('is stopped by the brake on every push too, and by the panel alone when it opens again before the worker looks', async () => {
+    await fresh();
+    await person({ country: 'FI' });
+    const id = await campaign({ store: 2, countries: ['FI'] });
+    await tick();
+    await campaignPrepare(context, { campaignId: id, n: 0 });
+    await writeRows(db, context, closedRows('open.pushes', null));
+    expect(await campaignSend(context, { campaignId: id })).toMatchObject({ popped: 0 });
+    await writeRows(db, context, openRows('open.pushes'));
+    await resumeCampaign(redis, keys, id, true, Date.now());
+
+    // Closed and opened within the same few seconds: what the API does as it closes one.
+    expect(await pauseDueCampaigns(redis, keys, Date.now())).toContain(id);
+    expect(await campaignSend(context, { campaignId: id })).toMatchObject({ popped: 0 });
+    expect(await lookNow(id)).toMatchObject({ sends: 0, held: 1 });
+    // Cancelled instead: the queue goes, and nothing is left behind.
+    await db.admin.query(`UPDATE push_campaigns SET status = 5, cancelled_at = now(), finished_at = now() WHERE id = $1`, [id]);
+    await releaseLease(redis, keys.jobLease('campaign-sweep'), context.config.workerId);
+    await campaignSweep(context);
+    await tick();
+    expect(await redis.exists(keys.campaignQueue(id))).toBe(0);
+    expect(await redis.hget(keys.campaignHold(), id)).toBeNull();
+    expect(pushesOf(id)).toHaveLength(0);
+  });
+
+  it('is not stopped again by a process that has not heard yet that the brake is open', async () => {
+    await fresh();
+    await person({ country: 'EE' });
+    const id = await campaign({ store: 2, countries: ['EE'] });
+    await tick();
+    await campaignPrepare(context, { campaignId: id, n: 0 });
+    /** Closed, then opened and let go on within a second: this process still holds what was before. */
+    const inOneBreath = async (brake: 'open.campaigns' | 'open.pushes') => {
+      await writeRows(db, context, closedRows(brake, null));
+      expect(await campaignSend(context, { campaignId: id })).toMatchObject({ popped: 0 });
+      await db.admin.query('DELETE FROM public.app_config WHERE key = ANY($1)', [Object.keys(openRows(brake))]);
+      await redis.incr(keys.configVersion());
+      await resumeCampaign(redis, keys, id, true, Date.now());
+    };
+    await inOneBreath('open.pushes');
+    expect(await lookNow(id)).toMatchObject({ sends: 1, held: 0 });
+    await inOneBreath('open.campaigns');
+    expect(await campaignSend(context, { campaignId: id })).toMatchObject({ popped: 1, sent: 1 });
+    expect(await redis.hget(keys.campaignHold(), id)).toBeNull();
+  });
+
+  it('stops a walk where it is, which goes on from there; and one with nobody left to reach ends', async () => {
+    await fresh();
+    await person({ country: 'PL' });
+    const id = await campaign({ store: 2, countries: ['PL'] });
+    await tick();
+    await writeRows(db, context, closedRows('open.campaigns', null));
+    expect(await campaignPrepare(context, { campaignId: id, n: 0 })).toEqual({ outcome: 'paused', chunks: 0 });
+    expect(await redis.exists(keys.campaignQueue(id), keys.campaignPrepared(id))).toBe(0);
+    const queue = new Queue('campaigns', { connection: redis, prefix: context.config.queuePrefix });
+    try {
+      expect(await (await queue.getJob(jobId('prepare', id, 1)))?.isDelayed()).toBe(true);
+    } finally {
+      await queue.close();
+    }
+    await writeRows(db, context, openRows('open.campaigns'));
+    expect(await campaignPrepare(context, { campaignId: id, n: 1 })).toEqual({ outcome: 'paused', chunks: 0 });
+    await resumeCampaign(redis, keys, id, true, Date.now());
+    expect(await campaignPrepare(context, { campaignId: id, n: 2 })).toEqual({ outcome: 'prepared', chunks: 1 });
+    expect(await campaignSend(context, { campaignId: id })).toMatchObject({ sent: 1 });
+    // Everybody has it: a brake that closes now keeps nothing waiting.
+    await writeRows(db, context, closedRows('open.campaigns', null));
+    await pauseDueCampaigns(redis, keys, Date.now() + 60_000);
+    expect(await lookNow(id)).toMatchObject({ finished: 1, held: 0 });
+    expect((await status(id)).status).toBe(4);
+    expect(await redis.hget(keys.campaignHold(), id)).toBeNull();
+    await writeRows(db, context, openRows('open.campaigns'));
+  });
+
+  it('wakes nobody when it goes on at night', async () => {
+    await fresh();
+    await person({ country: 'IS' });
+    const id = await campaign({ store: 2, countries: ['IS'] });
+    await tick();
+    await campaignPrepare(context, { campaignId: id, n: 0 });
+    // By now it is within the quiet hours there, which end in two hours.
+    const minute = localMinute(Date.now(), 'Atlantic/Reykjavik');
+    const settings = { quiet_start: null as number | null, quiet_end: null as number | null, rate_per_minute: 5000, max_per_day: 20 };
+    await writeRows(db, context, { 'campaigns.settings': { ...settings, quiet_start: (minute + 1_380) % 1_440, quiet_end: (minute + 120) % 1_440 } });
+    await pauseDueCampaigns(redis, keys, Date.now());
+    await resumeCampaign(redis, keys, id, true, Date.now());
+    expect(await campaignSend(context, { campaignId: id })).toEqual({ outcome: 'sent', popped: 1 });
+    expect(pushesOf(id)).toHaveLength(0);
+    const [, due] = await redis.zrange(keys.campaignQueue(id), '0', '0', 'WITHSCORES');
+    expect(Number(due) - Date.now()).toBeGreaterThan(118 * 60_000);
+    expect(Number(due) - Date.now()).toBeLessThanOrEqual(120 * 60_000);
+    await writeRows(db, context, { 'campaigns.settings': settings });
   });
 });

@@ -104,8 +104,15 @@ class WireModelsTest {
         "support-tickets" to SupportTickets.serializer(),
         "swipes" to SwipesResult.serializer(),
         "token-pair" to TokenPair.serializer(),
-        "verification-session" to VerificationSession.serializer(),
-        "verification-state" to VerificationState.serializer(),
+        "verification" to Verification.serializer(),
+        "verification-start" to VerificationTicket.serializer(),
+        "verification-upload" to VerificationLink.serializer(),
+        "hidden-contact" to HiddenContact.serializer(),
+        "hidden-contacts" to HiddenContacts.serializer(),
+        "own-opener" to OwnOpenerAnswer.serializer(),
+        "profile-opener" to OpenerAnswer.serializer(),
+        "news" to NewsPage.serializer(),
+        "news-token" to NewsToken.serializer(),
         "views" to ViewsPage.serializer(),
         "quick-passes" to QuickPassesPage.serializer(),
         "sign-in-methods" to SignInMethods.serializer(),
@@ -158,7 +165,7 @@ class WireModelsTest {
               {"id":12,"kind":"dialog","title":"New","body":"Line one\nline two","action":"See plans",
                "link":{"to":"plans","plan":"plus"},"startsAt":"2026-12-10T08:00:00.000Z","endsAt":"2026-12-20T08:00:00.000Z",
                "dismissible":true,"plans":"free","minVersion":40,"maxVersion":null,"later":"ignored"},
-              {"id":11,"kind":"ticker","title":"t","body":"b","startsAt":"2026-12-01T00:00:00Z","endsAt":"2026-12-02T00:00:00Z","plans":"everyone"},
+              {"id":11,"kind":"ticker","title":"t","body":"b","startsAt":"2026-12-01T00:00:00Z","endsAt":"2026-12-02T00:00:00Z","plans":"everyone","places":["home","stories"]},
               {"id":"broken","kind":"banner"},
               {"id":10,"kind":"banner","title":"t","body":"b","startsAt":"not a time","endsAt":"2026-12-02T00:00:00Z"},
               7
@@ -178,6 +185,9 @@ class WireModelsTest {
         assertEquals(AnnouncementKind.Unknown, config.announcements[1].kind)
         assertEquals(AnnouncementPlans.Unknown, config.announcements[1].plans)
         assertNull(config.announcements[1].link)
+        // The pages it stands on: those this build knows, and Discover where none are named.
+        assertEquals(listOf(AnnouncementPlace.Home), AnnouncementPlace.entries.filter { it != AnnouncementPlace.Unknown && config.announcements[1].standsOn(it) })
+        assertEquals(listOf(AnnouncementPlace.Discover), AnnouncementPlace.entries.filter { config.announcements[0].standsOn(it) })
         // A list that is not one reads as none rather than failing the configuration.
         assertTrue(Wire.json.decodeFromString(Config.serializer(), """{"announcements":{"id":1}}""").announcements.isEmpty())
         assertTrue(Wire.json.decodeFromString(Config.serializer(), """{"announcements":null}""").announcements.isEmpty())

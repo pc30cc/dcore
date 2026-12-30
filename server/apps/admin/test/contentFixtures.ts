@@ -76,6 +76,7 @@ export function text(key: string, overrides: Partial<AdminAppText> = {}): AdminA
     placeholders: ['%1$s'],
     max: 1000,
     locked: false,
+    count: null,
     ...overrides,
   };
 }

@@ -1,0 +1,9 @@
+Noto animated emoji
+Copyright Google LLC
+
+The animated emoji in the app are Google's Noto animated emoji (https://googlefonts.github.io/noto-emoji-animation/), used under the Creative Commons Attribution 4.0 International licence (CC BY 4.0).
+
+The licence lets anyone copy, share and adapt them for any purpose, as long as Google is credited, the licence is linked and changes are named.
+
+The licence in short: https://creativecommons.org/licenses/by/4.0/
+Its full text: https://creativecommons.org/licenses/by/4.0/legalcode

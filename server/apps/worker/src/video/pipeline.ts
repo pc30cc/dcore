@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PROFILE_VIDEO_SERVED_MAX_BYTES } from '@app/shared/server';
+import { FACE_CHECK_MAX_MS, FACE_CHECK_MAX_SIDE, FACE_CHECK_MIN_MS } from '@app/shared';
+import { FACE_CHECK_CLIP_MAX_BYTES, PROFILE_VIDEO_SERVED_MAX_BYTES } from '@app/shared/server';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { blurhashOf, WEBP_QUALITY } from '../photos/image.js';
@@ -15,6 +16,9 @@ import { runTool, ToolFailedError } from './tools.js';
  * written. Then a poster frame and three frames for moderation, all 640 px
  * WebP. Every length is the video stream's own: an audio track may run
  * longer than the picture, and the file's length is the longest stream's.
+ *
+ * A face check's clip ({@link prepareFaceClip}) goes the same way within its
+ * own bounds, without its sound and without frames: a person looks at it.
  *
  * Every tool reads only files (`-protocol_whitelist file`, demuxer `mov`
  * forced) inside the job's own temporary directory, opens only the decoders
@@ -138,6 +142,14 @@ export function streamSeconds(stream: ProbedStream | undefined): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** What a source's picture may be. */
+export interface SourceBounds {
+  minSeconds: number;
+  maxSeconds: number;
+  /** Of the stored picture, either way. */
+  maxSide: number;
+}
+
 export interface CheckedSource {
   /** The index of the video stream used (the first one in a codec taken). */
   videoIndex: number;
@@ -147,17 +159,16 @@ export interface CheckedSource {
 
 /**
  * The source's checks: a video stream in a codec taken, its sides, and its
- * own length (not the file's, which a longer audio track sets) of 1 s up to
- * the switch's plus the slack.
+ * own length (not the file's, which a longer audio track sets).
  */
-export function checkSource(probe: VideoProbe, maxSeconds: number): CheckedSource {
+export function checkSource(probe: VideoProbe, bounds: SourceBounds): CheckedSource {
   const videos = probe.streams.filter((s) => s.codec_type === 'video');
   if (videos.length === 0) throw new UnreadableVideoError('no_video');
   const stream = videos.find((s) => s.codec_name !== undefined && VIDEO_CODECS.has(s.codec_name));
   if (!stream) throw new UnreadableVideoError('codec');
-  if (!stream.width || !stream.height || stream.width > VIDEO_MAX_SIDE || stream.height > VIDEO_MAX_SIDE) throw new UnreadableVideoError('too_large');
+  if (!stream.width || !stream.height || stream.width > bounds.maxSide || stream.height > bounds.maxSide) throw new UnreadableVideoError('too_large');
   const duration = streamSeconds(stream);
-  if (duration === null || duration < VIDEO_MIN_SECONDS || duration > maxSeconds + VIDEO_SLACK_SECONDS) throw new UnreadableVideoError('duration');
+  if (duration === null || duration < bounds.minSeconds || duration > bounds.maxSeconds) throw new UnreadableVideoError('duration');
   return { videoIndex: stream.index, durationSeconds: duration };
 }
 
@@ -165,8 +176,8 @@ export function checkSource(probe: VideoProbe, maxSeconds: number): CheckedSourc
 const SCALE = `min(1,min(${VIDEO_SHORT_SIDE}/min(iw,ih),${VIDEO_LONG_SIDE}/max(iw,ih)))`;
 const SCALE_FILTER = `scale=w='max(2,trunc(iw*${SCALE}/2)*2)':h='max(2,trunc(ih*${SCALE}/2)*2)'`;
 
-/** ffmpeg's arguments for the served file, cut at `seconds` (exported for the tests). */
-export function transcodeArgs(input: string, output: string, videoIndex: number, seconds: number): string[] {
+/** ffmpeg's arguments for the output, cut at `seconds`, with the source's first audio track unless `sound` is false (exported for the tests). */
+export function transcodeArgs(input: string, output: string, videoIndex: number, seconds: number, sound = true): string[] {
   return [
     '-nostdin',
     '-hide_banner',
@@ -181,8 +192,7 @@ export function transcodeArgs(input: string, output: string, videoIndex: number,
     fileArg(input),
     '-map',
     `0:${videoIndex}`,
-    '-map',
-    '0:a:0?',
+    ...(sound ? ['-map', '0:a:0?'] : []),
     '-t',
     seconds.toFixed(3),
     '-vf',
@@ -208,10 +218,7 @@ export function transcodeArgs(input: string, output: string, videoIndex: number,
     '2.5M',
     '-bufsize',
     '5M',
-    '-c:a',
-    'aac',
-    '-b:a',
-    '96k',
+    ...(sound ? ['-c:a', 'aac', '-b:a', '96k'] : []),
     '-map_metadata',
     '-1',
     '-map_metadata:s',
@@ -222,8 +229,7 @@ export function transcodeArgs(input: string, output: string, videoIndex: number,
     '+bitexact',
     '-flags:v',
     '+bitexact',
-    '-flags:a',
-    '+bitexact',
+    ...(sound ? ['-flags:a', '+bitexact'] : []),
     '-movflags',
     '+faststart',
     '-f',
@@ -287,6 +293,33 @@ async function probeOutput(path: string): Promise<VideoProbe> {
     if (error instanceof UnreadableVideoError) throw new UnreadableVideoError('output', { cause: error, detail: 'not readable' });
     throw error;
   }
+}
+
+interface EncodedClip {
+  /** The output's path in the temporary directory. */
+  output: string;
+  bytes: number;
+  width: number;
+  height: number;
+  durationSeconds: number;
+}
+
+/** Encodes one video stream of `input` into `dir` (see {@link transcodeArgs}); an output that fails a check or is over `maxBytes` is not used. */
+async function encodeClip(dir: string, input: string, videoIndex: number, seconds: number, options: { sound: boolean; maxBytes: number }): Promise<EncodedClip> {
+  const output = join(dir, 'out.mp4');
+  try {
+    await runTool('ffmpeg', transcodeArgs(input, output, videoIndex, seconds, options.sound));
+  } catch (error) {
+    // A clip that probes but does not decode, or one so heavy it does not finish within the limit (ToolTimeoutError).
+    if (error instanceof ToolFailedError) throw new UnreadableVideoError('transcode', { cause: error });
+    throw error;
+  }
+  const probe = await probeOutput(output);
+  const checked = checkOutput(probe);
+  if (!options.sound && probe.streams.length > 1) throw badOutput('sound left');
+  const { size } = await stat(output);
+  if (size > options.maxBytes) throw badOutput(`${size} bytes, over ${options.maxBytes}`);
+  return { output, bytes: size, ...checked };
 }
 
 /**
@@ -366,19 +399,13 @@ export interface ProcessedVideo {
  * other error (a tool that does not start) is the job's, which retries.
  */
 export async function processVideo(dir: string, input: string, maxSeconds: number): Promise<ProcessedVideo> {
-  const source = checkSource(await probeVideo(input), maxSeconds);
-  const output = join(dir, 'out.mp4');
-  try {
-    // Cut at the end of the picture too: audio past it is not served.
-    await runTool('ffmpeg', transcodeArgs(input, output, source.videoIndex, Math.min(maxSeconds, source.durationSeconds)));
-  } catch (error) {
-    // A clip that probes but does not decode, or one so heavy it does not finish within the limit (ToolTimeoutError).
-    if (error instanceof ToolFailedError) throw new UnreadableVideoError('transcode', { cause: error });
-    throw error;
-  }
-  const out = checkOutput(await probeOutput(output));
-  const { size } = await stat(output);
-  if (size > PROFILE_VIDEO_SERVED_MAX_BYTES) throw badOutput(`${size} bytes, over ${PROFILE_VIDEO_SERVED_MAX_BYTES}`);
+  // Of 1 s up to the switch's length plus the slack.
+  const source = checkSource(await probeVideo(input), { minSeconds: VIDEO_MIN_SECONDS, maxSeconds: maxSeconds + VIDEO_SLACK_SECONDS, maxSide: VIDEO_MAX_SIDE });
+  // Cut at the end of the picture too: audio past it is not served.
+  const { output, bytes, ...out } = await encodeClip(dir, input, source.videoIndex, Math.min(maxSeconds, source.durationSeconds), {
+    sound: true,
+    maxBytes: PROFILE_VIDEO_SERVED_MAX_BYTES,
+  });
   const posterPng = await frameAt(dir, output, Math.min(POSTER_SECONDS, out.durationSeconds / 2), 'poster');
   const poster = await webpOf(posterPng);
   const blurhash = await blurhashOf(() => sharp(posterPng), out.width, out.height);
@@ -386,5 +413,29 @@ export async function processVideo(dir: string, input: string, maxSeconds: numbe
   for (const [i, point] of MODERATION_POINTS.entries()) {
     frames.push(await webpOf(await frameAt(dir, output, out.durationSeconds * point, `frame-${i}`)));
   }
-  return { output, bytes: size, width: out.width, height: out.height, durationMs: Math.round(out.durationSeconds * 1000), poster, blurhash, frames };
+  return { output, bytes, width: out.width, height: out.height, durationMs: Math.round(out.durationSeconds * 1000), poster, blurhash, frames };
+}
+
+export interface FaceClip {
+  /** The prepared clip's path in the temporary directory. */
+  output: string;
+  /** Its picture's length. */
+  durationMs: number;
+}
+
+/**
+ * Probes a face check's clip at `input` (inside `dir`) and encodes it again
+ * for the team: 4 to 15 seconds of picture, at most 1280 on either side,
+ * upright, without sound or metadata. It is encoded a little past the length
+ * its header names, so a picture that runs on after it shows; such a file,
+ * like every other this pipeline does not take, is an UnreadableVideoError.
+ */
+export async function prepareFaceClip(dir: string, input: string): Promise<FaceClip> {
+  const source = checkSource(await probeVideo(input), { minSeconds: FACE_CHECK_MIN_MS / 1000, maxSeconds: FACE_CHECK_MAX_MS / 1000, maxSide: FACE_CHECK_MAX_SIDE });
+  const { output, durationSeconds } = await encodeClip(dir, input, source.videoIndex, source.durationSeconds + 2 * VIDEO_SLACK_SECONDS, {
+    sound: false,
+    maxBytes: FACE_CHECK_CLIP_MAX_BYTES,
+  });
+  if (Math.abs(durationSeconds - source.durationSeconds) > VIDEO_SLACK_SECONDS) throw new UnreadableVideoError('duration', { detail: 'not the length its header names' });
+  return { output, durationMs: Math.round(durationSeconds * 1000) };
 }

@@ -160,3 +160,10 @@ export function networkErrorCode(error: unknown, callerSignal?: AbortSignal | nu
   }
   return 'connection';
 }
+
+/** An address without the slashes at its end, so that a path can follow. */
+export function withoutEndSlashes(address: string): string {
+  let end = address.length;
+  while (end > 0 && address[end - 1] === '/') end -= 1;
+  return address.slice(0, end);
+}

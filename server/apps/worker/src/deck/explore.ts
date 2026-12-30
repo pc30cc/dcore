@@ -1,6 +1,6 @@
 import { deckViewer, exploreCandidates, profileCards, type ExploreCandidate, type ExploreListKind } from '@app/db';
 import { collectionFieldProblem, collectionOptionProblem, isBirthday, preferenceFlags, weekCollection } from '@app/shared';
-import { DeckFlag, ONLINE_WINDOW_MS, SeenFilter, likeWeeks, loadCards, utcDay } from '@app/shared/server';
+import { DeckFlag, ONLINE_WINDOW_MS, SeenFilter, exploreKeepSeconds, likeWeeks, loadCards, utcDay } from '@app/shared/server';
 import type { JobContext } from '../queues/types.js';
 import { compileFilters, passesFilters } from './filters.js';
 import { eligible, idleDays } from './refill.js';
@@ -9,7 +9,8 @@ import { deckSettingsOf, planHas } from './settings.js';
 
 /**
  * An Explore tab's list (queue `deck`, job `explore`), asked for by
- * `GET /v1/explore/{tab}` when the person has no fresh list of that tab:
+ * `GET /v1/explore/{tab}` when the person has no list of that tab, or one no
+ * longer fresh:
  *
  * 1. Valkey: the like buckets (who liked the viewer: their cards say so with
  *    see-likes, and an incognito liker may be listed) and the seen filter.
@@ -30,7 +31,7 @@ import { deckSettingsOf, planHas } from './settings.js';
  *    whose app was in use in the last {@link ONLINE_WINDOW_MS} (`act:<uid>`,
  *    one MGET) and who show when they are online.
  * 4. The cards (cached ones from one MGET, the rest built in one statement),
- *    then the list (`xpl:<uid>:<tab>`, kv-cache) for {@link exploreTtlSeconds}.
+ *    then the list (`xpl:<uid>:<tab>`, kv-cache) for {@link exploreKeepSeconds}.
  *
  * Statements: 1 (viewer) + 1 (candidates) + 1 when cards are missing.
  * Nothing is locked: two builds of one list write the same thing.
@@ -60,11 +61,6 @@ export const NEARBY_RADIUS_KM = 50;
 export const NEW_ACCOUNT_DAYS = 14;
 /** The top tab: people active within this many days. */
 const TOP_IDLE_DAYS = 7;
-
-/** How long a tab's list is kept: the online tab goes stale quickly. */
-export function exploreTtlSeconds(kind: ExploreListKind): number {
-  return kind === 'online' ? 180 : 600;
-}
 
 /** A collection tab: people active within this many days. */
 export const COLLECTION_IDLE_DAYS = 30;
@@ -142,7 +138,7 @@ export async function buildExplore(context: JobContext, data: ExploreData, optio
       // Saved fit for a collection, changed since in the catalogue: nobody is listed by it.
       log.warn({ tab: tab.id, collection: week.collection.id, problem: problem ?? 'options_off' }, 'explore: the collection field or its options are no longer usable');
       const list: ExploreList = { b: now, e: [], c: week.collection.id };
-      await cache.set(keys.exploreList(userId, tab.id), JSON.stringify(list), 'EX', exploreTtlSeconds(kind));
+      await cache.set(keys.exploreList(userId, tab.id), JSON.stringify(list), 'EX', exploreKeepSeconds(kind));
       return { outcome: 'built', listed: 0, pool: 0, seenDropped: 0, filteredOut: 0, offline: 0, cardsBuilt: 0 };
     }
     collection = { fieldId: field.id, options };
@@ -220,7 +216,7 @@ export async function buildExplore(context: JobContext, data: ExploreData, optio
     if (entries.length >= EXPLORE_LIST_SIZE) break;
   }
   const list: ExploreList = { b: now, e: entries, ...(week ? { c: week.collection.id } : {}) };
-  await cache.set(keys.exploreList(userId, tab.id), JSON.stringify(list), 'EX', exploreTtlSeconds(kind));
+  await cache.set(keys.exploreList(userId, tab.id), JSON.stringify(list), 'EX', exploreKeepSeconds(kind));
   log.info(
     { tab: tab.id, ...(week ? { collection: week.collection.id } : {}), listed: entries.length, pool: rows.length, seenDropped, filteredOut, offline, built: loaded.built },
     'explore list built',

@@ -1,10 +1,13 @@
-import { dueModeration, settleModeration, sweepReportEvidenceRows, type ActionView } from '@app/db';
+import { dueModeration, hiddenContactPair, settleModeration, sweepReportEvidenceRows, type ActionView } from '@app/db';
 import {
   SAFETY_QUEUE,
+  applyHiddenNumberKv,
   applyModerationEffects,
+  applyNewNumberKv,
   blockDeckDataSchema,
   chatMediaJobIds,
   dropPairFromDecks,
+  hiddenListsDataSchema,
   moderationEndDataSchema,
   plannedEventIds,
   queueRetention,
@@ -12,6 +15,7 @@ import {
   safetyJobIds,
   safetyJobNames,
   type BlockDeckData,
+  type HiddenListsData,
   type ModerationEndData,
 } from '@app/shared/server';
 import { Queue, type Job } from 'bullmq';
@@ -50,6 +54,11 @@ import type { JobContext, QueueDefinition } from './types.js';
  * - `block-deck`: a block made while a deck refill of one of the pair was
  *   running drops the two from each other's queue once more, after that
  *   refill's guard expired.
+ * - `hidden-lists`: a phone number was hidden, or somebody moved to a number
+ *   that others hide: the lists prepared for who signs in with it lose the
+ *   people who hide it once more, as a refill or a list build may have read
+ *   its people just before. One way: nothing of those people's is touched.
+ *   Its answer is the same whether or not the number belongs to anybody.
  * - `evidence-sweep` (daily, under a lease): closed reports whose evidence
  *   retention is over (`evidence_purge_at`) lose their evidence and the
  *   reporter's words, 500 per statement, at most 20 statements a run; a
@@ -196,9 +205,22 @@ export async function blockDeckJob(job: Job<BlockDeckData>, context: JobContext)
   return dropPairFromDecks({ redis: context.redis, cache: context.services.cache, keys: context.services.keys }, a, b);
 }
 
+export async function hiddenListsJob(job: Job<HiddenListsData>, context: JobContext): Promise<{ done: true }> {
+  const data = hiddenListsDataSchema.parse(job.data);
+  const { services, redis } = context;
+  const kv = { redis, cache: services.cache, keys: services.keys };
+  if ('userId' in data) {
+    await applyNewNumberKv(kv, data.userId);
+    return { done: true };
+  }
+  const pair = await hiddenContactPair(services.pg, data.contactId);
+  if (pair?.viewerId) await applyHiddenNumberKv(kv, pair.ownerId, pair.viewerId);
+  return { done: true };
+}
+
 export const safetyQueue: QueueDefinition<
-  ModerationEndData | BlockDeckData | Record<string, never>,
-  ModerationEndResult | ModerationSweepResult | { refilling: boolean } | ReportEvidenceResult | ReportFileResult | RequestsSweepResult | EvidenceSweepResult
+  ModerationEndData | BlockDeckData | HiddenListsData | Record<string, never>,
+  ModerationEndResult | ModerationSweepResult | { refilling: boolean } | { done: true } | ReportEvidenceResult | ReportFileResult | RequestsSweepResult | EvidenceSweepResult
 > = {
   name: SAFETY_QUEUE,
   concurrency: 4,
@@ -221,6 +243,7 @@ export const safetyQueue: QueueDefinition<
     if (job.name === safetyJobNames.moderationEnd) return moderationEndJob(job as Job<ModerationEndData>, context);
     if (job.name === safetyJobNames.moderationSweep) return moderationSweepJob(context);
     if (job.name === safetyJobNames.blockDeck) return blockDeckJob(job as Job<BlockDeckData>, context);
+    if (job.name === safetyJobNames.hiddenLists) return hiddenListsJob(job as Job<HiddenListsData>, context);
     if (job.name === safetyJobNames.evidenceSweep) return evidenceSweepJob(context);
     throw new Error(`the safety queue has no job named "${job.name}"`);
   },

@@ -40,6 +40,7 @@ export function ChatBubble({
   timeOnly = false,
   note,
   avatar,
+  labelHidden = false,
   children,
 }: {
   side: 'start' | 'end';
@@ -63,6 +64,8 @@ export function ChatBubble({
   note?: string | undefined;
   /** A face or an icon chip beside the bubble, on its sender's side (decorative). */
   avatar?: ReactNode | undefined;
+  /** Whose it is can be seen from its side alone (a talk of two): only a screen reader is told. */
+  labelHidden?: boolean | undefined;
   /** The body; nothing when null or undefined. */
   children?: ReactNode | undefined;
 }) {
@@ -77,7 +80,7 @@ export function ChatBubble({
           ring && 'ring-2 ring-warning-dot ring-offset-2 ring-offset-card',
         )}
       >
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <span className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground', labelHidden && 'sr-only')}>
           <span className="font-semibold text-foreground">{label}</span>
           {badges}
           {kind !== undefined && kind !== 'text' && <Badge variant="outline">{t(`messageKind.${kind}` as MessageKey)}</Badge>}

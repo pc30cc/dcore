@@ -9,12 +9,13 @@ import { foldLetters, foldName } from './cities.js';
  * match_kind: 1 substring, 2 whole word, 3 regular expression. A substring or
  * a word is matched on the folded text ({@link foldName}: case, marks,
  * Arabic letter forms, every run of punctuation and spaces one space), so
- * `Ali` and `ali`, `ي` and `ی` match the same term. A regular expression is
- * RE2 syntax, run by a linear-time engine (re2js: no backtracking, so no
- * pattern can take more than a bounded time per character); it sees the text
- * with its letters folded the same way but its punctuation kept
- * ({@link patternText}), and its own literal letters are folded alike, so
- * `^foo\s+bar$`, `t\.me/` or `علي` match what they say.
+ * `Ali` and `ali`, `ي` and `ی` match the same term, and a character nobody
+ * sees does not hide a word it is put into ({@link wordsText}). A regular
+ * expression is RE2 syntax, run by a linear-time engine (re2js: no
+ * backtracking, so no pattern can take more than a bounded time per
+ * character); it sees the text with its letters folded the same way but its
+ * punctuation kept ({@link patternText}), and its own literal letters are
+ * folded alike, so `^foo\s+bar$`, `t\.me/` or `علي` match what they say.
  * severity: 1 ask, 2 allow and flag for review, 3 refuse.
  * locale: a term of one language is meant for texts in that language. A term
  * written in a script other than Latin (Persian in Arabic script) applies to
@@ -46,9 +47,17 @@ interface CompiledTerm {
   /** The non-Latin scripts the term's letters are in: a text with letters of one of them is checked whatever its language. */
   scripts: readonly Script[];
   regex: boolean;
-  /** Tested on ` ${foldName(text)} ` for a substring or a word, on {@link patternText} for a pattern. */
+  /** Tested on {@link wordsText} for a substring or a word, on {@link patternText} for a pattern. */
   test: (text: string) => boolean;
+  /** Where it stands in the same text (a substring or a word: without the space at each end). */
+  find: (text: string) => TextRange[];
 }
+
+/** A stretch of a text, `[start, end)`. */
+export type TextRange = [number, number];
+
+/** Stretches one text is marked with at most. */
+const MAX_MARKS = 20;
 
 /** Longest text checked: profile texts are far shorter, and messages stop at 4,000 characters. */
 const MAX_CHECKED = 4_000;
@@ -84,6 +93,23 @@ function asciiDigits(value: string): string {
   return value.replace(PERSIAN_DIGITS, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(ARABIC_DIGITS, (d) => String(d.charCodeAt(0) - 0x0660));
 }
 
+/** Characters that do not show (joiners, direction marks, the soft hyphen, the byte order mark), and marks that sit on a letter. */
+const UNSEEN = /[\p{DI}\p{M}]+/gu;
+
+/**
+ * The text a word or a substring is tested on: folded ({@link foldName}),
+ * digits as ASCII, a space at each end. The folding reads an unseen
+ * character as a space, which is right for the half space between two words
+ * and wrong for one put inside a word, so a text that has any is read a
+ * second time without them. The line break between the two readings is in no
+ * term, so nothing is found across it.
+ */
+function wordsText(value: string): string {
+  const folded = ` ${asciiDigits(foldName(value))} `;
+  const joined = value.replace(UNSEEN, '');
+  return joined === value ? folded : `${folded}\n ${asciiDigits(foldName(joined))} `;
+}
+
 /**
  * The text a pattern is tested on: letters folded as for words (case, marks,
  * Arabic forms, digits as ASCII), the zero-width non-joiner a space, other
@@ -103,6 +129,78 @@ function foldChar(ch: string): string {
   if (ch === '‌') return ' ';
   if (/\p{Cf}/u.test(ch)) return '';
   return asciiDigits(foldLetters(ch));
+}
+
+/** A folded text whose every character knows the stretch of the original it came from. */
+interface Traced {
+  text: string;
+  from: number[];
+  to: number[];
+}
+
+/** What does not show in a text: joiners, direction marks, the soft hyphen, the byte order mark. */
+const NOT_SHOWN = /\p{DI}/u;
+
+/**
+ * `value` folded one character at a time, so that a place in the folded text
+ * can be shown in the original. What `kept` does not know is a space, every
+ * run of them one, none at the start; a mark over a letter belongs to it,
+ * what does not show to nothing.
+ */
+function trace(value: string, fold: (ch: string) => string, kept: RegExp): Traced {
+  const out: Traced = { text: '', from: [], to: [] };
+  let at = 0;
+  for (const ch of value) {
+    const end = at + ch.length;
+    const folded = fold(ch);
+    if (folded === '' && out.to.length > 0 && !NOT_SHOWN.test(ch)) out.to[out.to.length - 1] = end;
+    for (const letter of folded) {
+      const put = kept.test(letter) ? letter : ' ';
+      if (put === ' ' && (out.text === '' || out.text.endsWith(' '))) continue;
+      out.text += put;
+      // A character beyond the first plane counts twice, as it does in the text.
+      out.from.push(...Array<number>(put.length).fill(at));
+      out.to.push(...Array<number>(put.length).fill(end));
+    }
+    at = end;
+  }
+  return out;
+}
+
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
+/**
+ * What a word or a substring is looked for in: the text as it stands and,
+ * where something in it does not show, once more without that. A half space
+ * parts two words, and put inside one it hides it from no reader.
+ */
+function wordReadings(value: string): Traced[] {
+  const fold = (ch: string) => asciiDigits(foldLetters(ch));
+  const readings = [trace(value, fold, LETTER_OR_DIGIT)];
+  if (NOT_SHOWN.test(value)) readings.push(trace(value, (ch) => (NOT_SHOWN.test(ch) ? '' : fold(ch)), LETTER_OR_DIGIT));
+  return readings;
+}
+
+/** Every place `term` stands in the folded `text`, whole words only when asked. */
+function occurrences(text: string, term: string, whole: boolean): TextRange[] {
+  const padded = ` ${text} `;
+  const needle = whole ? ` ${term} ` : term;
+  // The space in front of the text, or the one the needle starts with.
+  const lead = whole ? 0 : 1;
+  const out: TextRange[] = [];
+  for (let at = padded.indexOf(needle); at !== -1; at = padded.indexOf(needle, at + 1)) out.push([at - lead, at - lead + term.length]);
+  return out;
+}
+
+/** Stretches in the order of the text, those that meet as one. */
+function joined(ranges: readonly TextRange[]): TextRange[] {
+  const out: TextRange[] = [];
+  for (const [start, end] of [...ranges].sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
+    const last = out.at(-1);
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end);
+    else out.push([start, end]);
+  }
+  return out.slice(0, MAX_MARKS);
 }
 
 type Folded = { ok: true; source: string } | { ok: false; code: TermProblemCode; message: string };
@@ -282,10 +380,29 @@ export class BannedTerms {
     for (const term of this.terms) {
       if ((term.scope & bit) === 0 || term.severity <= worst) continue;
       if (term.locale !== null && !writer.includes(term.locale) && !term.scripts.some(textHas)) continue;
-      const seen = term.regex ? (plain ??= patternText(checked)) : (words ??= ` ${asciiDigits(foldName(checked))} `);
+      const seen = term.regex ? (plain ??= patternText(checked)) : (words ??= wordsText(checked));
       if (term.test(seen)) worst = term.severity;
     }
     return worst;
+  }
+
+  /**
+   * Where the terms that send a text of `scope` to a human stand in it
+   * (severity 2 and up, of any language): a mark for the eye of who reads it,
+   * never a decision.
+   */
+  marks(text: string, scope: TermScope): TextRange[] {
+    const checked = text.slice(0, MAX_CHECKED);
+    const bit = bannedTermScope.code(scope);
+    let words: Traced[] | undefined;
+    let plain: Traced[] | undefined;
+    const found: TextRange[] = [];
+    for (const term of this.terms) {
+      if ((term.scope & bit) === 0 || term.severity < 2) continue;
+      for (const seen of term.regex ? (plain ??= [trace(checked, foldChar, /\S/u)]) : (words ??= wordReadings(checked)))
+        for (const [start, end] of term.find(seen.text)) found.push([seen.from[start]!, seen.to[end - 1]!]);
+    }
+    return joined(found);
   }
 
   private compile(row: BannedTermRow): CompiledTerm | undefined {
@@ -296,15 +413,21 @@ export class BannedTerms {
       const compiled = compilePattern(row.term);
       if (!compiled.ok) return undefined;
       const { pattern } = compiled;
-      return { ...base, regex: true, test: (text) => pattern.test(text) };
+      const find = (text: string) => {
+        const out: TextRange[] = [];
+        const matcher = pattern.matcher(text);
+        while (out.length < MAX_MARKS && matcher.find()) if (matcher.end() > matcher.start()) out.push([matcher.start(), matcher.end()]);
+        return out;
+      };
+      return { ...base, regex: true, test: (text) => pattern.test(text), find };
     }
     const term = asciiDigits(foldName(row.term));
     if (!term) return undefined;
     if (match === 'word') {
       const word = ` ${term} `;
-      return { ...base, regex: false, test: (folded) => folded.includes(word) };
+      return { ...base, regex: false, test: (folded) => folded.includes(word), find: (folded) => occurrences(folded, term, true) };
     }
-    return { ...base, regex: false, test: (folded) => folded.includes(term) };
+    return { ...base, regex: false, test: (folded) => folded.includes(term), find: (folded) => occurrences(folded, term, false) };
   }
 }
 

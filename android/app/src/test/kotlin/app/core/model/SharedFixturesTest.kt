@@ -105,6 +105,7 @@ class SharedFixturesTest {
         "export-started" to ExportStarted.serializer(),
         "export-status" to ExportStatus.serializer(),
         "store-products" to StoreProducts.serializer(),
+        "store-preview" to StoreProducts.serializer(),
         "purchase-result" to PurchaseResult.serializer(),
         "purchase-pending" to PurchaseResult.serializer(),
         "restore-result" to RestoreResult.serializer(),
@@ -128,6 +129,17 @@ class SharedFixturesTest {
         // content
 
         // growth
+
+        // face check, hidden numbers, opening questions, news without Google
+        "verification" to Verification.serializer(),
+        "verification-start" to VerificationTicket.serializer(),
+        "verification-upload" to VerificationLink.serializer(),
+        "hidden-contact" to HiddenContact.serializer(),
+        "hidden-contacts" to HiddenContacts.serializer(),
+        "own-opener" to OwnOpenerAnswer.serializer(),
+        "profile-opener" to OpenerAnswer.serializer(),
+        "news" to NewsPage.serializer(),
+        "news-token" to NewsToken.serializer(),
 
         // app
         "me-review" to Me.serializer(),
@@ -158,6 +170,11 @@ class SharedFixturesTest {
         "social-plan-request" to PlanRequestBody.serializer(),
         "social-plan-decision" to PlanDecisionBody.serializer(),
 
+        // hidden numbers, opening questions, crash reports
+        "hide-contact" to HideContactRequest.serializer(),
+        "opener" to OpenerRequest.serializer(),
+        "crash-report" to CrashReport.serializer(),
+
         // chat
         "chat-media-upload" to ChatMediaUploadRequest.serializer(),
         "chat-media-upload-image" to ChatMediaUploadRequest.serializer(),
@@ -182,6 +199,8 @@ class SharedFixturesTest {
         RealtimeTypes.ACCOUNT to AccountEvent.serializer(),
         RealtimeTypes.SUPPORT to SupportEvent.serializer(),
         RealtimeTypes.CONFIG to ConfigEvent.serializer(),
+        // It says only that something waits: the list says what.
+        RealtimeTypes.NEWS to MapSerializer(String.serializer(), String.serializer()),
     )
 
     /** The `const val` strings of an object of constants (`RealtimeTypes`, `PushTypes`, `ProblemCodes`). */

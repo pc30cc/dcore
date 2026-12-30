@@ -6,6 +6,7 @@
     <string name="auth_closed_body">Burası yalnızca 18 yaş ve üzeri içindir; bu yüzden hesap kapatıldı.</string>
     <string name="auth_legal_notice_links">Devam ederek %1$s’ı ve %2$s’nı kabul edersin.</string>
     <string name="welcome_sign_in">Giriş yap</string>
+    <string name="welcome_adults">Yalnızca 18 yaş üstü için</string>
     <string name="welcome_sign_up">Kaydol</string>
     <string name="auth_google_no_account">Bu telefonda Google hesabı yok.</string>
     <string name="auth_google_unavailable">Google ile giriş şu an kullanılamıyor.</string>
@@ -19,8 +20,13 @@
     <string name="auth_country_none">Eşleşen ülke yok.</string>
     <string name="auth_error_phone_invalid">Bu numara doğru değil.</string>
     <string name="auth_error_phone_not_allowed">Bu ülkenin numaralarıyla henüz kaydolunamıyor.</string>
+    <!-- The same refusal in an app for Iran alone, which names no other country. -->
+    <string name="auth_error_phone_iran">Yalnızca İran numaralarıyla giriş yapılabilir.</string>
     <string name="auth_error_rate_limited">Birkaç saniye bekle.</string>
     <string name="auth_error_rate_limited_wait">%1$d:%2$02d sonra tekrar dene.</string>
+    <!-- The wait is longer than anybody counts down; %1$s: «فردا ساعت ۱۴:۳۰». -->
+    <string name="auth_error_no_code_until">Şimdilik yeni kod gönderemiyoruz. %1$s tekrar dene.</string>
+    <string name="auth_error_no_check_until">Şimdilik kodu kontrol edemiyoruz. %1$s tekrar dene.</string>
     <string name="auth_error_sms_unavailable">Şu an SMS gönderemiyoruz. Birkaç dakika sonra tekrar dene.</string>
     <string name="auth_error_wrong_build">Uygulamanın bu kopyasıyla giriş yapılamıyor. Uygulamayı uygulama mağazandan yükle.</string>
     <string name="auth_code_title">Kodu gir</string>
@@ -100,8 +106,8 @@
     <string name="privacy_only_us">Sadece bizde</string>
     <string name="privacy_only_us_1">Telefon numarası</string>
     <string name="privacy_only_us_2">Doğum tarihi</string>
-    <string name="privacy_only_us_3">Tam konum</string>
+    <string name="privacy_only_us_3">Yaklaşık bölgen, tam konumun değil</string>
     <string name="privacy_deletion_title">Hesabı silme</string>
-    <string name="privacy_deletion_body">Profilin hemen kalkar, gerisi 30 gün içinde silinir.</string>
+    <string name="privacy_deletion_body">Profilin hemen herkesten gizlenir. 30 gün içinde geri dönebilirsin; sonra sileriz.</string>
     <string name="privacy_full">Gizlilik politikasının tamamı</string>
 </resources>

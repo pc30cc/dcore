@@ -89,6 +89,12 @@ object Motion {
     /** A badge whose count changed. */
     fun <T> badgePop(): SpringSpec<T> = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
 
+    /** The drop under the chosen tab, on its way to the next one. */
+    fun <T> tabDrop(): SpringSpec<T> = spring(dampingRatio = 0.74f, stiffness = 420f)
+
+    /** A photo on its way from its tile to its page and back. */
+    fun <T> photo(): SpringSpec<T> = spring(dampingRatio = 0.88f, stiffness = 380f)
+
     /** Cards and sheets: a soft spring that settles without bouncing past. */
     fun <T> cardSpring(): SpringSpec<T> = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
 

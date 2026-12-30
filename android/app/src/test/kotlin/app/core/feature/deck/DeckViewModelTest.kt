@@ -6,7 +6,6 @@ import app.core.feature.match.MatchPhoto
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallLauncher
 import app.core.feature.paywall.PaywallRequest
-import app.core.media.PhotoPreloader
 import app.core.model.BoostStarted
 import app.core.model.Conversation
 import app.core.model.ConversationPeer
@@ -135,7 +134,7 @@ class DeckViewModelTest {
             clock = FakeClock(),
         )
         val entitlements = EntitlementRepository(fetch = { Fetched(Entitlements(features = Features(rewind = entitled)), changed = true) })
-        return DeckViewModel(deck, entitlements, services, PhotoPreloader.None, PaywallLauncher { paywall += it }).also { it.start() }
+        return DeckViewModel(deck, entitlements, services, PhotoFetcher.None, PaywallLauncher { paywall += it }).also { it.start() }
     }
 
     private fun TestScope.settle() {
@@ -279,14 +278,29 @@ class DeckViewModelTest {
     }
 
     @Test
-    fun aLikeWithNoConnectionSaysSoAndKeepsTheCard() = runTest(dispatcher) {
+    fun aLikeWithNoConnectionSaysItGoesLaterAndMovesOn() = runTest(dispatcher) {
         val vm = model(entitled = false)
         settle()
         swipeError = ApiError.Network(java.io.IOException("offline"))
         vm.swiped(vm.state.value.deck.cards.first(), SwipeAction.Like)
         settle()
         assertEquals(DeckNotice.LikeOffline, vm.state.value.message?.notice)
-        assertEquals("p1", vm.state.value.deck.cards.first().id)
+        assertEquals("p2", vm.state.value.deck.cards.first().id)
+    }
+
+    @Test
+    fun aLikeWithACommentAndNoConnectionStaysInItsSheet() = runTest(dispatcher) {
+        val vm = model(entitled = false)
+        settle()
+        val card = vm.state.value.deck.cards.first()
+        val target = LikeTarget(card, LikedItem(ItemKind.Prompt, "1"))
+        vm.openItemLike(target)
+        swipeError = ApiError.Network(java.io.IOException("offline"))
+        vm.sendItemLike(target, "kind words")
+        settle()
+        assertTrue("what was written is not lost", vm.state.value.sheet is DeckSheet.LikeItem)
+        assertEquals(ItemLikeError.Offline, vm.state.value.itemLike.error)
+        assertEquals(card.id, vm.state.value.deck.cards.first().id)
     }
 
     @Test
@@ -405,7 +419,7 @@ class DeckViewModelTest {
             store = MemoryDeckSnapshotStore(),
             clock = FakeClock(),
         )
-        val vm = DeckViewModel(deck, EntitlementRepository(fetch = { Fetched(Entitlements(), changed = true) }), services, PhotoPreloader.None).also { it.start() }
+        val vm = DeckViewModel(deck, EntitlementRepository(fetch = { Fetched(Entitlements(), changed = true) }), services, PhotoFetcher.None).also { it.start() }
         vm.openFilters()
         settle()
         assertEquals("IR", vm.state.value.country)

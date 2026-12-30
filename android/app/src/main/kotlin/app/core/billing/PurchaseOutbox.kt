@@ -1,6 +1,7 @@
 package app.core.billing
 
 import app.core.common.Diag
+import app.core.model.ListPrice
 import app.core.model.PurchaseKind
 import app.core.storage.SecretStore
 import app.core.store.Store
@@ -48,13 +49,15 @@ data class QueuedPurchase(
     val attempts: Int = 0,
     /** Not before (epoch ms): the backoff after a failed attempt. */
     val nextAt: Long = 0,
+    /** What the store asked for it, when it was bought here and its price could be read ([StorePrice.listed]). */
+    val shownPrice: ListPrice? = null,
 ) {
     val hash: String get() = PurchaseTokens.hash(token)
 
     override fun toString(): String = "QueuedPurchase(${store}/$productId, ${hash.take(8)}, $stage, attempts=$attempts)"
 
     companion object {
-        fun of(account: String, purchase: StorePurchase, productId: String, kind: PurchaseKind, now: Long) = QueuedPurchase(
+        fun of(account: String, purchase: StorePurchase, productId: String, kind: PurchaseKind, now: Long, shownPrice: ListPrice? = null) = QueuedPurchase(
             account = account,
             store = purchase.store.id,
             productId = productId,
@@ -64,6 +67,7 @@ data class QueuedPurchase(
             signature = purchase.signature,
             pending = purchase.state == StorePurchaseState.PENDING,
             queuedAt = now,
+            shownPrice = shownPrice,
         )
     }
 }

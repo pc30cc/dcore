@@ -74,33 +74,40 @@ data class NeonAccent(
 
 /**
  * `white`'s accent group: the one accent ([accent]: `--primary`, `--caret`,
- * `--tag-fill`, `--like`, `--unread-fill`, `--ring-fill`, `--verified`,
- * `--badge-fill`, `--quote-bar`, `--progress-fill`, `--bubble-out`,
- * `--super-icon`, `--kb-act`, `--icon-grad-*`), its tint ([tint],
- * `--primary-tint`), the like button's gradient ([like]), the action on the
- * dark snackbar ([inverseAction]) and the like button's coloured shadow
- * ([glow]).
+ * `--primary-ring`, `--switch-on`, `--slider-fill`, `--tag-fill`, `--like`,
+ * `--unread-fill`, `--ring-fill`, `--verified`, `--quote-bar`,
+ * `--progress-fill`, `--bubble-out`, `--super-icon`, `--kb-act`,
+ * `--icon-grad-*`), its tint ([tint], `--primary-tint`), the heart's gradient
+ * from rose to the accent ([like]: `--like-fill`, `--tab-active-icon`), the
+ * one of everything that is paid for ([money], `--money-fill`), the count
+ * badge's ([badge]), the action on the dark snackbar ([inverseAction]) and
+ * the like button's coloured shadow ([glow]). White text reads 4.5:1 on
+ * every stop of [money] and [badge], the white heart 3:1 on [like]'s.
  */
 @Immutable
 data class WhiteAccent(
     val accent: Color,
     val tint: Color,
     val like: GradientStops,
+    val money: GradientStops,
+    val badge: GradientStops,
     val inverseAction: Color,
     val glow: Color,
 ) {
     companion object {
         private val BG = Color(0xFFFFFFFF)
-        private val SURFACE_2 = Color(0xFFF3F3F5)
-        private val INVERSE = Color(0xFF1C1C20)
+        private val SURFACE_2 = Color(0xFFF6F4FA)
+        private val INVERSE = Color(0xFF221C2E)
 
         /** The design's own values. */
         val Design = WhiteAccent(
             accent = Color(0xFF5B2FD9),
             tint = Color(0xFFF0ECFC),
-            like = GradientStops(Color(0xFF6B3EEB), Color(0xFF5B2FD9), Color(0xFF4E25C6)),
+            like = GradientStops(Color(0xFFF2578F), Color(0xFFD8348F), Color(0xFF6D35DE)),
+            money = GradientStops(Color(0xFF5B2FD9), Color(0xFF9A2EC4), Color(0xFFD12E8C)),
+            badge = GradientStops(Color(0xFFD12E8C), Color(0xFFBD2DA2), Color(0xFF9A2EC4)),
             inverseAction = Color(0xFFB6A3FF),
-            glow = rgba(60, 25, 160, 0.4f),
+            glow = rgba(176, 32, 120, 0.42f),
         )
 
         /** Whether [brand] keeps the design's light colours (then [Design] applies exactly). */
@@ -124,10 +131,19 @@ data class WhiteAccent(
                 ownAccent -> GradientStops(onWhite(lerp(accent, Color.White, 0.12f)), accent, lerp(accent, Color.Black, 0.12f))
                 else -> Design.like
             }
+            // White words on it: 4.5:1 on every stop.
+            fun underText(c: Color) = Contrast.ensure(c, listOf(Color.White), Contrast.AA, Color.Black)
+            val money = when {
+                ownGradient -> GradientStops(underText(brand.gradientLight.start), underText(brand.gradientLight.mid), underText(brand.gradientLight.end))
+                ownAccent -> GradientStops(accent, lerp(accent, Color.Black, 0.08f), lerp(accent, Color.Black, 0.18f))
+                else -> Design.money
+            }
             return WhiteAccent(
                 accent = accent,
                 tint = if (ownAccent) tintOf(accent) else Design.tint,
                 like = like,
+                money = money,
+                badge = if (ownAccent || ownGradient) money else Design.badge,
                 inverseAction = if (ownAccent) Contrast.ensure(lerp(accent, Color.White, 0.5f), listOf(INVERSE), Contrast.AA, Color.White) else Design.inverseAction,
                 glow = if (ownAccent || ownGradient) lerp(like.mid, Color.Black, 0.35f).copy(alpha = 0.4f) else Design.glow,
             )

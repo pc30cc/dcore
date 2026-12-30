@@ -1,3 +1,4 @@
+import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import java.net.URI
 import java.util.Base64
@@ -69,6 +70,10 @@ fun brandString(path: String): String? = (brand(path) as? String)?.trim()?.takeI
 /** The languages this brand's app offers (`locales`), of the three the app is written in; the first is the fallback. */
 val brandLocales: List<String> = (brand("locales") as? List<*>)?.map { it.toString() }?.ifEmpty { null } ?: listOf("en", "fa", "tr")
 require(brandLocales.all { it in setOf("en", "fa", "tr") }) { "brands/$brandId/brand.json: 'locales' may name en, fa and tr only" }
+
+/** The countries the app is for (`countries`, ISO 3166-1); none for an app that is for all of them. */
+val brandCountries: List<String> = (brand("countries") as? List<*>)?.map { it.toString() }.orEmpty()
+require(brandCountries.all { Regex("[A-Z]{2}").matches(it) }) { "brands/$brandId/brand.json: 'countries' holds two-letter codes in capitals" }
 
 fun requireBrandString(path: String): String =
     brandString(path) ?: throw GradleException("brands/$brandId/brand.json: '$path' is required")
@@ -242,6 +247,8 @@ android {
     defaultConfig {
         // The languages the app offers, comma-separated (brand.json `locales`).
         buildConfigField("String", "LOCALES", literal(brandLocales.joinToString(",")))
+        // The countries it is for, comma-separated (brand.json `countries`); empty for all of them.
+        buildConfigField("String", "COUNTRIES", literal(brandCountries.joinToString(",")))
         // Android 7.0: many users keep older devices far longer than Play's
         // own charts suggest.
         minSdk = 24
@@ -330,6 +337,9 @@ android {
             signingConfig = releaseKey("bazaar")
             // Poolakey ships no consumer rules of its own.
             proguardFile("proguard-bazaar.pro")
+            // Only the native code phones have: x86 is emulators and a few old
+            // tablets.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
 
             buildConfigField("String", "STORE", literal("bazaar"))
             buildConfigField("String", "API_BASE_URL", literal(apiBaseUrlFor("bazaar")))
@@ -485,6 +495,18 @@ android {
     }
 }
 
+// MARK: - The Cafe Bazaar build is as small as it can be downloaded
+//
+// Its people pay for their mobile data, and an APK handed on from phone to
+// phone is downloaded as it is: the native libraries are packed (the phone
+// unpacks them when it installs). Play compresses what it serves by itself and
+// keeps them as they are.
+androidComponents {
+    onVariants(selector().withFlavor("store" to "bazaar")) { variant ->
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
+    }
+}
+
 // MARK: - A signed release carries the origins keys
 //
 // Without `origins.publicKeys` an app accepts no origins list and keeps the
@@ -618,6 +640,64 @@ for (store in listOf("bazaar", "play")) {
     val variant = "${store.replaceFirstChar { it.uppercase() }}Release"
     val check = tasks.register<CheckWelcomeImages>("check${variant}WelcomeImages") {
         imageCount.set(welcomeImages.size)
+        brand.set(brandId)
+    }
+    tasks.matching { it.name == "pre${variant}Build" }.configureEach { dependsOn(check) }
+}
+
+// MARK: - What the panel says on the day of the build
+//
+// `arranged.json` in the brand's folder is optional: the control centre's
+// values and the panel's words for the app's texts, read from the brand's own
+// server (tools/arrange.py writes it; run it before a release). Each build
+// carries those of its own store, in the brand's languages, as
+// `brand/arranged.json` in the assets: a phone starts with them until it has
+// its first answer from the server (net/Arranged).
+
+val brandArrangedFile = brandDir.file("arranged.json")
+
+/** Writes a store's part of the brand's arranged.json into a generated assets folder; nothing when the brand has none. */
+abstract class BrandArranged : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val arranged: ConfigurableFileCollection
+
+    @get:Input abstract val store: Property<String>
+
+    @get:Input abstract val locales: ListProperty<String>
+
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val root = outputDir.get().asFile.resolve("brand")
+        root.deleteRecursively()
+        root.mkdirs()
+        val file = arranged.files.firstOrNull { it.isFile } ?: return
+        val whole = JsonSlurper().parse(file) as? Map<*, *>
+        val controls = whole?.get("controls") as? Map<*, *>
+        val strings = whole?.get("strings") as? Map<*, *>
+        if (controls == null || strings == null) throw GradleException("$file must hold 'controls' and 'strings' (tools/arrange.py writes it)")
+        val said = (strings[store.get()] as? Map<*, *>).orEmpty().filterKeys { it in locales.get() }
+        root.resolve("arranged.json").writeText(JsonOutput.toJson(mapOf("controls" to controls, "strings" to said)))
+    }
+}
+
+/** A release that starts as the app is written, whatever the panel says by then: allowed, but said. */
+abstract class CheckArranged : DefaultTask() {
+    @get:Input abstract val there: Property<Boolean>
+    @get:Input abstract val brand: Property<String>
+
+    @TaskAction
+    fun check() {
+        if (!there.get()) logger.warn("w: brands/${brand.get()}/arranged.json is not there: a new phone starts with the app's own order and words until the server answers (tools/arrange.py)")
+    }
+}
+
+for (store in listOf("bazaar", "play")) {
+    val variant = "${store.replaceFirstChar { it.uppercase() }}Release"
+    val check = tasks.register<CheckArranged>("check${variant}Arranged") {
+        there.set(brandArrangedFile.asFile.isFile)
         brand.set(brandId)
     }
     tasks.matching { it.name == "pre${variant}Build" }.configureEach { dependsOn(check) }
@@ -789,6 +869,12 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(brandWelcomeAssets, BrandWelcomeAssets::outputDir)
         variant.sources.res?.addGeneratedSourceDirectory(brandFonts, BrandFonts::outputDir)
         val variantTitle = variant.name.replaceFirstChar { it.uppercase() }
+        val arranged = tasks.register<BrandArranged>("brand${variantTitle}Arranged") {
+            arranged.from(brandArrangedFile)
+            store.set(variant.flavorName)
+            locales.set(brandLocales)
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(arranged, BrandArranged::outputDir)
         val fields = variant.buildConfigFields
         val check = tasks.register<CheckBuildConfigNames>("check${variantTitle}BuildConfigNames") {
             variantName.set(variant.name)
@@ -857,6 +943,19 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.gif)
 
+    // Drawing: glass that bends the light under it, animated pictures, photos that zoom.
+    implementation(libs.backdrop)
+    implementation(libs.lottie.compose)
+    implementation(libs.zoomable)
+    // The invite ticket's QR code (feature/referral).
+    implementation(libs.qrose)
+
+    // The face check films with CameraX (feature/verify: `FaceCamera` is the only file that names it).
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.video)
+    implementation(libs.androidx.camera.compose)
+
     // Profile videos (media/ProfileVideo*, feature/card/CardVideo): ExoPlayer
     // with a disk cache, its Compose surface, and Transformer for the clip
     // made on the phone. The same media3 version for each.
@@ -898,6 +997,7 @@ dependencies {
     testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.ktor.client.mock)
+    testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.androidx.room.testing)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)

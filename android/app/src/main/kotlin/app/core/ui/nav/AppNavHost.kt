@@ -1,29 +1,28 @@
 package app.core.ui.nav
 
 import androidx.activity.compose.ReportDrawn
-import androidx.compose.runtime.CompositionLocalProvider
-import app.core.feature.announce.AnnouncementPrompt
-import app.core.feature.referral.InviteRoute
-import app.core.feature.safety.BlockedRoute
-import app.core.feature.safety.StandingRoute
-import app.core.feature.safety.MyReportsRoute
-import app.core.feature.safety.SafetyRoute
-import app.core.feature.social.SocialRoute
-import app.core.feature.social.SocialStart
-import app.core.ui.components.LocalBottomBarRoom
-import app.core.ui.components.BottomBarRoom
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -33,48 +32,58 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import app.core.LocalAppGraph
+import app.core.crash.CrashPlace
+import app.core.feature.announce.AnnouncementPrompt
+import app.core.feature.auth.AuthRoute
+import app.core.feature.auth.DeleteAccountRoute
 import app.core.feature.auth.MaintenanceScreen
-import app.core.feature.auth.deletionUrl
 import app.core.feature.auth.RestoreRoute
 import app.core.feature.auth.RestrictedRoute
 import app.core.feature.auth.ReviewRoute
 import app.core.feature.auth.Root
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.core.feature.auth.AuthRoute
+import app.core.feature.auth.deletionUrl
 import app.core.feature.chat.ChatRoute
 import app.core.feature.chat.FirstChatRoute
+import app.core.feature.hide.HiddenRoute
+import app.core.feature.hide.rememberHideOffer
 import app.core.feature.main.MainRoute
-import app.core.feature.profile.ProfileRoute
 import app.core.feature.main.MainTab
-import app.core.feature.paywall.PaywallHost
-import app.core.feature.paywall.StorePrompts
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import app.core.feature.auth.DeleteAccountRoute
-import app.core.feature.profile.EditProfileRoute
-import app.core.feature.settings.PhoneChangeRoute
-import app.core.feature.settings.SettingsRoute
-import app.core.feature.support.HelpRoute
-import app.core.feature.support.SupportRoute
-import app.core.feature.support.SupportThreadRoute
-import app.core.feature.paywall.PaywallEntry
-import app.core.feature.paywall.PaywallRequest
-import app.core.push.CampaignDestination
-import app.core.push.CampaignLink
-import app.core.push.OpenTarget
-import androidx.compose.runtime.remember
 import app.core.feature.onboarding.OnboardingRoute
-import kotlinx.coroutines.flow.receiveAsFlow
+import app.core.feature.onboarding.OnboardingStep
+import app.core.feature.onboarding.SignUpGuest
+import app.core.feature.paywall.PaywallEntry
+import app.core.feature.paywall.PaywallHost
+import app.core.feature.paywall.PaywallRequest
+import app.core.feature.paywall.StorePrompts
+import app.core.feature.poem.PoemRoute
+import app.core.feature.profile.EditProfileRoute
+import app.core.feature.referral.InviteCodeStep
+import app.core.feature.referral.InviteRoute
+import app.core.feature.safety.BlockedRoute
+import app.core.feature.safety.MyReportsRoute
+import app.core.feature.safety.SafetyRoute
+import app.core.feature.safety.StandingRoute
+import app.core.feature.settings.PhoneChangeRoute
+import app.core.feature.settings.SettingsLinks
+import app.core.feature.social.SocialRoute
+import app.core.feature.social.SocialStart
 import app.core.feature.splash.SplashRoute
 import app.core.feature.splash.UpdateRequiredScreen
 import app.core.feature.splash.updateRequired
+import app.core.feature.support.HelpRoute
+import app.core.feature.support.SupportRoute
+import app.core.feature.support.SupportThreadRoute
+import app.core.feature.verify.FaceCheckRoute
+import app.core.feature.verify.LocalFaceCheckWay
 import app.core.model.Config
+import app.core.push.CampaignDestination
+import app.core.push.CampaignLink
+import app.core.push.OpenTarget
+import app.core.ui.components.BottomBarRoom
+import app.core.ui.components.LocalBottomBarRoom
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.serialization.Serializable
 
 /**
@@ -104,13 +113,13 @@ import kotlinx.serialization.Serializable
 /** The thread with someone not matched yet, over the tabs: by who they are, or (a notification's) by what they sent. */
 @Serializable data class FirstChatKey(val peerId: String? = null, val requestId: String? = null) : NavKey
 
-/** Settings, over the tabs. */
-@Serializable data object SettingsKey : NavKey
-
 @Serializable data object InviteKey : NavKey
 
-/** One's own profile, over the tabs. */
-@Serializable data object ProfileKey : NavKey
+/** Today's ghazal of Hafez, over the tabs. */
+@Serializable data object PoemKey : NavKey
+
+/** The face check, over the tabs or the profile editor. */
+@Serializable data object FaceCheckKey : NavKey
 
 /** Social, opened on its first view, or on the plans (a plan's notification). */
 @Serializable data class SocialKey(val start: SocialStart = SocialStart.Home) : NavKey
@@ -131,6 +140,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object StandingKey : NavKey
 
 @Serializable data object BlockedKey : NavKey
+
+/** Settings → Privacy and safety → «پنهان از آشناها»: the numbers that must not see this person. */
+@Serializable data object HiddenKey : NavKey
 
 /** The support requests: over Settings, or over the restricted screen. */
 @Serializable data object SupportKey : NavKey
@@ -198,9 +210,10 @@ fun AppNavHost(config: Config?) {
     // A tab asked for before the tabs are on screen (the root just moved to them) waits here until they take it.
     val tabs = remember { kotlinx.coroutines.channels.Channel<MainTab>(kotlinx.coroutines.channels.Channel.CONFLATED) }
     val tabRequests = remember(tabs) { tabs.receiveAsFlow() }
-    // An invite code kept on the phone is claimed once the account is in (sign-up finished).
+    // An invite code kept on the phone is claimed once the account is in (sign-up finished) and invites are open.
     val referralKept by graph.referrals.kept.collectAsStateWithLifecycle()
-    LaunchedEffect(root, referralKept) { if (root == Root.Main) graph.referrals.claimPending() }
+    val invitesOpen = config?.referral?.enabled == true
+    LaunchedEffect(root, referralKept, invitesOpen) { if (root == Root.Main && invitesOpen) graph.referrals.claimPending() }
     LaunchedEffect(root) {
         if (root != Root.Main && root != Root.Restricted && root != Root.Review) return@LaunchedEffect
         fun openCampaignDestination(destination: CampaignDestination) {
@@ -208,7 +221,7 @@ fun AppNavHost(config: Config?) {
                 CampaignDestination.Discover -> { backStack.backToMain(); tabs.trySend(MainTab.DISCOVER) }
                 CampaignDestination.Likes -> { backStack.backToMain(); tabs.trySend(MainTab.LIKES) }
                 CampaignDestination.Chats -> { backStack.backToMain(); tabs.trySend(MainTab.CHATS) }
-                CampaignDestination.Profile -> backStack.openOver(ProfileKey)
+                CampaignDestination.Profile -> { backStack.backToMain(); tabs.trySend(MainTab.HOME) }
                 CampaignDestination.EditProfile -> backStack.openOver(EditProfileKey)
                 is CampaignDestination.Plans -> {
                     backStack.backToMain()
@@ -236,7 +249,15 @@ fun AppNavHost(config: Config?) {
                 is OpenTarget.FirstMessage -> backStack.openOver(FirstChatKey(requestId = target.requestId))
                 OpenTarget.Chats -> { backStack.backToMain(); tabs.trySend(MainTab.CHATS) }
                 OpenTarget.Likes -> { backStack.backToMain(); tabs.trySend(MainTab.LIKES) }
-                OpenTarget.Profile -> backStack.openOver(ProfileKey)
+                OpenTarget.Profile -> { backStack.backToMain(); tabs.trySend(MainTab.HOME) }
+                OpenTarget.FaceCheck ->
+                    if (graph.config.config.value?.verification?.enabled == true) {
+                        backStack.openOver(FaceCheckKey)
+                    } else {
+                        // Switched off since: the own profile.
+                        backStack.backToMain()
+                        tabs.trySend(MainTab.HOME)
+                    }
 
                 // content
 
@@ -272,11 +293,13 @@ fun AppNavHost(config: Config?) {
     // opened over the tabs, or a restored stack, is on top without the tabs ever being drawn.
     val top = backStack.lastOrNull()
     if (top != null && top != SplashKey && top != MainKey) ReportDrawn()
+    CrashPlace(top)
 
     // The paywall and the packs sheets open over whatever screen asked for them; the store's prompts ride along.
     val bottomBar = remember { BottomBarRoom() }
+    val toFaceCheck = remember(backStack) { { backStack.goTo(FaceCheckKey) } }
     PaywallHost(config) {
-        CompositionLocalProvider(LocalBottomBarRoom provides bottomBar) {
+        CompositionLocalProvider(LocalBottomBarRoom provides bottomBar, LocalFaceCheckWay provides toFaceCheck) {
             Box(Modifier.fillMaxSize()) {
                 NavDisplay(
                     backStack = backStack,
@@ -285,13 +308,21 @@ fun AppNavHost(config: Config?) {
                         rememberSaveableStateHolderNavEntryDecorator(),
                         rememberViewModelStoreNavEntryDecorator(),
                     ),
-                    transitionSpec = { forward(rtl, reducedMotion) },
+                    transitionSpec = { throughTheDoor(reducedMotion) ?: forward(rtl, reducedMotion) },
                     popTransitionSpec = { backward(rtl, reducedMotion) },
                     predictivePopTransitionSpec = { backward(rtl, reducedMotion) },
                     entryProvider = entryProvider {
-                        entry<SplashKey> { SplashRoute() }
-                        entry<AuthKey> { AuthRoute() }
-                        entry<OnboardingKey> { OnboardingRoute() }
+                        entry<SplashKey>(metadata = mapOf(DOOR to true)) { SplashRoute() }
+                        entry<AuthKey>(metadata = mapOf(DOOR to true)) { AuthRoute() }
+                        entry<OnboardingKey>(metadata = mapOf(DOOR to true)) {
+                            val hide = rememberHideOffer()
+                            OnboardingRoute(
+                                guests = buildList {
+                                    hide?.let(::add)
+                                    if (invitesOpen) add(SignUpGuest("invite", before = OnboardingStep.Guidelines) { done -> InviteCodeStep(done) })
+                                },
+                            )
+                        }
                         entry<ReviewKey> {
                             ReviewRoute(
                                 onEdit = { backStack.push(EditProfileKey) },
@@ -308,37 +339,33 @@ fun AppNavHost(config: Config?) {
                                 onOpenChat = { id -> backStack.push(ChatKey(id)) },
                                 onOpenFirst = { peer -> backStack.push(FirstChatKey(peerId = peer)) },
                                 tabRequests = tabRequests,
-                                onOpenProfile = { backStack.push(ProfileKey) },
+                                firstTab = { tabs.tryReceive().getOrNull() },
+                                onOpenEdit = { backStack.push(EditProfileKey) },
+                                onOpenInvite = { backStack.push(InviteKey) },
+                                onOpenPoem = { backStack.push(PoemKey) },
                                 onOpenSocial = { backStack.push(SocialKey()) },
                                 onDeleteAccount = { backStack.push(DeleteAccountKey) },
                                 onOpenStanding = { backStack.push(StandingKey) },
+                                settings = SettingsLinks(
+                                    onDelete = { backStack.push(DeleteAccountKey) },
+                                    onSupport = { backStack.push(SupportKey) },
+                                    onSafety = { backStack.push(SafetyKey) },
+                                    onPhone = { backStack.push(PhoneNumberKey) },
+                                    onReports = { backStack.push(MyReportsKey) },
+                                    onHidden = { backStack.push(HiddenKey) },
+                                    onBlocked = { backStack.push(BlockedKey) },
+                                    onStanding = { backStack.push(StandingKey) },
+                                    onQuestions = { backStack.push(HelpKey) },
+                                ),
                             )
                         }
-                        entry<ProfileKey> {
-                            ProfileRoute(
-                                onBack = { backStack.pop(ProfileKey) },
-                                onOpenSettings = { backStack.push(SettingsKey) },
-                                onOpenEdit = { backStack.push(EditProfileKey) },
-                                onOpenInvite = { backStack.push(InviteKey) },
-                            )
-                        }
+                        entry<PoemKey> { PoemRoute(onBack = { backStack.pop(PoemKey) }) }
+                        entry<FaceCheckKey> { FaceCheckRoute(onBack = { backStack.pop(FaceCheckKey) }, onPhotos = { backStack.goTo(EditProfileKey) }) }
                         entry<InviteKey> { InviteRoute(onBack = { backStack.pop(InviteKey) }) }
-                        entry<SocialKey> { key -> SocialRoute(onBack = { backStack.pop(key) }, onOpenChat = { id -> backStack.push(ChatKey(id)) }, start = key.start) }
-                        entry<SettingsKey> {
-                            SettingsRoute(
-                                onBack = { backStack.pop(SettingsKey) },
-                                onDelete = { backStack.push(DeleteAccountKey) },
-                                onSupport = { backStack.push(SupportKey) },
-                                onSafety = { backStack.push(SafetyKey) },
-                                onPhone = { backStack.push(PhoneNumberKey) },
-                                onReports = { backStack.push(MyReportsKey) },
-                                onBlocked = { backStack.push(BlockedKey) },
-                                onStanding = { backStack.push(StandingKey) },
-                                onQuestions = { backStack.push(HelpKey) },
-                            )
-                        }
+                        entry<SocialKey> { key -> SocialRoute(onBack = { backStack.pop(key) }, onOpenChat = { id -> backStack.push(ChatKey(id)) }, start = key.start, onOpenSafety = { backStack.push(SafetyKey) }) }
                         entry<HelpKey> { HelpRoute(onBack = { backStack.pop(HelpKey) }, onContact = { backStack.push(SupportKey) }) }
                         entry<MyReportsKey> { MyReportsRoute(onBack = { backStack.pop(MyReportsKey) }) }
+                        entry<HiddenKey> { HiddenRoute(onBack = { backStack.pop(HiddenKey) }) }
                         entry<BlockedKey> { BlockedRoute(onBack = { backStack.pop(BlockedKey) }) }
                         entry<StandingKey> { StandingRoute(onBack = { backStack.pop(StandingKey) }) }
                         entry<PhoneNumberKey> { PhoneChangeRoute(onBack = { backStack.pop(PhoneNumberKey) }) }
@@ -431,6 +458,13 @@ private fun NavBackStack<NavKey>.replaceTop(current: NavKey, next: NavKey) {
     }
 }
 
+/** Opens [key]; if it is open already, what lies over it closes instead (the profile editor and the face check lead to each other). */
+private fun NavBackStack<NavKey>.goTo(key: NavKey) {
+    val at = indexOf(key)
+    if (at < 0) return push(key)
+    Snapshot.withMutableSnapshot { while (lastIndex > at) removeLastOrNull() }
+}
+
 /** Back to the tabs, closing what is open over them. */
 private fun NavBackStack<NavKey>.backToMain() {
     Snapshot.withMutableSnapshot { removeAll { it.isOverMain() } }
@@ -438,8 +472,10 @@ private fun NavBackStack<NavKey>.backToMain() {
 
 /** The screens that open over the main tabs. */
 private fun NavKey.isOverMain(): Boolean =
-    this is ChatKey || this is FirstChatKey || this is ProfileKey || this is SettingsKey || this is EditProfileKey || this is DeleteAccountKey ||
-        this is PhoneNumberKey || this is MyReportsKey || this is HelpKey || this is BlockedKey || this is StandingKey || this is SupportKey || this is SupportThreadKey || this is InviteKey || this is SocialKey
+    this is ChatKey || this is FirstChatKey || this is EditProfileKey || this is DeleteAccountKey ||
+        this is PhoneNumberKey || this is MyReportsKey || this is HelpKey || this is BlockedKey || this is StandingKey ||
+        this is SupportKey || this is SupportThreadKey || this is InviteKey || this is SocialKey || this is SafetyKey ||
+        this is PoemKey || this is FaceCheckKey || this is HiddenKey
 
 /** Makes [key] the only entry, in one snapshot so no frame sees the stack empty. */
 private fun NavBackStack<NavKey>.replaceAll(key: NavKey) {
@@ -462,6 +498,19 @@ private fun AnimatedContentTransitionScope<Scene<NavKey>>.forward(rtl: Boolean, 
         slideInHorizontally(Motion.screen) { width -> sign * width } togetherWith
             slideOutHorizontally(Motion.screen) { width -> -sign * width / 4 } + fadeOut(tween(Motion.MEDIUM_MS))
     }
+
+/**
+ * From the mark the app starts with, out of sign-in and out of sign-up: what
+ * comes next comes up over the page that stands there, which stays whole
+ * behind it. They are places, not pages in a row, and nothing pale shows
+ * between them. Null from anywhere else.
+ */
+private fun AnimatedContentTransitionScope<Scene<NavKey>>.throughTheDoor(reduced: Boolean): ContentTransform? {
+    if (DOOR !in initialState.metadata) return null
+    return fadeIn(tween(if (reduced) Motion.SHORT_MS else Motion.EMPHASIZED_MS)) togetherWith ExitTransition.KeepUntilTransitionsFinished
+}
+
+private const val DOOR = "door"
 
 private fun AnimatedContentTransitionScope<Scene<NavKey>>.backward(rtl: Boolean, reduced: Boolean): ContentTransform =
     if (reduced) {

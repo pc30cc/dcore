@@ -14,6 +14,7 @@ import {
   deckWeightKeys,
   flagRuleNames,
   announcementEvents,
+  announcementPlaces,
   announcementPlanFilters,
   wallTimeSchema,
 } from '../growth.js';
@@ -108,11 +109,12 @@ export const campaignAudienceSchema = z.strictObject({
 });
 export type CampaignAudience = z.infer<typeof campaignAudienceSchema>;
 
-/** A city as the panel draws it: its name in the admin's language (else English) and its country. */
+/** A city as the panel draws it: its name in the admin's language (else English), its country and, where the table knows one, its province. */
 export const campaignCitySchema = z.object({
   id: campaignCityIdSchema,
   name: z.string().min(1),
   country: countrySchema,
+  region: z.string().min(1).optional(),
 });
 export type CampaignCity = z.infer<typeof campaignCitySchema>;
 
@@ -143,8 +145,12 @@ export const campaignTimingSchema = z.discriminatedUnion('mode', [
 ]);
 export type CampaignTiming = z.infer<typeof campaignTimingSchema>;
 
-/** Why a scheduled campaign has not started yet although its time came. */
-export const campaignHoldSchema = z.enum(['busy', 'daily_limit', 'memory']);
+/**
+ * Why a scheduled campaign has not started yet although its time came.
+ * `paused` (a campaign on its way too): a brake stopped it, and it goes on
+ * only when somebody says so on its page, never because the brake opened.
+ */
+export const campaignHoldSchema = z.enum(['busy', 'daily_limit', 'memory', 'paused']);
 export type CampaignHold = z.infer<typeof campaignHoldSchema>;
 
 export const campaignResultsSchema = z.object({
@@ -208,6 +214,8 @@ export const adminCampaignSummarySchema = z.object({
   /** A local-time campaign's own date and wall time (each person's zone): `startsAt` is that time at UTC+14. */
   local: z.object({ date: dateSchema, time: wallTimeSchema }).optional(),
   updatedAt: timeSchema,
+  /** `paused` only: a brake stopped it, and it waits for somebody. */
+  hold: campaignHoldSchema.extract(['paused']).optional(),
   results: z.object({ sent: count, opened: count }).nullable(),
 });
 export type AdminCampaignSummary = z.infer<typeof adminCampaignSummarySchema>;
@@ -335,11 +343,20 @@ export type AnnouncementTexts = z.infer<typeof announcementTextsSchema>;
 
 const versionCode = z.number().int().min(1).max(2_100_000_000).nullable();
 
-/** Whom the app shows it to: by plan (free: no paid plan; paid: any paid plan) and inclusive version codes (null: no bound). */
+/**
+ * Whom the app shows it to: by plan (free: no paid plan; paid: any paid plan)
+ * and inclusive version codes (null: no bound); and the pages a banner stands
+ * on, each once (absent: ANNOUNCEMENT_PLACES_OWN).
+ */
 export const announcementAudienceSchema = z.strictObject({
   plans: z.enum(announcementPlanFilters),
   minVersion: versionCode,
   maxVersion: versionCode,
+  places: z
+    .array(z.enum(announcementPlaces))
+    .min(1)
+    .refine((places) => new Set(places).size === places.length, 'each page once')
+    .optional(),
 });
 export type AnnouncementAudience = z.infer<typeof announcementAudienceSchema>;
 

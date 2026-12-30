@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { BROADCAST_CHANNEL, realtimeEnvelopeSchema, type RealtimeEnvelope } from '@app/shared';
-import { FakeRealtimePublisher, claimConfigBroadcast, confirmConfigBroadcast, createKeys, releaseConfigBroadcast, type KeyBuilder } from '@app/shared/server';
+import { FakeRealtimePublisher, claimConfigBroadcast, confirmConfigBroadcast, createKeys, noteConfigSeen, releaseConfigBroadcast, type KeyBuilder } from '@app/shared/server';
 import type { Redis } from 'ioredis';
 import pino from 'pino';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -16,8 +16,8 @@ import { connect, eventually, hasRedis } from './support.js';
  * announce a version once, the last version announced only rises, a lock
  * left without a life is taken over, a version published but not recorded
  * goes out again after the floor, a failed publish is tried again without
- * crashing the loop, and stop ends it (giving back a floor claimed as it
- * stopped).
+ * crashing the loop, a version that says nothing new to the phones is passed
+ * over, and stop ends it (giving back a floor claimed as it stopped).
  */
 
 const SETTLE_MS = 200;
@@ -114,6 +114,29 @@ describe.skipIf(!hasRedis)('worker: config announcements on the shared channel (
     await sleep(SETTLE_MS + 4 * LOOK_MS);
     expect(sent(realtime)).toEqual([]);
     expect(loop.due()).toBeNull();
+  });
+
+  it('passes over a version that left what the phones read as it was, and announces the next that did not', async () => {
+    const keys = deployment();
+    const realtime = new FakeRealtimePublisher();
+    // What an API process does as it loads a version.
+    const seen = (version: number, document: string) => noteConfigSeen(redis, keys, version, document);
+    const first = await move(keys, false);
+    expect(await seen(first, 'a')).toBe(true);
+    announcer(keys, realtime, { floorMs: 1 });
+    await eventually(() => sent(realtime).length === 1, 3_000);
+    // A setting of the server's own was saved, twice.
+    for (let i = 0; i < 2; i += 1) expect(await seen(await move(keys), 'a')).toBe(false);
+    await sleep(2 * SETTLE_MS + 6 * LOOK_MS);
+    expect(versions(realtime)).toEqual([first]);
+    const latest = await move(keys);
+    expect(await seen(latest, 'b')).toBe(true);
+    // A later save of the server's own hides nothing of what the phones have not heard yet.
+    expect(await seen(await move(keys), 'b')).toBe(false);
+    await eventually(() => sent(realtime).length === 2, 3_000);
+    expect(versions(realtime)).toEqual([first, latest]);
+    await sleep(2 * SETTLE_MS + 6 * LOOK_MS);
+    expect(sent(realtime)).toHaveLength(2);
   });
 
   it('keeps announcements a floor apart, and then announces the version reached meanwhile', async () => {

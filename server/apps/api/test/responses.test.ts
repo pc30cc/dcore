@@ -92,7 +92,7 @@ function check(doc: OpenApi): { violations: string[]; checked: number } {
             if (PERSON.test(property.name) && !patternsOf(property.schema).includes(PUBLIC_UID_PATTERN.source)) {
               violations.push(`${where}${property.path} must be a public id`);
             }
-            if (/[iI]d$/.test(property.name) && property.schema['type'] === 'integer' && !/^(id|fieldId|promptId|cityId|memberId|primaryId)$/.test(property.name)) {
+            if (/(?:^id|Id|_id)$/.test(property.name) && property.schema['type'] === 'integer' && !/^(id|fieldId|promptId|cityId|memberId|primaryId)$/.test(property.name)) {
               violations.push(`${where}${property.path} is an integer id`);
             }
           }

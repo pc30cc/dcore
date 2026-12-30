@@ -3,9 +3,10 @@
 <resources>
     <string name="auth_session_ended">از حسابت خارج شدی. دوباره وارد شو.</string>
     <string name="auth_closed_title">حسابت بسته شد</string>
-    <string name="auth_closed_body">این‌جا فقط برای ۱۸ سال به بالاست؛ برای همین این حساب بسته شد.</string>
+    <string name="auth_closed_body">اینجا فقط برای ۱۸ سال به بالاست؛ برای همین این حساب بسته شد.</string>
     <string name="auth_legal_notice_links">با ادامه، %1$s و %2$s رو قبول می‌کنی.</string>
     <string name="welcome_sign_in">ورود</string>
+    <string name="welcome_adults">فقط برای بالای ۱۸ سال</string>
     <string name="welcome_sign_up">ثبت‌نام</string>
     <string name="auth_google_no_account">روی این گوشی حساب گوگلی نیست.</string>
     <string name="auth_google_unavailable">ورود با گوگل الان ممکن نیست.</string>
@@ -19,8 +20,13 @@
     <string name="auth_country_none">کشوری با این نام پیدا نشد.</string>
     <string name="auth_error_phone_invalid">این شماره درست نیست.</string>
     <string name="auth_error_phone_not_allowed">با شماره‌ی این کشور هنوز نمی‌شه ثبت‌نام کرد.</string>
+    <!-- The same refusal in an app for Iran alone, which names no other country. -->
+    <string name="auth_error_phone_iran">فقط با شماره‌ی ایران می‌شه وارد شد.</string>
     <string name="auth_error_rate_limited">چند ثانیه صبر کن.</string>
     <string name="auth_error_rate_limited_wait">%1$d:%2$02d دیگه دوباره امتحان کن.</string>
+    <!-- The wait is longer than anybody counts down; %1$s: «فردا ساعت ۱۴:۳۰». -->
+    <string name="auth_error_no_code_until">فعلاً نمی‌تونیم کد تازه بفرستیم. %1$s دوباره امتحان کن.</string>
+    <string name="auth_error_no_check_until">فعلاً نمی‌تونیم کدی رو بررسی کنیم. %1$s دوباره امتحان کن.</string>
     <string name="auth_error_sms_unavailable">الان نمی‌تونیم پیامک بفرستیم. چند دقیقه‌ی دیگه دوباره امتحان کن.</string>
     <string name="auth_error_wrong_build">با این نسخه‌ی اپ نمی‌شه وارد شد. اپ رو از فروشگاه برنامه‌ها نصب کن.</string>
     <string name="auth_code_title">کد تأیید رو بزن</string>
@@ -100,8 +106,8 @@
     <string name="privacy_only_us">فقط پیش ما</string>
     <string name="privacy_only_us_1">شماره موبایل</string>
     <string name="privacy_only_us_2">تاریخ تولد</string>
-    <string name="privacy_only_us_3">جای دقیق</string>
+    <string name="privacy_only_us_3">محدوده‌ی تقریبیت، نه جای دقیق</string>
     <string name="privacy_deletion_title">حذف حساب</string>
-    <string name="privacy_deletion_body">پروفایل همون لحظه می‌ره؛ بقیه تا ۳۰ روز پاک می‌شه.</string>
+    <string name="privacy_deletion_body">پروفایلت همون لحظه از دید همه می‌ره. تا ۳۰ روز می‌تونی برگردی؛ بعدش پاکش می‌کنیم.</string>
     <string name="privacy_full">متن کامل حریم خصوصی</string>
 </resources>

@@ -8,9 +8,9 @@ import { admin, adminAs, lastAudit, startAdminHarness, type AdminHarness, type A
 import { hasInfrastructure } from './support.js';
 
 /**
- * The growth area: campaigns (drafts, checks, scheduling, cancel, test
- * sends, the estimate, home-city audiences and their city search, the
- * sending rules), feature flags (writes and their effect on `GET /v1/me`,
+ * The growth area: campaigns (drafts, checks, scheduling, cancel, what a
+ * brake stopped and how it goes on, test sends, the estimate, home-city
+ * audiences and their city search, the sending rules), feature flags (writes and their effect on `GET /v1/me`,
  * plans rule included), the deck's settings and preview, the app's open
  * report, and the marketing consent that turns the offers switch on with it.
  */
@@ -103,6 +103,77 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     expect((await as(support, 'POST', '/v1/admin/campaigns', { name: 'Not mine' })).statusCode).toBe(403);
   });
 
+  it('marks what a brake stops as it closes, and lets a campaign go on only when somebody says so and it is open again', async () => {
+    type Campaign = { id: string; rev: number; status: string; hold?: string };
+    const { keys } = h.app;
+    const brakes = async (way: 'close' | 'open', id = 'open.campaigns') => {
+      const res = await as(chief, 'POST', `/v1/admin/brakes/${way}`, way === 'close' ? { ids: [id], for: 'open' } : { ids: [id] });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    const read = async (id: string) => (await as(marketing, 'GET', `/v1/admin/campaigns/${id}`)).json<{ campaign: Campaign }>().campaign;
+    const listed = async (id: string) => {
+      const res = await as(marketing, 'GET', '/v1/admin/campaigns?limit=50');
+      expect(statements(res)).toBe(1);
+      return res.json<{ items: Campaign[] }>().items.find((item) => item.id === id);
+    };
+    const goOn = (id: string, baseRev: number, who = marketing) => as(who, 'POST', `/v1/admin/campaigns/${id}/resume`, { baseRev });
+    const scheduled = async (timing: Record<string, unknown> = { mode: 'now' }): Promise<Campaign> => {
+      const c = await draft(chief, { timing });
+      const res = await as(marketing, 'POST', `/v1/admin/campaigns/${c.id}/schedule`, { baseRev: c.rev });
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json<{ campaign: Campaign }>().campaign;
+    };
+    const [going, due] = [await scheduled(), await scheduled()];
+    const later = await scheduled({ mode: 'at', at: new Date(Date.now() + 2 * 86_400_000).toISOString() });
+    // The worker has begun with the first.
+    await db.sql.query(`UPDATE push_campaigns SET status = 3, started_at = now() WHERE id = $1`, [going.id]);
+    await h.redis.sadd(keys.campaignRunning(), going.id);
+    await h.redis.hset(keys.campaignCounters(going.id), { targeted: '900', sent: '300' });
+
+    await brakes('close');
+    expect(await h.redis.hmget(keys.campaignHold(), going.id, due.id, later.id)).toEqual(['paused', 'paused', null]);
+    expect(await h.redis.sismember(keys.campaignRunning(), going.id)).toBe(0);
+    expect(await read(going.id)).toMatchObject({ status: 'sending', hold: 'paused', results: { targeted: 900, sent: 300 } });
+    expect(await read(due.id)).toMatchObject({ status: 'scheduled', hold: 'paused' });
+    expect(await read(later.id)).not.toHaveProperty('hold');
+    // The list says it too: whoever comes back to them looks for the ones that stand still.
+    expect(await listed(going.id)).toMatchObject({ status: 'sending', hold: 'paused', results: { sent: 300 } });
+    expect(await listed(due.id)).toMatchObject({ status: 'scheduled', hold: 'paused' });
+    expect(await listed(later.id)).not.toHaveProperty('hold');
+
+    const shut = await goOn(going.id, going.rev);
+    expect(shut.statusCode).toBe(409);
+    expect(json(shut)['reason']).toBe('brake_closed');
+    // The brake on every push stops them as well.
+    await brakes('close', 'open.pushes');
+    await brakes('open');
+    expect((await goOn(going.id, going.rev)).statusCode).toBe(409);
+    await brakes('open', 'open.pushes');
+    // Open, and still waiting: nothing but a person's word lets it go on.
+    expect(await read(going.id)).toMatchObject({ hold: 'paused' });
+
+    expect((await goOn(going.id, going.rev, support)).statusCode).toBe(403);
+    expect(json(await goOn(going.id, going.rev + 1))['reason']).toBe('stale');
+    const since = Date.now();
+    const on = await goOn(going.id, going.rev);
+    expect(on.statusCode, on.body).toBe(200);
+    expect(on.json<{ campaign: Campaign }>().campaign).toMatchObject({ status: 'sending', rev: going.rev });
+    expect(on.json<{ campaign: Campaign }>().campaign).not.toHaveProperty('hold');
+    expect(await listed(going.id)).not.toHaveProperty('hold');
+    expect(await h.redis.sismember(keys.campaignRunning(), going.id)).toBe(1);
+    expect(Number(await h.redis.hget(keys.campaignResumed(), going.id))).toBeGreaterThanOrEqual(since);
+    expect((await lastAudit(db, { action: 'campaign.resume', targetType: 8, targetId: going.id }))?.detail).toEqual({ from: 'sending' });
+    // A second press, or a second person: nothing more to do, and no second row.
+    expect((await goOn(going.id, going.rev, chief)).statusCode).toBe(200);
+    expect(await rows(db, `SELECT 1 FROM audit_log WHERE action = 'campaign.resume' AND target_id = $1`, [going.id])).toHaveLength(1);
+
+    // The other is cancelled instead; what has ended never goes on.
+    expect((await as(marketing, 'POST', `/v1/admin/campaigns/${due.id}/cancel`, { baseRev: due.rev })).statusCode).toBe(200);
+    expect(json(await goOn(due.id, due.rev + 1))['reason']).toBe('campaign_locked');
+    expect((await goOn('3000000000', 1)).statusCode).toBe(404);
+    for (const c of [going, later]) await as(chief, 'POST', `/v1/admin/campaigns/${c.id}/cancel`, { baseRev: c.rev });
+  });
+
   it('checks texts against the audience store, plans and ranges at the field', async () => {
     const c = await draft();
     const bad = await as(chief, 'PATCH', `/v1/admin/campaigns/${c.id}`, {
@@ -184,8 +255,8 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     const c = res.json<{ campaign: Named }>().campaign;
     expect(c.audience.cities).toEqual([TEHRAN, TABRIZ]);
     expect(c.cities).toEqual([
-      { id: TEHRAN, name: 'Tehran', country: 'IR' },
-      { id: TABRIZ, name: 'Tabriz', country: 'IR' },
+      { id: TEHRAN, name: 'Tehran', country: 'IR', region: 'Tehran' },
+      { id: TABRIZ, name: 'Tabriz', country: 'IR', region: 'East Azerbaijan' },
     ]);
     expect((await row<{ segment: Record<string, unknown> }>(db, 'SELECT segment FROM push_campaigns WHERE id = $1', [c.id])).segment['cities']).toEqual([TEHRAN, TABRIZ]);
 
@@ -245,7 +316,7 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     const persian = await admin(h, '/v1/admin/cities?q=tabr', undefined, { token: searcher.accessToken, language: 'fa' });
     expect(persian.statusCode, persian.body).toBe(200);
     expect(statements(persian)).toBe(0);
-    expect(persian.json<{ items: unknown[] }>().items[0]).toEqual({ id: TABRIZ, name: 'تبریز', country: 'IR' });
+    expect(persian.json<{ items: unknown[] }>().items[0]).toEqual({ id: TABRIZ, name: 'تبریز', country: 'IR', region: 'آذربایجان شرقی' });
     const wide = await as(searcher, 'GET', '/v1/admin/cities?q=a');
     expect(wide.json<{ items: unknown[] }>().items).toHaveLength(20);
     expect(wide.json<{ items: unknown[] }>().items).toEqual(h.app.cities.search('a', 'en'));
@@ -270,7 +341,7 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
       return cities
         .within(city, 30)
         .filter((near) => near.city.id !== id && near.city.country === city.country)
-        .map((near) => ({ id: near.city.id, name: cities.nameOf(near.city, locale), country: city.country, km: Math.round(near.km) }));
+        .map((near) => ({ ...cities.hitOf(near.city, locale), km: Math.round(near.km) }));
     };
 
     const persian = await admin(h, `/v1/admin/cities/${TEHRAN}/nearby`, undefined, { token: reader.accessToken, language: 'fa' });

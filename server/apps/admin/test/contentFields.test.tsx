@@ -422,7 +422,7 @@ describe('the profile fields page', () => {
       const control = within(dialog).getByRole('switch', { name });
       return (control.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
     };
-    expect(hintOf('Required at sign-up')).toContain('A field asked at sign-up is not sensitive and not a country.');
+    expect(hintOf('Required at sign-up')).toContain('A field asked at sign-up is not sensitive and not a place.');
     expect(hintOf('Filter in Discover')).toContain('A filter is shown on profiles.');
     expect(hintOf('Sensitive')).toContain('A sensitive field stays sensitive.');
     // The switch comes first in its row, the label right after it.
@@ -437,7 +437,7 @@ describe('the profile fields page', () => {
     expect(document.getElementById((filter.getAttribute('aria-describedby') ?? '').split(' ')[0]!)?.textContent).toBe('Filters are choice fields and the height field.');
     await user.click(within(fresh).getByRole('radio', { name: 'Country' }));
     const asked = within(fresh).getByRole('switch', { name: 'Required at sign-up' });
-    expect(document.getElementById(asked.getAttribute('aria-describedby') ?? '')?.textContent).toBe('A field asked at sign-up is not sensitive and not a country.');
+    expect(document.getElementById(asked.getAttribute('aria-describedby') ?? '')?.textContent).toBe('A field asked at sign-up is not sensitive and not a place.');
   });
 
   it('moves the focus to the first problem, announces it, and keeps the height filter out of sensitive fields', async () => {
@@ -498,7 +498,7 @@ describe('the profile fields page', () => {
 
   it('reads in Persian with Persian digits', async () => {
     renderPanel('/content/fields', fieldsApi(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'فیلدهای پروفایل' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'مشخصات پروفایل' })).toBeTruthy();
     const [education, tall] = await rows();
     expect(within(education!).getByText('تحصیلات')).toBeTruthy();
     expect(within(education!).getByText('۲ گزینه')).toBeTruthy();

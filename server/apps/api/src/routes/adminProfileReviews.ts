@@ -25,9 +25,10 @@ import { actorOf, adminWrite } from '../admin/audit.js';
 import { badCursor, pageOf, readCursorKey } from '../admin/cursors.js';
 import { afterCommit, publishToUser } from '../admin/effects.js';
 import { adminConflict } from '../admin/problems.js';
-import { adminRefOf, noSuchUser, photoUrls, promptOf, readUserParam, userRefOf } from '../admin/refs.js';
+import { adminRefOf, noSuchUser, openerOf, photoUrls, promptOf, readUserParam, userRefOf } from '../admin/refs.js';
 import type { ConfigSnapshot } from '../services/cfg.js';
 import { queueReferralCheck } from '../services/referrals.js';
+import { modFlagNames } from './adminPhotos.js';
 
 /**
  * New profiles waiting for review (the waitlist: app_config
@@ -53,6 +54,7 @@ const userParams = z.object({ id: publicUidSchema });
 const cursorSchema = z.object({ u: publicUidSchema });
 
 function itemOf(app: FastifyInstance, cfg: ConfigSnapshot, row: ProfileReviewItemRow): AdminProfileReviewItem {
+  const opener = openerOf(row.opener);
   return {
     user: {
       ...userRefOf(app, row.user),
@@ -69,10 +71,14 @@ function itemOf(app: FastifyInstance, cfg: ConfigSnapshot, row: ProfileReviewIte
     about: row.about,
     job: row.job,
     prompts: row.prompts.map((p) => promptOf(app, cfg, row.user.id, p)),
-    photos: row.photos.map((photo) => {
-      const thumbUrl = photo.status === photoStatus.code('processing') ? undefined : photoUrls(app, photo.id, photo.blobVer).thumbUrl;
-      return { id: photo.id, position: photo.position, status: photoStatus.name(photo.status), ...(thumbUrl ? { thumbUrl } : {}) };
-    }),
+    ...(opener ? { opener } : {}),
+    photos: row.photos.map((photo) => ({
+      id: photo.id,
+      position: photo.position,
+      status: photoStatus.name(photo.status),
+      ...(photo.modFlags === 0 ? {} : { modFlags: modFlagNames(photo.modFlags) }),
+      ...(photo.status === photoStatus.code('processing') ? {} : photoUrls(app, photo.id, photo.blobVer)),
+    })),
     decision: row.decision
       ? {
           kind: row.decision.kind === profileReviewState.code('rejected') ? 'rejected' : 'needs_changes',
@@ -84,11 +90,18 @@ function itemOf(app: FastifyInstance, cfg: ConfigSnapshot, row: ProfileReviewIte
   };
 }
 
-type Decision = { to: 'approved' } | { to: 'needs_changes' | 'rejected'; reasonText: string };
+export type ProfileDecision = { to: 'approved' } | { to: 'needs_changes' | 'rejected'; reasonText: string };
 
-const ACTION = { approved: 'profile.approve', needs_changes: 'profile.needs_changes', rejected: 'profile.reject' } as const satisfies Record<Decision['to'], AuditAction>;
+const ACTION = { approved: 'profile.approve', needs_changes: 'profile.needs_changes', rejected: 'profile.reject' } as const satisfies Record<ProfileDecision['to'], AuditAction>;
 
-async function decide(app: FastifyInstance, request: FastifyRequest, publicUid: string, from: ProfileReviewState, decision: Decision, note: string | undefined): Promise<AdminProfileDecision> {
+export async function decideProfile(
+  app: FastifyInstance,
+  request: FastifyRequest,
+  publicUid: string,
+  from: ProfileReviewState,
+  decision: ProfileDecision,
+  note: string | undefined,
+): Promise<AdminProfileDecision> {
   const userId = readUserParam(app, publicUid);
   const adminId = actorOf(request).adminId;
   const result = await adminWrite(app, request, async (tx, trail) => {
@@ -163,7 +176,7 @@ export const adminProfileReviewRoutes: FastifyPluginAsyncZod = async (app) => {
       config: { pgBudget: 3 },
       schema: { tags, summary: 'Accept a new profile', params: userParams, body: adminProfileApproveSchema, response: { 200: adminProfileDecisionSchema } },
     },
-    async (request) => decide(app, request, request.params.id, request.body.from, { to: 'approved' }, request.body.note || undefined),
+    async (request) => decideProfile(app, request, request.params.id, request.body.from, { to: 'approved' }, request.body.note || undefined),
   );
 
   app.post(
@@ -173,7 +186,7 @@ export const adminProfileReviewRoutes: FastifyPluginAsyncZod = async (app) => {
       config: { pgBudget: 3 },
       schema: { tags, summary: 'Send a new profile back with what to change', params: userParams, body: adminProfileNeedsChangesSchema, response: { 200: adminProfileDecisionSchema } },
     },
-    async (request) => decide(app, request, request.params.id, request.body.from, { to: 'needs_changes', reasonText: request.body.reasonText }, request.body.note || undefined),
+    async (request) => decideProfile(app, request, request.params.id, request.body.from, { to: 'needs_changes', reasonText: request.body.reasonText }, request.body.note || undefined),
   );
 
   app.post(
@@ -183,6 +196,6 @@ export const adminProfileReviewRoutes: FastifyPluginAsyncZod = async (app) => {
       config: { pgBudget: 3 },
       schema: { tags, summary: 'Refuse a new profile, with the reason the person reads', params: userParams, body: adminProfileRejectSchema, response: { 200: adminProfileDecisionSchema } },
     },
-    async (request) => decide(app, request, request.params.id, request.body.from, { to: 'rejected', reasonText: request.body.reasonText }, request.body.note || undefined),
+    async (request) => decideProfile(app, request, request.params.id, request.body.from, { to: 'rejected', reasonText: request.body.reasonText }, request.body.note || undefined),
   );
 };

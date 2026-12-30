@@ -3,7 +3,7 @@ import { CdnUrlSigner, FakeObjectStorage, FakeRealtimePublisher, profileVideoJob
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
-import { json, migratedDatabase, row, seedUser, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { json, migratedDatabase, row, seedUser, setAppConfig, statements, type SeededUser, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, auditRows, installAuditFailure, refuseAudit, startAdminHarness, type AdminHarness } from './adminSupport.js';
 import { seedVideo as seedOne } from './moderationSupport.js';
 import { hasInfrastructure } from './support.js';
@@ -95,9 +95,11 @@ describe.skipIf(!hasInfrastructure)('admin: profile videos', () => {
 
     const page = await send('/v1/admin/moderation/videos?limit=2');
     expect(page.statusCode, page.body).toBe(200);
-    expect(statements(page)).toBe(1);
+    expect(statements(page)).toBe(2);
     const body = adminVideoQueueSchema.parse(page.json());
     expect(body.items.map((v) => v.id)).toEqual([first, second]);
+    // All of them, whatever the page holds: the queue says how many wait.
+    expect(body.waiting).toBe(3);
     expect(body.items[0]).toMatchObject({
       modFlags: ['nudity', 'possible_minor'],
       durationMs: 12_480,
@@ -109,7 +111,7 @@ describe.skipIf(!hasInfrastructure)('admin: profile videos', () => {
     expect(body.items[0]?.posterUrl).toContain(`https://cdn.test.invalid/${profileVideoPosterKey(a.publicUid, first)}?`);
     const next = adminVideoQueueSchema.parse((await send(`/v1/admin/moderation/videos?limit=2&cursor=${body.nextCursor}`)).json());
     expect(next.items.map((v) => v.id)).toEqual([third]);
-    expect(next.nextCursor).toBeNull();
+    expect(next).toMatchObject({ nextCursor: null, waiting: 3 });
     expect((await send('/v1/admin/moderation/videos?cursor=bm9wZQ')).statusCode).toBe(400);
     expect((await send('/v1/admin/moderation/videos', 'admin')).statusCode).toBe(200);
     expect((await send('/v1/admin/moderation/videos', 'support')).statusCode).toBe(403);
@@ -132,7 +134,7 @@ describe.skipIf(!hasInfrastructure)('admin: profile videos', () => {
     expect(audits[0]).toMatchObject({ ip: ADMIN_IP, detail: { videoId: video, reason: 'nudity', before: { status: 'review' }, after: { status: 'rejected', rejectReason: 'nudity' } } });
     expect(jobs.jobs.find((job) => job.id === profileVideoJobIds.sweep(video, 'rejected'))).toMatchObject({ queue: 'video', name: 'video-sweep', data: { userId: u.id, videoId: video, reason: 'rejected' } });
     const event = events(u, 'profile').at(-1);
-    expect(realtimePayloads.profile.parse(event?.d)).toEqual({ video: { id: video, status: 'rejected', rejectReason: 'برهنگی یا محتوای جنسی مجاز نیست.' } });
+    expect(realtimePayloads.profile.parse(event?.d)).toEqual({ video: { id: video, status: 'rejected', rejectReason: 'برهنگی و صحنه‌ی جنسی نمی‌شه گذاشت.' } });
     expect((await send(`/v1/admin/moderation/videos?limit=50`)).json()).not.toMatchObject({ items: [expect.objectContaining({ id: video })] });
   });
 
@@ -189,6 +191,25 @@ describe.skipIf(!hasInfrastructure)('admin: profile videos', () => {
     expect((await post(`/v1/admin/moderation/videos/${video}/approve`, { from: 'sideways' })).statusCode).toBe(400);
     expect((await post(`/v1/admin/moderation/videos/${video}/approve`, {}, 'support')).statusCode).toBe(403);
     expect((await admin(h, `/v1/admin/moderation/videos/${video}/approve`, {}, { method: 'POST' })).statusCode).toBe(401);
+  });
+
+  it('refuses a video for its dress only while the photo rules offer it', async () => {
+    const u = await person('Video Dress');
+    await db.sql.query(`UPDATE users SET locale = 'fa-IR' WHERE id = $1`, [u.id]);
+    const video = await seedVideo(u.id, 2);
+    const off = await post(`/v1/admin/moderation/videos/${video}/reject`, { reason: 'dress', from: 'review' });
+    expect(off.statusCode).toBe(422);
+    expect((json(off)['errors'] as unknown[])[0]).toMatchObject({ pointer: '/reason', code: 'wrong_reason' });
+    expect(await videoRow(video)).toMatchObject({ status: 2 });
+    await setAppConfig(h, 'photos.rules', { dress: true, alert_minutes: 120 });
+    try {
+      const res = await post(`/v1/admin/moderation/videos/${video}/reject`, { reason: 'dress', from: 'review' });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await videoRow(video)).toMatchObject({ status: 4, reject_reason: 10 });
+      expect(events(u).at(-1)?.d).toMatchObject({ video: { id: video, status: 'rejected', rejectReason: 'این ویدیو با قوانین اپ جور نیست؛ یه ویدیو با پوشش معمولی بذار.' } });
+    } finally {
+      await setAppConfig(h, 'photos.rules', { dress: false, alert_minutes: 120 });
+    }
   });
 
   it('rolls back with a refused audit row: the video as it was, nothing sent, nothing swept', async () => {

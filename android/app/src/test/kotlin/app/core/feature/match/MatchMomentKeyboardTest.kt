@@ -7,6 +7,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isRoot
@@ -40,10 +41,11 @@ import kotlin.math.roundToInt
  * The match moment with the keyboard up, drawn edge to edge as its dialog
  * is (the window keeps its full height; the keyboard comes as an inset):
  * the composer and its send sit just above the keyboard, the title and the
- * openers above the composer, «بعداً» under the keyboard; with the keyboard
- * down again everything is where it was. At rest on a short phone the board
- * is drawn small enough that nothing has scrolled: the photos are whole. A
- * long message never grows the composer under the close.
+ * openers above the composer and both faces over them, «بعداً» under the
+ * keyboard; with the keyboard down again everything is where it was. On a
+ * short phone nothing scrolls away: the photos are whole over the title, and
+ * the openers are one row. A long message never grows the composer under the
+ * close.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -97,28 +99,24 @@ class MatchMomentKeyboardTest {
     private fun close(): Rect = compose.onNodeWithContentDescription(string(R.string.action_close)).fetchSemanticsNode().boundsInRoot
     private fun portraits(): Rect = compose.onNodeWithTag(MATCH_PORTRAITS_TAG).fetchSemanticsNode().boundsInRoot
 
-    /** How far the page above the composer can scroll; 0 when everything fits. */
-    private fun scrollRange(): Float = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
-        .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
-
     /**
-     * At rest on a short phone with a 48 dp navigation bar and three openers (two rows of chips): nothing has
-     * scrolled, the photos start at their place on the board, the title is under them and the last opener above
-     * the composer.
+     * At rest on a short phone with a 48 dp navigation bar and three openers: nothing is there to scroll the page by,
+     * the photos are whole in the window, the title is under them, and the openers, one row, are between the title
+     * and the composer.
      */
     private fun atRest(template: AppTemplate) {
         openers = THREE_OPENERS
         show(template)
         insets(0, navigation = 48)
-        val chips = openers.map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
-        assertTrue("the openers take two rows: $chips", chips.map { it.top }.distinct().size >= 2)
-        assertEquals("the page has scrolled at rest", 0f, scrollRange(), 0.5f)
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).assertCountEquals(0)
         val photos = portraits()
-        assertTrue("the photos $photos start above the window", photos.top >= -0.5f)
-        if (template == Templates.Neon) assertEquals("the split starts at the top", 0f, photos.top, 0.5f)
-        if (template == Templates.White) assertTrue("title ${title()} under the cards $photos", title().top >= photos.bottom)
-        val lastChip = chips.maxOf { it.bottom }
-        assertTrue("the openers ($lastChip) run under the composer ${field()}", lastChip <= field().top)
+        assertTrue("the photos $photos are not whole", photos.top >= -0.5f && photos.left >= -0.5f && photos.right <= root().right + 0.5f)
+        assertTrue("both faces are large enough to know: $photos", photos.height >= px(LEAST_PHOTOS_DP))
+        assertTrue("title ${title()} under the cards $photos", title().top >= photos.bottom)
+        val chips = openers.map { compose.onNodeWithText(it).fetchSemanticsNode() }
+        assertEquals("the openers are one row", 1, chips.map { it.positionInRoot.y }.distinct().size)
+        val row = chips.first().boundsInRoot
+        assertTrue("the openers $row are between ${title()} and ${field()}", row.top >= title().bottom - 0.5f && row.bottom <= field().top)
     }
 
     /** A message of four lines and more with the keyboard up, on a phone on its side: the composer stays under the close. */
@@ -157,6 +155,8 @@ class MatchMomentKeyboardTest {
         assertTrue("the title ${title()} runs under the composer $up", title().bottom <= up.top)
         assertTrue("the opener ${opener()} runs under the composer $up", opener().bottom <= up.top)
         assertTrue("the title gives way upwards: ${title()} from $downTitle", title().top < downTitle.top)
+        val faces = portraits()
+        assertTrue("both faces stay in sight: $faces", faces.top >= -0.5f && faces.height >= px(LEAST_FACES_DP))
         assertTrue("«بعداً» ${later()} stays under the keyboard (top $top)", later().top >= top - 0.5f)
         alsoChecks()
 
@@ -167,10 +167,10 @@ class MatchMomentKeyboardTest {
     }
 
     @Test
-    fun onTheSplitTheComposerSitsAboveTheKeyboard() = keyboardUp(Templates.Neon, keyboardDp = 335)
+    fun inNeonTheComposerSitsAboveTheKeyboard() = keyboardUp(Templates.Neon, keyboardDp = 335)
 
     @Test
-    fun onTheFramedCardsTheComposerSitsAboveTheKeyboard() = keyboardUp(Templates.White, keyboardDp = 335)
+    fun inWhiteTheComposerSitsAboveTheKeyboard() = keyboardUp(Templates.White, keyboardDp = 335)
 
     @Test
     @Config(qualifiers = "fa-w411dp-h891dp")
@@ -181,13 +181,12 @@ class MatchMomentKeyboardTest {
     @Test
     @Config(qualifiers = "w360dp-h640dp")
     fun onAShortPhoneThePhotosGiveWayAndTheTitleStaysUnderTheCards() = keyboardUp(Templates.White, keyboardDp = 300) {
-        val cards = compose.onNodeWithTag(MATCH_PORTRAITS_TAG).fetchSemanticsNode().boundsInRoot
-        assertTrue("title ${title()} under the cards $cards", title().top >= cards.bottom)
+        assertTrue("title ${title()} under the cards ${portraits()}", title().top >= portraits().bottom)
     }
 
     @Test
     @Config(qualifiers = "w360dp-h640dp")
-    fun onAShortPhoneTheSplitGivesWayToo() = keyboardUp(Templates.Neon, keyboardDp = 300)
+    fun onAShortPhoneTheyGiveWayInNeonToo() = keyboardUp(Templates.Neon, keyboardDp = 300)
 
     @Test
     @Config(qualifiers = "w891dp-h411dp")
@@ -195,19 +194,19 @@ class MatchMomentKeyboardTest {
 
     @Test
     @Config(qualifiers = "w360dp-h640dp")
-    fun onAShortPhoneAtRestTheSplitIsWhole() = atRest(Templates.Neon)
+    fun onAShortPhoneAtRestThePhotosAreWholeInNeon() = atRest(Templates.Neon)
 
     @Test
     @Config(qualifiers = "w360dp-h640dp")
-    fun onAShortPhoneAtRestTheCardsAreWhole() = atRest(Templates.White)
+    fun onAShortPhoneAtRestThePhotosAreWholeInWhite() = atRest(Templates.White)
 
     @Test
     @Config(qualifiers = "w360dp-h640dp", fontScale = 1.3f)
-    fun onAShortPhoneWithLargeTextAtRestTheSplitIsWhole() = atRest(Templates.Neon)
+    fun onAShortPhoneWithLargeTextAtRestThePhotosAreWholeInNeon() = atRest(Templates.Neon)
 
     @Test
     @Config(qualifiers = "w360dp-h640dp", fontScale = 1.3f)
-    fun onAShortPhoneWithLargeTextAtRestTheCardsAreWhole() = atRest(Templates.White)
+    fun onAShortPhoneWithLargeTextAtRestThePhotosAreWholeInWhite() = atRest(Templates.White)
 
     @Test
     @Config(qualifiers = "w640dp-h360dp")
@@ -237,7 +236,11 @@ class MatchMomentKeyboardTest {
         /** 18 dp to «بعداً», its 48 dp, and 34 dp under it. */
         const val OVER_LATER_DP = 100
 
-        /** What [matchOpeners] gives for the test profile: two answers as questions, then the plain one. */
+        /** The two portraits at least this tall at rest, and with the keyboard up. */
+        const val LEAST_PHOTOS_DP = 170
+        const val LEAST_FACES_DP = 90
+
+        /** Three first words of one line each. */
         val THREE_OPENERS = listOf("A trip north with no plan?", "A long Friday breakfast?", "Tea or coffee?")
     }
 }

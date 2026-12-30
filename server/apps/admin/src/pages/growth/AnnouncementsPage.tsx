@@ -15,6 +15,7 @@ import { useI18n } from '@/i18n/useI18n';
 import { announcementFilters, announcementKindWord, announcementPhase, isAnnouncementFilter, useAnnouncements, type AnnouncementFilter } from '@/lib/announcements';
 import { formatDateTime } from '@/lib/format';
 import { useListKeys } from '@/lib/listKeys';
+import { onlyLanguage, onlyStore } from '@/lib/market';
 import { useNow } from '@/lib/support';
 import { can } from '@/lib/session';
 import { useSession } from '@/lib/useSession';
@@ -123,7 +124,7 @@ function AnnouncementTable({ rows }: { rows: readonly AdminAnnouncementSummary[]
           <TableHead>{t('campaigns.col.name')}</TableHead>
           <TableHead>{t('campaigns.col.status')}</TableHead>
           <TableHead className="hidden sm:table-cell">{t('announcements.col.window')}</TableHead>
-          <TableHead className="hidden md:table-cell">{t('campaign.languages')}</TableHead>
+          {!onlyLanguage && <TableHead className="hidden md:table-cell">{t('campaign.languages')}</TableHead>}
           <td aria-hidden="true" className="hidden w-10 sm:table-cell" />
         </TableRow>
       </TableHeader>
@@ -140,7 +141,7 @@ function AnnouncementTable({ rows }: { rows: readonly AdminAnnouncementSummary[]
               </Link>
               <span className="mt-1 flex flex-wrap items-center gap-1.5">
                 <Badge variant="secondary">{t(announcementKindWord[announcement.kind])}</Badge>
-                <Badge variant="secondary">{announcement.store ? t(`store.${announcement.store}`) : t('announcement.store.both')}</Badge>
+                {!onlyStore && <Badge variant="secondary">{announcement.store ? t(`store.${announcement.store}`) : t('announcement.store.both')}</Badge>}
               </span>
             </TableCell>
             <TableCell className="py-3.5 align-top">
@@ -156,19 +157,21 @@ function AnnouncementTable({ rows }: { rows: readonly AdminAnnouncementSummary[]
                 </time>
               </span>
             </TableCell>
-            <TableCell className="hidden py-3.5 align-top text-[0.8125rem] md:table-cell">
-              {announcement.languages.length === 0 ? (
-                <span className="text-muted-foreground">{t('common.none')}</span>
-              ) : (
-                <span className="flex flex-wrap gap-1.5">
-                  {announcement.languages.map((code) => (
-                    <Badge key={code} variant="muted">
-                      {localeNames[code]}
-                    </Badge>
-                  ))}
-                </span>
-              )}
-            </TableCell>
+            {!onlyLanguage && (
+              <TableCell className="hidden py-3.5 align-top text-[0.8125rem] md:table-cell">
+                {announcement.languages.length === 0 ? (
+                  <span className="text-muted-foreground">{t('common.none')}</span>
+                ) : (
+                  <span className="flex flex-wrap gap-1.5">
+                    {announcement.languages.map((code) => (
+                      <Badge key={code} variant="muted">
+                        {localeNames[code]}
+                      </Badge>
+                    ))}
+                  </span>
+                )}
+              </TableCell>
+            )}
             <TableCell aria-hidden="true" className="hidden w-10 py-3.5 align-top text-muted-foreground sm:table-cell">
               <Chevron className="mt-0.5 size-4" />
             </TableCell>

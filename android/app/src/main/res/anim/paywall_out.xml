@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- They go down again in half the time, while the page under them already acts. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:shareInterpolator="false">
+    <alpha android:duration="160" android:fromAlpha="1" android:interpolator="@android:interpolator/fast_out_linear_in" android:toAlpha="0" />
+    <translate android:duration="180" android:fromYDelta="0" android:interpolator="@android:interpolator/fast_out_linear_in" android:toYDelta="7%" />
+</set>

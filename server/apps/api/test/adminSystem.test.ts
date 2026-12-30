@@ -11,6 +11,7 @@ import {
   adminSystemAlertsSchema,
   adminSystemBackupsSchema,
   adminSystemHealthSchema,
+  adminSystemNewsSchema,
   adminSystemPartitionsSchema,
   adminSystemQueuesSchema,
   adminSystemStreamsSchema,
@@ -22,12 +23,13 @@ import {
   PUBLIC_UID_PATTERN,
   RESTORE_DRILL_LATE_MS,
   restoreDrillOutcome,
+  statsDay,
 } from '@app/shared';
-import { manualRunId, queuePrefix, type Fetch } from '@app/shared/server';
+import { countEvents, manualRunId, queuePrefix, type Fetch } from '@app/shared/server';
 import { Job, Queue } from 'bullmq';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { migratedDatabase, seedUser, statements, type TestDatabase } from './accountSupport.js';
+import { call, migratedDatabase, seedUser, setAppConfig, statements, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, installAuditFailure, lastAudit, refuseAudit, startAdminHarness, type AdminHarness, type AdminSession } from './adminSupport.js';
 import { hasInfrastructure } from './support.js';
 import { deadLetter, failJobs, failedKey, waitUntil } from './systemSupport.js';
@@ -37,7 +39,8 @@ import { deadLetter, failJobs, failedKey, waitUntil } from './systemSupport.js';
  * at most one statement and name no person; its writes take the hourly
  * count, write their audit row, act after the commit, and write nothing when
  * they find nothing to do. Failed stream entries show no person, no
- * conversation and no public id (finding 8). The backup runs pg-backup
+ * conversation and no public id (finding 8). The phones are counted by how a
+ * push reaches them, never one by one. The backup runs pg-backup
  * records are read in one statement and carry no file name, URL, key or
  * host. The alerts card says whether a channel is set up (never its token
  * or URL); muting a kind and the test message are audited system writes.
@@ -99,6 +102,56 @@ describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
     expect(self.cfgVersion).toBe(h.app.cfg.peek()?.version);
     expect(body.apis.find((a) => a.name === 'other-host')).toMatchObject({ self: false, rolesFailing: true, cfgVersion: 2 });
     expect(body.config.loaded).toBe(h.app.cfg.peek()?.version);
+  });
+
+  it('counts the phones by how a push reaches them, at most every ten minutes, and the pushes of the day by way', async () => {
+    const phone = async (pushToken: string | null, news?: 'checks' | 'live', notificationsEnabled = true) => {
+      const { token } = await seedUser(h);
+      const body = { pushToken, notificationsEnabled, appVersion: '1.0.0', locale: 'en', ...(news ? { news } : {}) };
+      expect((await call(h, '/v1/devices/current', { method: 'PUT', token, body })).statusCode).toBe(204);
+    };
+    await phone('system-news-google-only');
+    await phone('system-news-both-ways', 'checks');
+    await phone(null, 'checks');
+    await phone(null, 'live');
+    await phone(null);
+    // Notifications are off there: nothing reaches it, and it is not counted.
+    await phone(null, 'live', false);
+    await countEvents(h.redis, h.app.keys, { push_ok: 7, news_checks: 3 });
+
+    const first = await get('/v1/admin/system/news');
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.headers['cache-control']).toBe('no-store');
+    expect(statements(first)).toBe(1);
+    const body = adminSystemNewsSchema.parse(first.json());
+    expect(body.settings).toEqual({ enabled: true, checkMinutes: 15, live: true });
+    expect(body.phones).toMatchObject({ token: 2, checks: 2, live: 1, both: 1 });
+    expect(body.pushes).toEqual({ day: statsDay(Date.now()), fcm: 7, checks: 3, live: 0 });
+
+    // A phone more: the count stays as it was for ten minutes, and costs nothing; the pushes and the switch are as they are now.
+    await phone(null, 'live');
+    await countEvents(h.redis, h.app.keys, { news_live: 2 });
+    await setAppConfig(h, 'news.settings', { enabled: true, check_minutes: 30, live: false });
+    const again = await get('/v1/admin/system/news');
+    expect(statements(again)).toBe(0);
+    expect(adminSystemNewsSchema.parse(again.json())).toMatchObject({
+      settings: { checkMinutes: 30, live: false },
+      phones: body.phones!,
+      pushes: { live: 2 },
+    });
+    expect(await h.redis.ttl(h.app.keys.newsWays())).toBeGreaterThan(500);
+    await setAppConfig(h, 'news.settings', { enabled: true, check_minutes: 15, live: true });
+
+    // PostgreSQL away: the rest of the card is still there.
+    await h.redis.del(h.app.keys.newsWays());
+    const query = h.app.pg.query;
+    h.app.pg.query = () => Promise.reject(new Error('PostgreSQL is away'));
+    try {
+      const partial = await get('/v1/admin/system/news');
+      expect(adminSystemNewsSchema.parse(partial.json())).toMatchObject({ phones: null, pushes: { fcm: 7, checks: 3, live: 2 } });
+    } finally {
+      h.app.pg.query = query;
+    }
   });
 
   it('counts the queues, groups failed jobs by name and lists the scheduled tasks with their last runs', async () => {
@@ -661,7 +714,7 @@ describe.skipIf(!hasInfrastructure)('admin: jobs and health', () => {
 
   it('keeps the page to system.read and its actions to system.write', async () => {
     const support = await adminAs(h, 'support');
-    for (const url of ['/v1/admin/system/health', '/v1/admin/system/queues', '/v1/admin/system/streams', '/v1/admin/system/partitions', '/v1/admin/system/backups', '/v1/admin/system/alerts', '/v1/admin/system/streams/like/dead-letters']) {
+    for (const url of ['/v1/admin/system/health', '/v1/admin/system/news', '/v1/admin/system/queues', '/v1/admin/system/streams', '/v1/admin/system/partitions', '/v1/admin/system/backups', '/v1/admin/system/alerts', '/v1/admin/system/streams/like/dead-letters']) {
       const res = await get(url, support);
       expect(res.statusCode, url).toBe(403);
       problemSchemaFor('forbidden').parse(res.json());
@@ -788,16 +841,20 @@ describe.skipIf(!hasInfrastructure)('admin: alerts', () => {
       'jobs_failed',
       'kv_down',
       'reports_overdue',
+      'photos_waiting',
       'restore_drill',
       'db_down',
       'write_behind_stuck',
       'store_ack',
       'partition_xid_age',
+      'app_crash',
+      'brake',
     ]);
     expect(body.kinds.every((k) => k.state === 'fine' && k.since === null && k.mutedUntil === null && k.lastSentAt === null)).toBe(true);
-    // partition_xid_age's line comes from the server's setting: none before the first read.
+    // partition_xid_age's line comes from the server's setting: none before the first read; the photos' is the panel's setting.
     expect(body.kinds.find((k) => k.kind === 'partition_xid_age')!.line).toBeNull();
-    expect(body.kinds.filter((k) => k.line !== undefined).map((k) => k.kind)).toEqual(['partition_xid_age']);
+    expect(body.kinds.find((k) => k.kind === 'photos_waiting')!.line).toBe(120);
+    expect(body.kinds.filter((k) => k.line !== undefined).map((k) => k.kind)).toEqual(['photos_waiting', 'partition_xid_age']);
   });
 
   it('checks under the lease from an API process, reads the backups and partitions out of any request, and posts the start', async () => {

@@ -18,12 +18,27 @@
     <string name="action_try_again">Tekrar dene</string>
     <string name="error_generic">Bir sorun çıktı. Tekrar dene.</string>
     <string name="error_offline">İnternet yok.</string>
+    <string name="tab_home">Ana sayfa</string>
     <string name="tab_discover">Keşfet</string>
     <string name="tab_explore">Göz at</string>
     <string name="discover_for_you">Sana özel</string>
     <string name="tab_likes">Beğeniler</string>
     <string name="tab_chats">Sohbetler</string>
-    <string name="tab_profile">Profil</string>
+    <string name="home_hello">Merhaba %1$s</string>
+    <string name="home_complete">%1$s tamamlandı</string>
+    <string name="home_likes">Sana gelen beğeni</string>
+    <string name="home_views">Profil görüntüleme</string>
+    <!-- On the likes tile: how many came since the Likes tab was last looked at. -->
+    <string name="home_new">%1$s yeni</string>
+    <!-- On the likes and the views tile, in place of a zero. -->
+    <string name="home_none">Henüz yok</string>
+    <string name="home_all">Tümü</string>
+    <!-- Under the profile's next step: what taking it brings. -->
+    <string name="home_step_gain">Profilin %1$s olur, daha çok görünürsün</string>
+    <!-- What a plan brings, on Home's plan card. -->
+    <string name="home_plan_offer">Seni kimin beğendiğini gör, sınırsız beğen</string>
+    <!-- TalkBack, on what is left of the messages, the boosts and the super likes. -->
+    <string name="home_get_more">Daha fazlasını al</string>
     <string name="likes_empty_title">Henüz beğeni yok</string>
     <string name="chats_empty_title">Henüz sohbet yok</string>
     <string name="settings_language">Dil</string>
@@ -37,4 +52,6 @@
     <string name="settings_version">Sürüm %1$s</string>
     <string name="a11y_range_from">%1$s, en az %2$s</string>
     <string name="a11y_range_to">%1$s, en çok %2$s</string>
+    <string name="licences_show">Lisansı göster</string>
+    <string name="licences_hide">Lisansı gizle</string>
 </resources>

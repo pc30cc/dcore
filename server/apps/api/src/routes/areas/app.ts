@@ -1,6 +1,9 @@
 import type { FastifyPluginAsync } from 'fastify';
+import { adminBrakeRoutes } from '../adminBrakes.js';
 import { adminBrandRoutes } from '../adminBrand.js';
+import { adminChangeRoutes } from '../adminChanges.js';
 import { adminConfigRoutes } from '../adminConfig.js';
+import { adminControlRoutes } from '../adminControls.js';
 import { adminProfileReviewRoutes } from '../adminProfileReviews.js';
 import { adminProviderRoutes } from '../adminProviders.js';
 import { adminReviewAccountRoutes } from '../adminReviewAccounts.js';
@@ -14,6 +17,9 @@ import { adminStorageRoutes } from '../adminStorage.js';
 export const appAreaRoutes: FastifyPluginAsync = async (app) => {
   // app
   await app.register(adminConfigRoutes);
+  await app.register(adminControlRoutes);
+  await app.register(adminBrakeRoutes);
+  await app.register(adminChangeRoutes);
   await app.register(adminBrandRoutes);
   await app.register(adminProviderRoutes);
   await app.register(adminProfileReviewRoutes);

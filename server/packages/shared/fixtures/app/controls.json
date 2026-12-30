@@ -1,0 +1,255 @@
+{
+  "tabs.order": {
+    "kind": "order",
+    "takes": "later",
+    "parts": [
+      "home",
+      "discover",
+      "likes",
+      "chats",
+      "settings"
+    ],
+    "off": [],
+    "keep": [
+      "home",
+      "discover",
+      "chats",
+      "settings"
+    ]
+  },
+  "tabs.first": {
+    "kind": "choice",
+    "takes": "later",
+    "own": "home",
+    "options": [
+      "home",
+      "discover",
+      "likes",
+      "chats"
+    ]
+  },
+  "look.effects": {
+    "kind": "choice",
+    "takes": "later",
+    "own": "full",
+    "options": [
+      "full",
+      "light",
+      "still"
+    ]
+  },
+  "rating.ask": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  },
+  "brand.links": {
+    "kind": "links",
+    "takes": "now",
+    "pages": [
+      "instagram",
+      "telegram",
+      "bale",
+      "eitaa",
+      "rubika",
+      "x",
+      "aparat",
+      "website"
+    ]
+  },
+  "discover.buttons": {
+    "kind": "choice",
+    "takes": "later",
+    "own": "pass_message_like",
+    "options": [
+      "pass_message_like",
+      "pass_super_like",
+      "pass_message_super_like",
+      "pass_like"
+    ]
+  },
+  "discover.big_middle": {
+    "kind": "switch",
+    "takes": "later",
+    "own": true
+  },
+  "discover.rewind": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  },
+  "discover.boost": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  },
+  "discover.card_line": {
+    "kind": "order",
+    "takes": "later",
+    "parts": [
+      "online",
+      "job",
+      "place"
+    ],
+    "off": [],
+    "keep": []
+  },
+  "discover.card_facts": {
+    "kind": "order",
+    "takes": "later",
+    "parts": [
+      "facts",
+      "about",
+      "answers",
+      "interests"
+    ],
+    "off": [],
+    "keep": []
+  },
+  "discover.card_chips": {
+    "kind": "number",
+    "takes": "later",
+    "own": 3,
+    "min": 1,
+    "max": 3
+  },
+  "calls.video_buttons_seconds": {
+    "kind": "number",
+    "takes": "now",
+    "own": 4,
+    "min": 3,
+    "max": 15
+  },
+  "calls.replies": {
+    "kind": "sentences",
+    "takes": "now"
+  },
+  "chat.hints": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  },
+  "chat.hints_count": {
+    "kind": "number",
+    "takes": "now",
+    "own": 3,
+    "min": 1,
+    "max": 3
+  },
+  "chat.hints_again_hours": {
+    "kind": "number",
+    "takes": "now",
+    "own": 24,
+    "min": 6,
+    "max": 72
+  },
+  "chat.hint_sentences": {
+    "kind": "sentences",
+    "takes": "now"
+  },
+  "paid.benefits": {
+    "kind": "order",
+    "takes": "later",
+    "parts": [
+      "see_likes",
+      "unlimited_likes",
+      "messages",
+      "superlikes",
+      "rewind",
+      "boosts",
+      "priority",
+      "read_receipts",
+      "incognito",
+      "filters",
+      "travel",
+      "profile_views",
+      "second_look",
+      "chat_photos",
+      "chat_voice",
+      "chat_gifs"
+    ],
+    "off": [],
+    "keep": []
+  },
+  "signup.welcome": {
+    "kind": "order",
+    "takes": "later",
+    "parts": [
+      "near",
+      "intentions",
+      "safe"
+    ],
+    "off": [],
+    "keep": []
+  },
+  "signup.answers_skip": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  },
+  "signup.answers_ready": {
+    "kind": "number",
+    "takes": "later",
+    "own": 3,
+    "min": 1,
+    "max": 5
+  },
+  "home.parts": {
+    "kind": "order",
+    "takes": "later",
+    "parts": [
+      "season",
+      "poster",
+      "next_step",
+      "interests",
+      "poem",
+      "shelf",
+      "store",
+      "invite"
+    ],
+    "off": [],
+    "keep": []
+  },
+  "verify.seconds": {
+    "kind": "number",
+    "takes": "now",
+    "own": 4,
+    "min": 3,
+    "max": 5
+  },
+  "verify.home": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  },
+  "verify.home_days": {
+    "kind": "number",
+    "takes": "now",
+    "own": 7,
+    "min": 1,
+    "max": 60
+  },
+  "social.first": {
+    "kind": "choice",
+    "takes": "later",
+    "own": "plans",
+    "options": [
+      "plans",
+      "people"
+    ]
+  },
+  "invite.words": {
+    "kind": "sentences",
+    "takes": "now"
+  },
+  "invite.deck_line": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  },
+  "hide.signup": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
+  }
+}

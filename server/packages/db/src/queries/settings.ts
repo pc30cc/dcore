@@ -66,6 +66,39 @@ export const configValueSave = defineQuery(
   },
 );
 
+/** Several rows locked for one write, in the order of their keys (a key without a row is absent). */
+export const configValuesForUpdate = defineQuery({ name: 'settings.valuesForUpdate', statements: 1 }, async (tx, keys: readonly string[]): Promise<Map<string, unknown>> => {
+  if (keys.length === 0) return new Map();
+  const rows = await many<{ key: string; value: unknown }>(tx, sql`SELECT c.key, c.value FROM app_config c WHERE c.key = ANY(${[...keys]}::text[]) ORDER BY c.key FOR UPDATE`);
+  return new Map(rows.map((row) => [row.key, row.value]));
+});
+
+/**
+ * Writes several values the locked read came before; `existed` is what it
+ * found, as for {@link configValueSave}. Answers how many were written: fewer
+ * than sent means that somebody else made one of the missing rows meanwhile.
+ */
+export const configValuesSave = defineQuery(
+  { name: 'settings.valuesSave', statements: 1 },
+  async (tx, values: readonly { key: string; value: unknown; existed: boolean }[], adminId: number | null): Promise<number> => {
+    const row = await one<{ n: number }>(
+      tx,
+      sql`WITH v AS (SELECT x.key, x.value, x.existed FROM jsonb_to_recordset(${JSON.stringify(values)}::jsonb) AS x(key text, value jsonb, existed boolean)),
+               u AS (UPDATE app_config c SET value = v.value, updated_at = now(), updated_by = ${adminId}::integer FROM v WHERE v.existed AND c.key = v.key RETURNING c.key),
+               i AS (INSERT INTO app_config (key, value, updated_at, updated_by)
+                     SELECT v.key, v.value, now(), ${adminId}::integer FROM v WHERE NOT v.existed
+                     ON CONFLICT (key) DO NOTHING RETURNING key)
+          SELECT ((SELECT count(u.key) FROM u) + (SELECT count(i.key) FROM i))::integer AS n`,
+    );
+    return row.n;
+  },
+);
+
+/** Removes several values (controls: back to the app's own); answers how many went. */
+export const configValuesDelete = defineQuery({ name: 'settings.valuesDelete', statements: 1 }, async (tx, keys: readonly string[]): Promise<number> => {
+  return execute(tx, sql`DELETE FROM app_config WHERE key = ANY(${[...keys]}::text[])`);
+});
+
 /** Removes one value (a provider entry: back to the deployment's values); true when a row went. */
 export const configValueDelete = defineQuery({ name: 'settings.valueDelete', statements: 1 }, async (tx, key: string): Promise<boolean> => {
   return (await execute(tx, sql`DELETE FROM app_config WHERE key = ${key}::text`)) === 1;

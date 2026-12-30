@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { auditTarget, bannedTermMatch, bannedTermScope, bannedTermSeverity, deviceBanKind, store } from '../codes.js';
+import { auditTarget, bannedTermMatch, bannedTermScope, bannedTermSeverity, deviceBanKind, store, type BannedTermScope } from '../codes.js';
 import { localeSchema } from '../locale.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { adminIdSchema } from './admin.js';
@@ -21,12 +21,17 @@ import { dateSchema, idSchema, publicUidSchema, timeSchema } from './common.js';
 /** The languages a term may be limited to; null: every language. */
 export const bannedTermLocaleSchema = localeSchema.nullable();
 
+/** What a term does in each place it applies in (a place left out: nothing), so one word may be refused in a profile and only asked about in a message. */
+export const bannedTermPlacesSchema = z
+  .strictObject(Object.fromEntries(bannedTermScope.names.map((name) => [name, bannedTermSeverity.schema.optional()])) as Record<BannedTermScope, z.ZodOptional<typeof bannedTermSeverity.schema>>)
+  .refine((places) => Object.values(places).some((severity) => severity !== undefined), 'at least one place');
+export type BannedTermPlaces = z.infer<typeof bannedTermPlacesSchema>;
+
 export const adminBannedTermSchema = z.object({
   id: idSchema,
   term: z.string(),
   match: bannedTermMatch.schema,
-  severity: bannedTermSeverity.schema,
-  scope: z.array(bannedTermScope.schema).min(1),
+  places: bannedTermPlacesSchema,
   locale: bannedTermLocaleSchema,
   active: z.boolean(),
   createdAt: timeSchema,
@@ -38,30 +43,24 @@ export type AdminBannedTerm = z.infer<typeof adminBannedTermSchema>;
 export const adminBannedTermListQuerySchema = pageQuerySchema.extend({ q: z.string().trim().min(1).max(200).optional() });
 export const adminBannedTermPageSchema = pageSchema(adminBannedTermSchema);
 
-const termScopes = z
-  .array(bannedTermScope.schema)
-  .min(1)
-  .max(bannedTermScope.names.length)
-  .refine((list) => new Set(list).size === list.length, 'each scope once');
-
 const termFields = {
   term: z.string().min(1).max(200).refine((value) => value.trim().length > 0, 'not blank'),
   match: bannedTermMatch.schema,
-  severity: bannedTermSeverity.schema,
-  scope: termScopes,
+  places: bannedTermPlacesSchema,
   locale: bannedTermLocaleSchema.optional(),
   active: z.boolean().optional(),
 };
 
+/** A word the list holds already, in any place, is a 409 (`term_exists`): the one there is edited. */
 export const adminBannedTermCreateSchema = z.strictObject(termFields);
 export type AdminBannedTermCreate = z.infer<typeof adminBannedTermCreateSchema>;
 
+/** Any of the fields; `places` replaces every place the word had. */
 export const adminBannedTermUpdateSchema = z
   .strictObject({
     term: termFields.term.optional(),
     match: termFields.match.optional(),
-    severity: termFields.severity.optional(),
-    scope: termScopes.optional(),
+    places: bannedTermPlacesSchema.optional(),
     locale: bannedTermLocaleSchema.optional(),
     active: z.boolean().optional(),
   })
@@ -185,13 +184,23 @@ export const auditActions = [
   'user.export',
   /** A download link of that copy handed out (detail: the export id, never the link). */
   'user.export_link',
+  /** The person's private chats opened for half an hour (detail: the complaint, the support request or the written reason). The row is the pass itself. */
+  'user.view_chats',
   // Moderation
   'text.approve',
   'text.reject',
   'photo.approve',
   'photo.reject',
+  /** An approved photo looked at again and kept (it stayed on the person's card throughout). */
+  'photo.keep',
   'video.approve',
   'video.reject',
+  /** The clip of a face check watched (detail: the check's id, never where the clip is). */
+  'verification.view_clip',
+  'verification.approve',
+  'verification.reject',
+  /** The verified mark taken back from a person (detail: the record's id and the reason). */
+  'verification.revoke',
   'report.view_chat',
   'report.listen_recording',
   'report.view_photo',
@@ -229,6 +238,9 @@ export const auditActions = [
   'help.unpublish',
   'help.order',
   'help.delete',
+  'picture.add',
+  'picture.rename',
+  'picture.delete',
 
   // revenue
   'purchase.search',
@@ -241,12 +253,17 @@ export const auditActions = [
   'grant.revoke',
   'wallet.gift',
   'wallet.correct',
+  /** A gift to everybody a filter finds, begun (detail: the filter, what each gets, the people and the total) and stopped before its end. */
+  'gift.group',
+  'gift.group_stop',
 
   // growth
   'campaign.create',
   'campaign.update',
   'campaign.schedule',
   'campaign.cancel',
+  /** A campaign a brake had stopped goes on (detail: whether it had begun already). */
+  'campaign.resume',
   'campaign.test',
   'flag.create',
   'flag.update',
@@ -279,11 +296,13 @@ export const auditActions = [
   'storage.held_restore',
 
   // support
+  'ticket.start',
   'ticket.reply',
   'ticket.note',
   'ticket.update',
   'support_reply.create',
   'support_reply.update',
+  'support_reply.order',
   'support_reply.delete',
   'support_tag.create',
   'support_tag.update',
@@ -305,6 +324,9 @@ export const auditActions = [
   'content.starter_load',
   /** The starter banned terms added (`{ added, skipped }`: counts only). */
   'safety.terms_starter_load',
+  /** A fault of the app said to be solved in a build (`{ build, was }`), or open again (`{ was }`). */
+  'crash.solve',
+  'crash.reopen',
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 export const auditActionSchema = z.enum(auditActions);

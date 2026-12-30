@@ -7,12 +7,14 @@ import { visibilityChange, type VisibilityChange } from '../../visibility.js';
 import type { DenyList } from '../auth/denyList.js';
 import { dropConversationVisibility } from '../chat/state.js';
 import type { RealtimePublisher } from '../clients/centrifugo.js';
+import { dropPrepared, outdateExploreLists } from '../deck/exploreLists.js';
 import { markShadowbanned } from '../deck/quality.js';
 import { markHiddenFromDecks } from '../deck/queue.js';
 import type { PublicIds } from '../ids/publicId.js';
 import type { KeyBuilder } from '../kv/keys.js';
 import { bumpVersion } from '../kv/versions.js';
 import { clearPairLikes } from '../social/likes.js';
+import { outdateSocialLists } from '../social/lists.js';
 import { forgetViews } from '../social/views.js';
 import { MATCH_ENDED_TTL_SECONDS } from '../social/matches.js';
 
@@ -26,6 +28,9 @@ import { MATCH_ENDED_TTL_SECONDS } from '../social/matches.js';
  * - a block: the pair leaves each other's like buckets and deck queues, and
  *   their conversation (ended by the block) leaves both lists, exactly as an
  *   unmatch does;
+ * - a hidden number, one way: whoever signs in with it loses the person who
+ *   hid it from the prepared deck and lists; nothing that person sees, gets
+ *   or counts moves;
  * - a moderation write (a ban, a suspension, a shadowban, a lift, a period
  *   that ended): `vis:out` when the person left the discovery or the
  *   relationship lists (deck queues built before skip them), the
@@ -119,16 +124,49 @@ export async function dropPairFromDecks(kv: SafetyKv, a: string, b: string): Pro
 
 /**
  * The Valkey side of a block: the pair's block marker (a like between them
- * from now on enters no bucket), likes both ways, both deck queues, the
- * conversation it ended, and both sides' Second Look and profile views.
+ * from now on enters no bucket), likes both ways, both deck queues and
+ * Explore lists, the conversation it ended, and both sides' Second Look and profile views.
  */
 export async function applyBlockKv(kv: SafetyKv, actorId: string, targetId: string, ended: EndedConversationRef | null): Promise<BlockKvResult> {
   await kv.redis.set(kv.keys.likesBlocked(actorId, targetId), 1);
   await clearPairLikes(kv.redis, kv.keys, actorId, targetId);
   await forgetViews(kv.redis, kv.keys, actorId, targetId);
   const decks = await dropPairFromDecks(kv, actorId, targetId);
+  await outdateExploreLists(kv.cache, kv.keys, [actorId, targetId]);
   if (ended) await endConversations(kv, [ended]);
   return decks;
+}
+
+/** Nobody's account: its keys are only ever written to spend the same time as somebody's. */
+export const NOBODY = '0';
+
+/** What failed, without the command that did (nor as its cause): its keys would put who hides from whom into a log. */
+function withoutCommand(error: unknown): Error {
+  return new Error(`hidden number: ${error instanceof Error ? error.message : 'Valkey failed'}`);
+}
+
+/**
+ * The Valkey side of a hidden number: `viewerId`, who signs in with it,
+ * loses `ownerId` from their deck queue, and their Explore and social lists
+ * (and map) are read anew. With no such account the same commands run for
+ * nobody's keys, so how long it takes tells nothing about the number.
+ */
+export async function applyHiddenNumberKv(kv: SafetyKv, ownerId: string, viewerId: string | null): Promise<void> {
+  const { cache, keys } = kv;
+  const viewer = viewerId ?? NOBODY;
+  try {
+    check(await cache.pipeline().lrem(keys.deckQueue(viewer), 0, ownerId).hdel(keys.deckMeta(viewer), ownerId).exec());
+    await outdateExploreLists(cache, keys, [viewer]);
+    await outdateSocialLists(cache, keys, [viewer]);
+  } catch (error) {
+    throw withoutCommand(error);
+  }
+}
+
+/** The Valkey side of a person's new number: others may have hidden it, so what was prepared for them goes and is made anew. */
+export async function applyNewNumberKv(kv: SafetyKv, userId: string): Promise<void> {
+  await dropPrepared(kv.cache, kv.keys, [userId]);
+  await outdateSocialLists(kv.cache, kv.keys, [userId]);
 }
 
 /** What a moderation write did to an account (the database's answer). */

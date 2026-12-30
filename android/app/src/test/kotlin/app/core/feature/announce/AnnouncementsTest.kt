@@ -4,6 +4,7 @@ import app.core.common.Clock
 import app.core.common.Diag
 import app.core.model.Announcement
 import app.core.model.AnnouncementKind
+import app.core.model.AnnouncementPlace
 import app.core.model.AnnouncementPlans
 import app.core.model.Config
 import app.core.net.ApiError
@@ -39,6 +40,7 @@ class AnnouncementsTest {
         minVersion: Int? = null,
         maxVersion: Int? = null,
         title: String = "Title $id",
+        places: List<AnnouncementPlace>? = null,
     ) = Announcement(
         id = id,
         kind = kind,
@@ -49,6 +51,7 @@ class AnnouncementsTest {
         plans = plans,
         minVersion = minVersion,
         maxVersion = maxVersion,
+        places = places,
     )
 
     @Test
@@ -98,11 +101,29 @@ class AnnouncementsTest {
         val dialog = item(4, kind = AnnouncementKind.Dialog, starts = "2026-12-11T00:00:00Z")
         val unknown = item(5, kind = AnnouncementKind.Unknown, starts = "2026-12-11T06:00:00Z")
         val all = listOf(older, newer, sameStartHigherId, dialog, unknown)
-        assertEquals(3L, AnnouncementPicker.banner(all, now, 50, null, emptySet())?.id)
-        assertEquals(2L, AnnouncementPicker.banner(all, now, 50, null, setOf(3))?.id)
-        assertNull(AnnouncementPicker.banner(all, now, 50, null, setOf(1, 2, 3)))
+        assertEquals(3L, AnnouncementPicker.banner(all, AnnouncementPlace.Discover, now, 50, null, emptySet())?.id)
+        assertEquals(2L, AnnouncementPicker.banner(all, AnnouncementPlace.Discover, now, 50, null, setOf(3))?.id)
+        assertNull(AnnouncementPicker.banner(all, AnnouncementPlace.Discover, now, 50, null, setOf(1, 2, 3)))
         assertEquals(4L, AnnouncementPicker.dialog(all, now, 50, null, emptySet())?.id)
         assertNull(AnnouncementPicker.dialog(all, now, 50, null, setOf(4)))
+    }
+
+    @Test
+    fun aBannerStandsOnThePagesItNamesAndClosedOnOneItIsClosedOnAll() {
+        val discover = item(1, starts = "2026-12-09T00:00:00Z")
+        val twoPages = item(2, places = listOf(AnnouncementPlace.Home, AnnouncementPlace.Likes))
+        // A page a newer panel knows is no page here, and never the one this build falls back on.
+        val elsewhere = item(3, starts = "2026-12-11T00:00:00Z", places = listOf(AnnouncementPlace.Unknown))
+        val dialog = item(4, kind = AnnouncementKind.Dialog, starts = "2026-12-11T00:00:00Z", places = listOf(AnnouncementPlace.Home))
+        val all = listOf(discover, twoPages, elsewhere, dialog)
+        fun at(place: AnnouncementPlace, dismissed: Set<Long> = emptySet()) = AnnouncementPicker.banner(all, place, now, 50, null, dismissed)?.id
+        assertEquals("one that names none", 1L, at(AnnouncementPlace.Discover))
+        assertEquals(2L, at(AnnouncementPlace.Home))
+        assertEquals(2L, at(AnnouncementPlace.Likes))
+        assertNull(at(AnnouncementPlace.Chats))
+        assertNull(at(AnnouncementPlace.Home, setOf(2)))
+        assertNull(at(AnnouncementPlace.Likes, setOf(2)))
+        assertEquals(1L, at(AnnouncementPlace.Discover, setOf(2)))
     }
 
     @Test
@@ -177,20 +198,20 @@ class AnnouncementsTest {
         val diag = Diag.Recording()
         val announcements = Announcements(AnnouncementMarks(store), api, backgroundScope, { now.toEpochMilli() }, diag, 50)
         val doc = config(item(1), item(2, starts = "2026-12-11T00:00:00Z"))
-        assertNull("nothing until the closed ones are read", announcements.banner(doc, null, announcements.dismissed.value))
+        assertNull("nothing until the closed ones are read", announcements.banner(doc, AnnouncementPlace.Discover, null, announcements.dismissed.value))
         announcements.load(doc)
-        assertEquals(2L, announcements.banner(doc, null, announcements.dismissed.value)?.id)
+        assertEquals(2L, announcements.banner(doc, AnnouncementPlace.Discover, null, announcements.dismissed.value)?.id)
         announcements.bannerShown(2)
         announcements.bannerShown(2)
         announcements.tapped(2)
         announcements.closed(2, banner = true)
-        assertEquals(1L, announcements.banner(doc, null, announcements.dismissed.value)?.id)
+        assertEquals(1L, announcements.banner(doc, AnnouncementPlace.Discover, null, announcements.dismissed.value)?.id)
         runCurrent()
         assertEquals(listOf(2L to "shown", 2L to "tapped", 2L to "dismissed"), api.sent)
         // The next launch remembers the close.
         val next = Announcements(AnnouncementMarks(store), api, backgroundScope, { now.toEpochMilli() }, diag, 50)
         next.load(doc)
-        assertEquals(1L, next.banner(doc, null, next.dismissed.value)?.id)
+        assertEquals(1L, next.banner(doc, AnnouncementPlace.Discover, null, next.dismissed.value)?.id)
         // An announcement the panel ended is forgotten; a failed count is noted, never retried.
         next.load(config(item(1)))
         assertTrue(next.dismissed.value!!.isEmpty())

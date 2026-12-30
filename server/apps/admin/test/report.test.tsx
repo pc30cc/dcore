@@ -1,22 +1,37 @@
-import { sharedDeviceDetails } from '@app/shared';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { sharedDeviceDetails, type AdminReportDetail } from '@app/shared';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { messages } from '../src/i18n/messages';
-import { fakeApi, problem, renderPanel, resetPanel, signInAs } from './panel';
-import { hold, moderator, reader, reportDetail, reportSummary } from './moderationFixtures';
-import { detail, reasons } from './userFixtures';
+import { sendDecisions } from '../src/lib/decisions';
+import { lookAway, pressAt, settle, stubLooking } from './looking';
+import { hold, MOD, moderator, page, reader, reportDetail, reportSummary } from './moderationFixtures';
+import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs } from './panel';
+import { action, reasons } from './userFixtures';
+
+/**
+ * `/moderation/reports/:id`: a complaint as a story. Its sentence, where
+ * somebody may be in danger the numbers to call and one press that keeps
+ * everything, who complains about whom, the proof as it looked, what was
+ * decided before, then the answers, each with what happens to both. An
+ * answer waits its ten seconds over the list, and is sent as it was pressed.
+ */
 
 beforeEach(() => {
   resetPanel();
   signInAs(moderator);
 });
+afterEach(() => vi.unstubAllGlobals());
 
 const ID = '301';
+const AT = '2026-11-25T12:00:00.000Z';
+const DAY = 86_400_000;
+type Handlers = Record<string, (call: { body: unknown; query: Record<string, string> }) => unknown>;
 
-function reportApi(extra: Record<string, (call: { body: unknown }) => unknown> = {}, overrides: Parameters<typeof reportDetail>[1] = {}) {
-  const reported = reportDetail(ID).reported;
+function reportApi(extra: Handlers = {}, overrides: Partial<AdminReportDetail> = {}) {
+  const closed = (status: 'actioned' | 'dismissed') => () => ({ items: [reportSummary(ID, { status, resolvedAt: AT })] });
   return fakeApi({
+    'GET /v1/admin/reports': () => page([reportSummary(ID), reportSummary('309', { reported: { id: 'p9', name: 'Somebody Else', status: 'active' } })]),
     [`GET /v1/admin/reports/${ID}`]: () => reportDetail(ID, overrides),
     [`POST /v1/admin/reports/${ID}/evidence`]: () => ({
       evidenceAt: '2026-11-25T09:01:00.000Z',
@@ -35,84 +50,175 @@ function reportApi(extra: Record<string, (call: { body: unknown }) => unknown> =
       ],
     }),
     [`POST /v1/admin/reports/${ID}/assign`]: () => reportSummary(ID, { status: 'in_review', assignee: { id: moderator.id, displayName: moderator.displayName } }),
-    [`POST /v1/admin/reports/${ID}/resolve`]: () => ({ items: [reportSummary(ID, { status: 'actioned', resolution: 'warning', resolvedAt: '2026-11-25T12:00:00.000Z' })] }),
-    [`POST /v1/admin/reports/${ID}/dismiss`]: () => ({ items: [reportSummary(ID, { status: 'dismissed', resolution: 'no_violation' }), reportSummary('302', { status: 'dismissed' })] }),
-    [`POST /v1/admin/reports/${ID}/hold-and-file`]: () => ({ filing: { authority: 'police', externalRef: 'CASE-9', filedAt: '2026-11-25T12:00:00.000Z', filedBy: null }, holds: [] }),
-    [`GET /v1/admin/users/${reported.id}`]: () => detail({ id: reported.id, name: reported.name, locale: 'en' }),
+    [`POST /v1/admin/reports/${ID}/resolve`]: closed('actioned'),
+    [`POST /v1/admin/reports/${ID}/dismiss`]: closed('dismissed'),
+    [`POST /v1/admin/reports/${ID}/penalty`]: () => ({ items: [reportSummary(ID, { status: 'actioned', resolvedAt: AT })], action: action('81', { kind: 'warning' }), sideEffects: 'done' }),
+    [`POST /v1/admin/reports/${ID}/hold-and-file`]: () => ({ filing: { authority: 'police', externalRef: 'CASE-9', filedAt: AT, filedBy: null }, holds: [] }),
     'GET /v1/admin/moderation/reasons': () => reasons,
-    [`POST /v1/admin/users/${reported.id}/warn`]: () => ({ user: detail({ id: reported.id }), action: { id: '81', kind: 'warning' }, sideEffects: 'done' }),
     ...extra,
   });
 }
 
-describe('the report page', () => {
-  it('shows the report, its filing and the profile as it was, and no chat until asked', async () => {
-    const api = reportApi();
-    renderPanel(`/moderation/reports/${ID}`, api);
-    expect(await screen.findByRole('heading', { name: 'Harassment' })).toBeTruthy();
-    expect(screen.getAllByText('They kept writing after I asked them to stop.').length).toBeGreaterThan(0);
+const SENTENCE = 'Reporter Two says Reported One harassed them';
+const leave = () => act(() => sendDecisions());
+const posts = (api: ReturnType<typeof fakeApi>) => api.calls.filter((call) => call.method === 'POST').map((call) => [call.path.replace(`/v1/admin/reports/${ID}/`, ''), call.body]);
+const notices = () => screen.getAllByRole('status').map((note) => note.textContent).join('\n');
+const decision = async () => within(await screen.findByRole('region', { name: 'Your decision' }));
+/** A sentence with a name in it stands in several pieces: found by the whole of it. */
+const whole = (text: string) => (_: string, element: Element | null) => element?.textContent === text && ![...element.children].some((child) => child.textContent === text);
+/** The page once more, as if it was opened for the first time. */
+const again = (as = moderator) => {
+  cleanup();
+  resetPanel();
+  signInAs(as);
+};
+/** An answer's row, by what it is called. */
+const answer = async (name: string) => (await decision()).getByRole('button', { name: new RegExp(`^${name}`) });
+const open = async (overrides: Partial<AdminReportDetail> = {}, extra: Handlers = {}) => {
+  const api = reportApi(extra, overrides);
+  const view = renderPanel(`/moderation/reports/${ID}`, api);
+  await screen.findByRole('region', { name: 'What was said' });
+  return { api, user: userEvent.setup(), ...view };
+};
+
+describe('a complaint: the story', () => {
+  it('begins with its sentence, says who complains about whom and in what words, and shows the profile as it was', async () => {
+    const { api } = await open();
+    expect(screen.getByRole('heading', { level: 1, name: SENTENCE })).toBeTruthy();
+    const told = within(screen.getByRole('region', { name: 'What was said' }));
+    expect(told.getByText('Reporter Two').closest('div')!.parentElement!.textContent).toContain('Complains');
+    expect(told.getByText('Reported One').closest('div')!.parentElement!.textContent).toContain('Complained about');
+    // Filed twice with the same words: said once.
+    expect(told.getAllByText('They kept writing after I asked them to stop.')).toHaveLength(1);
     expect(screen.getByText('Hello there')).toBeTruthy();
-    expect(screen.getByText('2 messages named')).toBeTruthy();
+    expect(screen.getByText('Opening question').closest('div')!.textContent).toBe('Opening questionCoffee or tea?');
+    // The chat only says what is in it: nothing of it was asked for.
+    expect(screen.getByText('They pointed at 2 messages.')).toBeTruthy();
     expect(screen.queryByText('Please stop')).toBeNull();
-    expect(api.of(`POST /v1/admin/reports/${ID}/evidence`)).toHaveLength(0);
+    expect(posts(api)).toEqual([]);
   });
 
-  it('names the detector of an automatic report, and shows a copied message without a conversation', async () => {
-    const api = reportApi(
+  it('says so when they wrote nothing', async () => {
+    await open({ details: null, filings: [] });
+    expect(screen.getByText(/^They wrote nothing, they only chose the reason\./)).toBeTruthy();
+  });
+
+  it('says what the app noticed by itself and what it counted, and shows a copied message without a conversation', async () => {
+    const { api, user } = await open(
+      { reason: 'spam', reporter: null, detector: 'copied_messages', filings: [], conversationId: null, context: 'chat', details: 'copied_messages: the same text in 23 conversations in 24 hours' },
       { [`POST /v1/admin/reports/${ID}/evidence`]: () => ({ evidenceAt: '2026-11-25T09:01:00.000Z', sample: 'Add me on another app: same link for everyone', chat: [] }) },
-      { reason: 'spam', reporter: null, detector: 'copied_messages', filings: [] },
     );
-    renderPanel(`/moderation/reports/${ID}`, api);
-    expect(await screen.findByText('Automatic: copied messages')).toBeTruthy();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Show chat' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Reported One sent the same message to many people' })).toBeTruthy();
+    const told = within(screen.getByRole('region', { name: 'What was said' }));
+    expect(told.getByText('The app')).toBeTruthy();
+    expect(told.getByText('In one day they sent the same text in 23 conversations.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Show chat' }));
     expect(await screen.findByText('Add me on another app: same link for everyone')).toBeTruthy();
     expect(screen.getByText('The copied message, as last sent')).toBeTruthy();
-    expect(screen.queryByText('No chat in this report.')).toBeNull();
+    expect(screen.queryByText('There is no chat in this report.')).toBeNull();
     expect(api.of(`POST /v1/admin/reports/${ID}/evidence`)).toHaveLength(1);
   });
 
-  it('shows the latest text of an early-links report under its own caption', async () => {
-    const api = reportApi(
+  it('shows the latest text of an early-links complaint under its own caption', async () => {
+    const { user } = await open(
+      { reason: 'scam', reporter: null, detector: 'early_links', filings: [], details: 'early_links: links or contacts in 6 new conversations in 24 hours' },
       { [`POST /v1/admin/reports/${ID}/evidence`]: () => ({ evidenceAt: '2026-11-25T09:01:00.000Z', sample: 'Write to me: someone@example.org', chat: [] }) },
-      { reason: 'scam', reporter: null, detector: 'early_links', filings: [] },
     );
-    renderPanel(`/moderation/reports/${ID}`, api);
-    expect(await screen.findByText('Automatic: links in new conversations')).toBeTruthy();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Show chat' }));
+    expect(screen.getByText('In one day they sent links or contacts in 6 new conversations.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Show chat' }));
     expect(await screen.findByText('Write to me: someone@example.org')).toBeTruthy();
     expect(screen.getByText('The latest message with a link or a contact')).toBeTruthy();
     expect(screen.queryByText('The copied message, as last sent')).toBeNull();
   });
 
-  it('names a shared-device report by its detector', async () => {
-    renderPanel(`/moderation/reports/${ID}`, reportApi({}, { reason: 'fake', reporter: null, detector: 'shared_device', filings: [] }));
-    expect(await screen.findByText('Automatic: several accounts on one phone')).toBeTruthy();
-  });
+  const sharedDevice = { reason: 'fake' as const, context: 'profile' as const, conversationId: null, reporter: null, detector: 'shared_device' as const, filings: [], details: sharedDeviceDetails(3, 30) };
 
-  const sharedDevice = { reason: 'fake' as const, reporter: null, detector: 'shared_device' as const, filings: [], details: sharedDeviceDetails(3, 30) };
-
-  it('says a shared-device count is a lower bound', async () => {
+  it('says a shared-device count is a lower bound, in the panel’s language', async () => {
     renderPanel(`/moderation/reports/${ID}`, reportApi({}, sharedDevice));
-    expect(await screen.findByText('At least 3 accounts used this device in the last 30 days.')).toBeTruthy();
+    expect(await screen.findByText('At least 3 accounts used this phone in the last 30 days.')).toBeTruthy();
     expect(screen.queryByText(sharedDevice.details)).toBeNull();
   });
 
-  it('says a shared-device count is a lower bound in Persian too', async () => {
+  it('says it in Persian too', async () => {
     renderPanel(`/moderation/reports/${ID}`, reportApi({}, sharedDevice), { locale: 'fa' });
-    expect(await screen.findByText('دست\u200cکم ۳ حساب در ۳۰ روز گذشته از این دستگاه استفاده کرده\u200cاند.')).toBeTruthy();
+    expect(await screen.findByText('دست‌کم ۳ حساب در ۳۰ روز گذشته از این گوشی استفاده کرده‌اند.')).toBeTruthy();
   });
 
-  it('shows the line of an older shared-device report as it was written', async () => {
+  it('shows a line it does not know as it was written', async () => {
     const details = 'shared_device: 3 accounts made on one phone in 30 days';
-    renderPanel(`/moderation/reports/${ID}`, reportApi({}, { reason: 'fake', reporter: null, detector: 'shared_device', filings: [], details }));
+    renderPanel(`/moderation/reports/${ID}`, reportApi({}, { ...sharedDevice, details }));
     expect(await screen.findByText(details)).toBeTruthy();
   });
 
-  it('says what "Show chat" does in the chat card while nothing is shown, and drops the line once the chat is', async () => {
-    const hint = '“Show chat” opens the reported conversation; the view is recorded in the audit log.';
-    renderPanel(`/moderation/reports/${ID}`, reportApi());
-    expect(await screen.findByText(hint)).toBeTruthy();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Show chat' }));
+  it('shows what was decided about them before, and their other complaints that wait', async () => {
+    await open({
+      record: [action('61', { kind: 'warning', reason: 'spam', reasonText: 'Please be kind.' })],
+      otherOpen: [reportSummary('303', { reason: 'spam' })],
+    });
+    const before = within(screen.getByRole('region', { name: 'Before this' }));
+    expect(before.getByText('Please be kind.')).toBeTruthy();
+    expect(before.getByRole('link', { name: /Reporter Two says Reported One sends advertising/ }).getAttribute('href')).toBe('/moderation/reports/303');
+  });
+
+  it('says that nothing was decided before, and leaves it out for a role that may not know', async () => {
+    await open({ record: [] });
+    expect(within(screen.getByRole('region', { name: 'Before this' })).getByText('Nothing was decided about Reported One until today.')).toBeTruthy();
+    // Of a closed one its own decision is told beside it.
+    again();
+    await open({ record: [], status: 'actioned', resolution: 'suspension', resolvedAt: '2026-11-25T12:00:00.000Z' });
+    expect(within(screen.getByRole('region', { name: 'Before this' })).getByText('Nothing else was ever decided about Reported One.')).toBeTruthy();
+    again();
+    await open();
+    expect(screen.queryByRole('region', { name: 'Before this' })).toBeNull();
+  });
+
+  it('has no chat for a complaint about a photo, and shows that photo', async () => {
+    const filing = { ...reportDetail(ID).filings[0]!, context: 'photo' as const, messages: 0, photo: { id: '72', status: 'rejected' as const, url: 'https://cdn.test/72-640.jpg' } };
+    delete (filing as { conversationId?: string }).conversationId;
+    await open({ context: 'photo', conversationId: null, filings: [filing] });
+    expect(screen.queryByRole('button', { name: 'Show chat' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Their chat' })).toBeNull();
+    const photo = within(screen.getByRole('region', { name: 'The photo it is about' }));
+    expect(photo.getByAltText('The photo it is about').getAttribute('src')).toBe('https://cdn.test/72-640.jpg');
+    expect(photo.getByText('Rejected')).toBeTruthy();
+  });
+
+  it('leaves the words of the people in their own direction, and the case number too', async () => {
+    await open({ filing: { authority: 'police', externalRef: 'پرونده ۱۴۰۵/۸۷۲۳۱-ب', filedAt: AT, filedBy: null }, filed: true });
+    expect(screen.getByText('Hello there').getAttribute('dir')).toBe('auto');
+    expect(within(screen.getByRole('region', { name: 'What was said' })).getByText('They kept writing after I asked them to stop.').getAttribute('dir')).toBe('auto');
+    expect(screen.getByText('پرونده ۱۴۰۵/۸۷۲۳۱-ب').tagName).toBe('BDI');
+    expect(within(screen.getByRole('region', { name: 'Kept for the law' })).getByText(/Police was told on/)).toBeTruthy();
+  });
+
+  it('shows no loading title next to an error', async () => {
+    renderPanel(`/moderation/reports/${ID}`, fakeApi({ [`GET /v1/admin/reports/${ID}`]: () => problem(500, 'internal') }));
+    expect(await screen.findByRole('heading', { name: 'Report' })).toBeTruthy();
+    await act(async () => undefined);
+    expect(document.querySelector('h1 [data-slot="skeleton"], h1 .animate-pulse')).toBeNull();
+  });
+
+  it('says there is no such complaint, with the way back', async () => {
+    renderPanel('/moderation/reports/404', fakeApi({ 'GET /v1/admin/reports/404': () => problem(404, 'not_found') }));
+    expect(await screen.findByRole('heading', { name: 'No such report' })).toBeTruthy();
+    // The page's own way back (the menu has a Reports link too).
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Reports' })).toBeTruthy();
+  });
+
+  it('ends the top bar’s trail with the complaint', async () => {
+    await open();
+    const trail = screen.getByRole('navigation', { name: 'Where you are' });
+    expect(trail.textContent).toContain('Reports');
+    expect(trail.textContent).toMatch(/Report$/);
+  });
+});
+
+describe('a complaint: the chat', () => {
+  it('says what "Show chat" does while nothing is shown, and drops the line once the chat is', async () => {
+    const hint = /“Show chat” opens the messages of these two; the view is recorded in the audit log\.$/;
+    const { user } = await open();
+    expect(screen.getByText(hint)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Show chat' }));
     expect(await screen.findByText('Please stop')).toBeTruthy();
     expect(screen.queryByText(hint)).toBeNull();
   });
@@ -124,26 +230,39 @@ describe('the report page', () => {
     }
   });
 
-  it('shows the chat on request, through the audited view, each side where it belongs', async () => {
-    const api = reportApi();
-    renderPanel(`/moderation/reports/${ID}`, api);
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Show chat' }));
+  it('shows it on request, through the audited view, as whoever complains saw it', async () => {
+    const { api, user } = await open();
+    await user.click(screen.getByRole('button', { name: 'Show chat' }));
     expect(await screen.findByText('Please stop')).toBeTruthy();
     expect(api.of(`POST /v1/admin/reports/${ID}/evidence`)).toHaveLength(1);
-    const mine = screen.getByText('Answer me now').closest('li');
-    const theirs = screen.getByText('Please stop').closest('li');
-    expect(mine?.className).toContain('justify-end');
-    expect(theirs?.className).toContain('justify-start');
-    expect(within(mine!).getByText('Reported')).toBeTruthy();
-    expect(within(mine!).getByText('Flagged')).toBeTruthy();
-    expect(within(mine!).getByText('Harsh words')).toBeTruthy();
-    expect(within(theirs!).queryByText('Harsh words')).toBeNull();
-    // The message the filing named is marked; the others are not.
-    expect(within(mine!).getByText('Named')).toBeTruthy();
-    expect(within(theirs!).queryByText('Named')).toBeNull();
+    const theirs = screen.getByText('Answer me now').closest('li')!;
+    const own = screen.getByText('Please stop').closest('li')!;
+    // Their own messages on their own side, the other's across, each under a name.
+    expect(own.className).toContain('justify-end');
+    expect(theirs.className).toContain('justify-start');
+    expect(within(own).getByText('Reporter Two')).toBeTruthy();
+    expect(within(theirs).getByText('Reported One')).toBeTruthy();
+    expect(within(theirs).getByText('Flagged')).toBeTruthy();
+    expect(within(theirs).getByText('Harsh words')).toBeTruthy();
+    expect(within(own).queryByText('Harsh words')).toBeNull();
+    // The message they pointed at is marked; the others are not.
+    expect(within(theirs).getByText('Named in the report')).toBeTruthy();
+    expect(within(own).queryByText('Named in the report')).toBeNull();
     expect(screen.getByText('Image')).toBeTruthy();
     expect(screen.getByText(/copied late/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Show chat' })).toBeNull();
+  });
+
+  it('begins a long chat a little before the messages it is about, the earlier ones a press away', async () => {
+    const lines = Array.from({ length: 30 }, (_, i) => ({ id: `${i + 1}`, from: i % 2 ? 'reporter' : 'reported', kind: 'text', flags: [], body: `Line ${i + 1}`, at: '2026-11-25T08:50:00.000Z', late: false, named: i === 24 }));
+    const { user } = await open({}, { [`POST /v1/admin/reports/${ID}/evidence`]: () => ({ evidenceAt: AT, chat: [{ filingId: ID, conversationId: '5001', takenAt: AT, messages: lines, requests: [] }] }) });
+    await user.click(screen.getByRole('button', { name: 'Show chat' }));
+    expect(await screen.findByText('Line 25')).toBeTruthy();
+    expect(screen.getByText('Line 19')).toBeTruthy();
+    expect(screen.queryByText('Line 18')).toBeNull();
+    await user.click(screen.getByRole('button', { name: '18 earlier messages' }));
+    expect(screen.getByText('Line 1')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /earlier messages/ })).toBeNull();
   });
 
   it('plays a voice message of the evidence on request, through the audited recording, from memory', async () => {
@@ -336,289 +455,509 @@ describe('the report page', () => {
     expect(screen.getAllByRole('img', { name: 'GIF from the conversation' })).toHaveLength(1);
   });
 
-  it('hides the chat button from a role without reports.view_chat, and the writes from a reader', async () => {
+  it('keeps the chat from a role without reports.view_chat', async () => {
     signInAs(reader);
-    renderPanel(`/moderation/reports/${ID}`, reportApi());
-    await screen.findByRole('heading', { name: 'Harassment' });
+    await open();
     expect(screen.queryByRole('button', { name: 'Show chat' })).toBeNull();
-    expect(screen.getByText('Your role cannot view chats.')).toBeTruthy();
-    for (const name of ['Assign to me', 'Close with action', 'Close without action', 'Hold and report', 'Warn']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.getByText(/Your role cannot view chats\.$/)).toBeTruthy();
+  });
+});
+
+describe('a complaint: where somebody may be in danger', () => {
+  const danger: Partial<AdminReportDetail> = { reason: 'threat', emergency: { country: 'IR', numbers: [{ kind: 'police', number: '110' }, { kind: 'ambulance', number: '115' }] } };
+
+  it('says whom to call before anything else, each number a call', async () => {
+    await open(danger);
+    const card = screen.getByRole('region', { name: 'Somebody may be in danger right now' });
+    expect(within(card).getByRole('link', { name: /Police\s*110/ }).getAttribute('href')).toBe('tel:110');
+    expect(within(card).getByRole('link', { name: /Ambulance\s*115/ }).getAttribute('href')).toBe('tel:115');
+    expect(card.textContent).toContain('Iran');
+    // Before the story, and before the answers.
+    expect(card.compareDocumentPosition(screen.getByRole('region', { name: 'What was said' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.compareDocumentPosition(screen.getByRole('region', { name: 'Your decision' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('assigns the report to the admin, as they saw it, and reads it again for its history', async () => {
-    const me = { id: moderator.id, displayName: moderator.displayName };
-    let assigned = false;
-    const api = reportApi({
-      [`GET /v1/admin/reports/${ID}`]: () =>
-        assigned
-          ? reportDetail(ID, { status: 'in_review', assignee: me, history: [{ id: '91', at: '2026-11-25T12:00:00.000Z', admin: me, action: 'report.assign' }] })
-          : reportDetail(ID),
-      [`POST /v1/admin/reports/${ID}/assign`]: () => {
-        assigned = true;
-        return reportSummary(ID, { status: 'in_review', assignee: me });
-      },
-    });
-    renderPanel(`/moderation/reports/${ID}`, api);
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Assign to me' }));
-    await waitFor(() => expect(api.of(`POST /v1/admin/reports/${ID}/assign`)).toHaveLength(1));
-    expect(api.of(`POST /v1/admin/reports/${ID}/assign`)[0]?.body).toEqual({ to: moderator.id, from: null });
-    expect(await screen.findByRole('button', { name: 'Unassign' })).toBeTruthy();
-    // The write's own line shows up without a reload.
-    expect(await screen.findByText('Assignment changed')).toBeTruthy();
-    expect(api.of(`GET /v1/admin/reports/${ID}`).length).toBeGreaterThan(1);
+  it('writes the numbers in the panel’s digits, and calls the same number', async () => {
+    renderPanel(`/moderation/reports/${ID}`, reportApi({}, danger), { locale: 'fa' });
+    const police = await screen.findByRole('link', { name: /پلیس/ });
+    expect(police.textContent).toContain('۱۱۰');
+    expect(police.getAttribute('href')).toBe('tel:110');
   });
 
-  it('lists its history by name, consecutive chat views of one admin as one line, an unknown action as its code', async () => {
-    const mina = { id: '3', displayName: 'Mina' };
-    const omid = { id: '4', displayName: 'Omid' };
-    const at = '2026-11-25T12:00:00.000Z';
-    const history = [
-      { id: '96', at, admin: mina, action: 'report.resolve' },
-      { id: '95', at, admin: mina, action: 'report.view_chat' },
-      { id: '94', at, admin: mina, action: 'report.view_chat' },
-      { id: '93', at, admin: mina, action: 'report.view_chat' },
-      { id: '92', at, admin: omid, action: 'report.view_chat' },
-      { id: '91', at, admin: null, action: 'report.future_thing' },
-    ];
-    renderPanel(`/moderation/reports/${ID}`, reportApi({}, { history }));
-    const card = (await screen.findByRole('heading', { name: 'History' })).closest('section')!;
-    const lines = within(card).getAllByRole('listitem').map((li) => li.textContent);
-    expect(lines).toHaveLength(4);
-    expect(lines[0]).toContain('Closed with action');
-    expect(lines[1]).toContain('Chat viewed ×3');
-    expect(lines[1]).toContain('Mina');
-    expect(lines[2]).toContain('Chat viewed');
-    expect(lines[2]).not.toContain('×');
-    expect(within(card).getByText('report.future_thing').tagName).toBe('BDI');
+  it('names the country of the numbers only where it is another than the reader takes for granted', async () => {
+    const card = () => screen.findByRole('region', { name: 'شاید کسی همین حالا در خطر باشد' });
+    renderPanel(`/moderation/reports/${ID}`, reportApi({}, danger), { locale: 'fa' });
+    expect((await card()).textContent).not.toContain('ایران');
+    again();
+    renderPanel(`/moderation/reports/${ID}`, reportApi({}, { ...danger, emergency: { country: 'TR', numbers: [{ kind: 'emergency', number: '112' }] } }), { locale: 'fa' });
+    expect((await card()).textContent).toContain('این‌ها شماره‌های ترکیه است.');
   });
 
-  it('shows its own id and its conversation’s, each copied with a click, and places a hold started from the report', async () => {
-    const api = reportApi({ 'POST /v1/admin/holds': () => [201, hold('73', { reportId: ID })] });
-    const user = userEvent.setup();
-    renderPanel(`/moderation/reports/${ID}`, api);
-    expect(await screen.findByRole('button', { name: `Copy ID ${ID}` })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Copy ID 5001' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'New hold' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New hold' });
-    const reported = reportDetail(ID).reported;
-    expect(within(dialog).getByLabelText<HTMLInputElement>('Person ID').value).toBe(reported.id);
-    expect(within(dialog).getByLabelText<HTMLInputElement>('Conversation ID').value).toBe('5001');
-    expect(within(dialog).getByLabelText<HTMLInputElement>(/Report ID/).value).toBe(ID);
-    expect(within(dialog).getByLabelText<HTMLSelectElement>('Kind').value).toBe('authority');
-    await user.click(within(dialog).getByRole('button', { name: 'Place hold' }));
-    await waitFor(() => expect(api.of('POST /v1/admin/holds')).toHaveLength(1));
-    expect(api.of('POST /v1/admin/holds')[0]?.body).toEqual({ kind: 'authority', user: reported.id, conversationId: '5001', reportId: ID });
+  it('keeps everything with one press, and says since when it is kept', async () => {
+    const { api, user } = await open(danger, { 'POST /v1/admin/holds': () => [201, hold('73', { kind: 'threat', reportId: ID })] });
+    await user.click(screen.getByRole('button', { name: 'Keep everything' }));
+    expect(await screen.findByText(/^It is kept since .* and is not erased\.$/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Keep everything' })).toBeNull();
+    expect(posts(api)).toEqual([['/v1/admin/holds', { kind: 'threat', user: reportDetail(ID).reported.id, conversationId: '5001', reportId: ID }]]);
+    // It decides nothing.
+    expect(screen.getByRole('region', { name: 'Your decision' })).toBeTruthy();
   });
 
-  it('keeps Hold and report a secondary action unless the report is about child safety or a threat', async () => {
-    renderPanel(`/moderation/reports/${ID}`, reportApi());
-    const plain = await screen.findByRole('button', { name: 'Hold and report' });
-    expect(plain.className).not.toContain('bg-destructive');
-    expect(plain.className).toContain('text-destructive');
+  it('says a refused keep, and offers it again', async () => {
+    const { user } = await open(danger, { 'POST /v1/admin/holds': () => problem(500, 'internal') });
+    await user.click(screen.getByRole('button', { name: 'Keep everything' }));
+    await waitFor(() => expect(notices()).not.toBe(''));
+    expect(screen.getByRole('button', { name: 'Keep everything' })).toBeTruthy();
   });
 
-  it('makes Hold and report the strong action on a threat', async () => {
-    renderPanel(`/moderation/reports/${ID}`, reportApi({}, { reason: 'threat' }));
-    expect((await screen.findByRole('button', { name: 'Hold and report' })).className).toContain('bg-destructive');
-    // Then it is the one loud action: Close with action stays a plain button, without the gradient.
-    expect(screen.getByRole('button', { name: 'Close with action' }).className).not.toContain('bg-brand-gradient');
+  it('is not there for any other complaint, nor once it is closed', async () => {
+    await open({ reason: 'scam' });
+    expect(screen.queryByRole('region', { name: 'Somebody may be in danger right now' })).toBeNull();
+    again();
+    await open({ ...danger, status: 'actioned', resolution: 'ban', resolvedAt: AT });
+    expect(screen.queryByRole('region', { name: 'Somebody may be in danger right now' })).toBeNull();
   });
 
-  it('shows the whole name of the people in it, and the same hold colours as the holds page', async () => {
-    const long = 'عبدالرضا میرزاحسینی اصفهانی‌نژاد فرد';
-    renderPanel(`/moderation/reports/${ID}`, reportApi({}, { reported: { id: reportDetail(ID).reported.id, name: long, status: 'active' }, holds: [hold('70')] }));
-    const card = (await screen.findByRole('heading', { name: 'Reported' })).closest('section')!;
-    const name = within(card).getByText(long);
-    expect(name.className).not.toContain('truncate');
-    expect(within(screen.getByRole('heading', { name: 'Holds and filing' }).closest('section')!).getByText('Authority request').className).toContain('bg-secondary');
-  });
-
-  it('says someone else took it', async () => {
-    const api = reportApi({ [`POST /v1/admin/reports/${ID}/assign`]: () => problem(409, 'conflict', { detail: 'Someone else took it.', reason: 'taken' }) });
-    renderPanel(`/moderation/reports/${ID}`, api);
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Assign to me' }));
-    expect(await screen.findByText('Someone else took it.')).toBeTruthy();
-  });
-
-  it('closes without action: nothing sent before confirming, then the exact body', async () => {
-    const api = reportApi();
-    const user = userEvent.setup();
-    renderPanel(`/moderation/reports/${ID}`, api);
-    await user.click(await screen.findByRole('button', { name: 'Close without action' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Close without action' }));
-    expect(await within(dialog).findByText('Required.')).toBeTruthy();
-    expect(api.of(`POST /v1/admin/reports/${ID}/dismiss`)).toHaveLength(0);
-    await user.selectOptions(within(dialog).getByLabelText('Resolution'), 'no_violation');
-    await user.type(within(dialog).getByLabelText(/Internal note/), 'Looked at the chat');
-    await user.click(within(dialog).getByRole('checkbox', { name: 'Also close this person’s other open reports for the same reason' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Close without action' }));
-    await waitFor(() => expect(api.of(`POST /v1/admin/reports/${ID}/dismiss`)).toHaveLength(1));
-    expect(api.of(`POST /v1/admin/reports/${ID}/dismiss`)[0]?.body).toEqual({ resolution: 'no_violation', note: 'Looked at the chat', sameTarget: true });
-    expect(await screen.findByText('2 reports closed.')).toBeTruthy();
-  });
-
-  it('warns the reported person from the report, then offers to close it with the matching resolution', async () => {
-    const api = reportApi();
-    const user = userEvent.setup();
-    renderPanel(`/moderation/reports/${ID}`, api);
-    await user.click(await screen.findByRole('button', { name: 'Warn' }));
-    const warn = await screen.findByRole('dialog');
-    await user.selectOptions(within(warn).getByLabelText('Reason'), 'spam');
-    await user.click(within(warn).getByRole('button', { name: 'Warn' }));
-    const reported = reportDetail(ID).reported;
-    await waitFor(() => expect(api.of(`POST /v1/admin/users/${reported.id}/warn`)).toHaveLength(1));
-    expect(api.of(`POST /v1/admin/users/${reported.id}/warn`)[0]?.body).toMatchObject({ reason: 'spam', reportId: ID });
-    const close = await screen.findByRole('dialog', { name: 'Close with action' });
-    expect(within(close).getByLabelText<HTMLSelectElement>('Resolution').value).toBe('warning');
-    await user.click(within(close).getByRole('button', { name: 'Close with action' }));
-    await waitFor(() => expect(api.of(`POST /v1/admin/reports/${ID}/resolve`)[0]?.body).toEqual({ resolution: 'warning' }));
-  });
-
-  it('holds and reports a child-safety report, with whom to contact', async () => {
-    const api = reportApi({}, { reason: 'child_safety', childSafetyContact: { name: 'Safety Desk', email: 'safety@example.com' } });
-    const user = userEvent.setup();
-    renderPanel(`/moderation/reports/${ID}`, api);
-    await user.click(await screen.findByRole('button', { name: 'Hold and report' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Safety Desk')).toBeTruthy();
-    expect(within(dialog).getByText('safety@example.com')).toBeTruthy();
-    expect(within(dialog).getByLabelText<HTMLSelectElement>('Authority').value).toBe('ncmec');
-    await user.type(within(dialog).getByLabelText(/Case number/), 'CT-1234');
-    await user.click(within(dialog).getByRole('button', { name: 'Hold and report' }));
-    await waitFor(() => expect(api.of(`POST /v1/admin/reports/${ID}/hold-and-file`)[0]?.body).toEqual({ authority: 'ncmec', externalRef: 'CT-1234' }));
-    expect(await screen.findByText('Held and reported.')).toBeTruthy();
-  });
-
-  it('veils the photos of a child-safety report until the admin chooses to look', async () => {
+  it('names whom to turn to when it is about a child, and veils the photos until somebody chooses to look', async () => {
     const filing = { ...reportDetail(ID).filings[0]!, photo: { id: '72', status: 'approved' as const, url: 'https://cdn.test/72-640.jpg' } };
-    const user = userEvent.setup();
-    renderPanel(`/moderation/reports/${ID}`, reportApi({}, { reason: 'child_safety', filings: [filing] }));
-    const show = await screen.findByRole('button', { name: 'Show photo' });
-    const img = show.parentElement!.querySelector('img')!;
+    const { user } = await open({ reason: 'child_safety', filings: [filing], childSafetyContact: { name: 'Safety Desk', email: 'safety@example.com' } });
+    expect(screen.getByText('Safety Desk')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'safety@example.com' }).getAttribute('href')).toBe('mailto:safety@example.com');
+    const photo = within(screen.getByRole('region', { name: 'The photo it is about' }));
+    const img = photo.getByAltText('The photo it is about');
     expect(img.className).toContain('blur');
-    await user.click(show);
+    await user.click(photo.getByRole('button', { name: 'Show photo' }));
     expect(img.className).not.toContain('blur');
   });
+});
 
-  it('aligns the person’s words with their labels whatever their script, and the case number in its own direction', async () => {
-    renderPanel(
-      `/moderation/reports/${ID}`,
-      reportApi({}, { filing: { authority: 'police', externalRef: 'پرونده ۱۴۰۵/۸۷۲۳۱-ب', filedAt: '2026-11-25T12:00:00.000Z', filedBy: null }, filed: true }),
+describe('a complaint: the answers', () => {
+  it('offers four, each with what happens to both of them, and keeps the rest folded', async () => {
+    await open();
+    const rows = (await decision()).getAllByRole('button').map((row) => row.textContent);
+    expect(rows.slice(0, 5)).toEqual([
+      'Do nothingNothing changes for Reported One. We tell Reporter Two that we looked and found nothing wrong.',
+      'Give a warningReported One reads this: “You harassed or bullied other members.” We tell Reporter Two that it was dealt with.',
+      'Write another message',
+      'Out for some daysReported One cannot come in until that day, and nobody sees them. We tell Reporter Two that it was dealt with.',
+      'Out for goodReported One cannot come in any more, and their chats end. We tell Reporter Two that it was dealt with.',
+    ]);
+    expect((await decision()).getByText('Other things to do').closest('details')!.open).toBe(false);
+  });
+
+  it('does nothing with one press, waits ten seconds over the list, and sends exactly that', async () => {
+    const { api, user, router } = await open();
+    await user.click(await answer('Do nothing'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/moderation/reports'));
+    // The next one is there; this one is out of the list, and nothing has happened to anybody yet.
+    expect(await screen.findByText(/Somebody Else/)).toBeTruthy();
+    expect(screen.queryByText(whole(SENTENCE))).toBeNull();
+    expect(screen.getByRole('group', { name: 'Last decision' }).textContent).toContain('The report about Reported One is closed');
+    expect(posts(api)).toEqual([]);
+    await leave();
+    expect(posts(api)).toEqual([['dismiss', { resolution: 'no_violation' }]]);
+    // Closing the tab over the list does not lose it.
+    expect(api.calls.filter((call) => call.method === 'POST').map((call) => call.keepalive)).toEqual([true]);
+  });
+
+  it('takes it back within the ten seconds, and leads to the complaint again', async () => {
+    const { api, user, router } = await open();
+    await user.click(await answer('Do nothing'));
+    await screen.findByText(/Somebody Else/);
+    await user.click(within(screen.getByRole('group', { name: 'Last decision' })).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/moderation/reports/${ID}`));
+    expect(await answer('Do nothing')).toBeTruthy();
+    await leave();
+    expect(posts(api)).toEqual([]);
+  });
+
+  it('sends it when both the list and the complaints are left, not when one gives way to the other', async () => {
+    const { api, user, router } = await open();
+    await user.click(await answer('Do nothing'));
+    await screen.findByText(/Somebody Else/);
+    expect(posts(api)).toEqual([]);
+    await act(() => router.navigate('/moderation/appeals'));
+    await waitFor(() => expect(posts(api)).toEqual([['dismiss', { resolution: 'no_violation' }]]));
+  });
+
+  it('takes a double press for one: the list it leads to opens nothing, and the answer waits its ten seconds', async () => {
+    const { api, router } = await open();
+    await pressAt(await answer('Give a warning'));
+    const next = await screen.findByRole('link', { name: /Somebody Else/ });
+    await pressAt(next);
+    expect(router.state.location.pathname).toBe('/moderation/reports');
+    expect(screen.getByRole('group', { name: 'Last decision' }).textContent).toContain('Reported One was warned');
+    expect(posts(api)).toEqual([]);
+    await settle();
+    await pressAt(next);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/moderation/reports/309'));
+  });
+
+  it('warns with one press, in the words that stand there, in the language they read', async () => {
+    const { api, user } = await open({ locale: 'fa' });
+    const row = await answer('Give a warning');
+    const said = reasons.moderation.find((it) => it.reason === 'harassment')!.texts.fa;
+    expect(row.textContent).toContain(said);
+    await user.click(row);
+    await screen.findByText(/Somebody Else/);
+    expect(screen.getByRole('group', { name: 'Last decision' }).textContent).toContain('Reported One was warned');
+    await leave();
+    expect(posts(api)).toEqual([['penalty', { kind: 'warn', reason: 'harassment', reasonText: said }]]);
+  });
+
+  it('lets another message be written first, and sends none without words', async () => {
+    const { api, user } = await open();
+    await user.click((await decision()).getByRole('button', { name: 'Write another message' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Give a warning' }));
+    const field = sheet.getByLabelText<HTMLTextAreaElement>(/Message to Reported One/);
+    expect(field.value).toBe('You harassed or bullied other members.');
+    await user.clear(field);
+    await user.click(sheet.getByRole('button', { name: 'Give a warning' }));
+    expect(sheet.getByText('Required.')).toBeTruthy();
+    await user.type(field, 'Leave people alone.');
+    await user.click(sheet.getByRole('button', { name: 'Give a warning' }));
+    await leave();
+    expect(posts(api)).toEqual([['penalty', { kind: 'warn', reason: 'harassment', reasonText: 'Leave people alone.' }]]);
+  });
+
+  it('keeps somebody out for a week unless another time is chosen; the button says until when', async () => {
+    const { api, user } = await open();
+    await user.click(await answer('Out for some days'));
+    let sheet = within(await screen.findByRole('dialog', { name: 'Out for some days' }));
+    expect(sheet.getByRole<HTMLInputElement>('radio', { name: '7 days' }).checked).toBe(true);
+    expect(sheet.getByRole('button', { name: /^Out until / })).toBeTruthy();
+    await user.click(sheet.getByRole('radio', { name: '3 days' }));
+    await user.click(sheet.getByRole('button', { name: /^Out until / }));
+    expect(screen.getByRole('group', { name: 'Last decision' }).textContent).toMatch(/Reported One is out until /);
+    await leave();
+    const [[path, body]] = posts(api) as [[string, { endsAt: string }]];
+    expect(path).toBe('penalty');
+    expect(body).toEqual({ kind: 'suspend', reason: 'harassment', reasonText: 'You harassed or bullied other members.', endsAt: body.endsAt });
+    expect(Math.abs(Date.parse(body.endsAt) - Date.now() - 3 * DAY)).toBeLessThan(60_000);
+    // A day of one's own has to be named.
+    again();
+    const second = await open();
+    await user.click(await answer('Out for some days'));
+    sheet = within(await screen.findByRole('dialog', { name: 'Out for some days' }));
+    await user.click(sheet.getByRole('radio', { name: 'A date' }));
+    await user.click(sheet.getByRole('button', { name: 'Out for some days' }));
+    expect(sheet.getByText('Choose a date.')).toBeTruthy();
+    expect(posts(second.api)).toEqual([]);
+  });
+
+  it('puts somebody out for good, with their phone and number when that is ticked', async () => {
+    signInAs(adminWith([...MOD, 'moderation.device_bans'], ['moderator']));
+    const { api, user } = await open();
+    await user.click(await answer('Out for good'));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Out for good' }));
+    // What it does stands over the button.
+    expect(sheet.getByText(whole('Reported One cannot come in any more, and their chats end.'))).toBeTruthy();
+    const tick = sheet.getByRole<HTMLInputElement>('checkbox', { name: /^Close the phone and the number too/ });
+    expect(tick.checked).toBe(false);
+    await user.click(tick);
+    await user.click(sheet.getByRole('button', { name: 'Out for good' }));
+    await leave();
+    expect(posts(api)).toEqual([['penalty', { kind: 'ban', reason: 'harassment', reasonText: 'You harassed or bullied other members.', signIn: true }]]);
+    // Only a role that closes phones is asked.
+    again();
+    await open();
+    await user.click(await answer('Out for good'));
+    expect(within(await screen.findByRole('dialog', { name: 'Out for good' })).queryByRole('checkbox')).toBeNull();
+  });
+
+  it('asks for the words first where somebody was threatened', async () => {
+    // There are ready words for it, too: a threat is never answered with one press.
+    const texts = { fa: 'کسی را تهدید کردید.', en: 'You threatened somebody.', tr: 'Birini tehdit ettiniz.' };
+    const { api, user } = await open({ reason: 'threat' }, { 'GET /v1/admin/moderation/reasons': () => ({ ...reasons, moderation: [...reasons.moderation.filter((it) => it.reason !== 'threat'), { reason: 'threat', texts }] }) });
+    await user.click(await answer('Give a warning'));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Give a warning' }));
+    expect(sheet.getByLabelText<HTMLTextAreaElement>(/Message to Reported One/).value).toBe(texts.en);
+    expect(screen.queryByRole('button', { name: 'Write another message' })).toBeNull();
+    await leave();
+    expect(posts(api)).toEqual([]);
+  });
+
+  it('closes the others of the same reason only when that is ticked, and never where somebody may be in danger', async () => {
+    const others = [reportSummary('303'), reportSummary('304', { reason: 'spam' })];
+    const { api, user } = await open({ otherOpen: others }, { [`POST /v1/admin/reports/${ID}/dismiss`]: () => ({ items: [reportSummary(ID, { status: 'dismissed' }), reportSummary('303', { status: 'dismissed' })] }) });
+    const tick = (await decision()).getByRole<HTMLInputElement>('checkbox', { name: 'Close 1 other report about them for the same reason too' });
+    expect(tick.checked).toBe(false);
+    await user.click(tick);
+    await user.click(await answer('Do nothing'));
+    await leave();
+    expect(posts(api)).toEqual([['dismiss', { resolution: 'no_violation', sameTarget: true }]]);
+    again();
+    await open({ reason: 'threat', otherOpen: [reportSummary('303', { reason: 'threat' })] });
+    expect((await decision()).queryByRole('checkbox')).toBeNull();
+  });
+
+  it('has one of the others back that was not closed with it after all', async () => {
+    const { user } = await open(
+      { otherOpen: [reportSummary('303')] },
+      {
+        'GET /v1/admin/reports': () => page([reportSummary(ID), reportSummary('303'), reportSummary('309', { reported: { id: 'p9', name: 'Somebody Else', status: 'active' } })]),
+        [`POST /v1/admin/reports/${ID}/dismiss`]: () => ({ items: [reportSummary(ID, { status: 'dismissed', resolvedAt: AT })] }),
+      },
     );
-    const about = await screen.findByText('Hello there');
-    expect(about.className).toContain('bidi-plain');
-    expect(about.getAttribute('dir')).toBeNull();
-    const ref = screen.getByText('پرونده ۱۴۰۵/۸۷۲۳۱-ب');
-    expect(ref.tagName).toBe('BDI');
-    expect(ref.getAttribute('dir')).toBe('auto');
+    await user.click((await decision()).getByRole('checkbox', { name: /^Close 1 other report/ }));
+    await user.click(await answer('Do nothing'));
+    await screen.findByText(/Somebody Else/);
+    expect(screen.queryByText(whole(SENTENCE))).toBeNull();
+    await leave();
+    expect(await screen.findByText(whole(SENTENCE))).toBeTruthy();
   });
 
-  it('shows no loading title next to an error', async () => {
-    renderPanel(`/moderation/reports/${ID}`, fakeApi({ [`GET /v1/admin/reports/${ID}`]: () => problem(500, 'internal') }));
-    expect(await screen.findByRole('heading', { name: 'Report' })).toBeTruthy();
-    await act(async () => undefined);
-    expect(document.querySelector('h1 [data-slot="skeleton"], h1 .animate-pulse')).toBeNull();
+  it('tells the second of two helpers that it was closed already, and does nothing twice', async () => {
+    const { user, api } = await open({}, { [`POST /v1/admin/reports/${ID}/penalty`]: () => problem(409, 'conflict', { reason: 'already_closed' }) });
+    await user.click(await answer('Give a warning'));
+    await screen.findByText(/Somebody Else/);
+    await leave();
+    await waitFor(() => expect(notices()).toContain('Already closed.'));
+    expect(posts(api)).toHaveLength(1);
+    expect(screen.queryByText(whole(SENTENCE))).toBeNull();
   });
 
-  it('has no chat card for a report about a photo', async () => {
-    renderPanel(`/moderation/reports/${ID}`, reportApi({}, { context: 'photo', conversationId: null, filings: [] }));
-    await screen.findByRole('heading', { name: 'Harassment' });
-    expect(screen.queryByRole('button', { name: 'Show chat' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Chat' })).toBeNull();
+  it('says what could not be recorded, and the complaint is back in its place', async () => {
+    const { user } = await open({}, { [`POST /v1/admin/reports/${ID}/penalty`]: () => problem(500, 'internal') });
+    await user.click(await answer('Give a warning'));
+    await screen.findByText(/Somebody Else/);
+    expect(screen.queryByText(whole(SENTENCE))).toBeNull();
+    await leave();
+    await waitFor(() => expect(notices()).toContain('Reported One was warned'));
+    expect(await screen.findByText(whole(SENTENCE))).toBeTruthy();
   });
 
-  it('says there is no such report', async () => {
-    renderPanel('/moderation/reports/404', fakeApi({ 'GET /v1/admin/reports/404': () => problem(404, 'not_found') }));
-    expect(await screen.findByRole('heading', { name: 'No such report' })).toBeTruthy();
-    // The page's own way back (the sidebar has a Reports link too).
-    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Reports' })).toBeTruthy();
+  it('can close with what was decided since, without doing it again', async () => {
+    const since = action('88', { kind: 'suspension', startsAt: '2026-11-25T10:00:00.000Z', revokedAt: null });
+    const { api, user } = await open({ record: [since] });
+    const row = await answer('That is enough');
+    expect(row.textContent).toContain('Something was decided about Reported One since this report.');
+    await user.click(row);
+    await leave();
+    expect(posts(api)).toEqual([['resolve', { resolution: 'suspension' }]]);
   });
 
-  it('takes the penalty before a report reads closed with it, and goes back to the list it came from', async () => {
-    const reported = reportDetail(ID).reported;
-    const api = reportApi({ [`POST /v1/admin/users/${reported.id}/ban`]: () => ({ user: detail({ id: reported.id }), action: { id: '82', kind: 'ban' }, sideEffects: 'done' }) });
-    const user = userEvent.setup();
+  it('does not call an old or a taken-back decision enough', async () => {
+    await open({ record: [action('88', { kind: 'warning', startsAt: '2026-11-20T10:00:00.000Z' }), action('89', { kind: 'ban', startsAt: '2026-11-25T10:00:00.000Z', revokedAt: AT })] });
+    expect((await decision()).queryByRole('button', { name: /^That is enough/ })).toBeNull();
+  });
+
+  it('takes nothing more from somebody who is out for good, or whose account is erased', async () => {
+    const reported = { ...reportDetail(ID).reported, status: 'banned' as const };
+    const { api, user } = await open({ reported });
+    const names = (await decision()).getAllByRole('button').map((row) => row.textContent.slice(0, 12));
+    expect(names.slice(0, 2)).toEqual(['That is enou', 'Do nothingNo']);
+    expect((await decision()).queryByRole('button', { name: /^(Give a warning|Out for)/ })).toBeNull();
+    await user.click(await answer('That is enough'));
+    await leave();
+    expect(posts(api)).toEqual([['resolve', { resolution: 'other_action' }]]);
+    again();
+    await open({ reported: { ...reported, status: 'purged' } });
+    expect((await decision()).getByText('This account is erased; nothing can be done with it any more.')).toBeTruthy();
+    expect((await decision()).queryByRole('button', { name: /^(Give a warning|Out for)/ })).toBeNull();
+  });
+
+  it('says that they are seen again after a complaint of the app itself, and tells nobody', async () => {
+    await open({ reason: 'spam', reporter: null, detector: 'like_burst', filings: [], details: 'like_burst: 180 likes of 190 swipes in one hour' });
+    expect(screen.getByText('In one hour they liked 180 of the 190 people they saw.')).toBeTruthy();
+    expect((await answer('Do nothing')).textContent).toBe('Do nothingReported One is seen again.');
+    expect((await answer('Give a warning')).textContent).toMatch(/Reported One is seen again\.$/);
+    expect((await decision()).queryByText(/We tell/)).toBeNull();
+  });
+
+  it('offers only what the role may do, and a reader nothing', async () => {
+    signInAs(adminWith(['reports.read', 'reports.resolve', 'users.warn'], ['support']));
+    await open();
+    expect(await answer('Give a warning')).toBeTruthy();
+    expect((await decision()).queryByRole('button', { name: /^Out for/ })).toBeNull();
+    again(reader);
+    await open();
+    expect((await decision()).getByText('Your role can only read; somebody else decides.')).toBeTruthy();
+    expect((await decision()).queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('says when a colleague has taken it', async () => {
+    await open({ assignee: { id: '77', displayName: 'Mina Moderator' }, status: 'in_review' });
+    expect((await decision()).getByText(/is on this report\.$/).textContent).toBe('Mina Moderator is on this report.');
+  });
+});
+
+describe('a complaint: what is seldom needed', () => {
+  const more = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) => {
+    await user.click((await decision()).getByText('Other things to do'));
+    await user.click((await decision()).getByRole('button', { name }));
+  };
+
+  it('takes it as it was seen, and reads it again for what was done', async () => {
+    const me = { id: moderator.id, displayName: moderator.displayName };
+    let taken = false;
+    const { api, user } = await open(
+      {},
+      {
+        [`GET /v1/admin/reports/${ID}`]: () => (taken ? reportDetail(ID, { status: 'in_review', assignee: me, history: [{ id: '91', at: AT, admin: me, action: 'report.assign' }] }) : reportDetail(ID)),
+        [`POST /v1/admin/reports/${ID}/assign`]: () => {
+          taken = true;
+          return reportSummary(ID, { status: 'in_review', assignee: me });
+        },
+      },
+    );
+    await more(user, /^I am on it/);
+    await waitFor(() => expect(posts(api)).toEqual([['assign', { to: moderator.id, from: null }]]));
+    expect(await screen.findByText('With you')).toBeTruthy();
+    expect((await decision()).getByRole('button', { name: /^Not with me any more/ })).toBeTruthy();
+    // The write's own line shows up without a reload.
+    expect(await screen.findByText('Who is on it changed')).toBeTruthy();
+  });
+
+  it('says somebody else took it', async () => {
+    const { user } = await open({}, { [`POST /v1/admin/reports/${ID}/assign`]: () => problem(409, 'conflict', { reason: 'taken' }) });
+    await more(user, /^I am on it/);
+    await waitFor(() => expect(notices()).toContain('Someone else took it.'));
+  });
+
+  it('closes it another way: a result has to be chosen, each says who hears what, and the note goes with it', async () => {
+    const { api, user } = await open();
+    await more(user, /^Close with another result/);
+    const sheet = within(await screen.findByRole('dialog', { name: 'How does this report end?' }));
+    await user.click(sheet.getByRole('button', { name: 'Close the report' }));
+    expect(sheet.getByText('Required.')).toBeTruthy();
+    expect(sheet.getByRole('radio', { name: /^Content removed\s*We tell Reporter Two that it was dealt with\./ })).toBeTruthy();
+    await user.click(sheet.getByRole('radio', { name: /^Duplicate\s*Nobody is told anything\./ }));
+    await user.type(sheet.getByLabelText(/Note for the team/), 'The same as yesterday');
+    await user.click(sheet.getByRole('button', { name: 'Close the report' }));
+    await leave();
+    expect(posts(api)).toEqual([['dismiss', { resolution: 'duplicate', note: 'The same as yesterday' }]]);
+  });
+
+  it('closes with something done elsewhere by the route for that', async () => {
+    const { api, user } = await open();
+    await more(user, /^Close with another result/);
+    const sheet = within(await screen.findByRole('dialog', { name: 'How does this report end?' }));
+    await user.click(sheet.getByRole('radio', { name: /^Content removed/ }));
+    await user.click(sheet.getByRole('button', { name: 'Close the report' }));
+    await leave();
+    expect(posts(api)).toEqual([['resolve', { resolution: 'content_removed' }]]);
+  });
+
+  it('hides somebody without a message to them', async () => {
+    const { api, user } = await open();
+    await more(user, /^Hidden from the others/);
+    const sheet = within(await screen.findByRole('dialog', { name: 'Hidden from the others' }));
+    expect(sheet.queryByLabelText(/Message to/)).toBeNull();
+    await user.click(sheet.getByRole('button', { name: 'Hidden from the others' }));
+    await leave();
+    expect(posts(api)).toEqual([['penalty', { kind: 'shadowban', reason: 'harassment' }]]);
+  });
+
+  it('writes down that an authority was told, the American office first where it is about a child', async () => {
+    const { api, user } = await open({ reason: 'child_safety' });
+    await more(user, /^I told the police or another authority/);
+    const sheet = within(await screen.findByRole('dialog', { name: 'I told the police or another authority' }));
+    expect(sheet.getByRole<HTMLInputElement>('radio', { name: 'NCMEC CyberTipline' }).checked).toBe(true);
+    await user.type(sheet.getByLabelText(/Case number/), 'CT-1234');
+    await user.click(sheet.getByRole('button', { name: 'Write it down' }));
+    await waitFor(() => expect(posts(api)).toEqual([['hold-and-file', { authority: 'ncmec', externalRef: 'CT-1234' }]]));
+    expect(notices()).toContain('Written down, and everything is kept.');
+  });
+
+  it('keeps an account and its chat for the law from any complaint: only why is asked', async () => {
+    const { api, user } = await open({}, { 'POST /v1/admin/holds': () => [201, hold('73', { reportId: ID })] });
+    await more(user, /^Keep everything/);
+    const sheet = within(await screen.findByRole('dialog', { name: 'New hold' }));
+    expect(sheet.getByText('Reported One')).toBeTruthy();
+    expect(sheet.queryByLabelText('Whose account?')).toBeNull();
+    await user.click(sheet.getByRole('button', { name: 'Keep everything' }));
+    expect(sheet.getByText('Required.')).toBeTruthy();
+    await user.click(sheet.getByRole('radio', { name: 'The police or a court asked for it' }));
+    await user.click(sheet.getByRole('button', { name: 'Keep everything' }));
+    await waitFor(() => expect(posts(api)).toEqual([['/v1/admin/holds', { kind: 'authority', user: reportDetail(ID).reported.id, conversationId: '5001', reportId: ID }]]));
+  });
+});
+
+describe('a complaint: what became of it', () => {
+  const mina = { id: '3', displayName: 'Mina' };
+
+  it('says how it ended, when and by whom, and that whoever complained was told; there is nothing left to decide', async () => {
+    await open({ status: 'dismissed', resolution: 'no_violation', resolvedAt: AT, history: [{ id: '96', at: AT, admin: mina, action: 'report.dismiss' }], reporterNotified: true });
+    const outcome = within(screen.getByRole('region', { name: 'What came of it' }));
+    expect(outcome.getByText('No violation')).toBeTruthy();
+    expect(outcome.getByText(/By Mina$/)).toBeTruthy();
+    expect(outcome.getByText('Reporter Two was told.')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Your decision' })).toBeNull();
+  });
+
+  it('says nothing of telling them while nobody was told', async () => {
+    await open({ status: 'duplicate', resolution: 'duplicate', resolvedAt: AT, reporterNotified: false });
+    expect(within(screen.getByRole('region', { name: 'What came of it' })).queryByText(/was told/)).toBeNull();
+  });
+
+  it('shows what was done to them on it', async () => {
+    await open({ status: 'actioned', resolution: 'warning', resolvedAt: AT, actions: [action('61', { kind: 'warning', reasonText: 'Please be kind.' })] });
+    expect(within(screen.getByRole('region', { name: 'What came of it' })).getByText('Please be kind.')).toBeTruthy();
+  });
+
+  it('lists who did what, the same thing by the same colleague in a row once, an unknown one as its code', async () => {
+    const omid = { id: '4', displayName: 'Omid' };
+    const history = [
+      { id: '96', at: AT, admin: mina, action: 'report.resolve' },
+      { id: '95', at: AT, admin: mina, action: 'report.view_chat' },
+      { id: '94', at: AT, admin: mina, action: 'report.view_chat' },
+      { id: '93', at: AT, admin: mina, action: 'report.view_chat' },
+      { id: '92', at: AT, admin: omid, action: 'report.view_chat' },
+      { id: '91', at: AT, admin: null, action: 'report.future_thing' },
+    ];
+    await open({ history });
+    const steps = screen.getByText('Who did what').closest('details')!;
+    expect(steps.open).toBe(false);
+    const lines = within(steps).getAllByRole('listitem').map((li) => li.textContent);
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toContain('Closed with a decision');
+    expect(lines[1]).toContain('The chat was opened 3 times');
+    expect(lines[1]).toContain('Mina');
+    expect(lines[2]).toContain('The chat was opened');
+    expect(lines[2]).not.toContain('times');
+    expect(within(steps).getByText('report.future_thing').tagName).toBe('BDI');
+  });
+
+  it('leads back to the list it was opened from', async () => {
+    const api = reportApi();
     const { router } = renderPanel('/moderation/reports?view=mine', api);
-    await router.navigate(`/moderation/reports/${ID}`, { state: { from: '?view=mine' } });
-    // The back link keeps the view the report was opened from.
-    await screen.findByRole('button', { name: 'Close with action' });
-    expect(screen.getAllByRole('link', { name: 'Reports' }).map((link) => link.getAttribute('href'))).toContain('/moderation/reports?view=mine');
-    await user.click(await screen.findByRole('button', { name: 'Close with action' }));
-    const close = await screen.findByRole('dialog');
-    await user.selectOptions(within(close).getByLabelText('Resolution'), 'ban');
-    // Choosing "Ban" hands over to the ban itself: nothing is closed yet.
-    await user.click(within(close).getByRole('button', { name: 'Continue' }));
-    const ban = await screen.findByRole('dialog', { name: /^Ban / });
-    expect(api.of(`POST /v1/admin/reports/${ID}/resolve`)).toHaveLength(0);
-    // The report's own reason starts the person's message.
-    expect(within(ban).getByLabelText<HTMLSelectElement>('Reason').value).toBe('harassment');
-    await user.click(within(ban).getByRole('button', { name: 'Ban' }));
-    await waitFor(() => expect(api.of(`POST /v1/admin/users/${reported.id}/ban`)).toHaveLength(1));
-    expect(api.of(`POST /v1/admin/users/${reported.id}/ban`)[0]?.body).toMatchObject({ reason: 'harassment', reportId: ID });
-    const again = await screen.findByRole('dialog', { name: 'Close with action' });
-    expect(within(again).getByLabelText<HTMLSelectElement>('Resolution').value).toBe('ban');
-    await user.click(within(again).getByRole('button', { name: 'Close with action' }));
-    await waitFor(() => expect(api.of(`POST /v1/admin/reports/${ID}/resolve`)[0]?.body).toEqual({ resolution: 'ban' }));
+    await screen.findByText(whole(SENTENCE));
+    await act(() => router.navigate(`/moderation/reports/${ID}`, { state: { from: '?view=mine' } }));
+    await screen.findByRole('region', { name: 'What was said' });
+    expect(within(screen.getByRole('main')).getAllByRole('link', { name: 'Reports' }).map((link) => link.getAttribute('href'))).toContain('/moderation/reports?view=mine');
+    await userEvent.setup().click(await answer('Do nothing'));
     await waitFor(() => expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/moderation/reports?view=mine'));
   });
 });
 
-describe('the report page’s look', () => {
-  it('ends the top bar’s trail with the report, and makes Close with action the one gradient action', async () => {
-    renderPanel(`/moderation/reports/${ID}`, reportApi());
-    await screen.findByRole('button', { name: 'Close with action' });
-    const trail = screen.getByRole('navigation', { name: 'Where you are' });
-    expect(trail.textContent).toContain('Reports');
-    expect(trail.textContent).toContain('Report');
-    const gradients = [...document.querySelectorAll('main .bg-brand-gradient')];
-    expect(gradients).toHaveLength(1);
-    expect(gradients[0]!.textContent).toBe('Close with action');
+describe('a complaint: on a phone', () => {
+  it('has one loud button, which leads to the answers while they are further down', async () => {
+    stubLooking();
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    await open();
+    expect(document.querySelectorAll('main .bg-brand-gradient')).toHaveLength(0);
+    const answers = screen.getByRole('region', { name: 'Your decision' }).parentElement!;
+    lookAway(answers);
+    // Out of view above the screen (a test's boxes are at 0): nothing leads there.
+    expect(screen.queryByRole('button', { name: 'Decide' })).toBeNull();
+    vi.spyOn(answers, 'getBoundingClientRect').mockReturnValue({ top: 900 } as DOMRect);
+    lookAway(answers);
+    const button = await screen.findByRole('button', { name: 'Decide' });
+    expect(document.querySelectorAll('main .bg-brand-gradient')).toHaveLength(1);
+    fireEvent.click(button);
+    expect(scroll).toHaveBeenCalled();
+    expect(document.activeElement).toBe(answers);
   });
 
-  it('says the reporter was told the outcome, in the history, as a line of its own', async () => {
-    const at = '2026-11-25T12:00:00.000Z';
-    const history = [{ id: '96', at, admin: { id: '3', displayName: 'Mina' }, action: 'report.dismiss' }];
-    renderPanel(`/moderation/reports/${ID}`, reportApi({}, { status: 'dismissed', resolution: 'no_violation', resolvedAt: at, history, reporterNotified: true }));
-    const card = (await screen.findByRole('heading', { name: 'History' })).closest('section')!;
-    expect(within(card).getByText('Reporter told')).toBeTruthy();
-    // Outside the timeline: the timeline keeps its one line.
-    expect(within(card).getAllByRole('listitem')).toHaveLength(1);
-  });
-
-  it('says nothing of it while the reporter was not told', async () => {
-    const at = '2026-11-25T12:00:00.000Z';
-    const history = [{ id: '96', at, admin: { id: '3', displayName: 'Mina' }, action: 'report.dismiss' }];
-    renderPanel(`/moderation/reports/${ID}`, reportApi({}, { status: 'duplicate', resolution: 'duplicate', resolvedAt: at, history, reporterNotified: false }));
-    expect(await screen.findByRole('heading', { name: 'History' })).toBeTruthy();
-    expect(screen.queryByText('Reporter told')).toBeNull();
-  });
-
-  it('shows the line even before any history row reads back', async () => {
-    renderPanel(`/moderation/reports/${ID}`, reportApi({}, { status: 'actioned', resolution: 'warning', resolvedAt: '2026-11-25T12:00:00.000Z', history: [], reporterNotified: true }));
-    const card = (await screen.findByRole('heading', { name: 'History' })).closest('section')!;
-    expect(within(card).getByText('Reporter told')).toBeTruthy();
-    expect(within(card).queryAllByRole('listitem')).toHaveLength(0);
-  });
-
-  it('words the line in each language', () => {
-    expect(messages.en['report.reporterTold']).toBe('Reporter told');
-    expect(messages.fa['report.reporterTold']).toBe('به گزارش\u200cدهنده خبر داده شد');
-    expect(messages.tr['report.reporterTold']).toBe('Bildirene haber verildi');
-  });
-
-  it('draws the history as a timeline, the newest line marked', async () => {
-    const at = '2026-11-25T12:00:00.000Z';
-    const history = [
-      { id: '96', at, admin: { id: '3', displayName: 'Mina' }, action: 'report.resolve' },
-      { id: '95', at, admin: null, action: 'report.assign' },
-    ];
-    renderPanel(`/moderation/reports/${ID}`, reportApi({}, { history }));
-    const card = (await screen.findByRole('heading', { name: 'History' })).closest('section')!;
-    const items = within(card).getAllByRole('listitem');
-    expect(items).toHaveLength(2);
-    const dots = items.map((li) => li.querySelector('span[aria-hidden="true"]')!.className);
-    expect(dots[0]).toContain('bg-primary');
-    expect(dots[1]).not.toContain('bg-primary');
+  it('leads nobody to the answers who may not give one', async () => {
+    stubLooking();
+    signInAs(reader);
+    await open();
+    const answers = screen.getByRole('region', { name: 'Your decision' }).parentElement!;
+    vi.spyOn(answers, 'getBoundingClientRect').mockReturnValue({ top: 900 } as DOMRect);
+    lookAway(answers);
+    expect(screen.queryByRole('button', { name: 'Decide' })).toBeNull();
   });
 });

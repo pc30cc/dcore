@@ -51,27 +51,7 @@ class CallSafetyScreenTest {
 
     @get:Rule val compose = createComposeRule()
 
-    private class Recorder : CallScreenActions {
-        val calls = mutableListOf<String>()
-        override fun answer() { calls += "answer" }
-        override fun answerVoiceOnly() { calls += "answerVoiceOnly" }
-        override fun decline() { calls += "decline" }
-        override fun hangUp() { calls += "hangUp" }
-        override fun toggleMute() { calls += "mute" }
-        override fun toggleCamera() { calls += "camera" }
-        override fun switchCamera() { calls += "flip" }
-        override fun toggleSpeaker() { calls += "speaker" }
-        override fun selectRoute(route: AudioRoute) { calls += "route:$route" }
-        override fun minimise() { calls += "minimise" }
-        override fun done() { calls += "done" }
-        override fun retry() { calls += "retry" }
-        override fun openSettings() { calls += "settings" }
-        override fun message() { calls += "message" }
-        override fun report() { calls += "report" }
-        override fun block() { calls += "block" }
-    }
-
-    private val actions = Recorder()
+    private val actions = RecordedActions()
     private val negar = CallPeer("500", "Negar", peerId = "bnegar2kq7xm4")
     private var state by mutableStateOf(CallScreenState(phase = CallPhase.Live(at(5_000)), incoming = false, kind = CallKind.Audio, peer = negar, safety = true))
 
@@ -96,6 +76,7 @@ class CallSafetyScreenTest {
         compose.onNodeWithTag(CallTags.MENU_REPORT).assertIsFocused()
         compose.onNodeWithText("Report \u2068Negar\u2069").performClick()
         compose.onNodeWithTag(CallTags.MENU_SHEET).assertDoesNotExist()
+        compose.seen()
         compose.onNodeWithTag(CallTags.MENU).performClick()
         compose.onNodeWithTag(CallTags.MENU_BLOCK).assertTextEquals("Block").performClick()
         assertEquals(listOf("report", "block"), actions.calls)

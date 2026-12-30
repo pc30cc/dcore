@@ -406,7 +406,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('write-behind: missing partitions and
       get(target, prop) {
         if (prop === 'query') {
           return async (config: { text: string; values?: unknown[] }) => {
-            if (thrown === 0 && typeof config === 'object' && config.text.includes('AS p(a, t)')) {
+            if (thrown === 0 && typeof config === 'object' && config.text.includes('AS p(a, t, id)')) {
               thrown += 1;
               throw new Error('look-up failed');
             }

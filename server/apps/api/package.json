@@ -19,7 +19,8 @@
     "start": "node dist/main.js",
     "openapi": "tsx --conditions=@app/source src/scripts/print-openapi.ts",
     "origins:keygen": "tsx --conditions=@app/source src/scripts/origins-keygen.ts",
-    "admin:create": "tsx --conditions=@app/source src/scripts/admin-create.ts"
+    "admin:create": "tsx --conditions=@app/source src/scripts/admin-create.ts",
+    "starter:load": "tsx --conditions=@app/source src/scripts/starter-load.ts"
   },
   "dependencies": {
     "@app/config": "workspace:*",

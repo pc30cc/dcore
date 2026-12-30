@@ -384,6 +384,16 @@ export const ANNOUNCEMENT_LIMITS = {
 export const announcementPlanFilters = ['any', 'free', 'paid'] as const;
 export type AnnouncementPlanFilter = (typeof announcementPlanFilters)[number];
 
+/**
+ * The pages a banner may stand on: at the head of Home, of Discover, of the
+ * likes and of the chats. One that names none stands on Discover. A dialog
+ * stands on no page.
+ */
+export const announcementPlaces = ['home', 'discover', 'likes', 'chats'] as const;
+export type AnnouncementPlace = (typeof announcementPlaces)[number];
+/** Where a banner stands when it does not say. */
+export const ANNOUNCEMENT_PLACES_OWN: readonly AnnouncementPlace[] = ['discover'];
+
 /** What the app reports of an announcement it showed. */
 export const announcementEvents = ['shown', 'tapped', 'dismissed'] as const;
 export type AnnouncementEvent = (typeof announcementEvents)[number];
@@ -403,11 +413,12 @@ export const announcementTextsStoredSchema = z.partialRecord(
 );
 export type AnnouncementTextsStored = z.infer<typeof announcementTextsStoredSchema>;
 
-/** `announcements.audience` as stored (inclusive version codes; null: no bound). */
+/** `announcements.audience` as stored: to whom (inclusive version codes; null: no bound), and a banner's pages (absent: ANNOUNCEMENT_PLACES_OWN). */
 export const announcementAudienceStoredSchema = z.object({
   plans: z.enum(announcementPlanFilters),
   minVersion: z.number().int().nullable(),
   maxVersion: z.number().int().nullable(),
+  places: z.array(z.enum(announcementPlaces)).min(1).optional(),
 });
 export type AnnouncementAudienceStored = z.infer<typeof announcementAudienceStoredSchema>;
 
@@ -453,7 +464,7 @@ export function referralWordOf(item: WalletItem): ReferralItemWord {
 /**
  * When an invited account qualifies: `approved`, active with its first photo
  * approved; `verified`, face-verified as well (refused by the panel while
- * the server has no face verification).
+ * the face check is off).
  */
 export const referralQualifyModes = ['approved', 'verified'] as const;
 export type ReferralQualifyMode = (typeof referralQualifyModes)[number];

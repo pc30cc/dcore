@@ -1,6 +1,7 @@
 import {
   appStores,
   appTextGroups,
+  countedName,
   intention,
   isLockedResource,
   locales,
@@ -11,9 +12,21 @@ import {
   type AppStore,
   type AppTextGroup,
   type Locale,
+  type TextCount,
 } from '@app/shared';
 import { appTextDefault, appTextReach, appTexts, appTextSharedDefault, pushTemplates, pushTextMax, type AppTextEntry, type PushTextKey } from '@app/shared/server';
-import { deletionReasonLabels, intentionLabels, moderationReasonLabels, photoRejectLabels, reportReasonLabels, supportCategoryLabels, textRejectLabels, videoRejectLabels } from './labels.js';
+import {
+  deletionReasonLabels,
+  faceRejectLabels,
+  intentionLabels,
+  moderationReasonLabels,
+  pausedLabels,
+  photoRejectLabels,
+  reportReasonLabels,
+  supportCategoryLabels,
+  textRejectLabels,
+  videoRejectLabels,
+} from './labels.js';
 
 /**
  * Every text the panel may override, with its defaults: the app's string
@@ -45,6 +58,14 @@ export interface TextEntry {
   reaches: AppStore[];
   /** Never overridden. */
   locked: boolean;
+  /** A sentence with a number: which number it is worded for; null: a text without one. */
+  count: TextCount | null;
+  /**
+   * The languages that never read this text: the words for one (`count`)
+   * where the language has the same words for every number, so its sentence
+   * stands for one too. Not listed there, and nothing to override.
+   */
+  unread: readonly Locale[];
 }
 
 /** An override key resolved against the catalogue. */
@@ -73,6 +94,7 @@ function appEntry(name: string, entry: AppTextEntry): TextEntry {
     const own = entry[store];
     if (own && own !== shared) storeDefaults[store] = own;
   }
+  const sentence = entry.count === 'one' ? appTexts[countedName(name)] : undefined;
   return {
     key: `app.${name}`,
     name,
@@ -85,11 +107,13 @@ function appEntry(name: string, entry: AppTextEntry): TextEntry {
     storeDefaults,
     reaches,
     locked: isLockedResource(name),
+    count: entry.count ?? null,
+    unread: sentence ? locales.filter((locale) => appTextSharedDefault(entry, locale) === appTextSharedDefault(sentence, locale)) : [],
   };
 }
 
 function serverEntry(key: string, group: AppTextGroup, defaults: Texts, max: number): TextEntry {
-  return { key, name: null, group, source: 'server', flavor: null, kind: 'template', max, defaults, storeDefaults: {}, reaches: BOTH, locked: false };
+  return { key, name: null, group, source: 'server', flavor: null, kind: 'template', max, defaults, storeDefaults: {}, reaches: BOTH, locked: false, count: null, unread: [] };
 }
 
 function labelled(prefix: string, group: AppTextGroup, labels: Readonly<Record<string | number, Texts>>, keys: readonly (string | number)[]): TextEntry[] {
@@ -108,8 +132,10 @@ function buildEntries(): TextEntry[] {
   out.push(...labelled('catalog.support', 'lists', supportCategoryLabels, supportCategory.names));
   out.push(...labelled('photo.reject', 'reasons', photoRejectLabels, Object.keys(photoRejectLabels)));
   out.push(...labelled('video.reject', 'reasons', videoRejectLabels, Object.keys(videoRejectLabels)));
+  out.push(...labelled('face.reject', 'reasons', faceRejectLabels, Object.keys(faceRejectLabels)));
   out.push(...labelled('text.reject', 'reasons', textRejectLabels, Object.keys(textRejectLabels)));
   out.push(...labelled('moderation.reason', 'reasons', moderationReasonLabels, Object.keys(moderationReasonLabels)));
+  out.push(...labelled('paused', 'general', pausedLabels, Object.keys(pausedLabels)));
   const order = new Map(appTextGroups.map((group, index) => [group, index]));
   return out.sort((a, b) => order.get(a.group)! - order.get(b.group)! || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }

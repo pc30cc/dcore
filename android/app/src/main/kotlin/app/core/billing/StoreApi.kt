@@ -13,7 +13,7 @@ import app.core.store.Store
 
 /** The server's store routes (§3.12), as purchases need them. */
 interface StoreApi {
-    /** `GET /v1/store/products`: the session store's active products, no prices. */
+    /** `GET /v1/store/products`: the session store's active products, without prices; or, while it has none, what it is going to sell. */
     suspend fun products(): StoreProducts
 
     /** `POST /v1/store/{play,bazaar}/purchases`: 200 granted, 202 pending (the record says `pending`). */
@@ -30,9 +30,9 @@ class ServerStoreApi(private val api: ServerApi) : StoreApi {
     override suspend fun products(): StoreProducts = api.products()
 
     override suspend fun submit(purchase: QueuedPurchase): PurchaseResult = when (storeOf(purchase.store)) {
-        Store.PLAY -> api.verifyPlayPurchase(PlayPurchaseRequest(purchase.productId, purchase.token, purchase.kind))
+        Store.PLAY -> api.verifyPlayPurchase(PlayPurchaseRequest(purchase.productId, purchase.token, purchase.kind, purchase.shownPrice))
         Store.BAZAAR -> api.verifyBazaarPurchase(
-            BazaarPurchaseRequest(purchase.productId, purchase.token, purchase.originalJson, purchase.signature.orEmpty(), purchase.kind),
+            BazaarPurchaseRequest(purchase.productId, purchase.token, purchase.originalJson, purchase.signature.orEmpty(), purchase.kind, purchase.shownPrice),
         )
         null -> error("unknown store '${purchase.store}'")
     }

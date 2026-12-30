@@ -1,6 +1,6 @@
 import type { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { idFloor, providerHealth, signupStages, statsAddDays, statsCounterMetrics, statsCounterNames, statsDaysBetween } from '../../src/index.js';
+import { idFloor, newsChannel, providerHealth, signupStages, statsAddDays, statsCounterMetrics, statsCounterNames, statsDaysBetween, userChannel } from '../../src/index.js';
 import {
   ACTIVE_DAY_TTL_SECONDS,
   DailyMarks,
@@ -219,16 +219,30 @@ describe('statistics names', () => {
 });
 
 describe('centrifugoOnlineUsers', () => {
-  it('sums the users of every node, and throws when Centrifugo cannot tell', async () => {
-    const seen: { url: string; key: string | null }[] = [];
+  it('counts the people whose own channel is listened to, never a phone waiting for its news, and throws when Centrifugo cannot tell', async () => {
+    const seen: { url: string; key: string | null; body: unknown }[] = [];
     const answer = (status: number, body: unknown) => async (url: string | URL | Request, init?: RequestInit) => {
-      seen.push({ url: url instanceof Request ? url.url : url.toString(), key: new Headers(init?.headers).get('x-api-key') });
+      seen.push({
+        url: url instanceof Request ? url.url : url.toString(),
+        key: new Headers(init?.headers).get('x-api-key'),
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
+      });
       return new Response(JSON.stringify(body), { status });
     };
-    expect(await centrifugoOnlineUsers({ apiUrl: 'http://c:8000/', apiKey: 'k', fetch: answer(200, { result: { nodes: [{ num_users: 4 }, { num_users: 3 }, {}] } }) })).toBe(7);
-    expect(seen[0]).toEqual({ url: 'http://c:8000/api/info', key: 'k' });
-    await expect(centrifugoOnlineUsers({ apiUrl: 'http://c', apiKey: 'k', fetch: answer(500, {}) })).rejects.toThrow(/info answered 500/);
-    await expect(centrifugoOnlineUsers({ apiUrl: 'http://c', apiKey: 'k', fetch: answer(200, { error: { code: 1 } }) })).rejects.toThrow(/without nodes/);
+    const channels = {
+      [userChannel('aaaaaaaaaaaaa')]: { num_clients: 1 },
+      // Two phones, one person.
+      [userChannel('bbbbbbbbbbbbb')]: { num_clients: 2 },
+      // A phone that only waits for its news is not somebody with the app open, whatever the pattern lets through.
+      [newsChannel('ccccccccccccc')]: { num_clients: 1 },
+      'cfg:all': { num_clients: 4 },
+    };
+    expect(await centrifugoOnlineUsers({ apiUrl: 'http://c:8000/', apiKey: 'k', fetch: answer(200, { result: { channels } }) })).toBe(2);
+    expect(seen[0]).toEqual({ url: 'http://c:8000/api/channels', key: 'k', body: { pattern: 'user:*' } });
+    expect(await centrifugoOnlineUsers({ apiUrl: 'http://c', apiKey: 'k', fetch: answer(200, { result: {} }) })).toBe(0);
+    await expect(centrifugoOnlineUsers({ apiUrl: 'http://c', apiKey: 'k', fetch: answer(500, {}) })).rejects.toThrow(/channels answered 500/);
+    await expect(centrifugoOnlineUsers({ apiUrl: 'http://c', apiKey: 'k', fetch: answer(200, { error: { code: 1 } }) })).rejects.toThrow(/without a list/);
+    await expect(centrifugoOnlineUsers({ apiUrl: 'http://c', apiKey: 'k', fetch: answer(200, 'busy') })).rejects.toThrow(/without a list/);
   });
 });
 

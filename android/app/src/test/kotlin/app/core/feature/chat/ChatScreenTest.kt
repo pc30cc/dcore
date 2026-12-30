@@ -52,6 +52,8 @@ import app.core.feature.chat.ChatTestData.conversation
 import app.core.feature.chat.ChatTestData.minutesAgo
 import app.core.feature.chat.ChatTestData.peer
 import app.core.feature.chat.ChatTestData.row
+import app.core.feature.poem.Couplet
+import app.core.feature.poem.PoetCouplet
 import app.core.media.LocalRemoteImages
 import app.core.media.VoicePlayback
 import app.core.model.CallKind
@@ -69,6 +71,7 @@ import app.core.ui.components.ticksTag
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -189,6 +192,36 @@ class ChatScreenTest {
         compose.onNode(hasSetTextAction()).assertDoesNotExist()
     }
 
+    /** A thread whose newest [count] messages of theirs waited unread when it was opened. */
+    private fun unreadThread(count: Int): ChatUiState {
+        val read = (1L..3L).map { row(it, mine = false, body = "Read $it") }
+        val rows = (read + (1L..count).map { row(3 + it, mine = false, body = "New $it") }).reversed()
+        return thread(rows).let { it.copy(items = withUnread(it.items, UnreadAtOpen(count, after = 3), ChatTestData.zone)) }
+    }
+
+    @Test
+    fun aThreadOpensWhereALongUnreadBegins() {
+        show(unreadThread(40))
+        compose.waitForIdle()
+        compose.onNodeWithText("40 unread").assertIsDisplayed()
+        compose.onNode(bubble("Read 3")).assertIsDisplayed()
+        compose.onNode(bubble("New 1,")).assertIsDisplayed()
+        compose.onNode(bubble("New 40")).assertDoesNotExist()
+        // The way down says how many wait there.
+        compose.onNodeWithContentDescription("Go to the newest message").performClick()
+        compose.waitForIdle()
+        compose.onNode(bubble("New 40")).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Go to the newest message").assertDoesNotExist()
+    }
+
+    @Test
+    fun aFewUnreadAreAllThereAtTheNewest() {
+        show(unreadThread(2))
+        compose.onNodeWithText("2 unread").assertIsDisplayed()
+        compose.onNode(bubble("New 2")).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Go to the newest message").assertDoesNotExist()
+    }
+
     /** An ended thread, with the call buttons another feature adds to the bar. */
     private fun showEnded(state: ChatUiState = thread(listOf(row(1, mine = false, body = "Bye")), conversation = conversation(state = ConversationState.Ended))) {
         compose.setContent {
@@ -271,6 +304,35 @@ class ChatScreenTest {
         compose.onNodeWithText("Yesterday").assertIsDisplayed()
         compose.onNodeWithText("Today").assertIsDisplayed()
         compose.onNodeWithText("Good morning").assertIsDisplayed()
+    }
+
+    private val couplet = PoetCouplet("Hafez", Couplet("The first half", "The second half"))
+
+    /** It greets the two in an empty thread, stays over their first line, and is neither where it was not read nor in a thread with somebody not matched. */
+    @Test
+    fun theCoupletOfTheTwoIsAtTheHeadOfTheirThread() {
+        var state by mutableStateOf(thread(emptyList()).copy(couplet = couplet))
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(LocalRemoteImages provides false) {
+                    ChatScreen(state, actions, messageMax = 2_000, catalog = ScreenTestData.catalog)
+                }
+            }
+        }
+        val title = "A couplet for you two"
+        compose.onNodeWithText("You matched 3 days ago").assertIsDisplayed()
+        compose.onNodeWithText(title).assertIsDisplayed()
+        compose.onNodeWithText("Hafez").assertIsDisplayed()
+
+        state = thread(listOf(row(2, mine = true, body = "Hi Negar", at = minutesAgo(5)))).copy(couplet = couplet)
+        compose.waitForIdle()
+        val head = compose.onNodeWithText(title).assertIsDisplayed().getBoundsInRoot()
+        assertTrue("under the day they matched", head.top > compose.onNodeWithText("You matched 3 days ago").getBoundsInRoot().bottom)
+        assertTrue("over the first line", head.bottom < compose.onNodeWithText("Hi Negar").getBoundsInRoot().top)
+
+        state = state.copy(couplet = null)
+        compose.waitForIdle()
+        compose.onNodeWithText(title).assertDoesNotExist()
     }
 
     @Test
@@ -433,6 +495,14 @@ class ChatScreenTest {
         compose.onNodeWithText("Unsend this message?").assertIsDisplayed()
         compose.onNodeWithText("Unsend").performClick()
         assertEquals(listOf("unsend:60"), actions.calls)
+    }
+
+    @Test
+    fun aMessageWithNothingToDoHasNoMenu() {
+        show(thread(rows = listOf(row(70, mine = true, body = "Never mind")), marks = listOf(row(72, mine = true, kind = MessageKind.Unsend, body = null, refId = 70))))
+        val gone = compose.onNode(bubble("You, You unsent this message")).fetchSemanticsNode().config
+        assertNull(gone.getOrNull(SemanticsActions.OnLongClick))
+        assertTrue(gone.getOrNull(SemanticsActions.CustomActions).orEmpty().isEmpty())
     }
 
     @Test
@@ -619,13 +689,14 @@ class ChatScreenTest {
     @Test
     fun aCallLineCallsBackWithItsKindWhileBothAllowCalls() {
         val back = mutableListOf<String>()
+        var on by mutableStateOf(true)
         val rows = listOf(row(92, mine = false, kind = MessageKind.Call, body = null, sender = NEGAR, call = callLine(92, NEGAR, CallOutcome.Missed, kind = CallKind.Video)))
         var state by mutableStateOf(thread(rows, conversation = conversation(callsAllowed = CallsAllowed(me = true, peer = true))))
         compose.setContent {
             AppTheme(template = Templates.of(Templates.WHITE)) {
                 CompositionLocalProvider(
                     LocalRemoteImages provides false,
-                    LocalChatCallBack provides { conversation, kind -> back += "${conversation.id}:${kind.wire}" },
+                    LocalChatCallBack provides { kind -> { conversation: Conversation -> back += "${conversation.id}:${kind.wire}" }.takeIf { on } },
                 ) {
                     ChatScreen(state, actions, messageMax = 2_000, catalog = ScreenTestData.catalog)
                 }
@@ -633,6 +704,12 @@ class ChatScreenTest {
         }
         compose.onNodeWithTag("call.line.92").assert(hasClickAction()).performClick()
         assertEquals(listOf("${ChatTestData.CONVERSATION}:video"), back)
+
+        // The panel has calls of this kind off: the line is only a record.
+        on = false
+        compose.onNodeWithTag("call.line.92").assert(hasClickAction().not())
+        on = true
+        compose.onNodeWithTag("call.line.92").assert(hasClickAction())
 
         // Calls switched off by one of them: the line is only a record.
         state = thread(rows, conversation = conversation(callsAllowed = CallsAllowed(me = true, peer = false)))
@@ -642,12 +719,12 @@ class ChatScreenTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun theCallBackButtonShowsOnlyWhileBothAllowCalls() {
-        // An answered call of one's own: nothing else on the line is drawn in the accent.
-        val rows = listOf(row(93, mine = true, kind = MessageKind.Call, body = null, call = callLine(93, ME, CallOutcome.Completed, seconds = 65)))
+        // An answered call of theirs: nothing else in it is drawn in the accent (the account's own stand on it).
+        val rows = listOf(row(93, mine = false, kind = MessageKind.Call, body = null, sender = NEGAR, call = callLine(93, NEGAR, CallOutcome.Completed, seconds = 65)))
         var state by mutableStateOf(thread(rows, conversation = conversation(callsAllowed = CallsAllowed(me = true, peer = true))))
         compose.setContent {
             AppTheme(template = Templates.of(Templates.WHITE)) {
-                CompositionLocalProvider(LocalRemoteImages provides false, LocalChatCallBack provides { _, _ -> }) {
+                CompositionLocalProvider(LocalRemoteImages provides false, LocalChatCallBack provides { { } }) {
                     ChatScreen(state, actions, messageMax = 2_000, catalog = ScreenTestData.catalog)
                 }
             }

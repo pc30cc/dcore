@@ -1,14 +1,16 @@
 import type { AdminStatsPlaces } from '@app/shared';
 import { geoEqualEarth, geoPath, type ExtendedFeature, type ExtendedFeatureCollection } from 'd3-geo';
-import { useId, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useMemo } from 'react';
 import { feature, merge } from 'topojson-client';
 import world from 'world-atlas/countries-110m.json';
 import { useWidth } from '@/components/charts/useWidth';
-import type { I18nValue } from '@/i18n/I18nProvider';
 import { ISO_NUMERIC_TO_ALPHA2 } from '@/lib/countryNumeric';
-import { factsOf, formatNumber, listOf } from '@/lib/format';
-import { classBreaks, classColor, classOf, classRanges, dotRadius, MAP_NO_DATA, MAP_NO_DATA_STROKE } from '@/lib/placesMap';
+import { formatNumber, listOf } from '@/lib/format';
+import { classBreaks, classColor, classOf, classRanges, dotRadius, MAP_ACTIVE, MAP_DOT, MAP_LAND, MAP_NO_DATA, MAP_NO_DATA_STROKE } from '@/lib/placesMap';
 import type { PlaceKind } from '@/lib/stats';
+import { useMapPick, type DrawnPlace } from '@/lib/useMapPick';
+import { MapBox, type MapProps } from './MapBox';
+import { DotNote, TableOnly } from './MapNotes';
 
 type Place = AdminStatsPlaces['places'][number];
 
@@ -33,51 +35,27 @@ const LAND = merge(topology, geometries);
 /** The country codes the map has a shape for. */
 const SHAPED = new Set(COUNTRIES.flatMap((country) => (country.code ? [country.code] : [])));
 
-/** Land and countries without a figure: their fill and an outline that reads against the card. */
-const NO_DATA = { fill: MAP_NO_DATA, stroke: MAP_NO_DATA_STROKE, strokeWidth: 0.75, strokeLinejoin: 'round' } as const;
 /** A shaded country: a hairline of the card between neighbours, so each class's shape stays apart. */
 const SEPARATOR = { stroke: 'var(--card)', strokeWidth: 0.6, strokeLinejoin: 'round' } as const;
-/** The picked place's ring; the pointer goes through it to the shape under it. */
-const ACTIVE = { fill: 'none', stroke: 'var(--foreground)', strokeWidth: 1.5, strokeLinejoin: 'round', pointerEvents: 'none' } as const;
-const DOT = { fill: 'var(--chart-1)', fillOpacity: 0.85, stroke: 'var(--card)', strokeWidth: 1.25 } as const;
 
-interface Drawn {
-  place: Place;
+/** A place at a city's centre, or at its shape's centroid. */
+interface Drawn extends DrawnPlace {
   /** A country's shape; null for a city. */
   shape: ExtendedFeature | null;
-  /** A city's centre, or the shape's centroid (where the keyboard's readout points). */
-  x: number;
-  y: number;
   radius: number;
 }
 
 /**
- * The places card's map, above its table: countries shaded in up to five
+ * The places card's map of the world, above its table (where the app is for
+ * Iran alone, `IranMap` is drawn instead): countries shaded in up to five
  * classes of their total (one hue, a legend with each class's bounds), or a
  * dot a city at its centre, its area in proportion to its total, over the
  * land. A place with no published cell is not drawn and Other never is; a
- * place the map has no shape or centre for is named under it. Left to right
- * in every language. A pointer over a place, a tap on it or the arrow keys
- * (largest first) pick it: its name and total are shown and spoken; moving
- * onto the land, the sea or a country without a figure clears that.
+ * place the map has no shape or centre for is named under it.
  */
-export interface PlacesMapProps {
-  /**
-   * The card's language (passed down rather than read here: a chunk of its
-   * own that read the context would split the panel's first-load code).
-   */
-  i18n: Pick<I18nValue, 't' | 'locale' | 'dir'>;
-  kind: PlaceKind;
-  places: readonly Place[];
-  /** A place's name as the table writes it. */
-  name: (place: Place) => string;
-}
-
-export function PlacesMap({ i18n, kind, places, name }: PlacesMapProps) {
-  const { t, locale, dir } = i18n;
+export function PlacesMap({ i18n, kind, places, name }: MapProps & { kind: PlaceKind }) {
+  const { t, locale } = i18n;
   const [ref, width] = useWidth<HTMLDivElement>(640);
-  const [active, setActive] = useState<{ index: number; x: number; y: number } | null>(null);
-  const tipId = useId();
 
   const { projection, path, height } = useMemo(() => {
     const projection = geoEqualEarth().fitWidth(width, WORLD);
@@ -114,129 +92,60 @@ export function PlacesMap({ i18n, kind, places, name }: PlacesMapProps) {
     drawn.length === 0
       ? t('stats.places.map.empty')
       : t(kind === 'country' ? 'stats.places.map.byCountry' : 'stats.places.map.byCity', { places: listOf(largestThree, locale) });
-  const current = active === null ? null : (drawn[active.index] ?? null);
-  const spoken = current ? factsOf([name(current.place), `${t('stats.places.total')} ${total(current.place)}`], locale) : '';
-
-  function pick(index: number, event?: PointerEvent<SVGElement>) {
-    const entry = drawn[index];
-    if (!entry) return;
-    const box = event?.currentTarget.ownerSVGElement?.getBoundingClientRect();
-    setActive(box && event ? { index, x: event.clientX - box.left, y: event.clientY - box.top } : { index, x: entry.x, y: entry.y });
-  }
-
-  /** A shape's or a dot's pointer (a mouse over it, a finger on it): that place, and the map under it does not clear it. */
-  const pointAt = (index: number) => (event: PointerEvent<SVGElement>) => {
-    event.stopPropagation();
-    pick(index, event);
-  };
-  /** Anything else under the pointer (the sea, the land, a country without a figure): nothing picked. */
-  const pointElsewhere = () => setActive(null);
-  /** A finger lifted also leaves the map; its pick stays until the next tap elsewhere. */
-  const pointerLeft = (event: PointerEvent<SVGElement>) => {
-    if (event.pointerType !== 'touch') setActive(null);
-  };
-
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const n = drawn.length;
-    if (n === 0) return;
-    const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
-    if (event.key === 'Home') pick(0);
-    else if (event.key === 'End') pick(n - 1);
-    else if (step !== 0) pick(Math.min(n - 1, Math.max(0, (active?.index ?? (step > 0 ? -1 : n)) + step)));
-    else if (event.key === 'Escape') setActive(null);
-    else return;
-    event.preventDefault();
-  }
-
+  const picked = useMapPick(drawn);
+  const { current } = picked;
   const ranges = classRanges(totals, breaks);
   return (
     <div className="grid min-w-0 gap-3">
-      <div
-        ref={ref}
-        dir="ltr"
-        className="relative mx-auto w-full max-w-[880px] min-w-0 rounded-md"
-        role="img"
-        aria-label={label}
-        tabIndex={0}
-        onKeyDown={onKeyDown}
-        onBlur={() => setActive(null)}
-        aria-describedby={current ? tipId : undefined}
-      >
-        <svg
-          width={width}
-          height={height}
-          className="block"
-          aria-hidden="true"
-          onPointerMove={pointElsewhere}
-          onPointerDown={pointElsewhere}
-          onPointerLeave={pointerLeft}
-        >
-          {kind === 'country' ? (
-            <>
-              {/* The countries without a figure first, so a shaded neighbour's edge is drawn over theirs. */}
-              {shapes.map((country, i) =>
-                country.code !== null && byCode.has(country.code) ? null : <path key={i} d={country.d} data-unlisted="" style={NO_DATA} />,
-              )}
-              {shapes.map((country, i) => {
-                const index = country.code === null ? undefined : byCode.get(country.code);
-                if (index === undefined) return null;
-                const shade = classOf(drawn[index]!.place.total, breaks);
-                return (
-                  <path
-                    key={i}
-                    d={country.d}
-                    data-code={country.code}
-                    data-class={shade}
-                    style={{ ...SEPARATOR, fill: classColor(shade, breaks.length) }}
-                    onPointerMove={pointAt(index)}
-                    onPointerDown={pointAt(index)}
-                  />
-                );
-              })}
-            </>
-          ) : (
-            <>
-              <path d={land} data-land="" style={NO_DATA} />
-              {/* Largest first, so a small city's dot stays on top of a large neighbour's. */}
-              {drawn.map((entry, index) => (
-                <circle
-                  key={entry.place.code}
-                  data-city={entry.place.code}
-                  cx={entry.x}
-                  cy={entry.y}
-                  r={entry.radius}
-                  style={DOT}
-                  onPointerMove={pointAt(index)}
-                  onPointerDown={pointAt(index)}
+      <MapBox i18n={i18n} boxRef={ref} className="max-w-[880px]" size={{ width, height }} label={label} picked={picked} name={name}>
+        {kind === 'country' ? (
+          <>
+            {/* The countries without a figure first, so a shaded neighbour's edge is drawn over theirs. */}
+            {shapes.map((country, i) =>
+              country.code !== null && byCode.has(country.code) ? null : <path key={i} d={country.d} data-unlisted="" style={MAP_LAND} />,
+            )}
+            {shapes.map((country, i) => {
+              const index = country.code === null ? undefined : byCode.get(country.code);
+              if (index === undefined) return null;
+              const shade = classOf(drawn[index]!.place.total, breaks);
+              return (
+                <path
+                  key={i}
+                  d={country.d}
+                  data-code={country.code}
+                  data-class={shade}
+                  style={{ ...SEPARATOR, fill: classColor(shade, breaks.length) }}
+                  onPointerMove={picked.pointAt(index)}
+                  onPointerDown={picked.pointAt(index)}
                 />
-              ))}
-            </>
-          )}
-          {current &&
-            (current.shape ? (
-              <path data-active="" d={path(current.shape) ?? ''} style={ACTIVE} />
-            ) : (
-              <circle data-active="" cx={current.x} cy={current.y} r={current.radius + 2} style={ACTIVE} />
+              );
+            })}
+          </>
+        ) : (
+          <>
+            <path d={land} data-land="" style={MAP_LAND} />
+            {/* Largest first, so a small city's dot stays on top of a large neighbour's. */}
+            {drawn.map((entry, index) => (
+              <circle
+                key={entry.place.code}
+                data-city={entry.place.code}
+                cx={entry.x}
+                cy={entry.y}
+                r={entry.radius}
+                style={MAP_DOT}
+                onPointerMove={picked.pointAt(index)}
+                onPointerDown={picked.pointAt(index)}
+              />
             ))}
-        </svg>
-        {current && active && (
-          <div
-            id={tipId}
-            dir={dir}
-            className="pointer-events-none absolute z-10 min-w-32 -translate-x-1/2 rounded-lg border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-float"
-            style={{ left: Math.min(width - 70, Math.max(70, active.x)), top: Math.min(height, active.y + 14) }}
-          >
-            <div className="mb-1 font-semibold">{name(current.place)}</div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-muted-foreground">{t('stats.places.total')}</span>
-              <span className="font-bold tabular-nums">{total(current.place)}</span>
-            </div>
-          </div>
+          </>
         )}
-      </div>
-      <div className="sr-only" aria-live="polite" aria-atomic="true">
-        {spoken}
-      </div>
+        {current &&
+          (current.shape ? (
+            <path data-active="" d={path(current.shape) ?? ''} style={MAP_ACTIVE} />
+          ) : (
+            <circle data-active="" cx={current.x} cy={current.y} r={current.radius + 2} style={MAP_ACTIVE} />
+          ))}
+      </MapBox>
       {kind === 'country' && ranges.length > 0 && (
         <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.8125rem] text-secondary-foreground" aria-label={t('stats.places.map.legend')}>
           {ranges.map((range, i) => (
@@ -251,19 +160,8 @@ export function PlacesMap({ i18n, kind, places, name }: PlacesMapProps) {
           </li>
         </ul>
       )}
-      {kind === 'city' && drawn.length > 0 && (
-        <p className="flex items-center gap-2 text-[0.8125rem] text-secondary-foreground">
-          <svg width={14} height={14} viewBox="0 0 14 14" aria-hidden="true" className="shrink-0">
-            <circle cx={7} cy={7} r={6} style={DOT} />
-          </svg>
-          {t('stats.places.map.dots')}
-        </p>
-      )}
-      {tableOnly.length > 0 && (
-        <p data-table-only="" className="text-xs text-muted-foreground">
-          {t('stats.places.map.tableOnly', { count: tableOnly.length, names: listOf(tableOnly.map(name), locale) })}
-        </p>
-      )}
+      {kind === 'city' && drawn.length > 0 && <DotNote i18n={i18n} />}
+      <TableOnly i18n={i18n} places={tableOnly} name={name} />
     </div>
   );
 }

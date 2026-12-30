@@ -560,14 +560,24 @@ describe.skipIf(!hasDatabase || !hasRedis)('the daily sweep of overdue timers (P
         expect(unsend.some((n) => n['Index Name'] !== undefined && unsendIndexes.includes(n['Index Name']))).toBe(true);
       }
 
+      // Most open reports have their evidence, as in life: over a handful of rows every partial index of the open ones costs the same.
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO reports (id, target_id, reporter_id, context, reason, evidence_at)
+         SELECT (SELECT max(id) FROM reports) + row_number() OVER (), t.id, r.id, 1, 2, now()
+           FROM users t JOIN users r ON r.id <> t.id LIMIT 400 ON CONFLICT DO NOTHING`,
+      );
+      await client.query('ANALYZE reports');
       const evidence = await planOf((q) => overdueReportEvidence(q, { ageMs: HOUR_MS, limit: TIMER_SWEEP_LIMIT }));
       expect(seqScans(evidence)).toEqual([]);
       // The repair's update finds the waiting reports by their index; the due read walks the open reports (a partial index).
       const reportScans = evidence.filter((n) => n['Relation Name'] === 'reports' && n['Node Type'] !== 'ModifyTable').map((n) => n['Index Name']);
       expect(reportScans).toHaveLength(2);
       expect(reportScans).toContain('reports_evidence_wait_idx');
-      expect(reportScans.some((name) => name === 'reports_one_open_per_pair' || name === 'reports_queue_idx')).toBe(true);
+      const openOnes = ['reports_one_open_per_pair', 'reports_queue_idx', 'reports_open_target_idx'];
+      expect(reportScans.some((name) => name !== undefined && openOnes.includes(name))).toBe(true);
     } finally {
+      await client.query('ROLLBACK').catch(() => undefined);
       await client.query('RESET enable_seqscan').catch(() => undefined);
       client.release();
     }

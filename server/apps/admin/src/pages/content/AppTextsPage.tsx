@@ -102,7 +102,7 @@ export function AppTextsPage() {
               aria-label={hint.full}
               autoComplete="off"
               maxLength={100}
-              className={cn('ps-9', filter.q ? 'pe-28' : 'pe-20')}
+              className={cn('ps-9 max-sm:h-12', filter.q ? 'pe-28 max-sm:pe-36' : 'pe-20 max-sm:pe-28')}
             />
             <span className="absolute inset-y-1 end-1 flex items-center gap-0.5">
               {filter.q && (

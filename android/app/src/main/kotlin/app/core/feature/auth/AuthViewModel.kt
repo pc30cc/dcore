@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.core.brand.Market
 import app.core.common.Clock
 import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.legal.LegalAcceptance
@@ -89,6 +90,7 @@ class AuthViewModel(
     private val googleBuild: Boolean,
     /** Keeps what the account was signed in with (the number, or the Google address) for Settings to show. */
     private val rememberSignIn: suspend (String?) -> Unit = {},
+    private val market: Market = Market.ofBuild,
 ) : ViewModel(), OtpSteps {
 
     private val externalSignIn: ExternalSignIn get() = gate.externalSignIn
@@ -99,6 +101,9 @@ class AuthViewModel(
     val state: StateFlow<AuthUiState> = _state.asStateFlow()
 
     private var ticker: Job? = null
+
+    /** The code asked for last, until the server has answered. */
+    private var sending: Job? = null
 
     init {
         refreshOptions()
@@ -159,8 +164,12 @@ class AuthViewModel(
 
     /** Back: code → number → welcome. False when there is nowhere further back in this flow. */
     override fun back(): Boolean {
+        // Signed in: the next page is on its way, and nothing leads back any more.
+        if (_state.value.success) return true
         when (_state.value.stage) {
             AuthStage.Code -> {
+                // A second code still on its way is for the number being corrected: nobody waits for it here.
+                sending?.cancel()
                 updateOtp { OtpFlow.changeNumber(it) }
                 stopTicker()
                 if (_state.value.otp.sendBlocked) startTicker()
@@ -183,7 +192,7 @@ class AuthViewModel(
 
     // MARK: - Phone and code
 
-    override fun phoneChanged(input: String) = updateOtp { OtpFlow.phoneChanged(it, input) }
+    override fun phoneChanged(input: String) = updateOtp { OtpFlow.phoneChanged(it, input, oneCountry = market.only != null) }
 
     override fun countryChanged(country: DialCountry) = updateOtp { OtpFlow.countryChanged(it, country) }
 
@@ -200,7 +209,7 @@ class AuthViewModel(
     }
 
     private fun runSend(effect: OtpEffect.Send) {
-        viewModelScope.launch {
+        sending = viewModelScope.launch {
             val hash = runCatchingUnlessCancelled { appHash() }.getOrNull()
             val token = runCatchingUnlessCancelled { integrity(requestHash(effect.e164)) }.getOrNull()
             val request = OtpStartRequest(
@@ -213,7 +222,8 @@ class AuthViewModel(
             runCatchingUnlessCancelled { api.startOtp(request) }
                 .onSuccess { challenge ->
                     updateOtp { OtpFlow.sent(it, effect.e164, challenge, clock.nowMillis()) }
-                    setStage(AuthStage.Code)
+                    // Somebody who has gone back to the welcome meanwhile stays there: its button leads on to the code ([proceed]).
+                    if (_state.value.stage != AuthStage.Welcome) setStage(AuthStage.Code)
                     startTicker()
                 }
                 .onFailure { error ->
@@ -242,10 +252,12 @@ class AuthViewModel(
     }
 
     private fun runVerify(effect: OtpEffect.Verify) {
+        val number = _state.value.otp.challenge?.e164
         viewModelScope.launch {
             runCatchingUnlessCancelled { api.verifyOtp(effect.challengeId, effect.code, device()) }
-                .onSuccess { result -> finished(result, _state.value.otp.challenge?.e164) }
-                .onFailure { error -> updateOtp { OtpFlow.verifyFailed(it, error, clock.nowMillis()) } }
+                .onSuccess { result -> finished(result, number) }
+                // A refusal is said under the code it is for, not under the next number's.
+                .onFailure { error -> updateOtp { if (it.challenge?.id == effect.challengeId) OtpFlow.verifyFailed(it, error, clock.nowMillis()) else it } }
         }
     }
 
@@ -298,7 +310,7 @@ class AuthViewModel(
         saved.remove<String>(KEY_STAGE)
         CHALLENGE_KEYS.forEach { saved.remove<Any>(it) }
         _state.update { it.copy(success = true, otp = it.otp.copy(verifying = false)) }
-        // Long enough to see the code turn green and feel the tick; short enough not to wait for.
+        // Long enough to see the code's cells turn, one after the other; short enough not to wait for.
         delay(SUCCESS_MS)
         gate.signedIn(result.user)
     }
@@ -372,7 +384,9 @@ class AuthViewModel(
 
     companion object {
         private const val TICK_MS = 1_000L
-        private const val SUCCESS_MS = 450L
+
+        /** A right code is in sight for this long before the next page: its cells turn one after the other, and stand for a moment. */
+        internal const val SUCCESS_MS = 580L
         private const val KEY_STAGE = "auth.stage"
         private const val KEY_PHONE = "auth.phone"
         private const val KEY_COUNTRY = "auth.country"

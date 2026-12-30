@@ -1,0 +1,31 @@
+/*
+ * The hand the app writes its season's greeting in: Noto Nastaliq Urdu (SIL
+ * Open Font License 1.1, its licence beside the file), the app's own cut of
+ * it. Fetched only where a greeting is drawn.
+ */
+@font-face {
+  font-family: "Poem Nastaliq";
+  src: url("../../assets/fonts/poem-nastaliq.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+/* What drifts by itself stands still where the panel wants less of it. */
+[data-effects="light"] [data-drifts],
+[data-effects="still"] [data-drifts] {
+  animation: none !important;
+}
+
+/* The app's small sun turns once a minute, as it does in the app. */
+@keyframes phone-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* The ring of the face check fills in the seconds a movement has. */
+@keyframes phone-fill {
+  from {
+    stroke-dashoffset: 100;
+  }
+}

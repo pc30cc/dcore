@@ -6,6 +6,7 @@
     <string name="auth_closed_body">This is for adults 18 and over only, so this account was closed.</string>
     <string name="auth_legal_notice_links">By continuing, you accept the %1$s and %2$s.</string>
     <string name="welcome_sign_in">Sign in</string>
+    <string name="welcome_adults">Only for people over 18</string>
     <string name="welcome_sign_up">Sign up</string>
     <string name="auth_google_no_account">There’s no Google account on this phone.</string>
     <string name="auth_google_unavailable">Google sign-in isn’t available right now.</string>
@@ -19,8 +20,13 @@
     <string name="auth_country_none">No country matches that.</string>
     <string name="auth_error_phone_invalid">That number isn’t right.</string>
     <string name="auth_error_phone_not_allowed">Numbers from this country can’t sign up yet.</string>
+    <!-- The same refusal in an app for Iran alone, which names no other country. -->
+    <string name="auth_error_phone_iran">Only Iranian numbers can sign in.</string>
     <string name="auth_error_rate_limited">Wait a few seconds.</string>
     <string name="auth_error_rate_limited_wait">Try again in %1$d:%2$02d.</string>
+    <!-- The wait is longer than anybody counts down; %1$s: «فردا ساعت ۱۴:۳۰». -->
+    <string name="auth_error_no_code_until">We can’t send another code for now. Try again %1$s.</string>
+    <string name="auth_error_no_check_until">We can’t check a code for now. Try again %1$s.</string>
     <string name="auth_error_sms_unavailable">We can’t send texts right now. Try again in a few minutes.</string>
     <string name="auth_error_wrong_build">This copy of the app can’t sign in. Install the app from your app store.</string>
     <string name="auth_code_title">Enter the code</string>
@@ -100,8 +106,8 @@
     <string name="privacy_only_us">Only with us</string>
     <string name="privacy_only_us_1">Phone number</string>
     <string name="privacy_only_us_2">Birthday</string>
-    <string name="privacy_only_us_3">Exact location</string>
+    <string name="privacy_only_us_3">Your rough area, never the exact place</string>
     <string name="privacy_deletion_title">Deleting your account</string>
-    <string name="privacy_deletion_body">Your profile goes at once, the rest within 30 days.</string>
+    <string name="privacy_deletion_body">Your profile disappears for everyone at once. You can come back for 30 days; then we delete it.</string>
     <string name="privacy_full">Full privacy policy</string>
 </resources>

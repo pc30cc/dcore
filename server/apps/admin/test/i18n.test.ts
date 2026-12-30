@@ -50,8 +50,8 @@ describe('plurals', () => {
   });
 
   it('reads the count from a value already written as text (grouping, any digits)', () => {
-    expect(translate('en', 'plans.count', { count: '1', archived: '2' })).toBe('1 plan · 2 archived');
-    expect(translate('en', 'plans.count', { count: '1,204', archived: '0' })).toBe('1,204 plans · 0 archived');
+    expect(translate('en', 'plans.before.held', { count: '1' })).toBe('1 person still has it');
+    expect(translate('en', 'plans.before.held', { count: '1,204' })).toBe('1,204 people still have it');
     expect(translate('en', 'stats.cohort.base', { count: '\u20681\u2069' })).toBe('of \u20681\u2069 sign-up');
     expect(formatMessage('{n, plural, one {# day} other {# days}}', 'en', { n: '—' })).toBe('— days');
   });
@@ -71,10 +71,16 @@ describe('plurals', () => {
     expect(formatMessage('{count, plural, one {# of {total}} other {# of {total} in all}}', 'en', { count: 2, total: 5 })).toBe('2 of 5 in all');
   });
 
-  it('keeps Persian and Turkish counts without plural choices (neither inflects a noun after a number)', () => {
-    for (const locale of ['fa', 'tr'] as const) {
-      const keys = Object.keys(messages[locale]) as MessageKey[];
-      expect(keys.filter((key) => pluralParts(messages[locale][key]).plurals.length > 0), locale).toEqual([]);
+  it('keeps Turkish counts without plural choices, and a Persian one is for the verb only (neither inflects a noun after a number)', () => {
+    const chosen = (locale: 'fa' | 'tr') => (Object.keys(messages[locale]) as MessageKey[]).flatMap((key) => pluralParts(messages[locale][key]).plurals.map((plural) => [key, plural.branches] as const));
+    expect(chosen('tr')).toEqual([]);
+    // «۱ نفر … دارد», «۹ نفر … دارند»: the number and its noun stand the same in both.
+    for (const [key, branches] of chosen('fa')) {
+      expect(Object.keys(branches), key).toEqual(['one', 'other']);
+      const [one, many] = [branches['one']!, branches['other']!].map((branch) => /# \p{L}+/u.exec(branch)?.[0]);
+      expect(one, key).toBeTruthy();
+      expect(one, key).toBe(many);
+      expect(branches['one'], key).not.toBe(branches['other']);
     }
     expect(translate('tr', 'roles.signOut', { count: 1 })).toContain('1 yönetici');
     expect(translate('fa', 'roles.signOut', { count: 3 })).toContain('۳');
@@ -94,6 +100,8 @@ const SAME_AFTER = new Set(['and', 'or', 'of', 'to', 'in', 'on', 'an', 'up', 'do
  * for one (reviewed): "1 urgent", "1 over 24 h", "1 behind", "1 starting", "1 older", "1 d".
  */
 const SAME_FOR_ONE: readonly MessageKey[] = [
+  'frame.waiting',
+  'frame.waiting.urgent',
   'dashboard.review.urgent',
   'dashboard.review.overdue',
   'stats.revenue.renewingCount',
@@ -104,6 +112,7 @@ const SAME_FOR_ONE: readonly MessageKey[] = [
   'providers.applied.older',
   'grantDialog.daysQuick',
   'jobs.dead.deleted',
+  'queue.undo.more',
 ];
 
 /** The counts of a template written before a word without a plural choice: `{count} admins`. */

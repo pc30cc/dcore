@@ -24,12 +24,14 @@ import { hasInfrastructure } from './support.js';
  * Plans and store products in the admin panel, end to end on PostgreSQL and
  * Valkey: every route with its audit row in the same transaction (a refused
  * audit row leaves the change undone), the permissions (analyst, support
- * and moderator refused; owner, admin and finance allowed), validation, the
- * free plan's rules, archiving (holders keep the plan, its products go
- * off, a plan is never deleted), the paywall wire with a plan made in the
- * panel (0 statements warm, an ETag that moves with every edit), the
- * entitlements of a new plan key, and a second API process that follows
- * the change through `cfg:changed` without a restart.
+ * and moderator refused; owner, admin and finance read; the owner alone
+ * writes), validation, the free plan's rules, archiving (holders keep the
+ * plan, its products go off, a plan is never deleted), the paywall wire with
+ * a plan made in the panel (0 statements warm, an ETag that moves with every
+ * edit), the entitlements of a new plan key, and a second API process that
+ * follows the change through `cfg:changed` without a restart. What is never
+ * taken from people who paid is in adminPlanPromises.test.ts, the password
+ * asked again in adminFresh.test.ts.
  */
 
 const DAY = 86_400_000;
@@ -115,7 +117,7 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     return product(res);
   }
 
-  it('refuses analysts, support and moderators; owner, admin and finance may read and write', async () => {
+  it('refuses analysts, support and moderators; owner, admin and finance may read, and the owner alone may write', async () => {
     for (const role of ['analyst', 'support', 'moderator']) {
       const list = await send('GET', '/v1/admin/plans', undefined, role);
       expect(list.statusCode, role).toBe(403);
@@ -126,10 +128,29 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
       expect((await send('POST', '/v1/admin/store-products/1/activate', undefined, role)).statusCode, role).toBe(403);
     }
     expect((await admin(h, '/v1/admin/plans')).statusCode).toBe(401);
-    for (const role of ['superadmin', 'admin', 'finance']) {
+    // The permission alone does not change what people pay for: that is the owner's.
+    const writes: ['POST' | 'PATCH' | 'PUT', string, unknown][] = [
+      ['PATCH', '/v1/admin/plans/plus', { sort: 1 }],
+      ['POST', '/v1/admin/plans', { key: 'nope', names: { en: 'Nope' } }],
+      ['POST', '/v1/admin/plans/plus/successor', {}],
+      ['POST', '/v1/admin/plans/plus/archive', undefined],
+      ['POST', '/v1/admin/plans/plus/unarchive', undefined],
+      ['PUT', '/v1/admin/plan-ranks', { order: ['premium', 'plus'] }],
+      ['POST', '/v1/admin/store-products', { store: 'bazaar', kind: 'consumable', productId: 'cons.nope.1', item: 'dm', quantity: 1 }],
+      ['PATCH', '/v1/admin/store-products/1', { sort: 1 }],
+      ['POST', '/v1/admin/store-products/1/activate', undefined],
+      ['POST', '/v1/admin/store-products/1/deactivate', undefined],
+    ];
+    for (const role of ['admin', 'finance']) {
       expect((await send('GET', '/v1/admin/plans', undefined, role)).statusCode, role).toBe(200);
-      expect((await send('PATCH', '/v1/admin/plans/plus', { sort: 1 }, role)).statusCode, role).toBe(200);
+      expect((await send('GET', '/v1/admin/store-products', undefined, role)).statusCode, role).toBe(200);
+      for (const [method, url, body] of writes) {
+        const res = await send(method, url, body, role);
+        expect(res.statusCode, `${role} ${method} ${url}`).toBe(403);
+        expect(res.json<{ reason?: string }>().reason, `${role} ${method} ${url}`).toBe('owner_only');
+      }
     }
+    expect((await send('PATCH', '/v1/admin/plans/plus', { sort: 1 })).statusCode).toBe(200);
     // Nothing changed for anyone: sort was already 1, so no audit row was due.
     expect(await auditCount('plan.update')).toBe(0);
   });
@@ -150,10 +171,10 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     expect(plus.quotas).toEqual({ daily_likes: 100, weekly_superlikes: 5, daily_dm: 10, weekly_dm_gift: 0, monthly_boosts: 1 });
     expect(body.catalog.flags.map((f) => f.key)).toContain('incognito');
     // The chat media switches are open unless a plan turns them off, as the calls are.
-    expect(body.catalog.flags.filter((f) => f.key.startsWith('chat_'))).toEqual([
-      { key: 'chat_photos', default: true },
-      { key: 'chat_voice', default: true },
-      { key: 'chat_gifs', default: true },
+    expect(body.catalog.flags.filter((f) => f.key.startsWith('chat_')).map(({ key, default: open }) => ({ key, open }))).toEqual([
+      { key: 'chat_photos', open: true },
+      { key: 'chat_voice', open: true },
+      { key: 'chat_gifs', open: true },
     ]);
     expect(body.catalog.quotas.map((q) => q.key)).toEqual(['daily_likes', 'weekly_superlikes', 'daily_dm', 'weekly_dm_gift', 'monthly_boosts']);
     const one = await send('GET', '/v1/admin/plans/premium');
@@ -199,15 +220,15 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
       names: { fa: 'طلایی', en: 'Gold' },
       descriptions: { en: 'Unlimited everything.', fa: 'همه چیز نامحدود.' },
       badge: 'best_value',
-      sort: 3,
       copyFrom: 'premium',
       features: { priority_likes: false },
       quotas: { monthly_boosts: 10 },
     });
     expect(created.statusCode, created.body).toBe(201);
-    expect(statements(created)).toBeLessThanOrEqual(4);
+    expect(statements(created)).toBeLessThanOrEqual(5);
     const gold = plan(created);
-    expect(gold).toMatchObject({ key: 'gold', rank: 3, sort: 3, active: true, onSale: true, archivedAt: null, badge: 'best_value', hasLiveSubscriptions: false });
+    // Right above the best one: above every plan, and the last one the app shows.
+    expect(gold).toMatchObject({ key: 'gold', rank: 3, sort: 2, active: true, onSale: true, archivedAt: null, badge: 'best_value', holders: { people: 0, paid: 0, lastEndsAt: null }, replacedBy: null });
     expect(gold.features).toMatchObject({ travel_mode: true, priority_likes: false, see_likes: true, chat_photos: true, chat_voice: true, chat_gifs: true });
     expect(gold.quotas).toMatchObject({ daily_likes: -1, monthly_boosts: 10 });
     const audit = await lastAudit('plan.create');
@@ -230,7 +251,7 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     expect(statements(res)).toBe(0);
     const body: StoreProducts = storeProductsSchema.parse(res.json());
     expect(body.plans.map((p) => p.key)).toEqual(['gold']);
-    expect(body.plans[0]).toMatchObject({ key: 'gold', rank: 3, sort: 3, name: 'Gold', description: 'Unlimited everything.', badge: 'best_value' });
+    expect(body.plans[0]).toMatchObject({ key: 'gold', rank: 3, sort: 2, name: 'Gold', description: 'Unlimited everything.', badge: 'best_value' });
     expect(body.plans[0]!.quotas).toMatchObject({ daily_likes: -1, monthly_boosts: 10 });
     expect(body.subscriptions).toEqual([{ productId: 'sub.gold', basePlanId: 'm1', plan: 'gold', period: 'P1M', badge: 'popular', sort: 30 }]);
     expect(body.consumables.map((c) => c.productId)).toEqual(['cons.boost.25']);
@@ -301,17 +322,19 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     expect(statements(read)).toBe(0);
     expect(entitlementsSchema.parse(read.json()).plan).toBe('gold');
 
-    expect((await send('PATCH', '/v1/admin/plans/gold', { quotas: { daily_likes: 888 }, features: { incognito: false, chat_voice: false } })).statusCode).toBe(200);
+    expect((await send('PATCH', '/v1/admin/plans/gold', { quotas: { daily_likes: 888 }, features: { rewind: true, priority_likes: true } })).statusCode).toBe(200);
     await settled();
     const again = await call(h, '/v1/me/entitlements', { token: u.token, client: 'play/120', headers: { 'if-none-match': etag } });
     expect(again.statusCode).toBe(200);
     expect(statements(again)).toBe(0);
     const ent = entitlementsSchema.parse(again.json());
     expect(ent.quotas.likes?.limit).toBe(888);
-    expect(ent.features.incognito).toBe(false);
-    expect(ent.chatMedia).toEqual({ photos: true, voice: false, gifs: true });
-    // The admin list now says someone holds it.
-    expect(plan(await send('GET', '/v1/admin/plans/gold')).hasLiveSubscriptions).toBe(true);
+    expect(ent.features).toMatchObject({ rewind: true, priority_likes: true });
+    expect(ent.chatMedia).toEqual({ photos: true, voice: true, gifs: true });
+    // The admin list now says who holds it: one person, who paid, and until when.
+    const held = plan(await send('GET', '/v1/admin/plans/gold')).holders;
+    expect(held).toMatchObject({ people: 1, paid: 1 });
+    expect(Date.parse(held.lastEndsAt!)).toBeGreaterThan(Date.now() + 29 * DAY);
     // What the product grants is fixed now that a purchase names it.
     const row = adminProductListSchema.parse((await send('GET', '/v1/admin/store-products?store=play')).json()).items.find((p) => p.productId === 'sub.gold')!;
     expect(row.hasPurchases).toBe(true);
@@ -347,11 +370,12 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     const res = await send('PUT', '/v1/admin/plan-ranks', { order: ['premium', 'plus', 'gold'] });
     expect(res.statusCode, res.body).toBe(200);
     expect(statements(res)).toBeLessThanOrEqual(7);
-    expect(adminPlanListSchema.parse(res.json()).items.map((p) => [p.key, p.rank])).toEqual([
-      ['free', 0],
-      ['premium', 1],
-      ['plus', 2],
-      ['gold', 3],
+    // The app shows them in the same order.
+    expect(adminPlanListSchema.parse(res.json()).items.map((p) => [p.key, p.rank, p.sort])).toEqual([
+      ['free', 0, 0],
+      ['premium', 1, 1],
+      ['plus', 2, 2],
+      ['gold', 3, 3],
     ]);
     expect((await lastAudit('plan.reorder'))?.detail).toMatchObject({ before: { plus: 1, premium: 2, gold: 3 }, after: { premium: 1, plus: 2, gold: 3 } });
     // The same order again changes nothing and writes no row.
@@ -359,15 +383,24 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     expect((await send('PUT', '/v1/admin/plan-ranks', { order: ['premium', 'plus', 'gold'] })).statusCode).toBe(200);
     expect(await auditCount('plan.reorder')).toBe(before);
     expect((await send('PUT', '/v1/admin/plan-ranks', { order: ['plus', 'premium', 'gold'] })).statusCode).toBe(200);
+    // A plan the app shows out of the order comes back into it with the same order saved again.
+    expect((await send('PATCH', '/v1/admin/plans/gold', { sort: 0 })).statusCode).toBe(200);
+    const again = adminPlanListSchema.parse((await send('PUT', '/v1/admin/plan-ranks', { order: ['plus', 'premium', 'gold'] })).json());
+    expect(again.items.map((p) => [p.key, p.sort])).toEqual([
+      ['free', 0],
+      ['plus', 1],
+      ['premium', 2],
+      ['gold', 3],
+    ]);
   });
 
   it('archives a plan: off sale, its products off, holders keep it; it comes back off sale', async () => {
     const archived = await send('POST', '/v1/admin/plans/gold/archive');
     expect(archived.statusCode, archived.body).toBe(200);
-    expect(plan(archived)).toMatchObject({ active: false, onSale: false, hasLiveSubscriptions: true });
+    expect(plan(archived)).toMatchObject({ active: false, onSale: false, holders: { people: 1, paid: 1 } });
     expect(plan(archived).archivedAt).not.toBeNull();
     const audit = await lastAudit('plan.archive');
-    expect(audit?.detail).toMatchObject({ key: 'gold', liveSubscriptions: true });
+    expect(audit?.detail).toMatchObject({ key: 'gold', holders: 1, paidHolders: 1 });
     const off = (audit?.detail['deactivatedProducts'] as number[]) ?? [];
     expect(off.length).toBe(2);
     expect(await row<{ n: number }>(db, `SELECT count(*)::integer AS n FROM store_products WHERE plan_id = (SELECT id FROM plans WHERE key = 'gold') AND is_active`)).toEqual({ n: 0 });
@@ -588,7 +621,8 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     const order = adminPlanListSchema.parse((await send('GET', '/v1/admin/plans')).json()).items.filter((p) => p.key !== 'free' && p.key !== 'premium' && p.key !== 'plus').map((p) => p.key);
     const reordered = await send('PUT', '/v1/admin/plan-ranks', { order: ['premium', 'plus', ...order] });
     expect(reordered.statusCode, reordered.body).toBe(200);
-    expect(statements(reordered)).toBeLessThanOrEqual(7);
+    // One of them asks whether somebody paid for the plan that is outranked (nobody did: these are gifts).
+    expect(statements(reordered)).toBeLessThanOrEqual(8);
     expect(await held()).toBe('plus');
     expect((await lastAudit('plan.reorder'))?.detail).toMatchObject({ subscriptionsRecomputed: 1 });
     await settled();
@@ -597,10 +631,115 @@ describe.skipIf(!hasInfrastructure)('admin: plans and store products', () => {
     // One rank by PATCH does the same.
     const patched = await send('PATCH', '/v1/admin/plans/premium', { rank: 60 });
     expect(patched.statusCode, patched.body).toBe(200);
-    expect(statements(patched)).toBeLessThanOrEqual(7);
+    expect(statements(patched)).toBeLessThanOrEqual(8);
     expect(await held()).toBe('premium');
     expect((await lastAudit('plan.update'))?.detail).toMatchObject({ key: 'premium', changed: ['rank'], subscriptionsRecomputed: 1 });
     await settled();
     expect(await entitled()).toBe('premium');
+  });
+
+  it('opens the paywall on one plan: the mark leaves whichever had it, with a row of its own, and never comes back with an archived one', async () => {
+    const opensOn = async () => adminPlanListSchema.parse((await send('GET', '/v1/admin/plans')).json()).items.filter((p) => p.badge === 'popular').map((p) => p.key);
+    const make = (key: string, badge: 'popular' | null = null) => send('POST', '/v1/admin/plans', { key, names: { fa: key, en: key }, badge });
+    const mark = (key: string) => send('PATCH', `/v1/admin/plans/${key}`, { badge: 'popular' });
+    const updates = async (n: number) =>
+      (await db.sql.query<{ detail: { key: string; changed: string[]; before: { badge: string | null }; after: { badge: string | null } } }>(`SELECT detail FROM audit_log WHERE action = 'plan.update' ORDER BY id DESC LIMIT $1`, [n])).rows
+        .map(({ detail }) => ({ key: detail.key, changed: detail.changed, before: detail.before.badge, after: detail.after.badge }))
+        .sort((a, b) => a.key.localeCompare(b.key));
+    for (const key of ['first_a', 'first_b']) expect((await make(key)).statusCode).toBe(201);
+    expect((await mark('first_a')).statusCode).toBe(200);
+    expect(await opensOn()).toEqual(['first_a']);
+
+    const moved = await mark('first_b');
+    expect(moved.statusCode, moved.body).toBe(200);
+    expect(await opensOn()).toEqual(['first_b']);
+    expect(await updates(2)).toEqual([
+      { key: 'first_a', changed: ['badge'], before: 'popular', after: null },
+      { key: 'first_b', changed: ['badge'], before: null, after: 'popular' },
+    ]);
+    // The locking read (2), the update, the mark taken from the other, the reread, the audit rows.
+    expect(statements(moved)).toBeLessThanOrEqual(6);
+
+    // Made with the mark: the same.
+    const made = await make('first_c', 'popular');
+    expect(made.statusCode, made.body).toBe(201);
+    expect(statements(made)).toBeLessThanOrEqual(6);
+    expect(await opensOn()).toEqual(['first_c']);
+    expect(await updates(1)).toEqual([{ key: 'first_b', changed: ['badge'], before: 'popular', after: null }]);
+
+    // Without a row nothing moves.
+    await refuseAudit(db, 'plan.update');
+    expect((await mark('first_a')).statusCode).toBe(500);
+    expect((await make('first_d', 'popular')).statusCode).toBe(500);
+    await refuseAudit(db);
+    expect(await opensOn()).toEqual(['first_c']);
+    expect((await send('GET', '/v1/admin/plans/first_d')).statusCode).toBe(404);
+
+    // Two owners at the same moment: one of the two, never both.
+    const both = await Promise.all([mark('first_a'), mark('first_b')]);
+    expect(both.map((res) => res.statusCode)).toEqual([200, 200]);
+    const [first, ...more] = await opensOn();
+    expect(more).toEqual([]);
+
+    // Put away, it leaves its place, cannot be given it from a page that was open before, and does not take it again when it is brought back.
+    expect(plan(await send('POST', `/v1/admin/plans/${first}/archive`)).badge).toBeNull();
+    expect((await mark('first_c')).statusCode).toBe(200);
+    const late = await mark(first!);
+    expect(late.statusCode).toBe(409);
+    expect(late.json<{ reason?: string }>().reason).toBe('plan_archived');
+    expect(await opensOn()).toEqual(['first_c']);
+    expect(plan(await send('POST', `/v1/admin/plans/${first}/unarchive`)).badge).toBeNull();
+    expect(await opensOn()).toEqual(['first_c']);
+  });
+
+  it('has one product chosen first among those the app puts beside it: the mark leaves whichever had it, each with a row of its own', async () => {
+    const pack = (quantity: number, more: Record<string, unknown> = {}) => createProduct({ store: 'bazaar', kind: 'consumable', productId: `cons.first.${quantity}`, item: 'spotlight', quantity, ...more });
+    const change = (id: string, body: Record<string, unknown>) => send('PATCH', `/v1/admin/store-products/${id}`, body);
+    const marked = async () => {
+      const { rows } = await db.sql.query<{ product_id: string; badge: number }>(`SELECT product_id, badge FROM store_products WHERE product_id LIKE 'cons.first%' AND badge <> 0 ORDER BY id`);
+      return Object.fromEntries(rows.map((r) => [r.product_id, r.badge]));
+    };
+    const [a, b] = [await pack(11), await pack(12)];
+    // The same in another store and another thing in the same one: not beside them.
+    await createProduct({ store: 'play', kind: 'consumable', productId: 'cons.first.play', item: 'spotlight', quantity: 11, badge: 'popular' });
+    await createProduct({ store: 'bazaar', kind: 'consumable', productId: 'cons.first.boost', item: 'boost', quantity: 11, badge: 'popular' });
+    const others = { 'cons.first.play': 1, 'cons.first.boost': 1 };
+
+    expect((await change(a.id, { badge: 'best_value' })).statusCode).toBe(200);
+    expect(await marked()).toEqual({ 'cons.first.11': 2, ...others });
+    // Its price and the mark in one request.
+    const moved = await change(b.id, { badge: 'popular', listPrice: { amountMinor: 90_000_000, currency: 'IRR' } });
+    expect(product(moved)).toMatchObject({ badge: 'popular', listPrice: { amountMinor: 90_000_000 } });
+    expect(await marked()).toEqual({ 'cons.first.12': 1, ...others });
+    const { rows } = await db.sql.query<{ target_id: string; detail: { changed: string[]; before: { badge: string | null }; after: { badge: string | null } } }>(`SELECT target_id::text, detail FROM audit_log WHERE action = 'product.update' ORDER BY id DESC LIMIT 2`);
+    expect(Object.fromEntries(rows.map((r) => [r.target_id, [r.detail.changed, r.detail.before.badge, r.detail.after.badge]]))).toEqual({ [a.id]: [['badge'], 'best_value', null], [b.id]: [['badge', 'listPrice'], null, 'popular'] });
+    // The products beside it, locked and read (2), the update, the mark taken from the other, the reread, the audit rows.
+    expect(statements(moved)).toBeLessThanOrEqual(6);
+
+    // Made with the mark: the same. A badge that chooses nothing leaves it where it is.
+    const c = await pack(13, { badge: 'popular' });
+    expect(await marked()).toEqual({ 'cons.first.13': 1, ...others });
+    expect((await change(a.id, { badge: 'new' })).statusCode).toBe(200);
+    expect(await marked()).toEqual({ 'cons.first.11': 3, 'cons.first.13': 1, ...others });
+    expect((await change(a.id, { badge: null })).statusCode).toBe(200);
+
+    // Moved to another thing with the mark: it is that one's others that let it go.
+    const d = await pack(14);
+    const elsewhere = await change(d.id, { item: 'boost', badge: 'popular' });
+    expect(elsewhere.statusCode, elsewhere.body).toBe(200);
+    expect(await marked()).toEqual({ 'cons.first.13': 1, 'cons.first.14': 1, 'cons.first.play': 1 });
+    expect((await change(d.id, { badge: null })).statusCode).toBe(200);
+
+    // Without a row nothing moves.
+    await refuseAudit(db, 'product.update');
+    expect((await change(a.id, { badge: 'popular' })).statusCode).toBe(500);
+    await refuseAudit(db);
+    expect(await marked()).toEqual({ 'cons.first.13': 1, 'cons.first.play': 1 });
+
+    // Two owners at the same moment: one of the two, never both.
+    expect((await change(c.id, { badge: null })).statusCode).toBe(200);
+    const both = await Promise.all([change(a.id, { badge: 'popular' }), change(b.id, { badge: 'popular' })]);
+    expect(both.map((res) => res.statusCode)).toEqual([200, 200]);
+    expect(Object.keys(await marked())).toHaveLength(2);
   });
 });

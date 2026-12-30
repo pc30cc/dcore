@@ -358,14 +358,25 @@ export const socialMapCounts = defineQuery({ name: 'socialMode.mapCounts', state
   return rows.map((r) => ({ r3: r.r3, r7: r.r7, onMap: Number(r.on_map), members: Number(r.members) }));
 });
 
-/** A person's effective resolution-7 cell (decimal), or null: where their map opens. One statement. */
-export const socialHomeCell = defineQuery({ name: 'socialMode.homeCell', statements: 1 }, async (db, userId: string): Promise<string | null> => {
-  const row = await maybeOne<{ cell: string }>(
+export interface SocialHome {
+  /** The effective resolution-7 cell (decimal), or null: where their map opens. */
+  cell: string | null;
+  /** The resolution-7 cell (decimal) of everyone on the map who has hidden the person's number: one less there for this person. */
+  hiderCells: string[];
+}
+
+/** What a person's own map needs beside the snapshot everyone shares. One statement. */
+export const socialHomeOf = defineQuery({ name: 'socialMode.home', statements: 1 }, async (db, userId: string): Promise<SocialHome> => {
+  const row = await one<{ cell: string | null; hiders: string[] }>(
     db,
-    sql`SELECT (CASE WHEN l.travel_until > now() THEN l.travel_h3 ELSE l.home_h3 END)::text AS cell
-          FROM user_locations l WHERE l.user_id = ${userId}::bigint`,
+    sql`SELECT (SELECT (CASE WHEN l.travel_until > now() THEN l.travel_h3 ELSE l.home_h3 END)::text
+                  FROM user_locations l WHERE l.user_id = ${userId}::bigint) AS cell,
+               -- As the snapshot counts them: on the map, not a test account.
+               ARRAY(SELECT d.h3_r7::text FROM social_discovery d
+                      WHERE d.user_id IN (SELECT h.id FROM contact_hiders(${userId}::bigint) AS h(id))
+                        AND (d.flags & 2) <> 0 AND (d.flags & 8) = 0) AS hiders`,
   );
-  return row?.cell ?? null;
+  return { cell: row.cell, hiderCells: row.hiders };
 });
 
 // ─── The panel ────────────────────────────────────────────────────────────

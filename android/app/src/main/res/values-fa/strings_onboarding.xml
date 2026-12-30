@@ -68,6 +68,12 @@
     <string name="photo_guide_tip_alone">عکس‌های خودت رو بذار، نه گروهی؛ کسی نباید حدس بزنه کدوم تویی.</string>
     <string name="photo_guide_tip_recent">عکس‌های تازه بذار که شبیه امروزت باشن.</string>
     <string name="photo_guide_tip_doing">چند تا عکس هم از کارهایی که دوست داری بذار؛ سر صحبت رو باز می‌کنن.</string>
+    <string name="photo_guide_good">خوبه: %1$s</string>
+    <string name="photo_guide_bad">خوب نیست: %1$s</string>
+    <string name="photo_guide_example_face">چهره‌ی واضح</string>
+    <string name="photo_guide_example_doing">سرگرمی‌هات</string>
+    <string name="photo_guide_example_hidden">صورت پنهان</string>
+    <string name="photo_guide_example_group">عکس گروهی</string>
 
     <string name="onboarding_crop_title">قاب عکس</string>
     <string name="onboarding_crop_count">%1$s از %2$s</string>
@@ -79,14 +85,33 @@
 
     <string name="onboarding_prompts_title">به چندتا سؤال جواب بده</string>
     <string name="onboarding_prompts_max">تا %1$s تا.</string>
+    <string name="onboarding_prompts_least">حداقل یکی، حداکثر %1$s تا.</string>
     <string name="onboarding_prompts_change">عوض کن</string>
     <string name="onboarding_prompts_add">یه سؤال دیگه</string>
     <string name="onboarding_prompts_pick">یه سؤال انتخاب کن</string>
     <string name="onboarding_prompts_answered">جواب دادی</string>
-    <string name="onboarding_prompts_choose">انتخاب</string>
     <string name="onboarding_prompts_answer">جوابت</string>
     <string name="onboarding_prompts_count">%1$s / %2$s</string>
     <string name="onboarding_prompts_remove">حذف «%1$s»</string>
+    <string name="onboarding_example">مثلاً: %1$s</string>
+    <string name="onboarding_example_trip">سه روز توی ماسوله، بی‌اینترنت و بی‌عجله.</string>
+    <string name="onboarding_example_day">صبح زود کوه، عصر یه چای با دوستام.</string>
+    <string name="onboarding_example_looking_for">یکی که بشه باهاش ساعت‌ها حرف زد.</string>
+    <string name="onboarding_example_simple">بوی خاک بعد از بارون.</string>
+    <string name="onboarding_example_weekend">یه فیلم خوب، غذای مامان و خوابیدن تا لنگ ظهر.</string>
+    <string name="onboarding_example_first_date">قدم زدن زیر درخت‌ها، آخرش هم بستنی.</string>
+    <string name="onboarding_example_food">قورمه‌سبزی؛ هفته‌ای سه بار هم کمه.</string>
+    <string name="onboarding_example_book">شازده کوچولو؛ هر بار یه چیز تازه ازش می‌فهمم.</string>
+    <string name="onboarding_example_unknown">سه سال سنتور زدم و هنوز فقط یه آهنگ بلدم.</string>
+    <string name="onboarding_example_habit">آخر هر کتاب رو اول می‌خونم.</string>
+    <string name="onboarding_example_dream">یه کافه‌ی کوچیک لب دریا.</string>
+    <string name="onboarding_example_get_along">اهل پیاده‌روی باشی و به شوخی‌هام بخندی.</string>
+    <string name="onboarding_example_skill">سه‌تار؛ صداش همیشه آرومم می‌کنه.</string>
+    <string name="onboarding_example_advice">عجله نکن، ولی شروع کن.</string>
+    <string name="onboarding_example_friends">این‌که پیششون خودمم.</string>
+    <string name="onboarding_example_breakfast">نون سنگک داغ با پنیر و گردو.</string>
+    <string name="onboarding_example_opinion">چای از قهوه خیلی بهتره.</string>
+    <string name="onboarding_example_notice">صدای خنده‌م زودتر از خودم می‌رسه.</string>
 
     <string name="onboarding_fields_title">درباره‌ی خودت</string>
     <string name="onboarding_fields_height">%1$s سانتی‌متر</string>
@@ -98,7 +123,7 @@
 
     <string name="onboarding_location_title">کجایی؟</string>
     <string name="onboarding_location_body">فقط شهر و فاصله‌ی تقریبی دیده می‌شه.</string>
-    <string name="onboarding_location_use">از جای من استفاده کن</string>
+    <string name="onboarding_location_use">موقعیتم رو پیدا کن</string>
     <string name="onboarding_location_by_city">شهرم رو انتخاب می‌کنم</string>
     <string name="onboarding_location_city_title">کدوم شهر؟</string>
     <string name="onboarding_location_city_label">اسم شهر</string>
@@ -125,9 +150,7 @@
     <string name="onboarding_rules_read_full">متن کامل قوانین</string>
 
     <string name="onboarding_done_title">آماده‌ای، %1$s!</string>
-    <string name="onboarding_done_name">%1$s، %2$s</string>
     <string name="onboarding_done_go">بریم</string>
-    <string name="onboarding_done_profile">پروفایلم رو ببینم</string>
 
     <plurals name="onboarding_photos_keep_min">
         <item quantity="one">حداقل %d عکس لازمه. اول یکی دیگه بذار.</item>

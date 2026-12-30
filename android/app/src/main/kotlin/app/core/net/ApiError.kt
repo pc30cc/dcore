@@ -4,6 +4,7 @@ import app.core.model.Problem
 import app.core.model.ProblemCodes
 import java.net.ConnectException
 import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
@@ -33,7 +34,13 @@ sealed class ApiError(message: String, cause: Throwable? = null) : Exception(mes
          * else (a reset, a read timeout) may have reached the server.
          */
         val unsent: Boolean
-            get() = generateSequence(cause) { it.cause }.take(MAX_CAUSES).any { it.isBeforeSend() }
+            get() = causes().any { it.isBeforeSend() }
+
+        /** A connection there was, and nothing came over it: a slow answer, or a line that is dead and does not say so ([Lines]). */
+        val silent: Boolean
+            get() = !unsent && causes().any { it is SocketTimeoutException }
+
+        private fun causes(): Sequence<Throwable> = generateSequence(cause) { it.cause }.take(MAX_CAUSES)
 
         private fun Throwable.isBeforeSend(): Boolean =
             this is UnknownHostException || this is ConnectException || this is NoRouteToHostException ||

@@ -1,19 +1,22 @@
-import { useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 
-/** The `sm` breakpoint (40rem): a phone is narrower. */
-const WIDE = '(min-width: 40rem)';
+/** The breakpoints a component asks about: `sm` (wider than a phone) and `xl` (room for a second column). */
+const widths = { sm: '(min-width: 40rem)', xl: '(min-width: 80rem)' } as const;
 
-function subscribeWide(change: () => void): () => void {
-  const media = window.matchMedia?.(WIDE);
-  media?.addEventListener('change', change);
-  return () => media?.removeEventListener('change', change);
-}
-
-/** Whether the window is at least `sm` wide (wider than a phone); follows a resize or a turned phone. */
-export function useWide(): boolean {
+/** Whether the window is at least this wide (`sm`: wider than a phone); follows a resize or a turned phone. */
+export function useWide(width: keyof typeof widths = 'sm'): boolean {
+  const query = widths[width];
+  const subscribe = useCallback(
+    (change: () => void) => {
+      const media = window.matchMedia?.(query);
+      media?.addEventListener('change', change);
+      return () => media?.removeEventListener('change', change);
+    },
+    [query],
+  );
   return useSyncExternalStore(
-    subscribeWide,
-    () => window.matchMedia?.(WIDE).matches ?? true,
+    subscribe,
+    () => window.matchMedia?.(query).matches ?? true,
     () => true,
   );
 }

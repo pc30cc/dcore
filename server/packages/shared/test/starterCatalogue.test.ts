@@ -13,15 +13,14 @@ const NON_JOINER = '\u200C';
 
 const OPTION_COUNTS: Record<string, number> = {
   education: 6,
-  birth_country: 0,
+  origin: 0,
   languages: 16,
   religion: 10,
   height: 0,
-  drinking: 3,
-  smoking: 4,
-  cannabis: 3,
+  marital_status: 3,
   kids: 2,
   family_plans: 4,
+  migration_plan: 3,
   personality: 3,
   style: 6,
   love_language: 5,
@@ -69,7 +68,20 @@ describe('the starter list', () => {
       if (field.heightFilter) expect(field.sensitive ?? false).toBe(false);
     }
     expect(STARTER_FIELDS.filter((field) => field.sensitive).map((field) => field.key)).toEqual(['religion']);
-    expect(STARTER_FIELDS.filter((field) => field.active === false).map((field) => field.key)).toEqual(['cannabis']);
+    // Every one is on once added: none is there only to be switched on by somebody.
+    expect(STARTER_FIELDS.filter((field) => field.active === false)).toEqual([]);
+  });
+
+  it('asks about marital status, where the family is from and plans to move, never about a country, drinking, smoking or cannabis', () => {
+    const persian = (key: string) => STARTER_FIELDS.find((field) => field.key === key)!;
+    expect(persian('marital_status')).toMatchObject({ kind: 'single', labels: { fa: 'وضعیت تأهل' }, filterable: true });
+    expect(persian('marital_status').options!.map((option) => option.labels.fa)).toEqual(['مجرد', 'جدا شده', 'همسرم فوت شده']);
+    expect(persian('origin')).toMatchObject({ kind: 'place', labels: { fa: 'اصالتاً اهل' } });
+    expect(persian('origin').filterable).toBeUndefined();
+    expect(STARTER_FIELDS.filter((field) => field.kind === 'country')).toEqual([]);
+    expect(persian('migration_plan')).toMatchObject({ kind: 'single', labels: { fa: 'قصد مهاجرت' }, filterable: true });
+    expect(persian('migration_plan').options!.map((option) => option.labels.fa)).toEqual(['می\u200cمونم', 'تو فکرشم', 'دارم می\u200cرم']);
+    for (const { where, text } of everyText()) expect(/الکل|سیگار|حشیش|ماریجوانا|alcohol|drink|smok|cannabis|weed|alkol|sigara|kenevir/i.test(text), `${where}: ${text}`).toBe(false);
   });
 
   it('holds fifteen text prompts and three voice prompts, each a valid create body', () => {
@@ -93,6 +105,12 @@ describe('the starter list', () => {
       }
     }
     for (const locale of LOCALES) expect(new Set(STARTER_FIELDS.map((field) => field.labels[locale])).size, locale).toBe(STARTER_FIELDS.length);
+  });
+
+  it('speaks Persian as the app does, not as a letter does', () => {
+    for (const { where, locale, text } of everyText()) {
+      if (locale === 'fa') expect(/(^|\s)(یک|آن|اگر|هستم|هستید)(\s|…|$)|\u200c(کند|شوم|دانی|خوانم|خواهم|آییم)/.test(text), `${where}: ${text}`).toBe(false);
+    }
   });
 
   it('writes Persian with its own letters, and no invisible character but the non-joiner inside Persian words', () => {

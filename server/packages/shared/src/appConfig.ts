@@ -4,10 +4,18 @@ import { EMERGENCY_COUNTRY_PATTERN, EMERGENCY_NUMBER_PATTERN, EMERGENCY_NUMBERS_
 import { originsSettingsSchema } from './api/origins.js';
 import { welcomeOverrideSchema } from './brand.js';
 import { supportCategory } from './codes.js';
+import { CRASH_REPORTS_BOUNDS, CRASH_REPORTS_DEFAULT } from './crash.js';
+import { FACE_CHECK_DEFAULT, faceCheckSwitchSchema } from './faceCheck.js';
 import { DECK_BOUNDS, DECK_QUALITY_PRIOR_DEFAULT, REFERRAL_LIMITS, SOCIAL_LIMITS, referralItemWords, referralQualifyModes, socialTilesTemplateValid } from './growth.js';
+import { HIDDEN_CONTACTS_DEFAULT, hiddenContactsSwitchSchema } from './hiddenContacts.js';
 import { localeSchema } from './locale.js';
+import { NEWS_BOUNDS, NEWS_SETTINGS_DEFAULT } from './news.js';
+import { OPENER_DEFAULT, OPENER_IDEAS_DEFAULT, openerIdeasSchema, openerSwitchSchema } from './opener.js';
+import { PHOTO_RULES_DEFAULT, photoRulesSchema } from './photoRules.js';
+import { POEMS_DEFAULT, poemsSettingSchema } from './poems.js';
 import { PROFILE_LINKS_DEFAULT } from './profileLinks.js';
 import { PROFILE_VIDEO_DEFAULT, profileVideoSwitchSchema } from './profileVideo.js';
+import { SEASONS_DEFAULT, seasonsSettingSchema } from './seasons.js';
 import { uiTemplatesConfigSchema } from './templates.js';
 
 /**
@@ -246,6 +254,7 @@ export const appConfigSchemas = {
   'chat.nudge': z.strictObject({ enabled: z.boolean(), afterHours: z.number().int().min(NUDGE_AFTER_HOURS.min).max(NUDGE_AFTER_HOURS.max) }),
   'requests.resend_after_days': positiveInt,
   'retention.deleted_account_days': z.number().int().min(1).max(365),
+  /** Read by nothing: a face check's clip follows `profile.face_check` `keep_days`. */
   'retention.verification_media_days': positiveInt,
   'retention.message_requests_days': positiveInt,
   'retention.unsent_body_hours': positiveInt,
@@ -316,6 +325,19 @@ export const appConfigSchemas = {
   'explore.tabs': exploreTabsSchema,
   /** Explore's weekly collections (a collection tab shows the week's; none: the tab is not shown). */
   'explore.collections': exploreCollectionsSchema,
+  /**
+   * What a photo may be refused for beyond the fixed reasons (`dress`: the
+   * reason of that name, for a profile video too) and how many minutes the
+   * oldest photo of the queue may wait before the alert (0: no alert).
+   * `dress` off and 120 minutes when no row is stored.
+   */
+  'photos.rules': photoRulesSchema.strict(),
+  /** The opening questions the app offers to start from, in order (`GET /v1/config` `opener.ideas`); the starter ones when no row is stored. */
+  'profile.opener_ideas': openerIdeasSchema,
+  /** The Persian year in the app: its festivals and its quiet days, each on its own dates (seasons.ts; the first set without a row). */
+  'app.seasons': seasonsSettingSchema,
+  /** The poems: the day's ghazal of Hafez on Home, and the couplet the two of a match share. */
+  'app.poems': poemsSettingSchema,
 
   // revenue
 
@@ -432,17 +454,37 @@ export const appConfigSchemas = {
     reports_per_day: positiveInt,
   }),
   /**
+   * Hidden from people I know (`GET /v1/config` `hiddenContacts`): off hides
+   * it in the app and refuses its routes (whoever is hidden stays hidden);
+   * new numbers a person may hide from in a day, and numbers in all.
+   */
+  'safety.hide': hiddenContactsSwitchSchema.strict(),
+  /**
    * The profile links people may set and are shown (`GET /v1/config`
    * `profileLinks`): a kind turned off is refused on write and hidden on
    * every read; the stored values stay. Both on when no row is stored.
    */
   'profile.links': z.strictObject({ instagram: z.boolean(), spotify: z.boolean() }),
   /**
+   * A person's opening question (`GET /v1/config` `opener`): off refuses its
+   * routes (taking one's own away stays open) and the app hides it
+   * everywhere; the stored questions stay. On when no row is stored.
+   */
+  'profile.opener': openerSwitchSchema.strict(),
+  /**
    * The profile's short video (`GET /v1/config` `profileVideo`): off refuses
    * new uploads and hides every video from cards (rows and files stay);
    * `maxSeconds` bounds an upload's length and cuts the re-encoded file.
    */
   'profile.video': profileVideoSwitchSchema.strict(),
+  /**
+   * The face check (`GET /v1/config` `verification`): off hides it and the
+   * "verified only" filter, and its routes answer as ones that do not exist
+   * (rows, badges and the clips' deletion stay); `keep_days` after it was
+   * sent a clip nobody looked at is deleted; `super_like`: the first yes
+   * also brings one.
+   */
+  'profile.face_check': faceCheckSwitchSchema.strict(),
 
   // support
   /**
@@ -461,6 +503,29 @@ export const appConfigSchemas = {
   'retention.support_closed_days': z.number().int().min(30).max(3_650),
 
   // system
+  /**
+   * The app's crash reports (`POST /v1/events/crash`, `GET /v1/config`
+   * `crashReports`): off refuses them, and the app keeps none. `per_day`:
+   * from one address and phone; `keep_days`: how long after its last report
+   * a fault stays.
+   */
+  'crash.reports': z.strictObject({
+    enabled: z.boolean(),
+    per_day: z.number().int().min(CRASH_REPORTS_BOUNDS.perDay.min).max(CRASH_REPORTS_BOUNDS.perDay.max),
+    keep_days: z.number().int().min(CRASH_REPORTS_BOUNDS.keepDays.min).max(CRASH_REPORTS_BOUNDS.keepDays.max),
+  }),
+  /**
+   * News without Google (`GET /v1/devices/current/news`, `GET /v1/config`
+   * `news`): off puts nothing by and refuses the asking, and pushes go by
+   * FCM alone. `check_minutes`: how often a phone asks; `live`: whether a
+   * phone may keep a quiet connection to be told at once (off: it asks now
+   * and then like the others).
+   */
+  'news.settings': z.strictObject({
+    enabled: z.boolean(),
+    check_minutes: z.number().int().min(NEWS_BOUNDS.checkMinutes.min).max(NEWS_BOUNDS.checkMinutes.max),
+    live: z.boolean(),
+  }),
 } as const;
 
 export type AppConfigKey = keyof typeof appConfigSchemas;
@@ -490,12 +555,22 @@ export const appConfigKeys = Object.keys(appConfigSchemas) as AppConfigKey[];
 
 /** The value a key takes when app_config holds no row for it (any other key missing is an error). */
 export const appConfigFallbacks: { readonly [K in AppConfigKey]?: AppConfigValue<K> } = {
+  'safety.hide': HIDDEN_CONTACTS_DEFAULT,
   'profile.links': PROFILE_LINKS_DEFAULT,
+  'profile.opener': OPENER_DEFAULT,
+  'profile.opener_ideas': [...OPENER_IDEAS_DEFAULT],
+  'photos.rules': PHOTO_RULES_DEFAULT,
   'profile.video': PROFILE_VIDEO_DEFAULT,
+  'profile.face_check': FACE_CHECK_DEFAULT,
   'chat.nudge': CHAT_NUDGE_DEFAULT,
   spam: SPAM_DEFAULT,
   'deck.quick_pass_ms': DECK_QUICK_PASS_MS_DEFAULT,
   'deck.quality_prior': DECK_QUALITY_PRIOR_DEFAULT,
+  'app.seasons': SEASONS_DEFAULT,
+  'app.poems': POEMS_DEFAULT,
+  // system
+  'crash.reports': CRASH_REPORTS_DEFAULT,
+  'news.settings': NEWS_SETTINGS_DEFAULT,
 };
 
 export function isAppConfigKey(key: string): key is AppConfigKey {

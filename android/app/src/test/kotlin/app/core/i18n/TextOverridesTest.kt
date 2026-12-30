@@ -94,6 +94,53 @@ class TextOverridesTest {
         assertEquals("100% filters", TextOverrides("en", mapOf("deck_filters" to "100%% filters")).resolve(en, R.string.deck_filters, emptyArray()))
     }
 
+    /** A sentence with a number is one text for every number where the language words them alike. */
+    @Test
+    fun aSentenceWithANumberIsOneTextForEveryNumber() {
+        val persian = TextOverrides("fa", mapOf("paywall_likes" to "%1\$s نفر دوستت دارن"))
+        assertEquals("۱ نفر دوستت دارن", persian.resolvePlural(fa, R.plurals.paywall_likes, 1, arrayOf("۱")))
+        assertEquals("۱۲ نفر دوستت دارن", persian.resolvePlural(fa, R.plurals.paywall_likes, 12, arrayOf("۱۲")))
+        assertEquals("۱۲ نفر دوستت دارن", fa.brandPlural(R.plurals.paywall_likes, 12, "۱۲", overrides = persian))
+        // One the panel did not touch, and one in another language, read as the build has them.
+        assertNull(persian.resolvePlural(fa, R.plurals.packs_balance, 3, arrayOf("۳")))
+        assertEquals("۳ تا داری", fa.brandPlural(R.plurals.packs_balance, 3, "۳", overrides = persian))
+        assertEquals("12 people like you", en.brandPlural(R.plurals.paywall_likes, 12, "12", overrides = persian))
+    }
+
+    /** Where the language words one another way, those words are a text of their own; until they are written, the build's stay. */
+    @Test
+    fun theWordsForOneAreATextOfTheirOwnWhereTheLanguageHasThem() {
+        val both = TextOverrides("en", mapOf("paywall_likes" to "%1\$s fans", "paywall_likes__one" to "%1\$s fan"))
+        assertEquals("1 fan", both.resolvePlural(en, R.plurals.paywall_likes, 1, arrayOf("1")))
+        assertEquals("2 fans", both.resolvePlural(en, R.plurals.paywall_likes, 2, arrayOf("2")))
+        val many = TextOverrides("en", mapOf("paywall_likes" to "%1\$s fans"))
+        assertNull(many.resolvePlural(en, R.plurals.paywall_likes, 1, arrayOf("1")))
+        assertEquals("1 person likes you", en.brandPlural(R.plurals.paywall_likes, 1, "1", overrides = many))
+        assertEquals("2 fans", en.brandPlural(R.plurals.paywall_likes, 2, "2", overrides = many))
+        // Persian has one such sentence.
+        val seen = TextOverrides("fa", mapOf("likes_views_strip" to "%1\$s نفر سر زدن"))
+        assertEquals("۳ نفر سر زدن", fa.brandPlural(R.plurals.likes_views_strip, 3, "۳", overrides = seen))
+        assertEquals("۱ نفر پروفایلت رو دیده", fa.brandPlural(R.plurals.likes_views_strip, 1, "۱", overrides = seen))
+        // Words for one that Persian never reads stand in for nothing.
+        assertNull(TextOverrides("fa", mapOf("paywall_likes__one" to "%1\$s نفر")).resolvePlural(fa, R.plurals.paywall_likes, 1, arrayOf("۱")))
+    }
+
+    /** A pack that no longer says how many it holds is not shown; nor is a sentence about what is paid for, or the way back from a deletion. */
+    @Test
+    fun aSentenceThatLostItsNumberReadsAsTheBuildHasIt() {
+        val texts = TextOverrides(
+            "fa",
+            mapOf("packs_quantity_dm" to "کلی پیام", "packs_quantity_boost" to "%1\$d بوست", "paywall_months" to "%1\$s ساله", "restore_days_left" to "%1\$s روز وقت داری"),
+        )
+        assertEquals("۳۰ پیام", fa.brandPlural(R.plurals.packs_quantity_dm, 30, "۳۰", overrides = texts))
+        assertEquals("۵ بوست", fa.brandPlural(R.plurals.packs_quantity_boost, 5, "۵", overrides = texts))
+        assertEquals("۳ ماهه", fa.brandPlural(R.plurals.paywall_months, 3, "۳", overrides = texts))
+        assertEquals("۳ روز مونده", fa.brandPlural(R.plurals.restore_days_left, 3, "۳", overrides = texts))
+        // One with a number as a number (`%d`) is written in the language's own digits.
+        val code = TextOverrides("fa", mapOf("auth_code_wrong_left" to "اشتباه بود؛ %d بار دیگه می‌تونی."))
+        assertEquals("اشتباه بود؛ ۲ بار دیگه می‌تونی.", fa.brandPlural(R.plurals.auth_code_wrong_left, 2, 2, overrides = code))
+    }
+
     @Test
     fun lockedTextsAndChannelNamesAreNeverOverridden() {
         val texts = TextOverrides(
@@ -137,10 +184,12 @@ class TextOverridesTest {
 
     @Test
     fun theScreensReadTheOverridesTheyAreGiven() {
-        val texts = TextOverrides("en", mapOf("deck_filters" to "Search filters", "ui_loading" to "Just a moment, {appName}"))
+        val texts = TextOverrides("en", mapOf("deck_filters" to "Search filters", "ui_loading" to "Just a moment, {appName}", "packs_balance" to "%1\$s left in {appName}"))
         compose.setContent {
             CompositionLocalProvider(LocalTextOverrides provides texts, LocalAppName provides "Hamdam") {
                 androidx.compose.foundation.layout.Column {
+                    Text(brandPlural(R.plurals.packs_balance, 4, "4"))
+                    Text(brandPlural(R.plurals.paywall_likes, 4, "4"))
                     Text(brandString(R.string.deck_filters))
                     Text(brandString(R.string.ui_loading))
                     Text(brandString(R.string.ui_back))
@@ -149,6 +198,8 @@ class TextOverridesTest {
         }
         compose.onNodeWithText("Search filters").assertExists()
         compose.onNodeWithText("Just a moment, Hamdam").assertExists()
+        compose.onNodeWithText("4 left in Hamdam").assertExists()
+        compose.onNodeWithText("4 people like you").assertExists()
         compose.onNodeWithText("Back").assertExists()
     }
 
@@ -168,5 +219,8 @@ class TextOverridesTest {
         assertTrue(FormatSpecs.fit(emptyList(), listOf(s(1))))
         assertFalse(FormatSpecs.fit(listOf(d(1)), listOf(s(1))))
         assertFalse(FormatSpecs.fit(listOf(s(3)), listOf(s(1), s(2))))
+        assertTrue(FormatSpecs.keeps(listOf(s(2), s(1)), listOf(s(1), s(2))))
+        assertFalse(FormatSpecs.keeps(listOf(s(2)), listOf(s(1), s(2))))
+        assertTrue(FormatSpecs.keeps(emptyList(), emptyList()))
     }
 }

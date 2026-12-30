@@ -9,8 +9,9 @@ import type {
   Permission,
 } from '@app/shared';
 import { adminWith } from './panel';
+import { person } from './userFixtures';
 
-/** Support requests, saved replies, tags and settings as the admin API answers them, for the support pages' tests. */
+/** Support requests, ready answers, tags and settings as the admin API answers them, for the support pages' tests. */
 
 /** The seeded support role (`support.*`, users.read, dashboard.read), expanded. */
 export const SUPPORT: Permission[] = ['users.read', 'support.read', 'support.write', 'support.manage', 'dashboard.read'];
@@ -41,6 +42,7 @@ export function summaryOf(id: string, overrides: Partial<AdminTicketSummary> = {
     createdAt: '2026-11-29T08:00:00.000Z',
     lastMessageAt: '2026-11-29T08:00:00.000Z',
     dueAt: '2026-11-30T08:00:00.000Z',
+    waitingSince: '2026-11-29T08:00:00.000Z',
     rev: 3,
     ...overrides,
   };
@@ -67,6 +69,8 @@ export function detailOf(id: string, overrides: Partial<AdminTicketDetail> = {})
       { id: '7000', at: '2026-11-29T09:00:00.000Z', admin: null, action: 'ticket.reply', status: 'answered' },
     ],
     canReply: true,
+    person: person(NIKA, { name: 'Nika Rahimi', age: 34, city: { en: 'Tehran', fa: 'تهران' }, plan: { key: 'plus', names: { en: 'Plus', fa: 'پلاس' }, until: '2027-01-20T10:00:00.000Z', renews: true } }),
+    lastPurchase: { id: '700', at: '2026-11-20T10:00:00.000Z', store: 'bazaar', state: 'active', quantity: 1, gives: { plan: 'plus', period: 'P1M', names: { en: 'Plus', fa: 'پلاس' } }, paid: { micros: '2490000000000', currency: 'IRR', estimated: false }, isTest: false },
     ...overrides,
   };
 }

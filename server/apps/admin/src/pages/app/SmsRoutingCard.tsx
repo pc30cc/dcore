@@ -12,6 +12,7 @@ import { useWording } from '@/i18n/useWording';
 import { appKeys, latestChange, putConfig, storeConfigItem, useSmsRouting } from '@/lib/appSettings';
 import { formatPlain } from '@/lib/format';
 import { asApiError } from '@/lib/http';
+import { homePrefix } from '@/lib/market';
 import { fieldText, problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
 import { can } from '@/lib/session';
@@ -24,7 +25,9 @@ import { SettingsCard } from './SettingsCard';
  * Which SMS providers send sign-in codes to a number: by its longest
  * matching prefix, in order (the next is tried when one is down), else
  * "Other numbers" (empty: refused). A name not set up is marked; the test
- * provider is refused in production by the API.
+ * provider is refused in production by the API. Where the app is for one
+ * country every number is one of its own, so the services are asked for
+ * once, in their order; what is stored for other numbers stays as it is.
  */
 
 type Routing = AppConfig['auth.sms_routing'];
@@ -93,6 +96,9 @@ function RoutingEditor({ item, providers }: { item: AdminConfigItem; providers: 
     setProblems({});
     setNotice(null);
   }
+  // The one list a brand of one country asks for: its own route, else what every number gets. Numbers told apart within it need the whole table.
+  const ours = homePrefix;
+  const home = ours === null || form.routes.some((route) => route.prefix !== ours && route.prefix.startsWith(ours)) ? null : form.routes.findIndex((route) => route.prefix === ours);
   const setRoute = (index: number, patch: Partial<RouteRow>) =>
     update({
       ...form,
@@ -109,6 +115,7 @@ function RoutingEditor({ item, providers }: { item: AdminConfigItem; providers: 
       seen.add(prefix);
       if (route.providers.length === 0) found[`routes/${i}/providers`] = t('providers.routing.error.empty');
     });
+    if (home === -1 && form.fallback.length === 0) found['default'] = t('providers.routing.error.empty');
     setProblems(found);
     if (Object.keys(found).length > 0) {
       setNotice((t) => t('form.fixMarked'));
@@ -143,7 +150,7 @@ function RoutingEditor({ item, providers }: { item: AdminConfigItem; providers: 
   return (
     <SettingsCard
       icon={Route}
-      title={t('providers.routing.title')}
+      title={t(home === null ? 'providers.routing.title' : 'providers.routing.titleOne')}
       writable={writable}
       dirty={dirty}
       saving={saving}
@@ -156,91 +163,107 @@ function RoutingEditor({ item, providers }: { item: AdminConfigItem; providers: 
         setNotice(null);
       }}
     >
-      <ul className="grid divide-y overflow-hidden rounded-xl border">
-        {form.routes.map((route, i) => {
-          const prefixError = problems[`routes/${i}/prefix`];
-          const listError = problems[`routes/${i}/providers`];
-          return (
-            <li key={route.rowId} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 bg-card p-3 sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:gap-3">
-              <div className="grid gap-1">
-                <Input
-                  dir="ltr"
-                  inputMode="tel"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-label={t('providers.routing.prefix')}
-                  aria-invalid={Boolean(prefixError)}
-                  aria-describedby={prefixError ? `${id}-${route.rowId}-prefix` : undefined}
-                  className="w-28 font-mono"
-                  value={route.prefix}
-                  onChange={(event) => setRoute(i, { prefix: event.target.value })}
-                />
-                {prefixError && (
-                  <p id={`${id}-${route.rowId}-prefix`} className="text-sm text-destructive">
-                    {prefixError}
-                  </p>
-                )}
-              </div>
-              <Chips
-                className="col-span-2 sm:col-span-1"
-                label={t('providers.routing.providersOf', {
-                  prefix: route.prefix.trim() || t('providers.routing.prefix'),
-                })}
-                value={route.providers}
-                unset={unset}
-                error={listError}
-                onChange={(providers) => setRoute(i, { providers })}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="col-start-2 row-start-1 justify-self-end text-muted-foreground hover:text-destructive sm:col-start-3"
-                aria-label={t('providers.routing.remove', {
-                  prefix: route.prefix.trim(),
-                })}
-                onClick={() =>
-                  update({
-                    ...form,
-                    routes: form.routes.filter((_, j) => j !== i),
-                  })
-                }
-              >
-                <Trash2 aria-hidden="true" />
-              </Button>
-            </li>
-          );
-        })}
-        <li className="grid gap-2 bg-muted/50 p-3 sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:items-start sm:gap-3">
-          <span className="text-sm font-semibold sm:pt-2">{t('providers.routing.default')}</span>
+      {home !== null ? (
+        <div className="grid gap-3">
+          <p className="text-sm leading-6 text-muted-foreground">{t('providers.routing.order')}</p>
           <Chips
-            label={t('providers.routing.default')}
-            value={form.fallback}
+            label={t('providers.routing.titleOne')}
+            value={form.routes[home]?.providers ?? form.fallback}
             unset={unset}
-            empty={t('providers.routing.refuse')}
-            error={problems['default']}
-            onChange={(fallback) => update({ ...form, fallback })}
+            empty={t('providers.routing.noneYet')}
+            error={problems[home === -1 ? 'default' : `routes/${home}/providers`]}
+            onChange={(providers) => (home === -1 ? update({ ...form, fallback: providers }) : setRoute(home, { providers }))}
           />
-          <span className="hidden size-9 sm:block" aria-hidden="true" />
-        </li>
-      </ul>
-      {writable && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="w-fit"
-          disabled={form.routes.length >= 300}
-          onClick={() =>
-            update({
-              ...form,
-              routes: [...form.routes, { rowId: nextRow++, prefix: '+', providers: [] }],
-            })
-          }
-        >
-          <Plus aria-hidden="true" />
-          {t('providers.routing.add')}
-        </Button>
+        </div>
+      ) : (
+        <>
+          <ul className="grid divide-y overflow-hidden rounded-xl border">
+            {form.routes.map((route, i) => {
+              const prefixError = problems[`routes/${i}/prefix`];
+              const listError = problems[`routes/${i}/providers`];
+              return (
+                <li key={route.rowId} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 bg-card p-3 sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:gap-3">
+                  <div className="grid gap-1">
+                    <Input
+                      dir="ltr"
+                      inputMode="tel"
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-label={t('providers.routing.prefix')}
+                      aria-invalid={Boolean(prefixError)}
+                      aria-describedby={prefixError ? `${id}-${route.rowId}-prefix` : undefined}
+                      className="w-28 font-mono"
+                      value={route.prefix}
+                      onChange={(event) => setRoute(i, { prefix: event.target.value })}
+                    />
+                    {prefixError && (
+                      <p id={`${id}-${route.rowId}-prefix`} className="text-sm text-destructive">
+                        {prefixError}
+                      </p>
+                    )}
+                  </div>
+                  <Chips
+                    className="col-span-2 sm:col-span-1"
+                    label={t('providers.routing.providersOf', {
+                      prefix: route.prefix.trim() || t('providers.routing.prefix'),
+                    })}
+                    value={route.providers}
+                    unset={unset}
+                    error={listError}
+                    onChange={(providers) => setRoute(i, { providers })}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="col-start-2 row-start-1 justify-self-end text-muted-foreground hover:text-destructive sm:col-start-3"
+                    aria-label={t('providers.routing.remove', {
+                      prefix: route.prefix.trim(),
+                    })}
+                    onClick={() =>
+                      update({
+                        ...form,
+                        routes: form.routes.filter((_, j) => j !== i),
+                      })
+                    }
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                </li>
+              );
+            })}
+            <li className="grid gap-2 bg-muted/50 p-3 sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:items-start sm:gap-3">
+              <span className="text-sm font-semibold sm:pt-2">{t('providers.routing.default')}</span>
+              <Chips
+                label={t('providers.routing.default')}
+                value={form.fallback}
+                unset={unset}
+                empty={t('providers.routing.refuse')}
+                error={problems['default']}
+                onChange={(fallback) => update({ ...form, fallback })}
+              />
+              <span className="hidden size-9 sm:block" aria-hidden="true" />
+            </li>
+          </ul>
+          {writable && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-fit"
+              disabled={form.routes.length >= 300}
+              onClick={() =>
+                update({
+                  ...form,
+                  routes: [...form.routes, { rowId: nextRow++, prefix: '+', providers: [] }],
+                })
+              }
+            >
+              <Plus aria-hidden="true" />
+              {t('providers.routing.add')}
+            </Button>
+          )}
+        </>
       )}
     </SettingsCard>
   );

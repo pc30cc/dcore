@@ -1,16 +1,17 @@
 import { z } from 'zod';
-import { supportCategory, supportClosedReason, supportMessageKind, supportTicketStatus } from '../codes.js';
+import { purchaseState, store, supportCategory, supportClosedReason, supportMessageKind, supportTicketStatus } from '../codes.js';
 import { localeSchema } from '../locale.js';
 import { cursorSchema, pageQuerySchema, pageSchema } from '../pagination.js';
 import {
   SUPPORT_BODY_MAX,
+  SUPPORT_REPLIES_MAX,
   SUPPORT_REPLY_TITLE_MAX,
   SUPPORT_TAG_NAME_MAX,
   SUPPORT_TICKET_TAGS_MAX,
 } from '../support.js';
 import { adminIdSchema } from './admin.js';
 import { settingsVersionSchema } from './adminSettings.js';
-import { adminRefSchema, adminUserRefSchema, sideEffectsSchema } from './adminUsers.js';
+import { adminMoneySchema, adminPersonSchema, adminProductGivesSchema, adminRefSchema, adminUserRefSchema, sideEffectsSchema } from './adminUsers.js';
 import { appStoreNameSchema, idSchema, timeSchema } from './common.js';
 import { supportLineSchema, supportTextSchema } from './support.js';
 
@@ -74,6 +75,8 @@ export const adminTicketSummarySchema = z.object({
   lastMessageAt: timeSchema,
   /** When the team owes its answer (open requests only). */
   dueAt: timeSchema.optional(),
+  /** Since when the person waits: their first message no answer followed (open requests only; absent from an API that predates it). */
+  waitingSince: timeSchema.optional(),
   closedAt: timeSchema.optional(),
   closedReason: supportClosedReason.schema.optional(),
   rev: z.number().int().nonnegative(),
@@ -81,6 +84,13 @@ export const adminTicketSummarySchema = z.object({
 export type AdminTicketSummary = z.infer<typeof adminTicketSummarySchema>;
 export const adminTicketPageSchema = pageSchema(adminTicketSummarySchema);
 export type AdminTicketPage = z.infer<typeof adminTicketPageSchema>;
+
+/** `POST /v1/admin/tickets/search`: requests of people by part of their name, which is why it travels in a body. */
+export const adminTicketSearchSchema = z.strictObject({ q: z.string().trim().min(1).max(100) });
+export const ADMIN_TICKET_SEARCH_MAX = 30;
+/** Open ones first, then the newest. */
+export const adminTicketSearchResultSchema = z.object({ items: z.array(adminTicketSummarySchema).max(ADMIN_TICKET_SEARCH_MAX) });
+export type AdminTicketSearchResult = z.infer<typeof adminTicketSearchResultSchema>;
 
 // ─── A request ────────────────────────────────────────────────────────────
 
@@ -147,6 +157,22 @@ export const adminTicketDetailSchema = adminTicketSummarySchema.extend({
   history: z.array(adminTicketHistoryEntrySchema).max(ADMIN_TICKET_HISTORY_MAX),
   /** False once the account is erased: replies are refused (notes and closing still work). */
   canReply: z.boolean(),
+  /** Who writes, at a glance; absent once the account is erased, for a caller without users.read, and from an API that predates it. */
+  person: adminPersonSchema.optional(),
+  /** The last thing they bought (null: nothing), shown to the same callers. */
+  lastPurchase: z
+    .object({
+      id: idSchema,
+      at: timeSchema,
+      store: store.schema,
+      state: purchaseState.schema,
+      quantity: z.number().int(),
+      gives: adminProductGivesSchema,
+      paid: adminMoneySchema.nullable(),
+      isTest: z.boolean(),
+    })
+    .nullable()
+    .optional(),
 });
 export type AdminTicketDetail = z.infer<typeof adminTicketDetailSchema>;
 
@@ -169,6 +195,16 @@ export const adminTicketReplyResultSchema = z.object({
   sideEffects: sideEffectsSchema,
 });
 export type AdminTicketReplyResult = z.infer<typeof adminTicketReplyResultSchema>;
+
+/**
+ * The team writes to a person first: a request of theirs begins with the
+ * team's message, and waits for them. `clientId`: sent again, the same
+ * request comes back and nothing is written twice.
+ */
+export const adminTicketStartSchema = z.strictObject({ body: supportTextSchema(SUPPORT_BODY_MAX), clientId: z.uuid() });
+export type AdminTicketStart = z.infer<typeof adminTicketStartSchema>;
+export const adminTicketStartResultSchema = z.object({ ticket: adminTicketSummarySchema, sideEffects: sideEffectsSchema });
+export type AdminTicketStartResult = z.infer<typeof adminTicketStartResultSchema>;
 
 export const adminTicketUpdateSchema = z
   .strictObject({
@@ -268,6 +304,16 @@ export const adminSupportReplyUpdateSchema = z
 export type AdminSupportReplyUpdate = z.infer<typeof adminSupportReplyUpdateSchema>;
 
 export const adminSupportReplyResultSchema = z.object({ reply: adminSupportReplySchema });
+
+/** The saved replies in a new order: the id of every one of them, first to last. */
+export const adminSupportReplyOrderSchema = z.strictObject({
+  order: z
+    .array(idSchema)
+    .min(1)
+    .max(SUPPORT_REPLIES_MAX)
+    .refine((order) => new Set(order).size === order.length, { message: 'each once' }),
+});
+export type AdminSupportReplyOrder = z.infer<typeof adminSupportReplyOrderSchema>;
 
 // ─── Tags ─────────────────────────────────────────────────────────────────
 

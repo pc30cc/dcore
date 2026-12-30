@@ -57,23 +57,32 @@
     <string name="deck_location_body">Şehrini profilinden ekle.</string>
 
     <!-- What became of a like, a report or a block -->
-    <string name="deck_like_offline">Beğeni gönderilemedi, internet yok.</string>
+    <string name="deck_like_offline">İnternet yok. Beğenin bağlanır bağlanmaz gider.</string>
     <string name="deck_like_failed">Beğeni gönderilemedi. Tekrar dene.</string>
     <string name="deck_rate_limited">Birkaç saniye bekle.</string>
     <string name="deck_out_of_likes_title">Şimdilik beğenin kalmadı</string>
     <string name="deck_out_of_superlikes_title">Süper beğenin kalmadı</string>
-    <string name="deck_quota_resets">Saat %1$s itibarıyla yenilenir.</string>
+    <!-- When something is there again: the %1$s of deck_quota_resets, request_quota_at, verify_opens and auth_error_no_code_until. -->
+    <string name="again_at">Saat %1$s</string>
+    <string name="again_midnight">Gece yarısı</string>
+    <string name="again_tomorrow">Yarın saat %1$s</string>
+    <!-- %1$s: a day of the week. -->
+    <string name="again_day">%1$s günü</string>
+    <string name="again_day_at">%1$s saat %2$s</string>
+    <string name="deck_quota_resets">%1$s itibarıyla yenilenir.</string>
     <string name="deck_quota_resets_soon">Yakında yenilenir.</string>
     <string name="deck_rewind_nothing">Geri alınacak bir şey yok.</string>
     <string name="deck_reported">Raporun alındı.</string>
     <string name="deck_blocked">%1$s artık seni bulamaz.</string>
     <string name="deck_safety_failed">Bir sorun çıktı. Tekrar dene.</string>
+    <string name="deck_moved">Artık buradasın: %1$s. Çevrendeki insanları görüyorsun.</string>
     <string name="upsell_plans_generic">Ücretli bir planla birlikte gelir.</string>
 
     <!-- A like on one photo or one answer -->
     <string name="like_item_photo_title">%1$s adlı kişinin fotoğrafını beğen</string>
     <string name="like_item_prompt_title">%1$s adlı kişinin yanıtını beğen</string>
     <string name="like_item_comment_label">Not (isteğe bağlı)</string>
+    <string name="like_item_comment_hint">Örneğin: Burası neresi?</string>
     <string name="like_item_counter">%1$s/%2$s</string>
     <string name="like_item_send">Beğeniyi gönder</string>
     <string name="like_item_super">Süper beğeni gönder, %1$s tane var</string>
@@ -97,7 +106,12 @@
     <string name="profile_view_photos">%1$s adlı kişinin fotoğrafları</string>
     <!-- Between the values of a field with several («فارسی، انگلیسی»); the trailing space is kept. -->
     <string name="profile_list_separator">", "</string>
-    <string name="profile_fact_looking_for">Arıyor</string>
+    <string name="profile_goal_label">Aradığı</string>
+    <string name="profile_goal_shared">Sen de aynısını arıyorsun</string>
+    <string name="profile_fact_city">Şehir</string>
+    <string name="profile_fact_labelled">%1$s: %2$s</string>
+    <!-- A profile's chip: where somebody is from. -->
+    <string name="profile_fact_from">Memleketi: %1$s</string>
     <string name="profile_fact_cm">%1$s cm</string>
     <string name="profile_fact_ft_in">%1$s′ %2$s″</string>
     <string name="profile_view_intention_serious">Ciddi ilişki</string>
@@ -113,16 +127,21 @@
     <string name="profile_spotify_playlist">Çalma listesi</string>
     <string name="profile_spotify_user">Profil</string>
     <string name="profile_block">Engelle</string>
+    <!-- One’s own page, as others see it -->
+    <string name="profile_preview_title">Böyle görünüyorsun</string>
+    <string name="profile_preview_note">Bu düğmeler başkaları için. Şu an kendi sayfana bakıyorsun.</string>
 
     <!-- The match moment -->
-    <string name="match_title">Eşleştiniz!</string>
-    <string name="match_title_accent"></string>
+    <string name="match_title">Sen ve %1$s eşleştiniz!</string>
+    <string name="match_shared_like">İkiniz de %1$s seviyorsunuz</string>
+    <string name="match_shared_like_two">İkiniz de %1$s ve %2$s seviyorsunuz</string>
+    <string name="match_shared_origin">İkiniz de %1$s kökenlisiniz</string>
+    <string name="match_shared_city">İkiniz de %1$s şehrindesiniz</string>
+    <string name="match_shared_goal">İkiniz de aynı şeyi arıyorsunuz: %1$s</string>
     <string name="match_composer">Bir mesaj gönder…</string>
     <string name="match_send">Gönder</string>
     <string name="match_later">Sonra</string>
     <string name="match_announcement">%1$s ile eşleştin</string>
-    <!-- Openers: a first message built from one of their answers (or its question), %1$s. -->
-    <string name="match_opener_plain">Çay mı, kahve mi?</string>
 
     <!-- Older states the likes list still shows -->
     <string name="deck_loading">Senin için insanlar bulunuyor</string>
@@ -178,12 +197,13 @@
     <string name="filters_limit">Bugün mesafeyi çok değiştirdin. Yarın tekrar dene.</string>
     <string name="likes_show_more">Daha fazla göster</string>
     <string name="likes_second_look">İkinci bakış</string>
-    <string name="likes_second_look_count">İkinci bakış · %1$s</string>
     <string name="likes_second_look_empty">Geçtiğin kimse burada beklemiyor</string>
     <string name="likes_second_look_unlock">Geçtiklerini gör</string>
     <string name="likes_views">Ziyaretler</string>
     <string name="likes_views_empty">Profiline henüz kimse bakmadı</string>
     <string name="explore_empty">Şu an burada kimse yok</string>
+    <!-- Under it: to the suggestions beside Explore ("discover_for_you"). -->
+    <string name="explore_empty_action">Sana özel’e git</string>
     <string name="explore_locked">Abonelik gerekir</string>
     <string name="explore_collection">Bu haftanın seçkisi</string>
     <string name="explore_collection_until">Bu haftanın seçkisi, %1$s gününe kadar</string>
@@ -191,98 +211,22 @@
     <string name="likes_quick_passes">Hızlı geçtiklerin</string>
     <string name="likes_quick_passes_empty">Hızlıca geçtiğin kimse burada yok</string>
     <string name="likes_quick_passes_unlock">Hızlıca geçtiklerini gör</string>
+    <string name="likes_new">Yeni</string>
+    <!-- Over the likes: a like back is a match at once. -->
+    <string name="likes_line">Birini beğenirsen anında eşleşirsiniz</string>
+    <!-- The last tile of a locked list: how many more there are. -->
+    <string name="likes_more_people">ve %1$s kişi daha</string>
+    <string name="likes_hidden_viewer">Profiline bakan biri. Planında gizli.</string>
+    <string name="likes_hidden_passed">Geçtiğin biri. Planında gizli.</string>
+    <string name="explore_filter_online">Sadece çevrimiçi</string>
+    <string name="explore_filter_on">Filtreler açık</string>
+    <string name="explore_filter_nobody">Bu filtrelere uyan kimse yok</string>
+    <string name="explore_filter_clear">Filtreleri temizle</string>
     <!-- The panel's announcements: the Discover banner and the launch's dialog -->
     <string name="announce_open">Aç</string>
     <string name="announce_ok">Tamam</string>
     <string name="announce_later">Şimdi değil</string>
     <string name="announce_close">Duyuruyu kapat</string>
-    <!-- Social mode: friends and activities apart from dating. -->
-    <string name="social_title">Arkadaşlık</string>
-    <string name="social_setup_title">Birlikte bir şeyler yapacak insanlarla tanış</string>
-    <string name="social_setup_body">Arkadaşlık flörtten ayrıdır: spor, kahve, yürüyüş ya da yeni bir dil için arkadaşlar. Yalnızca yaklaşık bölgen görünür, asla tam yerin değil.</string>
-    <string name="social_purposes_label">Ne için buradasın? (en çok üç)</string>
-    <string name="social_line_label">Kendin hakkında bir cümle (isteğe bağlı)</string>
-    <string name="social_line_placeholder">Cuma yürüyüşü, var mı gelen?</string>
-    <string name="social_on_map">Beni haritada göster</string>
-    <string name="social_on_map_hint">Bölgende bir sayı olarak, asla tam yerin değil</string>
-    <string name="social_start">Başla</string>
-    <string name="social_save">Kaydet</string>
-    <string name="social_turn_off">Arkadaşlığı kapat</string>
-    <string name="social_edit">Arkadaşlık profilini düzenle</string>
-    <string name="social_view_map">Harita</string>
-    <string name="social_view_list">Yakında</string>
-    <string name="social_view_waves">El sallamalar</string>
-    <string name="social_all">Tümü</string>
-    <string name="social_wave">El salla</string>
-    <string name="social_waved">El salladın</string>
-    <string name="social_wave_to">%1$s kişisine el salla</string>
-    <string name="social_wave_back">Sen de el salla</string>
-    <string name="social_hide_wave">Gizle</string>
-    <string name="social_waved_at_you">Sana el salladı</string>
-    <string name="social_empty">Henüz burada kimse yok</string>
-    <string name="social_empty_body">Başka bir amaç dene ya da sonra tekrar bak.</string>
-    <string name="social_waves_empty">Henüz el sallayan yok</string>
-    <string name="social_closed">Arkadaşlık şu an kapalı.</string>
-    <string name="social_retry">Tekrar dene</string>
-    <string name="social_line_rejected">Bu cümle kullanılamıyor. Başka kelimelerle yaz.</string>
-    <string name="social_line_removed">Cümlen ekip tarafından kaldırıldı: %1$s</string>
-    <string name="social_line_removed_edit">Düzenle</string>
-    <string name="social_waves_used_up">Bugünkü el sallamaların bitti. Yarın yine.</string>
-    <string name="social_wave_sent">El salladın. Karşılık verirse sohbet edebilirsiniz.</string>
-    <string name="social_map_zoom_in">Yakınlaştır</string>
-    <string name="social_map_zoom_out">Uzaklaştır</string>
-    <string name="social_map_cell">Buradaki kişi: %1$s</string>
-    <string name="social_cell_title">Bu bölgede</string>
-    <string name="social_more">%1$s hakkında daha fazla</string>
-    <string name="social_view_plans">Planlar</string>
-    <string name="social_plan_new">Yeni plan</string>
-    <string name="social_plans_mine">Planlarım</string>
-    <string name="social_plans_mine_waiting">Planlarım (%1$s)</string>
-    <string name="social_plans_empty">Yakında henüz plan yok</string>
-    <string name="social_plans_empty_body">Bir tane paylaş: doğa yürüyüşü, kahve, gezinti. Yakındakiler katılmak isteyebilir.</string>
-    <string name="social_plan_open">Planı gör: %1$s</string>
-    <string name="social_plan_going">%2$s kişiden %1$s kişi geliyor</string>
-    <string name="social_plan_full">Dolu</string>
-    <string name="social_plan_cancelled">İptal edildi</string>
-    <string name="social_plan_ended">Bitti</string>
-    <string name="social_plan_request_pending">Katılmak istedin</string>
-    <string name="social_plan_request_accepted">Sen de gidiyorsun</string>
-    <string name="social_plan_request_declined">Bu sefer olmadı</string>
-    <string name="social_plan_ask">Katılmak iste</string>
-    <string name="social_plan_message_label">%1$s için bir not (isteğe bağlı)</string>
-    <string name="social_plan_withdraw">İsteğimi geri al</string>
-    <string name="social_plan_accepted_body">Buluşma yerini %1$s ile sohbetinizde kararlaştırın.</string>
-    <string name="social_plan_declined_body">Bu sefer yer olmadı.</string>
-    <string name="social_plan_full_body">Bu plan dolu.</string>
-    <string name="social_plan_place_note">Planda yer görünmez: ev sahibi gelenlere sohbette söyler.</string>
-    <string name="social_plan_purpose">Ne için</string>
-    <string name="social_plan_title_label">Başlık</string>
-    <string name="social_plan_title_hint">Cuma yürüyüşü</string>
-    <string name="social_plan_note_label">Ayrıntılar (isteğe bağlı)</string>
-    <string name="social_plan_note_hint">Tempo, ne getirmeli, kime uygun</string>
-    <string name="social_plan_capacity">Kaç kişi gelebilir</string>
-    <string name="social_plan_time_invalid">Daha ileri bir saat seç.</string>
-    <string name="social_plan_post">Planı paylaş</string>
-    <string name="social_plans_hosting">Ev sahibi olduğun</string>
-    <string name="social_plans_joined">Katılmak istediğin</string>
-    <string name="social_plans_mine_empty">Henüz planın yok.</string>
-    <string name="social_plan_waiting">%1$s kişi yanıt bekliyor</string>
-    <string name="social_plan_requests">Katılma istekleri</string>
-    <string name="social_plan_requests_empty">Henüz istek yok.</string>
-    <string name="social_plan_accept">Kabul et</string>
-    <string name="social_plan_decline">Reddet</string>
-    <string name="social_plan_accepted_host">Geliyor: sohbet edebilirsiniz</string>
-    <string name="social_plan_declined_host">Reddedildi</string>
-    <string name="social_plan_cancel">Planı iptal et</string>
-    <string name="social_plan_cancel_title">Bu plan iptal edilsin mi?</string>
-    <string name="social_plan_cancel_body">Gelecek olanlara haber verilir.</string>
-    <string name="social_plan_keep">Kalsın</string>
-    <string name="social_plan_posted">Planın paylaşıldı. Yakındakiler katılmak isteyebilir.</string>
-    <string name="social_plans_used_up">Açık plan sınırına ulaştın. Yenisi için birini iptal et.</string>
-    <string name="social_plan_cancelled_notice">Plan iptal edildi.</string>
-    <string name="social_plan_asked">İsteğin gönderildi. Ev sahibi kabul ederse haber vereceğiz.</string>
-    <string name="social_plan_gone">Bu plan artık yok.</string>
-    <string name="social_plan_asks_used_up">Bugünkü isteklerin bitti. Yarın yine.</string>
     <!-- Profile video on cards -->
     <plurals name="card_video">
         <item quantity="one">Video, %1$s saniye</item>
@@ -294,7 +238,9 @@
     <string name="card_video_sound_on">Sesi aç</string>
     <string name="card_video_sound_off">Sesi kapat</string>
     <string name="birthday_today">Doğum günü</string>
-    <string name="birthday_today_long">Bugün onun doğum günü! 🎂</string>
+    <string name="birthday_today_long">Bugün onun doğum günü!</string>
     <string name="birthday_congratulate">Kutla</string>
     <string name="birthday_wish">Doğum günün kutlu olsun! 🎉</string>
+    <string name="deck_fact_both">İkiniz de: %1$s</string>
+    <string name="deck_exhausted_body">Yeni biri gelince onu burada göreceksin.</string>
 </resources>

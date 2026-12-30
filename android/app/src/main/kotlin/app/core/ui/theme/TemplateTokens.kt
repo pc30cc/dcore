@@ -292,6 +292,22 @@ data class TemplatePaints(
     val progressFill: Brush,
     /** `--bubble-out` */
     val bubbleOut: Brush,
+    /** `--money-fill`: the button and the art of everything that is paid for (`--on-primary` on it) */
+    val moneyFill: Brush,
+)
+
+/** A soft ground ([fill]) with an [ink] that reads on it as text: icon tiles, prompt cards, hints. */
+@Immutable
+data class Tint(val fill: Color, val ink: Color)
+
+/** The five tints (`--tint-*`): hues to tell neighbours apart, with no meaning of their own; [violet] follows the brand's accent. */
+@Immutable
+data class TemplateTints(
+    val violet: Tint,
+    val rose: Tint,
+    val sand: Tint,
+    val mint: Tint,
+    val sky: Tint,
 )
 
 /** Every shadow token as a list of layers; an empty list is "none" (`0 0 transparent`). */

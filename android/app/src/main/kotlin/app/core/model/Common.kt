@@ -21,6 +21,9 @@ data class Photo(
     val h: Int = 0,
     val blurhash: String = "",
     val url: String,
+    /** The same picture 640 and 320 pixels wide, where the server names them ([app.core.media.PhotoUse]). */
+    val small: String? = null,
+    val thumb: String? = null,
 )
 
 /** Someone shown in a list: name, first photo, verified badge. */
@@ -56,6 +59,8 @@ data class City(
     val name: String,
     /** ISO 3166-1 alpha-2, when the answer carries it (city search does). */
     val country: String? = null,
+    /** Its province, where the server knows one. */
+    val region: String? = null,
 )
 
 /** A rounded distance from cell centres; `lessThan` marks the floor ("< 2 km"). */
@@ -73,7 +78,11 @@ data class ProfilePrompt(
     val audioUrl: String? = null,
 )
 
-/** One answered profile field: one of `option`, `options`, `number` or `text` is set, by the field's kind. */
+/**
+ * One answered profile field: one of `option`, `options`, `number` or `text`
+ * is set, by the field's kind. A place's `text` is its code
+ * ([app.core.places.Place.code]) and [place] what it is called.
+ */
 @Serializable
 data class ProfileFieldValue(
     val fieldId: Int,
@@ -81,7 +90,11 @@ data class ProfileFieldValue(
     val options: List<Int>? = null,
     val number: Int? = null,
     val text: String? = null,
-)
+    val place: String? = null,
+) {
+    /** The code of a place's answer; null for any other field's. */
+    val placeCode: String? get() = text.takeIf { place != null }
+}
 
 /**
  * Someone else's profile as the deck, likes and chat show it.

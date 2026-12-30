@@ -27,7 +27,7 @@ export const configSnapshotSchema = z.object({
     z.object({
       id: z.number().int().positive(),
       key: z.string(),
-      type: z.number().int().min(1).max(5),
+      type: z.number().int().min(1).max(6),
       sort: z.number().int(),
       filterSlot: z.number().int().nullable(),
       maxChoices: z.number().int().nullable(),

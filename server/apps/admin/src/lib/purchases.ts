@@ -1,56 +1,90 @@
 import {
-  purchaseState,
+  idTime,
+  type AdminPlan,
   type AdminPurchaseActionResult,
   type AdminPurchaseDetail,
+  type AdminPurchaseEvent,
   type AdminPurchaseEventPage,
+  type AdminPurchaseHistory,
   type AdminPurchaseList,
   type AdminPurchaseSummary,
   type AppStore,
+  type Locale,
   type PurchaseAction,
   type PurchaseMatch,
   type PurchaseOutcome,
 } from '@app/shared';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, type InfiniteData } from '@tanstack/react-query';
 import type { MessageKey } from '@/i18n/messages';
+import type { Translate } from '@/i18n/translate';
 import { apiRequest } from './api';
+import { formatDate, formatTime, todayDay } from './format';
+import { addMicros } from './money';
+import { planName } from './plans';
+import { productName } from './products';
 import { queryClient } from './queries';
 
 /**
- * The purchases of both stores: the list per store (`?store=`, `?state=`
- * in the page's address: nothing personal), one purchase with its events
- * and admin history, and what a write answers. A search's text (an order
- * id, a token) travels in a request body only: never in an address, a
- * query key or the history of the browser.
+ * What people bought, as the panel works with it: the list of the app's
+ * store or of one person (which ones, and whose, stand in the page's
+ * address; a search's text never does: it travels in a request body only),
+ * one purchase with its story, and what a write answers.
  */
 
 /** A purchase's state, by its name. */
-export type PurchaseState = (typeof purchaseState.names)[number];
+export type PurchaseState = AdminPurchaseSummary['state'];
+
+/** What the list can be asked for, as its reader thinks of it. Every state a purchase can be in is in one of them. */
+export const purchaseViews = ['on', 'delivered', 'stuck', 'refunded', 'over'] as const;
+export type PurchaseView = (typeof purchaseViews)[number];
+
+export const viewStates: Readonly<Record<PurchaseView, readonly PurchaseState[]>> = {
+  on: ['active', 'canceled', 'grace'],
+  delivered: ['consumed', 'purchased'],
+  stuck: ['pending', 'on_hold', 'paused', 'unclaimed'],
+  refunded: ['revoked'],
+  over: ['expired', 'replaced'],
+};
+
+export const viewText: Readonly<Record<PurchaseView, { title: MessageKey; about: MessageKey }>> = {
+  on: { title: 'purchases.view.on', about: 'purchases.about.on' },
+  delivered: { title: 'purchases.view.delivered', about: 'purchases.about.delivered' },
+  stuck: { title: 'purchases.view.stuck', about: 'purchases.about.stuck' },
+  refunded: { title: 'purchases.view.refunded', about: 'purchases.about.refunded' },
+  over: { title: 'purchases.view.over', about: 'purchases.about.over' },
+};
+
+export const isPurchaseView = (value: string | null): value is PurchaseView => value !== null && (purchaseViews as readonly string[]).includes(value);
+
+const isIn = (view: PurchaseView, state: PurchaseState): boolean => viewStates[view].includes(state);
+
+// ─── Reads ──────────────────────────────────────────────────────────────────
 
 export const purchaseKeys = {
-  list: (store: AppStore, state: PurchaseState | null) => ['purchases', store, state ?? ''] as const,
+  list: (of: string, view: PurchaseView | null) => ['purchases', of, view ?? ''] as const,
   detail: (id: string) => ['purchase', id] as const,
   /** Older events of a purchase, from the cursor its page answered. */
   events: (id: string, from: string) => ['purchase', id, 'events', from] as const,
 };
 
-export const purchaseStores: readonly AppStore[] = ['play', 'bazaar'];
-export const purchaseStates: readonly PurchaseState[] = purchaseState.names;
-
 const PAGE = 25;
 
-export function isPurchaseState(value: string | null): value is PurchaseState {
-  return value !== null && (purchaseStates as readonly string[]).includes(value);
-}
-
-/** A store's purchases, newest first (one state at a time), 25 a page. */
-export function usePurchases(store: AppStore, state: PurchaseState | null) {
+/**
+ * A store's purchases (`view`: only those), or everything one person bought
+ * in any store; the newest first, 25 a page. While another choice of the
+ * same store is read, the rows of the one before stay (`isPlaceholderData`).
+ */
+export function usePurchases({ store, person, view }: { store: AppStore; person: string | null; view: PurchaseView | null }) {
+  const of = person ?? store;
   return useInfiniteQuery({
-    queryKey: purchaseKeys.list(store, state),
+    queryKey: purchaseKeys.list(of, view),
+    placeholderData: (before: InfiniteData<AdminPurchaseList, string | null> | undefined, query) => (query?.queryKey[1] === of ? before : undefined),
     initialPageParam: null as string | null,
     getNextPageParam: (last: AdminPurchaseList) => last.nextCursor,
     queryFn: ({ pageParam, signal }) => {
-      const query = new URLSearchParams({ store, limit: String(PAGE) });
-      if (state) query.set('state', state);
+      const query = new URLSearchParams(person === null ? { store } : { person });
+      query.set('limit', String(PAGE));
+      if (view) query.set('state', viewStates[view].join(','));
       if (pageParam) query.set('cursor', pageParam);
       return apiRequest<AdminPurchaseList>(`/v1/admin/purchases?${query.toString()}`, { signal });
     },
@@ -66,7 +100,7 @@ export function usePurchase(id: string) {
 
 /**
  * The events older than the purchase page's first 50, read on demand
- * (`enabled` once the admin asks for them), 50 a page.
+ * (`enabled` once somebody asks for them), 50 a page.
  */
 export function usePurchaseEvents(id: string, from: string | null, enabled: boolean) {
   return useInfiniteQuery({
@@ -89,32 +123,115 @@ export function storePurchase(purchase: AdminPurchaseDetail): void {
   }
 }
 
-/** A state's dot: live access green, waiting or at risk amber, over grey, refunded red. */
+// ─── What it is, and how it stands ──────────────────────────────────────────
+
+/** A state's colour: green for what one paid for and has, amber where money or a renewal is missing, red where the money went back or nothing arrived, grey for what is over. */
 export const purchaseStateTone: Readonly<Record<PurchaseState, 'green' | 'amber' | 'red' | 'gray'>> = {
   pending: 'amber',
   active: 'green',
-  canceled: 'green',
-  grace: 'green',
+  canceled: 'amber',
+  grace: 'amber',
   on_hold: 'amber',
-  paused: 'amber',
+  paused: 'gray',
   expired: 'gray',
   revoked: 'red',
   replaced: 'gray',
   consumed: 'green',
-  unclaimed: 'amber',
+  unclaimed: 'red',
   purchased: 'green',
 };
 
-/** The buttons of a purchase page, in their order; a refund for the unused time is a choice inside the refund dialog. */
-export type PurchaseButton = Exclude<PurchaseAction, 'refund_prorated'>;
-export const purchaseButtons: readonly PurchaseButton[] = ['recheck', 'cancel', 'refund', 'revoke'];
+type Bought = Pick<AdminPurchaseSummary, 'kind' | 'plan' | 'period' | 'item' | 'grantQuantity' | 'quantity'>;
 
-/** The buttons `available` offers (a prorated refund alone still opens the refund dialog). */
-export function offeredButtons(available: readonly PurchaseAction[]): PurchaseButton[] {
-  return purchaseButtons.filter((button) => available.includes(button) || (button === 'refund' && available.includes('refund_prorated')));
+/** What was bought, under the name people know it by: «پلاس، ۱ ماهه», «۳۰ پیام». */
+export const purchaseName = (t: Translate, locale: Locale, bought: Bought, plans: readonly AdminPlan[]): string =>
+  productName(t, locale, { ...bought, quantity: bought.grantQuantity === null ? null : bought.grantQuantity * bought.quantity }, plans);
+
+/** What it gives, as a sentence says it: the plan («پلاس»), or the whole pack («۳۰ پیام»). */
+export function givenName(t: Translate, locale: Locale, bought: Bought, plans: readonly AdminPlan[]): string {
+  if (bought.kind === 'consumable') return purchaseName(t, locale, bought, plans);
+  const plan = plans.find((item) => item.key === bought.plan);
+  return plan ? planName(plan, locale) : (bought.plan ?? '');
 }
 
-/** The refund modes a dialog offers: full when `refund` is available, for the unused time when `refund_prorated` is. */
+/** When it was, as one says it: «امروز ۱۴:۳۲», «دیروز ۹:۱۰», else its day. */
+export function whenText(t: Translate, locale: Locale, iso: string, now = new Date()): string {
+  const day = todayDay(new Date(iso));
+  if (day === todayDay(now)) return t('purchases.today', { time: formatTime(iso, locale) });
+  if (day === todayDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return t('purchases.yesterday', { time: formatTime(iso, locale) });
+  return formatDate(iso, locale);
+}
+
+/** The money went back: its amount is struck through. */
+export const isRefunded = (purchase: Pick<AdminPurchaseSummary, 'state'>): boolean => isIn('refunded', purchase.state);
+
+/** Paid or on the way, and nobody has it: the page opens with what to do. */
+export const nothingArrived = (purchase: Pick<AdminPurchaseSummary, 'state'>): boolean => purchase.state === 'unclaimed' || purchase.state === 'pending';
+
+/** Somebody has what was bought: a subscription that is on, a pack in their account. */
+export const isHad = (purchase: Pick<AdminPurchaseSummary, 'state'>): boolean => isIn('on', purchase.state) || isIn('delivered', purchase.state);
+
+/** What a pack's refund came to: how many were taken back, how many had been used before it. */
+export function takenBack(purchase: Pick<AdminPurchaseDetail, 'wallet'>): { back: number; used: number } {
+  const { credited, takenBack: back } = purchase.wallet ?? { credited: 0, takenBack: 0 };
+  return { back, used: Math.max(0, credited - back) };
+}
+
+/** What was paid so far: how often and how much in all; null with less than two payments, in two currencies, or while older events are still to be read. */
+export function paidSoFar(purchase: Pick<AdminPurchaseDetail, 'events'>): { count: number; micros: string; currency: string } | null {
+  if (purchase.events.nextCursor !== null) return null;
+  const paid = purchase.events.items.flatMap((event) => (event.amount && event.event !== 'revoked' ? [event.amount] : []));
+  const currency = paid[0]?.currency;
+  if (currency === undefined || paid.length < 2 || paid.some((amount) => amount.currency !== currency)) return null;
+  return { count: paid.length, micros: addMicros(...paid.map((amount) => amount.micros)), currency };
+}
+
+// ─── Its story ──────────────────────────────────────────────────────────────
+
+/** One step of a purchase's story: what the store told, what a colleague did, or both where it is one thing. */
+export interface StoryStep {
+  readonly id: string;
+  readonly at: string;
+  readonly event: AdminPurchaseEvent | null;
+  readonly by: AdminPurchaseHistory | null;
+}
+
+/** What only the server and the store say to each other; the technical details have its time. */
+const quiet: ReadonlySet<AdminPurchaseEvent['event']> = new Set(['acknowledged', 'consumed']);
+
+/** A colleague's step is written before the store is asked: what came of it follows within this. */
+const SAME_THING_MS = 2 * 60_000;
+
+/**
+ * The story, newest first: each event of the store, with the colleague who
+ * brought it about, and what colleagues did without one. While older events
+ * are still to be read, a colleague's step from before the oldest one that
+ * is here waits for them, so that nothing stands out of its place.
+ */
+export function storyOf(events: readonly AdminPurchaseEvent[], history: readonly AdminPurchaseHistory[], complete: boolean): StoryStep[] {
+  const oldest = events.at(-1);
+  const rows = complete || !oldest ? history : history.filter((row) => Date.parse(row.at) >= Date.parse(oldest.at));
+  const told = new Set<string>();
+  const steps: StoryStep[] = [];
+  for (const event of events) {
+    if (quiet.has(event.event)) continue;
+    const by = event.source === 'admin' ? rows.find((row) => !told.has(row.id) && row.error === null && Math.abs(idTime(row.id).getTime() - idTime(event.id).getTime()) < SAME_THING_MS) : undefined;
+    if (by) told.add(by.id);
+    steps.push({ id: event.id, at: event.at, event, by: by ?? null });
+  }
+  for (const row of rows) if (!told.has(row.id)) steps.push({ id: row.id, at: row.at, event: null, by: row });
+  return steps.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+
+// ─── What can be done with it ───────────────────────────────────────────────
+
+/** The buttons of a purchase's page; a refund for the days left is a choice inside the refund's dialog. */
+export type PurchaseButton = Exclude<PurchaseAction, 'refund_prorated'>;
+
+/** Whether the money can be given back from this panel (a store that lets us), in full or for the days left. */
+export const refundsHere = (available: readonly PurchaseAction[]): boolean => refundModes(available).length > 0;
+
+/** How much a refund can give back: all of it where `refund` is available, the days left where `refund_prorated` is. */
 export function refundModes(available: readonly PurchaseAction[]): ('full' | 'prorated')[] {
   const modes: ('full' | 'prorated')[] = [];
   if (available.includes('refund')) modes.push('full');
@@ -122,39 +239,12 @@ export function refundModes(available: readonly PurchaseAction[]): ('full' | 'pr
   return modes;
 }
 
-/** Whether the button's dialog asks for a note (a re-check's is optional). */
-export const noteRequired = (button: PurchaseButton): boolean => button !== 'recheck';
-
-export const actionLabel: Readonly<Record<PurchaseButton, MessageKey>> = {
-  recheck: 'purchase.action.recheck',
-  cancel: 'purchase.action.cancel',
-  refund: 'purchase.action.refund',
-  revoke: 'purchase.action.revoke',
-};
-
-const ACTION_BODY: Readonly<Record<PurchaseButton, MessageKey>> = {
-  recheck: 'purchase.action.recheck.body',
-  cancel: 'purchase.action.cancel.body',
-  refund: 'purchase.action.refund.body',
-  revoke: 'purchase.action.revoke.body',
-};
-
-/** The confirm's one sentence: a pack gives no access, it takes back what it added to the wallet. */
-export function actionBody(button: PurchaseButton, kind: AdminPurchaseSummary['kind']): MessageKey {
-  if (kind === 'consumable' && button === 'refund') return 'purchase.action.refund.bodyPack';
-  if (kind === 'consumable' && button === 'revoke') return 'purchase.action.revoke.bodyPack';
-  return ACTION_BODY[button];
+/** The body of an action: `from` is the state its button was pressed on, so that a purchase that moved meanwhile is refused rather than acted on. */
+export function actionRequest(button: Exclude<PurchaseButton, 'recheck'>, purchase: Pick<AdminPurchaseSummary, 'state'>, note: string, prorated: boolean): Record<string, unknown> {
+  return button === 'refund' ? { from: purchase.state, prorated, note } : { from: purchase.state, note };
 }
 
-/** A history entry names the action (a noun), where a button tells to do it. */
-export const historyActionLabel: Readonly<Record<PurchaseButton, MessageKey>> = {
-  recheck: 'purchase.history.action.recheck',
-  cancel: 'purchase.history.action.cancel',
-  refund: 'purchase.history.action.refund',
-  revoke: 'purchase.history.action.revoke',
-};
-
-export const outcomeText: Readonly<Record<PurchaseOutcome, MessageKey>> = {
+const outcomeText: Readonly<Record<PurchaseOutcome, MessageKey>> = {
   done: 'purchase.done.done',
   already: 'purchase.done.already',
   unchanged: 'purchase.done.unchanged',
@@ -164,12 +254,15 @@ export const outcomeText: Readonly<Record<PurchaseOutcome, MessageKey>> = {
 /**
  * What an action's answer means: a refund the store would not make of a
  * subscription that had ended there leaves it as the store shows it (ended,
- * nothing refunded now), not refunded.
+ * nothing given back now), not refunded.
  */
 export function outcomeMessage(button: PurchaseButton, result: Pick<AdminPurchaseActionResult, 'outcome' | 'purchase'>): MessageKey {
   if (button === 'refund' && result.outcome === 'already' && result.purchase.state !== 'revoked') return 'purchase.done.alreadyEnded';
   return outcomeText[result.outcome];
 }
+
+/** The refusals after which the page reads the purchase again: it moved, somebody else is at it, or the store named an account that is not ours. */
+export const isMoved = (reason: string | undefined): boolean => reason === 'purchase_changed' || reason === 'purchase_busy' || reason === 'action_not_available' || reason === 'foreign_account';
 
 export const matchText: Readonly<Record<PurchaseMatch, MessageKey>> = {
   id: 'purchases.matched.id',
@@ -177,18 +270,3 @@ export const matchText: Readonly<Record<PurchaseMatch, MessageKey>> = {
   order: 'purchases.matched.order',
   token: 'purchases.matched.token',
 };
-
-/** The body of an action: `from` is the state the admin saw, the note trimmed (a re-check sends none when empty). */
-export function actionRequest(button: PurchaseButton, purchase: Pick<AdminPurchaseSummary, 'state'>, note: string, prorated: boolean): Record<string, unknown> {
-  const text = note.trim();
-  if (button === 'recheck') return text ? { note: text } : {};
-  if (button === 'refund') return { from: purchase.state, prorated, note: text };
-  return { from: purchase.state, note: text };
-}
-
-/** What a consumable's credits came to: credited, taken back, and what was spent before a refund (never taken below zero). */
-export function walletUse(purchase: Pick<AdminPurchaseDetail, 'state' | 'wallet'>): { credited: number; takenBack: number; used: number | null } | null {
-  if (!purchase.wallet) return null;
-  const { credited, takenBack } = purchase.wallet;
-  return { credited, takenBack, used: purchase.state === 'revoked' && takenBack < credited ? credited - takenBack : null };
-}

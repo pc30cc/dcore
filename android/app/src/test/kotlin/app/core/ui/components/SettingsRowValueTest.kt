@@ -1,5 +1,6 @@
 package app.core.ui.components
 
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -7,6 +8,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -30,8 +32,10 @@ class SettingsRowValueTest {
         return out.single()
     }
 
-    private fun widthOf(text: String): Float =
-        compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.width
+    private fun boundsOf(text: String): Rect =
+        compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+    private fun widthOf(text: String): Float = boundsOf(text).width
 
     @Test
     fun aShortValueStaysWholeWhileTheTitleWraps() {
@@ -63,5 +67,28 @@ class SettingsRowValueTest {
         val valueWidth = widthOf(value)
         val density = compose.density.density
         assertTrue("title $titleWidth, value $valueWidth", abs(titleWidth - valueWidth) <= 2 * density)
+    }
+
+    @Test
+    fun anAddressIsReadWholeUnderItsTitleWhereItDoesNotFitBesideIt() {
+        val near = "Phone"
+        val number = "0912 345 6789"
+        val title = "Email the support team"
+        val address = "someone.at.support@example.com"
+        compose.setContent {
+            AppTheme(template = Templates.Neon) {
+                SettingsGroup {
+                    SettingsRow(near, value = number, wholeValue = true, onClick = {})
+                    SettingsRow(title, value = address, wholeValue = true, onClick = {})
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals("beside its title while it fits", 1, layoutOf(near).lineCount)
+        assertTrue(boundsOf(number).top < boundsOf(near).bottom)
+        assertEquals(1, layoutOf(title).lineCount)
+        assertFalse(layoutOf(address).isLineEllipsized(0))
+        assertTrue("under it where it does not", boundsOf(address).top >= boundsOf(title).bottom)
+        assertEquals(boundsOf(title).left, boundsOf(address).left, 1f)
     }
 }

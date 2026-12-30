@@ -67,6 +67,13 @@ class TemplateContrastTest {
         for (stop in p.primaryFill.colors()) pair("$name on-primary/primary-fill", c.onPrimary, stop)
         for (stop in p.tagFill.colors()) pair("$name on-tag/tag-fill", c.onTag, stop)
         for (stop in p.badgeFill.colors()) pair("$name on-badge/badge-fill", c.onBadge, stop)
+        for (stop in p.moneyFill.colors()) pair("$name on-primary/money-fill", c.onPrimary, stop)
+        // A tint's own ink and the page's text on it.
+        for ((tint, of) in listOf("violet" to t.tints.violet, "rose" to t.tints.rose, "sand" to t.tints.sand, "mint" to t.tints.mint, "sky" to t.tints.sky)) {
+            pair("$name tint $tint ink/fill", of.ink, of.fill)
+            pair("$name text/tint $tint", c.text, of.fill)
+            pair("$name text-2/tint $tint", c.text2, of.fill)
+        }
         for (stop in p.unreadFill.colors()) pair("$name on-unread/unread-fill", c.onUnread, stop)
         for (stop in p.bubbleOut.colors()) {
             pair("$name on-bubble-out/bubble-out", c.onBubbleOut, stop)
@@ -93,7 +100,7 @@ class TemplateContrastTest {
         pair("$name switch off ring/page", c.switchOffRing, c.bg, Contrast.AA_LARGE)
         // The tab bar.
         pair("$name tab label/bar", c.tabColor, c.tabbarFill.compositeOver(c.bg))
-        pair("$name tab label active/bar", c.tabActiveColor, c.tabbarFill.compositeOver(c.bg))
+        pair("$name tab label active/its drop on the bar", c.tabActiveColor, c.tabActiveFill.compositeOver(c.tabbarFill.compositeOver(c.bg)))
         // Deck actions: on the photo in neon (worst case white under the fill), on the page in white.
         val actUnder = c.actFill.compositeOver(white)
         pair("$name pass and rewind icon/act-fill", c.actIcon, actUnder, Contrast.AA_LARGE)
@@ -217,9 +224,8 @@ class TemplateContrastTest {
 
     /**
      * The photo story bars, with each template's own tokens under its own top
-     * scrim: neon's bleed deck and white's full profile draw the scrim whole,
-     * white's card deck at [app.core.feature.deck.DeckLayout.CARD_SCRIM_ALPHA]
-     * (the design's `opacity:.7`). Over a pure white photo top neither reaches
+     * scrim, as a photo under the status bar draws them (the deck's card has
+     * its own shade: `OnThePhotoTest`). Over a pure white photo top neither reaches
      * 3:1 between the shown bar and the rest: the design's track, edge and
      * scrim values, recorded here as a design waiver (the place in the photos
      * is also said to TalkBack, «عکس ۲ از ۴»). The ratios may not get worse;
@@ -227,17 +233,16 @@ class TemplateContrastTest {
      */
     @Test
     fun `the story bars under the top scrim hold their recorded ratios`() {
-        fun bars(t: AppTemplate, scrim: Float): Pair<Double, Double> {
-            val top = t.paints.photoScrimTop.at(0f).let { it.copy(alpha = it.alpha * scrim) }.compositeOver(white)
+        fun bars(t: AppTemplate): Pair<Double, Double> {
+            val top = t.paints.photoScrimTop.at(0f).compositeOver(white)
             val track = t.colors.storyTrack.compositeOver(top)
             val edge = t.colors.storyEdge.compositeOver(top)
             return Contrast.ratio(t.colors.storyFill, track) to Contrast.ratio(track, edge)
         }
         val floors = listOf(
             // Measured on the tokens as stored (8-bit alpha), rounded down.
-            Triple("neon bleed", bars(Templates.Neon, 1f), 2.77 to 2.99),
-            Triple("white full profile", bars(Templates.White, 1f), 2.50 to 2.82),
-            Triple("white card", bars(Templates.White, app.core.feature.deck.DeckLayout.CARD_SCRIM_ALPHA), 1.82 to 2.15),
+            Triple("neon", bars(Templates.Neon), 2.77 to 2.99),
+            Triple("white", bars(Templates.White), 2.50 to 2.82),
         )
         for ((name, measured, floor) in floors) {
             assertTrue("$name fill/track ${measured.first}", measured.first >= floor.first)
@@ -272,16 +277,16 @@ class TemplateContrastTest {
     fun `white's Material scheme is the template's mapping`() {
         val s = templateColorScheme(Templates.White)
         val expected = mapOf(
-            "primary" to 0xFF111114, "onPrimary" to 0xFFFFFFFF, "primaryContainer" to 0xFFE7E7EB, "onPrimaryContainer" to 0xFF111114,
-            "inversePrimary" to 0xFFB6A3FF, "secondary" to 0xFF55555D, "onSecondary" to 0xFFFFFFFF, "secondaryContainer" to 0xFFF3F3F5,
-            "onSecondaryContainer" to 0xFF111114, "tertiary" to 0xFF5B2FD9, "onTertiary" to 0xFFFFFFFF, "tertiaryContainer" to 0xFFF0ECFC,
+            "primary" to 0xFF1B1626, "onPrimary" to 0xFFFFFFFF, "primaryContainer" to 0xFFEBE7F2, "onPrimaryContainer" to 0xFF17131F,
+            "inversePrimary" to 0xFFB6A3FF, "secondary" to 0xFF554E61, "onSecondary" to 0xFFFFFFFF, "secondaryContainer" to 0xFFF6F4FA,
+            "onSecondaryContainer" to 0xFF17131F, "tertiary" to 0xFF5B2FD9, "onTertiary" to 0xFFFFFFFF, "tertiaryContainer" to 0xFFF0ECFC,
             "onTertiaryContainer" to 0xFF2E128A, "error" to 0xFFC8243C, "onError" to 0xFFFFFFFF, "errorContainer" to 0xFFFDECEE,
-            "onErrorContainer" to 0xFF7A1022, "background" to 0xFFFFFFFF, "onBackground" to 0xFF111114, "surface" to 0xFFFFFFFF,
-            "onSurface" to 0xFF111114, "surfaceVariant" to 0xFFF3F3F5, "onSurfaceVariant" to 0xFF55555D, "surfaceTint" to 0xFFFFFFFF,
-            "inverseSurface" to 0xFF1C1C20, "inverseOnSurface" to 0xFFFFFFFF, "outline" to 0xFF8E8E96, "outlineVariant" to 0xFFE6E6EA,
-            "scrim" to 0xFF111114, "surfaceDim" to 0xFFEDEDF0, "surfaceBright" to 0xFFFFFFFF, "surfaceContainerLowest" to 0xFFFFFFFF,
-            "surfaceContainerLow" to 0xFFFAFAFB, "surfaceContainer" to 0xFFF3F3F5, "surfaceContainerHigh" to 0xFFEDEDF0,
-            "surfaceContainerHighest" to 0xFFE7E7EB,
+            "onErrorContainer" to 0xFF7A1022, "background" to 0xFFFFFFFF, "onBackground" to 0xFF17131F, "surface" to 0xFFFFFFFF,
+            "onSurface" to 0xFF17131F, "surfaceVariant" to 0xFFF6F4FA, "onSurfaceVariant" to 0xFF554E61, "surfaceTint" to 0xFFFFFFFF,
+            "inverseSurface" to 0xFF221C2E, "inverseOnSurface" to 0xFFFFFFFF, "outline" to 0xFF8D879B, "outlineVariant" to 0xFFE6E2EF,
+            "scrim" to 0xFF17131F, "surfaceDim" to 0xFFECE8F3, "surfaceBright" to 0xFFFFFFFF, "surfaceContainerLowest" to 0xFFFFFFFF,
+            "surfaceContainerLow" to 0xFFFBFAFD, "surfaceContainer" to 0xFFF6F4FA, "surfaceContainerHigh" to 0xFFECE8F3,
+            "surfaceContainerHighest" to 0xFFEBE7F2,
         )
         val actual = mapOf(
             "primary" to s.primary, "onPrimary" to s.onPrimary, "primaryContainer" to s.primaryContainer, "onPrimaryContainer" to s.onPrimaryContainer,

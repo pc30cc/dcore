@@ -44,6 +44,13 @@
 # this file, shared by both builds, names neither SDK. Play Billing and Play
 # Core ship their own consumer rules.
 
+# MARK: - Crashes can be read
+#
+# The lines of a stack trace, against the build's mapping.txt; the files' names
+# say nothing.
+-keepattributes SourceFile, LineNumberTable
+-renamesourcefileattribute SourceFile
+
 # MARK: - The rest
 #
 # Compile-only annotations and optional loggers R8 sees references to and no

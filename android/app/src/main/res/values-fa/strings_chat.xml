@@ -5,28 +5,39 @@
     <string name="chat_list_loading">در حال بارگذاری گفتگوها</string>
     <string name="chats_search">جستجو</string>
     <string name="chats_search_none">کسی با این اسم نیست</string>
+    <string name="chats_draft">پیش‌نویس:</string>
     <string name="chats_filter_unread">خوانده‌نشده</string>
-    <string name="chats_new_match">با هم مچ شدید</string>
+    <string name="chats_new_match">با هم مچ شدین</string>
     <string name="chats_unread_none">پیام نخونده‌ای نداری</string>
-    <string name="chat_requests">درخواست‌ها</string>
     <string name="chat_status_offline">اینترنت قطعه.</string>
     <string name="chat_status_reconnecting">دوباره داره وصل می‌شه…</string>
     <string name="chat_status_connecting">داره وصل می‌شه…</string>
     <string name="chat_push_missing_title">اعلان‌ها به این گوشی نمی‌رسن</string>
     <string name="chat_push_missing_body">سرویس‌های گوگل‌پلی روی این گوشی نیست؛ پیام‌های تازه فقط وقتی اپ بازه می‌رسن.</string>
     <string name="chat_typing">داره می‌نویسه…</string>
+    <!-- The same where the line has no room for it. -->
+    <string name="chat_typing_least">می‌نویسه</string>
     <string name="chat_typing_a11y">%1$s داره می‌نویسه</string>
     <string name="chat_online">آنلاین</string>
     <string name="chat_seen_today">آخرین بازدید امروز ساعت %1$s</string>
     <string name="chat_seen_yesterday">آخرین بازدید دیروز ساعت %1$s</string>
     <string name="chat_seen_day_time">آخرین بازدید %1$s ساعت %2$s</string>
     <string name="chat_seen_day">آخرین بازدید %1$s</string>
+    <string name="chat_seen_least">بازدید %1$s</string>
+    <string name="chat_seen_when_yesterday">دیروز</string>
     <string name="chat_unread_count">%1$s پیام نخونده</string>
     <string name="chat_muted">بی‌صدا</string>
     <!-- The other person wrote last and it is read: the viewer's turn to answer. -->
     <string name="chat_your_turn">نوبت توئه</string>
     <string name="chat_day_today">امروز</string>
     <string name="chat_day_yesterday">دیروز</string>
+
+    <string name="chats_tray_matches">مچ‌های تازه</string>
+    <string name="chats_tray_likes">لایکت کردن</string>
+    <string name="chats_filter_my_turn">نوبت تو</string>
+    <string name="chats_my_turn_none">به همه جواب دادی.</string>
+    <string name="chats_none_written">هنوز پیامی نیست. به یکی از مچ‌هات سلام کن.</string>
+    <string name="chat_row_actions">گزینه‌های گفتگو</string>
 
     <!-- Previews in the list -->
     <string name="chat_preview_you">تو: %1$s</string>
@@ -83,11 +94,10 @@
     <string name="chat_voice_cancel">حذف صدای ضبط‌شده</string>
     <string name="chat_voice_send">فرستادن پیام صوتی</string>
     <string name="chat_voice_recording">در حال ضبط، %1$s</string>
-    <string name="chat_voice_recording_hint">در حال ضبط…</string>
     <string name="chat_voice_failed">این پیام صوتی پخش نشد. دوباره امتحان کن.</string>
     <string name="chat_voice_too_short">خیلی کوتاه بود. میکروفون رو بزن و حرف بزن.</string>
-    <string name="chat_voice_mic_busy">میکروفون دست یه برنامهٔ دیگه‌ست. یه کم بعد دوباره امتحان کن.</string>
-    <string name="chat_voice_mic_refused">برای فرستادن پیام صوتی، از تنظیمات گوشی اجازهٔ میکروفون رو بده.</string>
+    <string name="chat_voice_mic_busy">میکروفون دست یه برنامه‌ی دیگه‌ست. یه کم بعد دوباره امتحان کن.</string>
+    <string name="chat_voice_mic_refused">برای فرستادن پیام صوتی، از تنظیمات گوشی اجازه‌ی میکروفون رو بده.</string>
     <string name="chat_unknown">این پیام تو این نسخه‌ی اپ نشون داده نمی‌شه.</string>
     <string name="chat_reactions">واکنش‌ها: %1$s</string>
     <string name="chat_status_sending">در حال فرستادن</string>
@@ -102,6 +112,25 @@
     <string name="chat_not_sent_photo_unreadable">فرستاده نشد: این عکس خونده نشد. یه عکس دیگه رو امتحان کن.</string>
     <string name="chat_message_actions">گزینه‌های پیام</string>
     <string name="chat_list_separator">"، "</string>
+
+    <string name="chat_attach">عکس، گیف و بیشتر</string>
+    <string name="chat_voice_slide_cancel">برای لغو بکش</string>
+    <string name="chat_voice_speed">سرعت پخش: %1$s برابر</string>
+    <string name="chat_voice_forward">جلوتر برو</string>
+    <string name="chat_voice_back">عقب‌تر برو</string>
+    <string name="chat_link_title">این لینک باز بشه؟</string>
+    <string name="chat_link_open">باز کردن لینک</string>
+
+    <!-- A thread nobody has written in yet: what the two share -->
+    <string name="chat_shared_into">هر دوتون اهل %1$s هستین</string>
+    <string name="chat_shared_food">غذای محبوب هر دوتون یکیه: %1$s</string>
+    <string name="chat_shared_pet">هر دوتون %1$s دارین</string>
+    <string name="chat_shared_language">هر دوتون %1$s بلدین</string>
+    <string name="chat_shared_month">هر دوتون متولد %1$s هستین</string>
+    <string name="chat_shared_city">هر دوتون توی %1$s زندگی می‌کنین</string>
+    <string name="chat_shared_intention">هر دوتون دنبال یه چیزین: %1$s</string>
+    <string name="chat_shared_two">%1$s و %2$s</string>
+    <string name="chat_start_profile">پروفایلش رو ببین</string>
 
     <!-- Message actions -->
     <string name="chat_action_copy">کپی</string>
@@ -134,22 +163,22 @@
     <string name="chat_confirm_edit">ویرایش</string>
     <string name="chat_caution_harsh">اذیتت کرد؟</string>
     <string name="chat_caution_money">مراقب باش: برای کسی که ندیده‌ای پول یا رمز ارز نفرست.</string>
-    <string name="chat_caution_link">این پیام لینک دارد؛ فقط لینکی را باز کن که به آن اعتماد داری.</string>
-    <string name="chat_caution_contact">تا مطمئن نشده‌ای شماره یا ایمیل نده؛ گفتگو را همین‌جا نگه دار.</string>
+    <string name="chat_caution_link">این پیام لینک داره؛ فقط لینکی رو باز کن که بهش اعتماد داری.</string>
+    <string name="chat_caution_contact">تا مطمئن نشدی، شماره یا ایمیلت رو نده؛ همین‌جا گپ بزنین.</string>
     <string name="chat_caution_report">گزارش</string>
     <string name="chat_caution_fine">نه، مشکلی نیست</string>
     <string name="chat_caution_ok">فهمیدم</string>
     <string name="report_title">گزارش %1$s</string>
     <string name="report_subtitle">گزارش‌ها محرمانه‌ان؛ به هیچ‌کس گفته نمی‌شه کی گزارش داده.</string>
     <string name="report_reason_fake">پروفایل جعلی</string>
-    <string name="report_reason_harassment">آزار یا قلدری</string>
+    <string name="report_reason_harassment">آزار یا مزاحمت</string>
     <string name="report_reason_inappropriate">پیام یا عکس نامناسب</string>
     <string name="report_reason_scam">کلاه‌برداری یا درخواست پول</string>
-    <string name="report_reason_under_18">زیر ۱۸ سال</string>
+    <string name="report_reason_under_18">به نظر زیر ۱۸ ساله</string>
     <string name="report_reason_threat">تهدید یا خشونت</string>
-    <string name="report_reason_spam">هرزنامه</string>
-    <string name="report_reason_child_safety">ایمنی یک کودک</string>
-    <string name="report_reason_other">چیز دیگری</string>
+    <string name="report_reason_spam">تبلیغ یا پیام تکراری</string>
+    <string name="report_reason_child_safety">یه بچه ممکنه در خطر باشه</string>
+    <string name="report_reason_other">یه موضوع دیگه</string>
     <string name="report_reason_required">اول یه دلیل انتخاب کن</string>
     <string name="report_details_hint">چیز دیگه‌ای که باید بدونیم (اختیاری)</string>
     <string name="report_block">مسدودش هم بکن</string>
@@ -164,6 +193,9 @@
     <!-- Message requests -->
     <string name="requests_accept">قبول</string>
     <string name="requests_decline">رد</string>
+    <string name="first_not_matched">هنوز مچ نشدین</string>
+    <string name="first_answer_matches">اگه جوابش رو بدی، مچ می‌شین.</string>
+    <string name="first_answered_matches">اگه جوابت رو بده، مچ می‌شین.</string>
     <string name="first_left">%1$s پیام دیگه داری</string>
     <string name="first_none_left">پیام‌هات تموم شد</string>
     <string name="first_withdraw">پس گرفتن پیام</string>
@@ -172,13 +204,18 @@
     <string name="request_write_to">بهش پیام بده</string>
     <string name="request_send_title">به %1$s بنویس</string>
     <string name="request_send_hint">پیغام خودتان را بنویسید</string>
+    <string name="letter_opener">سلام %1$s! %2$s</string>
+    <plurals name="letter_left">
+        <item quantity="one">%1$s پیام دیگه داری</item>
+        <item quantity="other">%1$s پیام دیگه داری</item>
+    </plurals>
     <string name="request_send">بفرست</string>
     <string name="request_sent">پیغام شما ارسال شد</string>
     <string name="request_already">قبلاً به %1$s پیام دادی.</string>
     <string name="request_matched">مچ شدین. توی گفتگوتون بنویس.</string>
     <string name="request_open_chat">برو به گفتگو</string>
     <string name="request_quota">پیام‌های اول امروزت تموم شد.</string>
-    <string name="request_quota_at">امروز دیگه نمی‌تونی پیام اول بفرستی. ساعت %1$s دوباره می‌شه.</string>
+    <string name="request_quota_at">فعلاً پیام اولی برات نمونده. %1$s دوباره داری.</string>
     <string name="request_daily_cap">امروز دیگه نمی‌تونی پیام اول بفرستی. فردا دوباره امتحان کن.</string>
     <string name="request_refused">این پیام فرستاده نمی‌شه. مهربون و محترمانه بنویس.</string>
     <string name="request_unavailable">این پروفایل دیگه در دسترس نیست.</string>
@@ -202,14 +239,14 @@
     <string name="chat_gif_open">فرستادن گیف</string>
     <string name="chat_gif_search">جستجوی گیف</string>
     <string name="chat_gif_empty">گیفی برای این پیدا نشد</string>
-    <string name="chat_gif_failed">گیف‌ها بار نشدند</string>
+    <string name="chat_gif_failed">گیف‌ها بار نشدن</string>
     <string name="chat_gif_unavailable">فعلاً گیف در دسترس نیست</string>
-    <string name="chat_photo_send_locked">فرستادن عکس، در طرح شما نیست</string>
-    <string name="chat_voice_record_locked">ضبط پیام صوتی، در طرح شما نیست</string>
-    <string name="chat_gif_open_locked">فرستادن گیف، در طرح شما نیست</string>
-    <string name="chat_photo_not_in_plan">ارسال عکس در طرح شما نیست</string>
-    <string name="chat_voice_not_in_plan">ارسال پیام صوتی در طرح شما نیست</string>
-    <string name="chat_gif_not_in_plan">ارسال گیف در طرح شما نیست</string>
+    <string name="chat_photo_send_locked">فرستادن عکس، با اشتراک باز می‌شه</string>
+    <string name="chat_voice_record_locked">ضبط پیام صوتی، با اشتراک باز می‌شه</string>
+    <string name="chat_gif_open_locked">فرستادن گیف، با اشتراک باز می‌شه</string>
+    <string name="chat_photo_not_in_plan">فرستادن عکس با اشتراک باز می‌شه</string>
+    <string name="chat_voice_not_in_plan">فرستادن پیام صوتی با اشتراک باز می‌شه</string>
+    <string name="chat_gif_not_in_plan">فرستادن گیف با اشتراک باز می‌شه</string>
     <string name="chat_preview_gif">گیف</string>
     <string name="chat_preview_view_once">عکس یک‌بار دیدنی</string>
     <string name="chat_view_once">عکس یک‌بار دیدنی</string>
@@ -226,7 +263,6 @@
     <!-- Date safety: the chat menu's sheet, the safety page, the check-in notification. -->
     <string name="chat_date_safety">ایمنی قرار</string>
     <string name="safety_title">ایمنی</string>
-    <string name="safety_emergency_intro">اگه در خطری، همین حالا زنگ بزن. با زدن روی هر شماره، شماره‌گیر گوشی باز می‌شه.</string>
     <string name="safety_emergency">شماره‌های اضطراری</string>
     <string name="safety_kind_emergency">اضطراری</string>
     <string name="safety_kind_police">پلیس</string>

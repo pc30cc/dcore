@@ -1,7 +1,6 @@
 package app.core.feature.chat
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -135,15 +133,6 @@ internal fun FirstBar(first: FirstContact, busy: Boolean, actions: ChatActions) 
     }
 }
 
-/** In the composer's place once the request holds all it may. */
-@Composable
-internal fun FirstFullBar() {
-    val t = AppTheme.template
-    Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter, vertical = FirstLayout.fullPad)) {
-        Text(brandString(R.string.request_full), style = t.type.bodySm, color = t.colors.text2, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-    }
-}
-
 /** From this many left on, the line over the composer says so. */
 private const val FEW_LEFT = 5
 
@@ -151,5 +140,4 @@ private object FirstLayout {
     val top = 8.dp
     val gap = 10.dp
     val line = 40.dp
-    val fullPad = 18.dp
 }

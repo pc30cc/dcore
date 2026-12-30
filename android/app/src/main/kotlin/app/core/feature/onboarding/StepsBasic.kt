@@ -1,5 +1,9 @@
 package app.core.feature.onboarding
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -28,18 +32,20 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.selectableGroup
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.core.R
+import app.core.feature.profile.littleRoom
 import app.core.i18n.AppLanguage
 import app.core.i18n.Digits
 import app.core.i18n.JalaliDates
@@ -50,22 +56,23 @@ import app.core.model.Gender
 import app.core.model.Intention
 import app.core.ui.components.AppDialog
 import app.core.ui.components.PrimaryButton
+import app.core.ui.components.RollingNumber
 import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.Motion
 import java.time.LocalDate
 import java.util.Locale
 
 // MARK: - Name
 
 /**
- * The first name, typed large in a card edged in the accent, the count
- * («۳ / ۲۰») at its end; the keyboard comes up at once and «ادامه» rides
- * above it.
+ * The first name, typed large in a card edged in the accent; the keyboard
+ * comes up at once and «ادامه» rides above it. How much room is left
+ * («۱۷ / ۲۰») is said only once there is little of it.
  */
 @Composable
 fun NameStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: StepChrome) {
     val t = AppTheme.template
-    val language = screenLanguage()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val valid = model.nameValid(state.name)
@@ -106,17 +113,24 @@ fun NameStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: StepC
                         contentType = ContentType.PersonFirstName
                     },
             )
-            Text(
-                brandString(
-                    R.string.onboarding_name_count,
-                    Numerals.format(state.name.trim().length, language),
-                    Numerals.format(OnboardingViewModel.NAME_MAX, language),
-                ),
-                style = t.type.bodySm,
-                color = if (state.name.trim().length > OnboardingViewModel.NAME_MAX) t.colors.error else t.colors.text3,
-                modifier = Modifier.padding(start = NameLayout.countGap),
-            )
+            NameRoom(state.name.trim().length)
         }
+    }
+}
+
+/** «۱۷ / ۲۰» at the end of the field, near the limit only; red past it (a name from under an older, longer one). */
+@Composable
+private fun NameRoom(length: Int) {
+    val t = AppTheme.template
+    val max = OnboardingViewModel.NAME_MAX
+    val language = screenLanguage()
+    AnimatedVisibility(littleRoom(length, max), enter = fadeIn(tween(Motion.SHORT_MS)), exit = fadeOut(tween(Motion.SHORT_MS)), label = "nameRoom") {
+        Text(
+            brandString(R.string.onboarding_name_count, Numerals.format(length, language), Numerals.format(max, language)),
+            style = t.type.bodySm,
+            color = if (length > max) t.colors.error else t.colors.text2,
+            modifier = Modifier.padding(start = NameLayout.countGap),
+        )
     }
 }
 
@@ -130,14 +144,13 @@ private object NameLayout {
 // MARK: - Birth date
 
 /**
- * The birth date on three wheels; once one has moved, the age and that it
- * is kept for good, in one line («۲۵ سالته. بعداً عوض نمی‌شه.»).
+ * The birth date on three wheels; once one has moved, the age it makes and
+ * that it is kept for good ([AgeLine]).
  * «ادامه» asks once more (the age and the date) before the date is kept: it
  * cannot be changed later, and an age under the minimum closes the account.
  */
 @Composable
 fun BirthDateStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: StepChrome) {
-    val t = AppTheme.template
     val language = screenLanguage()
     val today = model.today()
     val age = state.age(today)
@@ -158,22 +171,9 @@ fun BirthDateStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: 
     ) {
         Gap(OnboardingLayout.wheelsTop)
         BirthdayWheels(date = state.birthDate, today = today, language = language, onChange = model::birthDateChanged)
-        if (age != null) {
-            Gap(BirthdayLayout.ageTop)
-            val ageText = brandString(R.string.onboarding_birthday_age, Numerals.format(age, language))
-            val locked = brandString(R.string.onboarding_locked)
-            Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(color = t.colors.text, fontWeight = t.type.h3.fontWeight)) { append(ageText) }
-                    append(" ")
-                    append(locked)
-                },
-                style = t.type.bodyStrong,
-                color = t.colors.text2,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        Gap(BirthdayLayout.ageTop)
+        // Its room is there from the start: nothing moves when the first wheel does.
+        AgeLine(age, Modifier.fillMaxWidth().heightIn(min = BirthdayLayout.age))
     }
     val birth = state.birthDate
     if (confirming && birth != null && age != null) {
@@ -192,8 +192,47 @@ fun BirthDateStep(state: OnboardingUiState, model: OnboardingViewModel, chrome: 
     }
 }
 
+/**
+ * The age the wheels make, large, its number rolling with them, and under it
+ * that it is kept for good. One sentence to TalkBack («۲۵ سالته. بعداً عوض
+ * نمی‌شه.»). Nothing until there is an [age].
+ */
+@Composable
+private fun AgeLine(age: Int?, modifier: Modifier = Modifier) {
+    val t = AppTheme.template
+    // The last one's words while they fade.
+    val last = remember { intArrayOf(0) }
+    if (age != null) last[0] = age
+    Box(modifier) {
+        AnimatedVisibility(age != null, Modifier.fillMaxWidth(), enter = fadeIn(tween(Motion.MEDIUM_MS)), exit = fadeOut(tween(Motion.SHORT_MS)), label = "age") {
+            val number = Numerals.format(last[0], screenLanguage())
+            val sentence = brandString(R.string.onboarding_birthday_age, number)
+            val locked = brandString(R.string.onboarding_locked)
+            Column(
+                Modifier.fillMaxWidth().clearAndSetSemantics { text = AnnotatedString("$sentence $locked") },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(with(LocalDensity.current) { (t.type.h2.fontSize * BirthdayLayout.WORD_GAP).toDp() })) {
+                    // The number has its own place in the sentence of each language.
+                    val before = sentence.substringBefore(number).trim()
+                    val after = sentence.substringAfter(number, "").trim()
+                    if (before.isNotEmpty()) Text(before, style = t.type.h2, color = t.colors.text)
+                    RollingNumber(last[0], number, t.type.h2, t.colors.primary)
+                    if (after.isNotEmpty()) Text(after, style = t.type.h2, color = t.colors.text)
+                }
+                Text(locked, style = t.type.bodySm, color = t.colors.text2, textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
+
 private object BirthdayLayout {
-    val ageTop = 26.dp
+    val ageTop = 18.dp
+    /** The room the age takes, large words and the small line under them. */
+    val age = 58.dp
+
+    /** A space between two words, in the size of the words themselves. */
+    const val WORD_GAP = 0.26f
 }
 
 /** A date for reading back: Jalali in Persian, the language's long form otherwise. */

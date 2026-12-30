@@ -5,17 +5,23 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import app.core.R
+import app.core.controls.AppControls
+import app.core.controls.rememberControl
 import app.core.i18n.brandString
 import app.core.model.Catalog
 import app.core.model.City
 import app.core.model.Distance
 import app.core.model.Intention
 import app.core.model.ProfileCard
+import app.core.ui.components.badgeShown
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.DecimalStyle
 import java.time.format.FormatStyle
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** The reader's locale, as the configuration has it (Persian digits in Persian). */
@@ -34,16 +40,41 @@ fun rememberNumbers(): (Int) -> String {
     }
 }
 
-/** A time of day in the reader's style ("18:40", "6:40 PM"), in the phone's zone. */
+/** A time of day in the reader's style and digits ("18:40", "6:40 PM", «۱۸:۴۰»), in the phone's zone. */
 @Composable
 fun rememberTimeOfDay(): (Instant) -> String {
     val locale = currentLocale()
     return remember(locale) {
-        val formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
+        val formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withDecimalStyle(DecimalStyle.of(locale))
         val write: (Instant) -> String = { instant -> formatter.format(instant.atZone(ZoneId.systemDefault())) }
         write
     }
 }
+
+/**
+ * When something that ran out is there again, as a person says it: «ساعت
+ * ۱۸:۴۰» for today, «فردا ساعت ۹:۱۵», «دوشنبه ساعت ۹:۱۵» for a later day of
+ * the week, and no hour where a day itself starts over: «نیمه‌شب», «شنبه».
+ */
+@Composable
+fun whenAgain(instant: Instant, now: Instant = remember(instant) { Instant.now() }): String {
+    val time = rememberTimeOfDay()
+    val zone = ZoneId.systemDefault()
+    val day = instant.atZone(zone).toLocalDate()
+    val ahead = ChronoUnit.DAYS.between(now.atZone(zone).toLocalDate(), day)
+    val whole = startsADay(instant, zone)
+    val weekday = day.dayOfWeek.getDisplayName(TextStyle.FULL, currentLocale())
+    return when {
+        whole && ahead <= 1 -> brandString(R.string.again_midnight)
+        ahead <= 0 -> brandString(R.string.again_at, time(instant))
+        ahead == 1L -> brandString(R.string.again_tomorrow, time(instant))
+        whole -> brandString(R.string.again_day, weekday)
+        else -> brandString(R.string.again_day_at, weekday, time(instant))
+    }
+}
+
+/** Whether [instant] is the minute a day begins in [zone]. */
+internal fun startsADay(instant: Instant, zone: ZoneId): Boolean = instant.atZone(zone).toLocalTime().let { it.hour == 0 && it.minute == 0 }
 
 /**
  * [text] as a bidi isolate (FSI … PDI), for a person's words placed inside a
@@ -117,15 +148,28 @@ fun intentionLabel(intention: Intention?, catalog: Catalog): String? {
 
 /**
  * The whole card in one sentence, for TalkBack: what the card shows (name,
- * age, badge, online, the job where [job] says the card shows it, city and
- * distance) and whether they already like you.
+ * age, badge and the line under them, in the order it stands there) and,
+ * right after whether they are online, whether they already like you.
  */
 @Composable
-fun cardDescription(card: ProfileCard, number: (Int) -> String, job: Boolean = false): String = buildList {
-    add(nameAndAge(card, number))
-    if (card.verified) add(brandString(R.string.deck_verified))
-    if (card.activeRecently) add(brandString(R.string.ui_online))
-    if (card.superliked) add(brandString(R.string.deck_superliked_you)) else if (card.likesYou) add(brandString(R.string.deck_likes_you))
-    if (job) jobLine(card)?.let(::add)
-    locationLine(card, number)?.let(::add)
-}.joinToString(". ")
+fun cardDescription(card: ProfileCard, number: (Int) -> String): String {
+    val job = jobLine(card)
+    val place = locationLine(card, number)
+    val online = brandString(R.string.ui_online)
+    val likes = when {
+        card.superliked -> brandString(R.string.deck_superliked_you)
+        card.likesYou -> brandString(R.string.deck_likes_you)
+        else -> null
+    }
+    val name = listOfNotNull(nameAndAge(card, number), brandString(R.string.deck_verified).takeIf { badgeShown(card.verified) })
+    val line = rememberControl(AppControls.CardLine).filter { it.saidOf(card, job, place) }
+    val said = line.map { part ->
+        when (part) {
+            NamePart.Online -> online
+            NamePart.Job -> job.orEmpty()
+            NamePart.Place -> place.orEmpty()
+        }
+    }
+    val after = line.indexOf(NamePart.Online) + 1
+    return (name + said.take(after) + listOfNotNull(likes) + said.drop(after)).joinToString(". ")
+}

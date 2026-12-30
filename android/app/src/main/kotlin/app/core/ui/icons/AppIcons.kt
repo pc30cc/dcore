@@ -72,6 +72,10 @@ object AppIcons {
         "M12,20.2c0,0 -7.6,-4.4 -9.3,-9.3C1.5,7.4 3.8,4.3 7.2,4.3c2,0 3.5,1.1 4.8,2.9c1.3,-1.8 2.8,-2.9 4.8,-2.9c3.4,0 5.7,3.1 4.5,6.6c-1.7,4.9 -9.3,9.3 -9.3,9.3z"
     private const val STAR =
         "M12,2.9l2.8,5.7l6.3,0.9l-4.6,4.4l1.1,6.3L12,17.2l-5.6,3l1.1,-6.3L2.9,9.5l6.3,-0.9z"
+    private const val HOME = "M4.5,10.6L12,4l7.5,6.6v8.1a1.8,1.8 0 0,1 -1.8,1.8H6.3a1.8,1.8 0 0,1 -1.8,-1.8z"
+    private const val GEAR =
+        "M10.3,3.5h3.4l0.5,2.4l1.6,0.9l2.3,-0.8l1.7,2.9l-1.8,1.6v1.9l1.8,1.6l-1.7,2.9l-2.3,-0.8l-1.6,0.9l-0.5,2.4h-3.4" +
+            "l-0.5,-2.4l-1.6,-0.9l-2.3,0.8l-1.7,-2.9l1.8,-1.6v-1.9L4.2,8.9l1.7,-2.9l2.3,0.8l1.6,-0.9z"
     private const val CLOSE_A = "M6,6l12,12"
     private const val CLOSE_B = "M18,6L6,18"
     private const val CHECK = "M5,12.5l4.5,4.5L19,7.5"
@@ -135,6 +139,9 @@ object AppIcons {
         )
     }
 
+    /** Leaving the account: a door and the arrow out of it, along the reading direction. */
+    val SignOut: ImageVector by lazy { mirrored("signOut", line("M13.5,4H7a2,2 0 0,0 -2,2v12a2,2 0 0,0 2,2h6.5"), line("M10.5,12H20M16.5,8.5L20,12l-3.5,3.5")) }
+
     // Swipe.
     val Heart: ImageVector by lazy { icon("heart", solid(HEART)) }
     val HeartLine: ImageVector by lazy { icon("heartLine", line(HEART)) }
@@ -143,6 +150,11 @@ object AppIcons {
     val Bolt: ImageVector by lazy { icon("bolt", solid("M13.5,2.5L5,13.5h6.5l-1,8L19,10.5h-6.5z")) }
 
     // Tabs: line when idle, solid when selected.
+    val Home: ImageVector by lazy { icon("home", line(HOME), line("M9.7,20v-5.2a1.3,1.3 0 0,1 1.3,-1.3h2a1.3,1.3 0 0,1 1.3,1.3V20")) }
+    val HomeSolid: ImageVector by lazy {
+        icon("homeSolid", hollow(HOME + "M9.9,20.9v-5.6a1.2,1.2 0 0,1 1.2,-1.2h1.8a1.2,1.2 0 0,1 1.2,1.2v5.6z"))
+    }
+    val SettingsSolid: ImageVector by lazy { icon("settingsSolid", hollow(GEAR + circle(12f, 11.35f, 2.6f)), line(GEAR)) }
     val Discover: ImageVector by lazy {
         icon("discover", line("M7,6h9a2,2 0 0,1 2,2v11a2,2 0 0,1 -2,2H7a2,2 0 0,1 -2,-2V8a2,2 0 0,1 2,-2z"), line("M9,3h8.5a2.5,2.5 0 0,1 2.5,2.5V16"))
     }

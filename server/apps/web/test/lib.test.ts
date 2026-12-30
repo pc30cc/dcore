@@ -2,9 +2,11 @@ import { createHash } from 'node:crypto';
 import { brandSchema, REFERRAL_CODE_PATTERN, type Brand, type PublicBrand } from '@app/shared';
 import { describe, expect, it } from 'vitest';
 import { assetLinks } from '../src/lib/assetLinks';
-import { brand, brandConfig, lightColor, lightGradient } from '../src/lib/brand';
+import { brand, brandConfig, lightColor, lightGradient, underWhite, whiteContrast } from '../src/lib/brand';
 import { contentSecurityPolicy, scriptHash } from '../src/lib/csp';
 import { INVITE_LOGIC, inviteData, type InviteData } from '../src/lib/invite';
+import { legalInForceSince, longDate } from '../src/lib/legal';
+import { readPeriods } from '../src/lib/periods';
 import { readSettings, SettingsError } from '../src/lib/settings';
 import { PLAY_SUBSCRIPTIONS_URL, liveStores, storeOrder, subscriptionCentres } from '../src/lib/stores';
 
@@ -57,6 +59,7 @@ describe('build settings', () => {
       googleWebClientId: undefined,
       deletionGraceDays: 30,
       supportClosedDays: 730,
+      periods: readPeriods(undefined, (problem) => new Error(problem)),
     });
   });
 
@@ -86,6 +89,38 @@ describe('build settings', () => {
     for (const bad of ['29', '3651', '2.5', 'two years', '-730']) {
       expect(() => readSettings({ PUBLIC_SUPPORT_CLOSED_DAYS: bad }, brandConfig), bad).toThrow(SettingsError);
     }
+  });
+
+  it('reads the other periods the legal pages name, and stops at one it does not know', () => {
+    expect(readSettings({ PUBLIC_PERIODS: 'backupDays=21, clipDays=5' }, brandConfig).periods).toMatchObject({ backupDays: 21, clipDays: 5, unmatchedDays: 7 });
+    expect(() => readSettings({ PUBLIC_PERIODS: 'clipDays=31' }, brandConfig)).toThrow(SettingsError);
+    expect(() => readSettings({ PUBLIC_PERIODS: 'clip=5' }, brandConfig)).toThrow(/^PUBLIC_PERIODS: "clip=5" names no period/);
+  });
+});
+
+describe('the legal pages’ state', () => {
+  const line = { en: 'Example Person', fa: 'شخص نمونه', tr: 'Örnek Kişi' };
+  const processors = [{ name: 'Store North', country: line, encrypted: true, holds: ['photos' as const] }];
+  const legal = (more: Partial<Brand['legal']>): Brand['legal'] => {
+    const { operator: _operator, processors: _processors, inForceSince: _since, ...rest } = brandConfig.legal;
+    return { ...rest, ...more };
+  };
+
+  it('is a draft until the brand names the day, and refuses a day without who runs the app and who holds its data', () => {
+    // The template names no day: its pages are drafts.
+    expect(legalInForceSince()).toBeUndefined();
+    expect(legalInForceSince(legal({ operator: line, processors }))).toBeUndefined();
+    expect(legalInForceSince(legal({ operator: line, processors, inForceSince: '2027-03-21' }))).toBe('2027-03-21');
+    expect(() => legalInForceSince(legal({ processors, inForceSince: '2027-03-21' }))).toThrow(/not legal\.operator:/);
+    expect(() => legalInForceSince(legal({ operator: line, processors: [], inForceSince: '2027-03-21' }))).toThrow(/not legal\.processors:/);
+    expect(() => legalInForceSince(legal({ inForceSince: '2027-03-21' }))).toThrow(/legal\.operator and legal\.processors/);
+    expect(() => legalInForceSince(legal({ inForceSince: '2027-03-21' }))).toThrow(SettingsError);
+  });
+
+  it('writes the day in the page’s language, the Persian one by its own calendar', () => {
+    expect(longDate('en', '2027-03-21')).toBe('21 March 2027');
+    expect(longDate('fa', '2027-03-21')).toBe('۱ فروردین ۱۴۰۶');
+    expect(longDate('tr', '2027-03-21')).toBe('21 Mart 2027');
   });
 });
 
@@ -151,6 +186,15 @@ describe('brand colours on a light page', () => {
     expect(lightGradient()).toEqual({ start: '#7B2BFF', mid: '#C21FD0', end: '#E0157A' });
     expect(lightGradient({})).toEqual({ start: brand.colors.brand.light, mid: brand.colors.brand.light, end: brand.colors.brand.light });
   });
+
+  it('takes a colour down until white words on it can be read', () => {
+    expect(whiteContrast('#000000')).toBeCloseTo(21, 1);
+    expect(whiteContrast('#FFFFFF')).toBeCloseTo(1, 1);
+    // Dark enough already: only by as much as was asked for.
+    expect(underWhite('#5B2FD9')).toBe('#5b2fd9');
+    expect(underWhite('#5B2FD9', 0.5)).toBe('#2e186d');
+    for (const light of ['#FFE45C', '#7DE0C1', '#E0157A', '#FFFFFF']) expect(whiteContrast(underWhite(light)), light).toBeGreaterThanOrEqual(4.5);
+  });
 });
 
 describe('the invite page', () => {
@@ -185,6 +229,17 @@ describe('the invite page', () => {
       `intent://go.brand.test/i/K7M2Q9TX#Intent;scheme=https;package=test.app;S.browser_fallback_url=${encodeURIComponent('https://play.example/details?id=test.app&referrer=ref_K7M2Q9TX')};end`,
     ]);
     expect(invite(data, '/i/K7M2Q9TX', ['fa'], true).opens).toHaveLength(1);
+  });
+
+  it('says the same steps in every language, the app by its name', () => {
+    const { locales } = inviteData(brandConfig);
+    const steps = Object.values(locales).map((texts) => texts.steps);
+    expect(steps.length).toBeGreaterThan(1);
+    for (const one of steps) {
+      expect(one).toHaveLength(steps[0]!.length);
+      expect(one[0]).toContain(brandConfig.appName);
+      for (const step of one) expect(step).not.toContain('{');
+    }
   });
 
   it('starts the referrer with `?` on a listing without a query, and offers nothing to open without a live store', () => {

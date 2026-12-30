@@ -14,10 +14,11 @@ import {
   type SignInIdentity,
 } from '@app/db';
 import { accountStatus, revokeReason, wireTime, type AuthResult, type ErrorCode, type InstallCampaign, type SignedInDevice, type TokenPair } from '@app/shared';
-import { IdGeneratorUnavailableError, announceTestAccount, hashDomains, type KeyedHash } from '@app/shared/server';
+import { IdGeneratorUnavailableError, announceTestAccount, forgetNews, hashDomains, newsKeys, type KeyedHash } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { HttpProblem } from '../lib/problem.js';
 import { endRealtime } from '../realtime/end.js';
+import { refuseWhileClosed } from '../services/brakes.js';
 import { installCampaignOf, installSourceCode } from './installSource.js';
 import type { SessionScope } from './tokens.js';
 
@@ -174,7 +175,8 @@ export type AfterSignUp = (userId: string, fingerprints: readonly Buffer[]) => P
 /**
  * Signs in to the subject's account, or makes one: 1 read (identity,
  * account state, bans), then one transaction (3 statements for an existing
- * account, 4 for a new one); a new account then runs `afterSignUp` (the
+ * account, 4 for a new one, 5 while the server's hash key is being
+ * changed); a new account then runs `afterSignUp` (the
  * shared-device check: 1 read, and 1 insert when it files a report). A ban
  * of the subject or of this build's device key refuses it, except for a
  * suspended or banned account, which gets its `restricted` session whatever
@@ -234,6 +236,8 @@ export async function signIn(
   let created: CreatedSession | null = null;
   let isNew = false;
   if (identity === null) {
+    // While sign-ups are closed a right code opens only the accounts there are; the stores' review numbers get in.
+    if (!subject.testAccount) refuseWhileClosed(app, request, 'open.signups');
     const userId = nextId(app);
     try {
       created = await withTransaction(app.pg, (tx) =>
@@ -242,6 +246,7 @@ export async function signIn(
           identityId: nextId(app),
           provider: subject.provider,
           subject: subjectHash,
+          otherHashes: subject.hashes.slice(1).map((h) => h.hash),
           subjectSealed: subject.sealed,
           tombstoneIdentityId: found.tombstoneIdentityId,
           flags: subject.testAccount ? 1 : 0,
@@ -271,8 +276,9 @@ export async function signIn(
   }
 
   // The sign-in wrote the device row (version, locale, enabled again): the next device report must reach the database.
+  // What waited there from an earlier sign-in is old news.
   const deviceId = created.deviceId;
-  await app.redis.del(app.keys.device(deviceId)).catch((error: unknown) => request.log.warn({ err: error }, 'device: fingerprint not cleared'));
+  await app.redis.del(app.keys.device(deviceId), ...newsKeys(app.keys, [deviceId])).catch((error: unknown) => request.log.warn({ err: error }, 'device: fingerprint not cleared'));
   // A review account made just now: the dashboard's figures leave it out at once.
   if (isNew && subject.testAccount) {
     await announceTestAccount(app.redis, app.keys, identity.userId, true).catch((error: unknown) => request.log.warn({ err: error }, 'test account: not announced'));
@@ -335,8 +341,9 @@ function openAnswer(app: FastifyInstance, sealed: string): RefreshAnswer | null 
 
 /**
  * Rotates a refresh token: 1 statement. A second refresh with the same
- * token within 30 s (two parts of the app at once, a retried request) gets
- * the first one's answer from `rtg:<sid>` and costs nothing; one after that
+ * token (two parts of the app at once, an answer lost on a weak network)
+ * gets the first one's answer from `rtg:<sid>` and costs nothing, until 30 s
+ * after the new pair was first used (`plugins/pairInUse.ts`); one after that
  * revokes the session (`refresh_reused`). When Valkey cannot be asked the
  * rotation still works, without the grace (and without the per-session
  * limit, which is not one that must fail closed).
@@ -417,7 +424,9 @@ export async function refresh(app: FastifyInstance, request: FastifyRequest, tok
       ? { status: 403, body: problem.toProblem(request.id, request.url.split('?')[0]) }
       : { status: 200, body: pair };
     if (claimed && graceUp) {
-      await grace.complete(sessionId, tokenHash, sealAnswer(app, answer)).catch((error: unknown) => request.log.warn({ err: error }, 'refresh grace not stored'));
+      await grace
+        .complete(sessionId, tokenHash, sealAnswer(app, answer), { untilUsed: true })
+        .catch((error: unknown) => request.log.warn({ err: error }, 'refresh grace not stored'));
       claimed = false;
     }
     return answer;
@@ -447,6 +456,8 @@ export async function logout(app: FastifyInstance, request: FastifyRequest, all:
     request.log.error({ err: error }, 'logout: deny list not written');
     throw new HttpProblem('service_unavailable', { detail: 'Signed out; try again to end the access token too.', cause: error });
   }
+  // What waited for this phone goes with its session.
+  if (principal.deviceId !== undefined) await forgetNews(app.redis, app.keys, [principal.deviceId]).catch((error: unknown) => request.log.warn({ err: error }, 'logout: news not dropped'));
   // The person's connections close (all of them: a connection names its user, not its session); never fails the sign-out.
   await endRealtime(app, request.log, userId).catch((error: unknown) => request.log.error({ err: error }, 'logout: realtime end not queued'));
 }
@@ -476,8 +487,8 @@ export async function endDevice(app: FastifyInstance, request: FastifyRequest, u
   try {
     await app.denyList.revokeSession(sessionId);
     await app.refreshGrace.forget([sessionId]);
-    // Its next sign-in reports the push token again.
-    if (deviceId !== null) await app.redis.del(app.keys.device(deviceId));
+    // Its next sign-in reports the push token again; what waited there goes.
+    if (deviceId !== null) await app.redis.del(app.keys.device(deviceId), ...newsKeys(app.keys, [deviceId]));
   } catch (error) {
     request.log.error({ err: error }, 'end device: deny list not written');
     throw new HttpProblem('service_unavailable', { detail: 'Signed out there; its access token may last a few minutes more.', cause: error });

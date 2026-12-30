@@ -153,6 +153,10 @@ describe.skipIf(!hasInfrastructure)('GET /v1/deck', () => {
     expect(c!.superliked).toBeUndefined();
     expect(a!.photos).toHaveLength(2);
     expect(a!.photos.every((p) => CdnUrlSigner.verifyHmac(p.url, CDN_KEY) && p.url.includes('/1080.webp'))).toBe(true);
+    // The same pictures for tiles and narrow screens; a face shows the first photo only.
+    expect(a!.photos.every((p) => CdnUrlSigner.verifyHmac(p.small!, CDN_KEY) && p.small!.includes('/640.webp'))).toBe(true);
+    expect(CdnUrlSigner.verifyHmac(a!.photos[0]!.thumb!, CDN_KEY)).toBe(true);
+    expect(a!.photos.map((p) => p.thumb?.includes('/320.webp'))).toEqual([true, undefined]);
     // Internal fields never leave the server.
     expect(cold.body).not.toMatch(/"hd"|"so"|"bv"|"bh"/);
     // The queue ran low: a refill was asked for.

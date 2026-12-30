@@ -1,5 +1,5 @@
 import { ephemeralEventTypes, type RealtimeEnvelope } from '../../realtime.js';
-import { bodySnippet, defaultFetch, fetchWithTimeout, isRetryableStatus, ProviderError, type Fetch } from './http.js';
+import { bodySnippet, defaultFetch, fetchWithTimeout, isRetryableStatus, ProviderError, withoutEndSlashes, type Fetch } from './http.js';
 
 /**
  * Publishing to Centrifugo v6 through its per-method HTTP API (`/api/publish`,
@@ -40,7 +40,7 @@ export class CentrifugoPublisher implements RealtimePublisher {
   private readonly timeoutMs: number;
 
   constructor(options: CentrifugoOptions) {
-    this.base = options.apiUrl.replace(/\/+$/, '');
+    this.base = withoutEndSlashes(options.apiUrl);
     this.apiKey = options.apiKey;
     this.fetch = options.fetch ?? defaultFetch;
     this.timeoutMs = options.timeoutMs ?? 3_000;
@@ -139,31 +139,34 @@ export class FakeRealtimePublisher implements RealtimePublisher {
 }
 
 /**
- * People connected to Centrifugo now: `/api/info`, the sum of `num_users`
- * over its nodes (a person connected to two nodes counts twice). Throws a
+ * People with the app open now: the personal channels somebody listens to
+ * (`/api/channels`, one per person, over every node). A phone's quiet
+ * connection for its news is on a channel of its own and is not one of them,
+ * which the server's count of connected users would not know. Throws a
  * `ProviderError` when Centrifugo cannot be asked.
  */
 export async function centrifugoOnlineUsers(options: CentrifugoOptions): Promise<number> {
-  const base = options.apiUrl.replace(/\/+$/, '');
+  const base = withoutEndSlashes(options.apiUrl);
   let response: Response;
   try {
     response = await fetchWithTimeout(
       options.fetch ?? defaultFetch,
-      `${base}/api/info`,
-      { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': options.apiKey }, body: '{}' },
+      `${base}/api/channels`,
+      { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': options.apiKey }, body: JSON.stringify({ pattern: 'user:*' }) },
       options.timeoutMs ?? 2_000,
     );
   } catch (error) {
-    throw new ProviderError('centrifugo', 'info unreachable', { retryable: true, cause: error });
+    throw new ProviderError('centrifugo', 'channels unreachable', { retryable: true, cause: error });
   }
   if (!response.ok) {
-    throw new ProviderError('centrifugo', `info answered ${response.status}: ${await bodySnippet(response)}`, {
+    throw new ProviderError('centrifugo', `channels answered ${response.status}: ${await bodySnippet(response)}`, {
       status: response.status,
       retryable: isRetryableStatus(response.status),
     });
   }
-  const reply = (await response.json().catch(() => null)) as { error?: unknown; result?: { nodes?: { num_users?: unknown }[] } } | null;
-  const nodes = reply?.result?.nodes;
-  if (!Array.isArray(nodes) || reply?.error) throw new ProviderError('centrifugo', 'info answered without nodes', { retryable: true });
-  return nodes.reduce((sum, node) => sum + (typeof node.num_users === 'number' && node.num_users > 0 ? Math.floor(node.num_users) : 0), 0);
+  const reply = (await response.json().catch(() => null)) as { error?: unknown; result?: { channels?: unknown } } | null;
+  const result = reply?.result;
+  if (reply?.error || typeof result !== 'object' || result === null) throw new ProviderError('centrifugo', 'channels answered without a list', { retryable: true });
+  // With nobody there the server leaves the list out. Only personal channels were asked for: anything else is not a person.
+  return Object.keys(result.channels ?? {}).filter((name) => name.startsWith('user:#')).length;
 }

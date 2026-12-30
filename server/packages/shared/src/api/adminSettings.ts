@@ -2,11 +2,16 @@ import { z } from 'zod';
 import type { AppConfigKey } from '../appConfig.js';
 import { welcomeGradientSchema, welcomeTextSchemas } from '../brand.js';
 import { gender, photoStatus, profileReviewState } from '../codes.js';
+import { CRASH_REPORTS_BOUNDS } from '../crash.js';
+import { FACE_CHECK_KEEP_DAYS } from '../faceCheck.js';
+import { HIDDEN_CONTACTS_BOUNDS } from '../hiddenContacts.js';
+import { NEWS_BOUNDS } from '../news.js';
 import { localeSchema } from '../locale.js';
 import { pageQuerySchema, pageSchema } from '../pagination.js';
 import { permissions, type Permission } from '../permissions.js';
+import { PHOTO_ALERT_MINUTES } from '../photoRules.js';
 import { PROFILE_VIDEO_MAX_SECONDS } from '../profileVideo.js';
-import { adminProfilePromptSchema, adminRefSchema, adminUserRefSchema, sideEffectsSchema } from './adminUsers.js';
+import { adminProfileOpenerSchema, adminProfilePromptSchema, adminRefSchema, adminUserRefSchema, sideEffectsSchema } from './adminUsers.js';
 import { httpUrl, idSchema, timeSchema } from './common.js';
 
 /**
@@ -41,6 +46,8 @@ export const adminConfigKeys = {
   'calls.enabled': { write: 'config.write' },
   'signup.countries': { write: 'config.write' },
   'limits.rates': { write: 'config.write' },
+  /** Hidden from people I know: the switch, new numbers a day and numbers in all. */
+  'safety.hide': { write: 'config.write' },
   /** GIF search: the switch and the day's provider calls before only cached answers are served. */
   'chat.gif': { write: 'config.write' },
   /** Days a view-once photo waits to be opened. */
@@ -51,8 +58,13 @@ export const adminConfigKeys = {
   'deck.quick_pass_ms': { write: 'config.write' },
   /** The profile links people may set and are shown (Instagram, Spotify). */
   'profile.links': { write: 'config.write' },
+  /** The opening question's switch and the questions the app offers: content, on the prompts page. */
+  'profile.opener': { write: 'content.write' },
+  'profile.opener_ideas': { write: 'content.write' },
   /** The profile video's switch and longest length: content, on the profile fields page. */
   'profile.video': { write: 'content.write' },
+  /** The face check's switch, the days an unseen clip is kept and the first yes's super like. */
+  'profile.face_check': { write: 'config.write' },
   /** Read-only: the website states the length its build carries. */
   'retention.deleted_account_days': { write: null },
   'retention.message_requests_days': { write: 'config.legal' },
@@ -68,10 +80,21 @@ export const adminConfigKeys = {
   /** The automatic detectors' thresholds and the like burst's shadowban switch. */
   spam: { write: 'config.write' },
   'auth.sms_routing': { write: 'config.providers' },
+  /** What a photo may be refused for and when the waiting ones raise an alert: content, on the photo queue. */
+  'photos.rules': { write: 'content.write' },
   /** The Explore tabs: content, edited on their own page of the content area. */
   'explore.tabs': { write: 'content.write' },
   /** Explore's weekly collections: content, on their own page (the field rules are checked against the catalogue). */
   'explore.collections': { write: 'content.write' },
+  /** The Persian year: festivals and quiet days (content, on their own page). */
+  'app.seasons': { write: 'content.write' },
+  /** Where the app shows its poems. */
+  'app.poems': { write: 'content.write' },
+  // system
+  /** The app's crash reports: the switch, how many a phone may send in a day and how long a fault is kept. */
+  'crash.reports': { write: 'config.write' },
+  /** News without Google: the switch, how often a phone asks, and whether it may be told at once. */
+  'news.settings': { write: 'config.write' },
 } as const satisfies Partial<Record<AppConfigKey, { write: Permission | null }>>;
 
 export type AdminConfigKey = keyof typeof adminConfigKeys;
@@ -114,14 +137,20 @@ export const ADMIN_CONFIG_BOUNDS = {
     /** Never below the shipped 10: reporting is a safety path. */
     reports_per_day: { min: 10, max: 50 },
   },
+  /** `safety.hide` `per_day` and `max`. */
+  hiddenContacts: HIDDEN_CONTACTS_BOUNDS,
   /** `chat.gif` `dailySearchCap`: 0 serves cached answers only. */
   gifDailySearchCap: { min: 0, max: 1_000_000 },
   /** `chat.view_once_days`. */
   viewOnceDays: { min: 1, max: 30 },
   /** `chat.nudge` `afterHours` (the schema's NUDGE_AFTER_HOURS; a value import here would be a cycle). */
   nudgeAfterHours: { min: 6, max: 72 },
+  /** `photos.rules` `alert_minutes`. */
+  photoAlertMinutes: PHOTO_ALERT_MINUTES,
   /** `profile.video` `maxSeconds`. */
   profileVideoMaxSeconds: PROFILE_VIDEO_MAX_SECONDS,
+  /** `profile.face_check` `keep_days`. */
+  faceCheckKeepDays: FACE_CHECK_KEEP_DAYS,
   /** `deck.quick_pass_ms` (the schema's QUICK_PASS_MS, for the same reason). */
   quickPassMs: { min: 0, max: 5_000 },
   /** `spam` (the schema's SPAM_BOUNDS, for the same reason). */
@@ -134,6 +163,10 @@ export const ADMIN_CONFIG_BOUNDS = {
     sharedDeviceAccounts: { min: 2, max: 20 },
     sharedDeviceDays: { min: 1, max: 365 },
   },
+  /** `crash.reports` `per_day` and `keep_days`. */
+  crashReports: CRASH_REPORTS_BOUNDS,
+  /** `news.settings` `check_minutes`. */
+  news: NEWS_BOUNDS,
 } as const;
 
 export const adminConfigQuerySchema = z.object({
@@ -529,7 +562,10 @@ export const adminProfileReviewItemSchema = z.object({
   about: z.string().nullable(),
   job: z.string().nullable(),
   prompts: z.array(adminProfilePromptSchema),
-  photos: z.array(z.object({ id: idSchema, position: z.number().int(), status: photoStatus.schema, thumbUrl: httpUrl.optional() })),
+  /** Absent: none. */
+  opener: adminProfileOpenerSchema.optional(),
+  /** `url` is the large one; `modFlags`: what the checks said of one (it is shown veiled when that is about its content). */
+  photos: z.array(z.object({ id: idSchema, position: z.number().int(), status: photoStatus.schema, url: httpUrl.optional(), thumbUrl: httpUrl.optional(), modFlags: z.array(z.string()).optional() })),
   /** The last decision (needs changes or rejected); null while it waits the first time. Kept after the person sends it again. */
   decision: z
     .object({

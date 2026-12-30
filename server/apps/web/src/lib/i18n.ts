@@ -1,6 +1,8 @@
-import { accountDeletionPagePath, interpolate, textDirection, type Locale, type StorageProcessor } from '@app/shared';
+import { accountDeletionPagePath, interpolate, textDirection, type Brand, type Locale, type StorageProcessor } from '@app/shared';
+import { operatorTexts } from '../content/operator';
 import { processorTexts } from '../content/processors';
 import { brand, brandConfig } from './brand';
+import { periodNames } from './periods';
 import { settings } from './settings';
 
 /** Text pages with sections (content/pages.ts). */
@@ -50,16 +52,45 @@ export function pagePath(locale: Locale, id: PageId): string {
 
 /** The values every text may use: `{appName}`, `{supportEmail}` and so on. */
 export function brandValues(locale: Locale): Record<string, string> {
+  // Numbers in the locale's own digits (Persian digits in Persian text).
+  const number = (value: number): string => new Intl.NumberFormat(locale).format(value);
   return {
     appName: brand.appName,
     supportEmail: brand.legal.supportEmail,
     siteHost: brand.legalDomain,
     deleteAccountPath: accountDeletionPagePath(locale, 'request'),
     supportPath: pagePath(locale, 'support'),
-    // Numbers in the locale's own digits (Persian digits in Persian text).
-    graceDays: new Intl.NumberFormat(locale).format(settings.deletionGraceDays),
-    supportClosedDays: new Intl.NumberFormat(locale).format(settings.supportClosedDays),
+    graceDays: number(settings.deletionGraceDays),
+    supportClosedDays: number(settings.supportClosedDays),
+    ...Object.fromEntries(periodNames.map((name) => [name, number(settings.periods[name])])),
   };
+}
+
+/** Paragraphs that stand for what brand.json says: who runs the app, and the law of the terms. */
+export const bodyBlocks = ['operator', 'law'] as const;
+
+type LegalNames = Pick<Brand['legal'], 'operator' | 'address' | 'law'>;
+
+function operatorParagraphs(locale: Locale, legal: LegalNames): string[] {
+  const texts = operatorTexts[locale];
+  if (!legal.operator) return [texts.none];
+  return [
+    interpolate(texts.named, { appName: brand.appName, operator: legal.operator[locale] }),
+    ...(legal.address ? [interpolate(texts.address, { address: legal.address[locale] })] : []),
+  ];
+}
+
+/**
+ * A section's paragraphs as the page shows them: `{operator}` becomes who
+ * runs the app and their address, or a line saying they will be written
+ * there; `{law}` becomes the brand's sentence on it, or nothing.
+ */
+export function paragraphs(locale: Locale, body: readonly string[], legal: LegalNames = brandConfig.legal): string[] {
+  return body.flatMap((text) => {
+    if (text === '{operator}') return operatorParagraphs(locale, legal);
+    if (text === '{law}') return legal.law ? [legal.law[locale]] : [];
+    return [text];
+  });
 }
 
 /**

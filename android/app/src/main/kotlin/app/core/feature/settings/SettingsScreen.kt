@@ -1,7 +1,5 @@
 package app.core.feature.settings
 
-import app.core.feature.chat.listTime
-import app.core.feature.card.UnitChoice
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -14,12 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +21,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,16 +48,22 @@ import app.core.BuildConfig
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.brand.AppBrand
+import app.core.brand.LocalMarket
+import app.core.controls.AppControls
+import app.core.controls.rememberControl
+import app.core.feature.auth.PhoneNumbers
+import app.core.feature.card.UnitChoice
+import app.core.feature.chat.listTime
+import app.core.feature.chat.rememberChatClock
+import app.core.feature.home.planDateLine
+import app.core.feature.home.planValue
+import app.core.feature.onboarding.CoarseLocation
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.RestoreNotice
 import app.core.feature.paywall.isError
 import app.core.feature.paywall.message
-import app.core.feature.auth.PhoneNumbers
-import app.core.feature.chat.rememberChatClock
-import app.core.feature.onboarding.CoarseLocation
-import app.core.feature.profile.planDateLine
-import app.core.feature.profile.planValue
+import app.core.feature.referral.InviteCodeRow
 import app.core.i18n.AppLanguage
 import app.core.i18n.AppLocales
 import app.core.i18n.Digits
@@ -70,51 +71,81 @@ import app.core.i18n.Numerals
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
 import app.core.model.AccountLocation
+import app.core.model.PlanKey
 import app.core.model.UiConfig
+import app.core.push.OpenTarget
 import app.core.store.ExternalSignIn
 import app.core.store.RatingOutcome
 import app.core.store.UpdateCheck
 import app.core.store.UpdateMode
-import app.core.ui.components.AppBarTitle
 import app.core.ui.components.AppDialog
 import app.core.ui.components.AppSnackbar
-import app.core.ui.components.PushedAppBar
+import app.core.ui.components.LocalSheetSnackbar
 import app.core.ui.components.RowEnd
 import app.core.ui.components.SettingsGroup
 import app.core.ui.components.SettingsRow
-import app.core.ui.components.TemplatePicker
+import app.core.ui.components.TabTitle
+import app.core.ui.components.ToTopOnTabAgain
+import app.core.ui.components.evenLines
+import app.core.ui.components.listBottomPadding
+import app.core.ui.components.shownChoice
+import app.core.ui.components.snackbarBottomPadding
+import app.core.ui.components.tabTopInsets
+import app.core.ui.components.templateName
+import app.core.ui.icons.AppIcons
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Space
+import app.core.ui.theme.Tint
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
+/** The screens Settings opens over the tabs; a row whose screen is null is left out. */
+class SettingsLinks(
+    val onDelete: () -> Unit,
+    val onSupport: () -> Unit = {},
+    val onSafety: () -> Unit = {},
+    val onPhone: (() -> Unit)? = null,
+    val onReports: (() -> Unit)? = null,
+    val onHidden: (() -> Unit)? = null,
+    val onBlocked: (() -> Unit)? = null,
+    val onStanding: (() -> Unit)? = null,
+    val onQuestions: (() -> Unit)? = null,
+)
+
 /** The sheet open over Settings, kept across a configuration change. */
-private enum class SettingsSheet { Language, Location, Units, HomeCity, TravelCity, Notifications, Privacy, Account, Devices, Help, Legal, Licences }
+private enum class SettingsSheet { Template, Language, Location, Units, HomeCity, TravelCity, Notifications, Privacy, Account, Devices, Help, Legal, Licences }
 
 /**
- * Settings (m18), a screen of its own over the tabs: the template picker as
- * the first group (the stored choice is checked, not the template drawn,
- * unless its switch follows the phone's dark mode),
- * then «زبان» (with the language), «موقعیت» (the city, or the trip's),
- * «واحدها» (automatic, kilometres or miles), «اعلان‌ها», «حریم خصوصی و ایمنی»;
- * «حساب», «اشتراک» (with the plan), «بازیابی خریدها» ([RestorePurchasesRow]);
- * «کمک و پشتیبانی», «قوانین و حریم
- * خصوصی»; «خروج از حساب» and «حذف حساب» in `--error`; the version under
- * them. Rows are 52 dp, titles only, a chevron on the rows that open
- * something; each opens a sheet (or the plans, or [onDelete]).
+ * Settings (m18), the last tab. First the person ([PersonCard]: the photo,
+ * the name, the number, the plan; the way to the profile), then groups of
+ * rows: «قالب» (with the stored choice), «زبان» (with the language), «موقعیت»
+ * (the city, or the trip's), «واحدها» (automatic, kilometres or miles),
+ * «اعلان‌ها» («خاموش» while the phone keeps them away), «حریم خصوصی و
+ * ایمنی»; «حساب», «اشتراک» (with the plan), «بازیابی خریدها»
+ * ([RestorePurchasesRow]) and, while one may still be given, «کد دعوت داری؟»
+ * ([InviteCodeRow]); «کمک و پشتیبانی», «قوانین و حریم خصوصی»;
+ * last and quiet «خروج از حساب» and «حذف حساب»; under them the brand's own
+ * pages elsewhere, where the panel names any ([BrandPages]), and the version. Each
+ * row has its icon on a tile of its own tint, and opens a sheet (or the
+ * plans, or [SettingsLinks.onDelete]). The title stays small at the top once
+ * it has scrolled away ([ScrolledTitle]).
  */
 @Composable
-fun SettingsRoute(
-    onBack: () -> Unit,
-    onDelete: () -> Unit,
-    onSupport: () -> Unit = {},
-    onSafety: () -> Unit = {},
-    onPhone: (() -> Unit)? = null,
-    onReports: (() -> Unit)? = null,
-    onBlocked: (() -> Unit)? = null,
-    onStanding: (() -> Unit)? = null,
-    onQuestions: (() -> Unit)? = null,
-) {
+fun SettingsRoute(links: SettingsLinks) {
+    val snackbar = remember { SnackbarHostState() }
+    CompositionLocalProvider(LocalSheetSnackbar provides snackbar) { SettingsPage(links, snackbar) }
+}
+
+@Composable
+private fun SettingsPage(links: SettingsLinks, snackbar: SnackbarHostState) {
+    val onDelete = links.onDelete
+    val onSupport = links.onSupport
+    val onSafety = links.onSafety
+    val onPhone = links.onPhone
+    val onReports = links.onReports
+    val onBlocked = links.onBlocked
+    val onStanding = links.onStanding
+    val onQuestions = links.onQuestions
     val graph = LocalAppGraph.current
     val model: SettingsModel = viewModel(
         factory = viewModelFactory {
@@ -134,8 +165,8 @@ fun SettingsRoute(
         },
     )
     val state by model.state.collectAsStateWithLifecycle()
-    // Each time the screen comes back (from the number change too).
-    LaunchedEffect(model) { model.readIdentity() }
+    // Each time the tab comes to the front (back from the number change, too).
+    LaunchedEffect(model) { model.opened() }
     val googleModel: GoogleLinkModel = viewModel { GoogleLinkModel(graph.api, if (AppBrand.supportsGoogleSignIn) graph.auth.externalSignIn else ExternalSignIn.None) }
     val devicesModel: DevicesModel = viewModel { DevicesModel(graph.api) }
     val devices by devicesModel.state.collectAsStateWithLifecycle()
@@ -154,9 +185,11 @@ fun SettingsRoute(
     val context = LocalContext.current
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
     var sheet by rememberSaveable { mutableStateOf<SettingsSheet?>(null) }
     var confirmSignOut by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    // What the open place sheet has come to: the city is kept, or the phone cannot tell and it is picked by hand. It leaves first.
+    var placeSaved by remember { mutableStateOf(false) }
+    var pickByHand by remember { mutableStateOf(false) }
     val language = screenLanguage()
     // Notices are shown in the screen's language; a resource read once per event.
     val notices = rememberNotices()
@@ -166,8 +199,10 @@ fun SettingsRoute(
                 is SettingsEvent.Notice -> snackbar.showSnackbar(notices(event.text))
                 is SettingsEvent.Open -> runCatching { uri.openUri(event.url) }
                 is SettingsEvent.NeedsPlan -> paywall.plans(event.entry)
-                SettingsEvent.PlaceSaved -> if (sheet == SettingsSheet.HomeCity || sheet == SettingsSheet.TravelCity) sheet = SettingsSheet.Location
-                SettingsEvent.PickCity -> {
+                SettingsEvent.PlaceSaved -> placeSaved = sheet == SettingsSheet.HomeCity || sheet == SettingsSheet.TravelCity
+                SettingsEvent.PickCity -> if (sheet == SettingsSheet.Location) {
+                    pickByHand = true
+                } else {
                     model.place.clearSearch()
                     sheet = SettingsSheet.HomeCity
                 }
@@ -176,57 +211,83 @@ fun SettingsRoute(
     }
 
     val t = AppTheme.template
+    val scroll = rememberScrollState()
+    ToTopOnTabAgain { scroll.animateScrollTo(0) }
+    val offered = (templates.ui ?: UiConfig.Default).templates
+    val planName = planValue(entitlements, config?.planNames.orEmpty())
     Box(Modifier.fillMaxSize().background(t.colors.bg)) {
         Column(Modifier.fillMaxSize()) {
-            PushedAppBar(onBack) { AppBarTitle(brandString(R.string.settings_title)) }
             Column(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(start = Space.gutter, end = Space.gutter, top = SettingsLayout.top, bottom = SettingsLayout.bottom),
+                    .verticalScroll(scroll)
+                    .tabTopInsets()
+                    .padding(start = Space.gutter, end = Space.gutter, bottom = listBottomPadding),
                 verticalArrangement = Arrangement.spacedBy(SettingsLayout.groupGap),
             ) {
-                TemplatePicker(
-                    choice = templates.choice,
-                    offered = (templates.ui ?: UiConfig.Default).templates,
-                    drawn = drawnTemplate,
-                    onChoose = graph.templates::setChoice,
+                TabTitle(brandString(R.string.settings_title))
+                PersonCard(
+                    profile = state.me?.profile,
+                    signIn = state.signedInAs?.let { signInLabel(it, language) },
+                    plan = planName,
+                    paid = entitlements?.let { PlanKey.isPaid(it.plan) } == true,
+                    onOpen = { graph.push.links.open(OpenTarget.InApp(PROFILE_EDITOR)) },
+                    unread = state.unread,
+                    onRetry = model::load,
                 )
                 SettingsGroup {
+                    SettingsRow(
+                        brandString(R.string.settings_template),
+                        icon = PageIcons.Palette,
+                        tint = t.tints.violet,
+                        value = brandString(if (templates.followsPhone) R.string.settings_template_phone else templateName(shownChoice(templates.choice, offered))),
+                        minHeight = SettingsLayout.row,
+                        onClick = { sheet = SettingsSheet.Template },
+                    )
                     // Nothing to choose in a brand with one language.
                     val languages = AppLocales.offered.size > 1
                     if (languages) {
                         SettingsRow(
                             brandString(R.string.settings_language),
+                            icon = AppIcons.Globe,
+                            tint = t.tints.sky,
                             value = brandString(AppLocales.current(context).nameRes()),
+                            divider = true,
                             minHeight = SettingsLayout.row,
                             onClick = { sheet = SettingsSheet.Language },
                         )
                     }
                     SettingsRow(
                         brandString(R.string.settings_location),
+                        icon = AppIcons.Pin,
+                        tint = t.tints.mint,
                         value = placeValue(place.location),
-                        divider = languages,
+                        divider = true,
                         minHeight = SettingsLayout.row,
                         onClick = {
                             model.ensureLoaded()
                             sheet = SettingsSheet.Location
                         },
                     )
-                    SettingsRow(
-                        brandString(R.string.settings_units),
-                        value = brandString(unitsValue(unitChoice)),
-                        divider = true,
-                        minHeight = SettingsLayout.row,
-                        onClick = { sheet = SettingsSheet.Units },
-                    )
-                    SettingsRow(brandString(R.string.settings_notifications), divider = true, minHeight = SettingsLayout.row, onClick = {
+                    // One market measures one way; a choice made before stays reachable.
+                    if ((languages && LocalMarket.current.only == null) || unitChoice != UnitChoice.Auto) {
+                        SettingsRow(
+                            brandString(R.string.settings_units),
+                            icon = AppIcons.Height,
+                            tint = t.tints.sand,
+                            value = brandString(unitsValue(unitChoice)),
+                            divider = true,
+                            minHeight = SettingsLayout.row,
+                            onClick = { sheet = SettingsSheet.Units },
+                        )
+                    }
+                    val silent = brandString(R.string.news_off).takeIf { notificationsBlocked() }
+                    SettingsRow(brandString(R.string.settings_notifications), icon = AppIcons.Bell, tint = t.tints.rose, value = silent, divider = true, minHeight = SettingsLayout.row, onClick = {
                         model.ensureLoaded()
                         sheet = SettingsSheet.Notifications
                     })
-                    SettingsRow(brandString(R.string.settings_privacy), divider = true, minHeight = SettingsLayout.row, onClick = {
+                    SettingsRow(brandString(R.string.settings_privacy), icon = AppIcons.Shield, tint = t.tints.sky, divider = true, minHeight = SettingsLayout.row, onClick = {
                         model.ensureLoaded()
                         sheet = SettingsSheet.Privacy
                     })
@@ -234,34 +295,43 @@ fun SettingsRoute(
                 SettingsGroup {
                     SettingsRow(
                         brandString(R.string.settings_account),
-                        value = state.signedInAs?.let { signInLabel(it, language) },
+                        icon = AppIcons.Profile,
+                        tint = t.tints.violet,
                         minHeight = SettingsLayout.row,
                         onClick = { sheet = SettingsSheet.Account },
                     )
                     SettingsRow(
                         brandString(R.string.me_plan),
+                        icon = AppIcons.Crown,
+                        tint = t.tints.sand,
                         subtitle = planDateLine(entitlements),
-                        value = planValue(entitlements, config?.planNames.orEmpty()),
+                        value = planName,
                         divider = true,
                         minHeight = SettingsLayout.row,
                         onClick = { paywall.plans(PaywallEntry.GENERAL) },
                     )
                     RestorePurchasesRow(state.restoring, state.restoreNotice, onRestore = model::restorePurchases)
+                    InviteCodeRow()
                 }
                 SettingsGroup {
                     SettingsRow(
                         brandString(R.string.settings_help),
+                        icon = PageIcons.Question,
+                        tint = t.tints.sky,
                         minHeight = SettingsLayout.row,
                         // An answer from support not seen yet.
                         dot = if (supportUnread) brandString(R.string.support_unread) else null,
                         onClick = { sheet = SettingsSheet.Help },
                     )
-                    SettingsRow(brandString(R.string.settings_legal), divider = true, minHeight = SettingsLayout.row, onClick = { sheet = SettingsSheet.Legal })
+                    SettingsRow(brandString(R.string.settings_legal), icon = PageIcons.Paper, tint = t.tints.mint, divider = true, minHeight = SettingsLayout.row, onClick = { sheet = SettingsSheet.Legal })
                 }
+                // Last and quiet: grey tiles, and red only in the words of what cannot be undone.
+                val quiet = Tint(t.colors.surface3, t.colors.text2)
                 SettingsGroup {
-                    SettingsRow(brandString(R.string.action_sign_out), end = RowEnd.None, minHeight = SettingsLayout.row, onClick = { confirmSignOut = false })
-                    SettingsRow(brandString(R.string.settings_delete), end = RowEnd.None, danger = true, divider = true, minHeight = SettingsLayout.row, onClick = onDelete)
+                    SettingsRow(brandString(R.string.action_sign_out), icon = AppIcons.SignOut, tint = quiet, end = RowEnd.None, minHeight = SettingsLayout.row, onClick = { confirmSignOut = false })
+                    SettingsRow(brandString(R.string.settings_delete), icon = AppIcons.Trash, tint = quiet, end = RowEnd.None, danger = true, divider = true, minHeight = SettingsLayout.row, onClick = onDelete)
                 }
+                BrandPages(rememberControl(AppControls.BrandLinks), onOpen = { address -> runCatching { uri.openUri(address) } })
                 Text(
                     brandString(R.string.settings_version, versionLabel(BuildConfig.VERSION_NAME, language)),
                     style = t.type.caption,
@@ -271,7 +341,8 @@ fun SettingsRoute(
                 )
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(Space.gutter)) { data -> AppSnackbar(data.visuals.message) }
+        ScrolledTitle(brandString(R.string.settings_title), scroll)
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = Space.gutter, end = Space.gutter, bottom = snackbarBottomPadding)) { data -> AppSnackbar(data.visuals.message) }
     }
 
     val ratingUnavailable = brandString(R.string.rating_unavailable)
@@ -279,10 +350,12 @@ fun SettingsRoute(
     val updateFailed = brandString(R.string.update_check_failed)
     // Play reports the update flow's result here; the next check shows the state.
     val updateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {}
-    // Notifications switched on while the phone does not allow them (Android 13+): ask it too.
-    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    // Notifications switched on while the phone does not allow them (Android 13+): ask it too. What it answers outlives Settings.
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) graph.appScope.launch { graph.push.allowed() }
+    }
     val close = { sheet = null }
-    // The phone's position for «از جای من استفاده کن»: undispatched, so the row shows the wait on this very tap; leaving
+    // The phone's position for «موقعیتم رو پیدا کن»: undispatched, so the row shows the wait on this very tap; leaving
     // the screen ends the request.
     val locate: () -> Unit = {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { model.place.locate { CoarseLocation.current(context.applicationContext) } }
@@ -293,14 +366,9 @@ fun SettingsRoute(
     val travelIncluded = entitlements?.features?.travelMode == true
     val clock = rememberChatClock()
     when (sheet) {
-        SettingsSheet.Units -> UnitsSheet(unitChoice, onDismiss = close) { choice ->
-            sheet = null
-            graph.chooseUnits(choice)
-        }
-        SettingsSheet.Language -> LanguageSheet(AppLocales.chosen(context), onDismiss = close) { choice ->
-            sheet = null
-            activity?.let { AppLocales.choose(it, choice) }
-        }
+        SettingsSheet.Template -> TemplateSheet(templates.choice, offered, drawnTemplate, onDismiss = close, onChoose = graph.templates::setChoice)
+        SettingsSheet.Units -> UnitsSheet(unitChoice, onDismiss = close, onChoose = graph::chooseUnits)
+        SettingsSheet.Language -> LanguageSheet(AppLocales.chosen(context), onDismiss = close) { choice -> activity?.let { AppLocales.choose(it, choice) } }
         SettingsSheet.Location -> LocationSheet(
             place,
             until = { at -> clock.day(clock.date(at), clock.date(graph.clock.now())) },
@@ -308,7 +376,9 @@ fun SettingsRoute(
             onUseLocation = {
                 if (CoarseLocation.permitted(context)) locate() else askLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
             },
+            byHand = pickByHand,
             onPickCity = {
+                pickByHand = false
                 model.place.clearSearch()
                 sheet = SettingsSheet.HomeCity
             },
@@ -327,7 +397,11 @@ fun SettingsRoute(
             PlaceCitySheet(
                 place,
                 travel = travel,
-                onDismiss = { sheet = SettingsSheet.Location },
+                saved = placeSaved,
+                onDismiss = {
+                    placeSaved = false
+                    sheet = SettingsSheet.Location
+                },
                 onSearch = model.place::search,
             ) { city, days -> if (travel) model.place.startTravel(city, days) else model.place.setHome(city) }
         }
@@ -339,7 +413,7 @@ fun SettingsRoute(
                     askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
-            NotificationsSheet(
+            NotificationSettings(
                 state.notifications,
                 loaded = state.loaded,
                 onDismiss = close,
@@ -357,18 +431,9 @@ fun SettingsRoute(
             loaded = state.loaded,
             incognitoIncluded = entitlements?.features?.incognito == true,
             onDismiss = close,
-            onBlocked = onBlocked?.let { open ->
-                {
-                    sheet = null
-                    open()
-                }
-            },
-            onStanding = onStanding?.let { open ->
-                {
-                    sheet = null
-                    open()
-                }
-            },
+            onHidden = links.onHidden,
+            onBlocked = onBlocked,
+            onStanding = onStanding,
         ) { patch ->
             if (patch.incognito == true && entitlements?.features?.incognito != true) {
                 paywall.plans(PaywallEntry.INCOGNITO)
@@ -384,12 +449,7 @@ fun SettingsRoute(
             } else {
                 null
             },
-            onPhone = onPhone?.let { open ->
-                {
-                    sheet = null
-                    open()
-                }
-            },
+            onPhone = onPhone,
             googleNote = googleText,
             exporting = state.exporting,
             onDismiss = {
@@ -397,14 +457,8 @@ fun SettingsRoute(
                 close()
             },
             onExport = model::export,
-            onDevices = {
-                googleModel.messageShown()
-                sheet = SettingsSheet.Devices
-            },
-            onSignOutEverywhere = {
-                sheet = null
-                confirmSignOut = true
-            },
+            onDevices = { sheet = SettingsSheet.Devices },
+            onSignOutEverywhere = { confirmSignOut = true },
         )
         SettingsSheet.Devices -> {
             val now = graph.clock.now()
@@ -419,26 +473,10 @@ fun SettingsRoute(
         SettingsSheet.Help -> HelpSheet(
             supportEmail = config?.legal?.supportEmail?.takeIf { it.isNotBlank() } ?: AppBrand.Legal.supportEmail,
             supportUnread = supportUnread,
-            onSupport = {
-                sheet = null
-                onSupport()
-            },
-            onSafety = {
-                sheet = null
-                onSafety()
-            },
-            onReports = onReports?.let { open ->
-                {
-                    sheet = null
-                    open()
-                }
-            },
-            onQuestions = onQuestions?.let { open ->
-                {
-                    sheet = null
-                    open()
-                }
-            },
+            onSupport = onSupport,
+            onSafety = onSafety,
+            onReports = onReports,
+            onQuestions = onQuestions,
             onDismiss = close,
             onEmail = { email ->
                 val intent = Intent(Intent.ACTION_SENDTO, "mailto:$email".toUri())
@@ -481,6 +519,7 @@ fun SettingsRoute(
                 onDismiss = close,
                 onOpen = { url -> runCatching { uri.openUri(url) } },
                 onLicences = { sheet = SettingsSheet.Licences },
+                crashReports = config?.crashReports?.enabled == true,
             )
         }
         SettingsSheet.Licences -> LicencesSheet(onDismiss = close)
@@ -558,6 +597,8 @@ internal fun RestorePurchasesRow(restoring: Boolean, notice: RestoreNotice?, onR
     Column(modifier.fillMaxWidth()) {
         SettingsRow(
             brandString(R.string.settings_restore_purchases),
+            icon = AppIcons.Rotate,
+            tint = t.tints.mint,
             end = RowEnd.None,
             divider = true,
             minHeight = SettingsLayout.row,
@@ -567,11 +608,11 @@ internal fun RestorePurchasesRow(restoring: Boolean, notice: RestoreNotice?, onR
         if (line != null) {
             Text(
                 line,
-                style = t.type.bodySm,
+                style = t.type.bodySm.evenLines(),
                 color = if (error) t.colors.error else t.colors.text3,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = SettingsLayout.restoreLineBottom)
+                    .padding(start = SettingsLayout.words, bottom = SettingsLayout.restoreLineBottom)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
@@ -622,13 +663,18 @@ internal fun AppLanguage.nameRes(): Int = when (this) {
     AppLanguage.TR -> R.string.language_tr
 }
 
+/** The path the profile's editor opens at (`CampaignLink`), as a link in the app does. */
+private const val PROFILE_EDITOR = "/profile/edit"
+
 /** Settings on the design's phone (dp). */
 internal object SettingsLayout {
-    val top = 14.dp
-    val bottom = 30.dp
     val groupGap = 12.dp
-    val row = 52.dp
+    val row = 56.dp
+
+    /** Where a row's words begin, after its icon's tile. */
+    val words = 44.dp
     val versionTop = 2.dp
+    val pickerTop = 8.dp
     val noteBottom = 8.dp
     /** Under the restore's line, before the group's next row. */
     val restoreLineBottom = 10.dp

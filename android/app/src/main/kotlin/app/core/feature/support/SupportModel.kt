@@ -68,7 +68,8 @@ class SupportListModel(private val api: ServerApi, private val inbox: SupportInb
     }
 
     private suspend fun read() {
-        _state.update { it.copy(loading = true) }
+        // A retry shows its reading again, not the last failure.
+        _state.update { it.copy(loading = true, failed = false, offline = false) }
         val since = inbox.mark()
         runCatchingUnlessCancelled { api.supportTickets() }
             .onSuccess { page ->

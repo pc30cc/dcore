@@ -66,7 +66,9 @@ data class ActiveChallenge(
  *   not verify again until it changes);
  * - "send again" opens after `resendAfterSeconds`, and at once when the code
  *   expired or was locked;
- * - a refusal that carries `retryAfterSeconds` keeps the button closed until then.
+ * - a refusal that carries `retryAfterSeconds` keeps the button closed until then;
+ * - codes sent earlier stay good until their own end, so a message that comes
+ *   late is typed on the page of the newer one (the server's rule).
  */
 data class OtpState(
     val country: DialCountry,
@@ -117,10 +119,23 @@ data class OtpState(
 
     val canResend: Boolean get() = challenge != null && !sending && !verifying && resendInSeconds == 0
 
+    /**
+     * The end of a refusal's wait that is too long to count down (the day's
+     * codes are used up): the page names the hour instead. Null for a short one.
+     */
+    val longWaitUntil: Long?
+        get() = ((codeError as? CodeError.RateLimited)?.untilMillis ?: (sendError as? SendError.RateLimited)?.untilMillis)
+            ?.takeIf { secondsUntil(it) > LONG_WAIT_SECONDS }
+
     /** Seconds the code stays good for, for the screen to say. */
     val expiresInSeconds: Int get() = challenge?.let { secondsUntil(it.expiresAtMillis) } ?: 0
 
     private fun secondsUntil(at: Long): Int = ((at - nowMillis + 999) / 1000).coerceAtLeast(0).toInt()
+
+    companion object {
+        /** Ten minutes: a longer wait is said as an hour of the day, not counted down. */
+        const val LONG_WAIT_SECONDS = 600
+    }
 }
 
 /** What the view model must do after a transition. */
@@ -145,12 +160,15 @@ object OtpFlow {
     /**
      * The number field changed. It keeps only ASCII digits and a leading `+`
      * (whatever the keyboard typed or a paste brought); a number typed with
-     * its country code moves the picker to that country.
+     * its country code moves the picker to that country. In an app for one
+     * country ([oneCountry]) there is no picker: a whole number that came
+     * with that country's code (filled in, pasted) stands as it is written
+     * at home.
      */
-    fun phoneChanged(state: OtpState, input: String): OtpState {
-        val clean = PhoneNumbers.digits(input).take(MAX_INPUT)
-        val international = PhoneNumbers.international(clean)
-        val country = international?.first ?: state.country
+    fun phoneChanged(state: OtpState, input: String, oneCountry: Boolean = false): OtpState {
+        val typed = PhoneNumbers.digits(input).take(MAX_INPUT)
+        val clean = if (oneCountry) PhoneNumbers.atHome(state.country, typed) else typed
+        val country = if (oneCountry) state.country else PhoneNumbers.international(clean)?.first ?: state.country
         val keep = if (state.sendError is SendError.RateLimited && state.sendBlocked) state.sendError else null
         return state.copy(phoneInput = clean, country = country, sendError = keep)
     }

@@ -93,6 +93,22 @@ class PurchasesTest {
     }
 
     @Test
+    fun thePriceTheStoreShowedGoesWithThePurchaseAndWaitsWithIt() = runTest {
+        val secrets = MemorySecretStore()
+        val r = Rig(Store.BAZAAR, backgroundScope, secrets)
+        val catalogue = r.catalogue()
+        r.api.offline = true
+        r.purchases.buy(activity, catalogue, PurchaseTarget.Subscription(catalogue.option("sub.plus.1m")!!))
+        // The server was not reached: another process finds the purchase with its price.
+        assertEquals(listOf(app.core.model.ListPrice(120_000_000, "IRR")), PurchaseOutbox(secrets).all().map { it.shownPrice })
+
+        r.api.offline = false
+        r.purchases.flushNow()
+        assertEquals("both times", List(2) { app.core.model.ListPrice(120_000_000, "IRR") }, r.api.prices)
+        assertTrue(r.outbox.all().isEmpty())
+    }
+
+    @Test
     fun cancellingInTheStoreSendsNothing() = runTest {
         val r = rig()
         r.billing.next = { PurchaseOutcome.Cancelled }
@@ -100,6 +116,34 @@ class PurchasesTest {
         assertEquals(PurchaseStep.Idle, r.purchases.buy(activity, catalogue, PurchaseTarget.Subscription(catalogue.option("sub.plus:m1")!!)))
         assertTrue(r.api.submitted.isEmpty())
         assertEquals(PlanKey.FREE, r.entitlements.entitlements.value?.plan ?: PlanKey.FREE)
+    }
+
+    @Test
+    fun aStoreThatSellsNothingYetShowsWhatItWillAndNothingOfItIsBought() = runTest {
+        val r = rig(Store.BAZAAR)
+        val sold = r.api.catalogue
+        val price = app.core.model.ListPrice(89_000_000, "IRR")
+        r.api.catalogue = app.core.model.StoreProducts(
+            store = sold.store,
+            billingRef = sold.billingRef,
+            preview = app.core.model.StorePreview(sold.plans, sold.subscriptions.map { it.copy(listPrice = price) }, sold.consumables.map { it.copy(listPrice = price) }),
+        )
+        // The phone has no store app: what the plans give and cost is still shown, and the store is not asked.
+        r.billing.availability = BillingAvailability.Unavailable(BillingUnavailableReason.STORE_NOT_INSTALLED)
+        val catalogue = r.catalogue()
+        assertTrue(catalogue.preview)
+        assertEquals(listOf("plus", "premium"), catalogue.plans.map { it.plan })
+        assertEquals(0, r.billing.connects)
+
+        r.billing.availability = BillingAvailability.Ready
+        assertEquals(PurchaseStep.Idle, r.purchases.buy(activity, catalogue, PurchaseTarget.Subscription(catalogue.option("sub.plus.1m")!!)))
+        assertEquals(PurchaseStep.Idle, r.purchases.step.value)
+        assertTrue(r.billing.sheets.isEmpty())
+        assertEquals(0, r.billing.connects)
+
+        // On sale: the store's own prices, bought as ever.
+        r.api.catalogue = sold
+        assertFalse(r.catalogue().preview)
     }
 
     @Test

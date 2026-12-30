@@ -6,27 +6,36 @@
     <string name="me_complete">Profil tamamlama</string>
     <string name="me_complete_why">Daha eksiksiz profiller daha çok görülür</string>
     <string name="me_next_step">%1$s için bir adım: %2$s</string>
-    <string name="me_step_about">kendinden birkaç satır yaz</string>
-    <string name="me_step_fields">profil ayrıntılarını tamamla</string>
-    <string name="me_step_intention">ne aradığını söyle</string>
-    <string name="me_step_photo">bir fotoğraf daha ekle</string>
-    <string name="me_step_prompt">bir soruyu yanıtla</string>
-    <string name="me_step_job">işini ekle</string>
+    <string name="me_step_about">Kendinden birkaç satır yaz</string>
+    <string name="me_step_fields">Profil ayrıntılarını tamamla</string>
+    <string name="me_step_intention">Ne aradığını söyle</string>
+    <string name="me_step_photo">Bir fotoğraf daha ekle</string>
+    <string name="me_step_prompt">Bir soruyu yanıtla</string>
+    <string name="me_step_job">İşini ekle</string>
     <string name="me_plan">Abonelik</string>
     <string name="me_plan_renews">%1$s tarihinde yenilenir</string>
     <string name="me_plan_ends">%1$s tarihinde biter</string>
     <string name="me_free">Ücretsiz</string>
-    <!-- The store at the top of the profile: the subscription's card, and what is left of each. -->
-    <string name="me_store_line">Daha çok mesaj, daha çok tanışma</string>
     <string name="me_store_see">Planları gör</string>
     <string name="me_store_messages">Mesaj</string>
     <string name="me_unlimited">Sınırsız</string>
     <!-- %1$s: how many minutes the running boost has left. -->
     <string name="me_boost_minutes">%1$s dk</string>
 
+    <string name="edit_next_step">%1$s için bir adım</string>
+    <string name="edit_complete">Profilin tamam</string>
     <string name="edit_photos">Fotoğraflar</string>
+    <string name="edit_photos_hint">Yerini değiştirmek için basılı tutup sürükle</string>
     <string name="edit_prompts">Sorular</string>
     <string name="edit_about">Hakkımda</string>
+    <string name="edit_meets">Tanışmak istediğin</string>
+    <string name="edit_choose">Seç</string>
+    <string name="edit_add">Ekle</string>
+    <string name="edit_more_facts">Bunları da anlatabilirsin</string>
+    <string name="edit_answer_placeholder">Cevabını yaz…</string>
+    <string name="edit_country_search">Ülkenin adını yaz</string>
+    <string name="edit_choice_search">Adını yaz</string>
+    <string name="edit_choice_none">Bu adda bir şey yok.</string>
     <string name="edit_count">%1$s/%2$s</string>
     <string name="edit_work">İş</string>
     <string name="edit_job_incomplete">İş unvanını eksiksiz yaz</string>
@@ -44,12 +53,23 @@
     <string name="settings_notify_previews">İsimleri ve mesajları göster</string>
     <string name="settings_notify_previews_about">Kapalıyken bildirim yalnızca yeni bir şey olduğunu söyler, kilit ekranında da.</string>
     <string name="settings_notifications_offers">Teklifler</string>
+    <string name="settings_notify_blocked">Bildirimler telefonunda kapalı</string>
+    <string name="settings_notify_blocked_line">Bunların hiçbiri sana ulaşmaz. Açmak için dokun.</string>
     <string name="settings_privacy">Gizlilik ve güvenlik</string>
     <string name="settings_account">Hesap</string>
     <string name="settings_help">Yardım</string>
     <string name="settings_legal">Koşullar ve gizlilik</string>
     <string name="settings_restore_purchases">Satın alımları geri yükle</string>
     <string name="settings_delete">Hesabı sil</string>
+    <string name="settings_follow">Bizi takip et</string>
+    <string name="settings_page_instagram">Instagram</string>
+    <string name="settings_page_telegram">Telegram</string>
+    <string name="settings_page_bale">Bale</string>
+    <string name="settings_page_eitaa">Eitaa</string>
+    <string name="settings_page_rubika">Rubika</string>
+    <string name="settings_page_x">X</string>
+    <string name="settings_page_aparat">Aparat</string>
+    <string name="settings_page_website">Web sitemiz</string>
     <string name="settings_incognito">Gizli mod</string>
     <string name="settings_show_online">Çevrimiçi olduğumu göster</string>
     <string name="settings_snooze">Profilimi duraklat</string>
@@ -71,6 +91,8 @@
     <string name="google_unlink_needs_phone">Giriş yapabilmen için önce bir telefon numarası ekle.</string>
     <string name="google_link_no_account">Bu telefonda Google hesabı yok.</string>
     <string name="google_link_failed">Olmadı. Tekrar dene.</string>
+    <string name="phone_change_kicker">Yeni numara, aynı hesap</string>
+    <string name="phone_add_kicker">Giriş için bir yol daha</string>
     <string name="phone_change_title">Yeni numaran ne?</string>
     <string name="phone_change_lead">Ona bir kod göndereceğiz. Onayladığında eskisi yerine bununla giriş yaparsın.</string>
     <string name="phone_add_lead">Ona bir kod göndereceğiz. Onayladığında bununla da giriş yapabilirsin.</string>
@@ -85,9 +107,9 @@
     <string name="manage_subscription">Aboneliği yönet</string>
 
     <string name="delete_title">Hesabın silinsin mi?</string>
-    <string name="delete_now">Şu andan itibaren profilini kimse görmez; eşleşmelerin ve sohbetlerin kapanır.</string>
-    <string name="delete_restore">%1$s tarihine kadar giriş yapman her şeyi geri getirir.</string>
-    <string name="delete_after">Sonra fotoğrafların, mesajların ve bilgilerin kalıcı olarak silinir.</string>
+    <string name="delete_now">Profilini kimse görmez; eşleşmelerin ve sohbetlerin kapanır.</string>
+    <string name="delete_restore">Giriş yapman yeterli, her şey geri gelir.</string>
+    <string name="delete_after">Fotoğrafların, mesajların ve bilgilerin tamamen silinir.</string>
     <string name="delete_sub">Aboneliğin otomatik iptal edilmez.</string>
     <string name="delete_export">Önce verilerimi indir</string>
     <string name="delete_stay">Hayır, kalıyorum</string>
@@ -96,7 +118,6 @@
     <string name="restricted_body_banned">Profilini kimse göremez.</string>
     <string name="restricted_until_value">%1$s, %2$s</string>
     <string name="restricted_billing">Aboneliğin bu sürede de yenilenir.</string>
-    <string name="edit_bio">Biyografi</string>
     <string name="edit_links">Bağlantılar</string>
     <string name="edit_links_note">Bunları yalnızca sohbet ettiğin kişiler görebilir.</string>
     <string name="edit_sensitive">Hassas bilgiler</string>
@@ -131,6 +152,8 @@
     <string name="units_imperial">Mil ve fit</string>
     <string name="settings_location_home">Şehrim</string>
     <string name="settings_location_none">Seçilmedi</string>
+    <string name="settings_location_follows">Başka bir şehre gidersen kendiliğinden değişir.</string>
+    <string name="settings_location_by_hand">Kendin seçtin, değişmez.</string>
     <string name="settings_location_finding">Konumun bulunuyor…</string>
     <string name="settings_location_pick">Şehrimi seç</string>
     <string name="settings_location_pick_hint">Kendin seçtiğin şehir haftada bir değiştirilebilir.</string>
@@ -161,38 +184,18 @@
     <string name="edit_name_choose">Bir ad seç</string>
     <string name="edit_not_approved">Onaylanmadı: %1$s</string>
     <string name="edit_not_approved_plain">Onaylanmadı. Tekrar denemek için düzenle.</string>
-    <string name="edit_text_rejected">Biyografin ya da işin onaylanmadı: %1$s. Düzenlersen tekrar bakarız.</string>
-    <string name="edit_text_rejected_plain">Biyografin ya da işin onaylanmadı. Düzenlersen tekrar bakarız.</string>
+    <string name="edit_text_rejected">Metnin ya da işin onaylanmadı: %1$s. Düzenlersen tekrar bakarız.</string>
+    <string name="edit_text_rejected_plain">Metnin ya da işin onaylanmadı. Düzenlersen tekrar bakarız.</string>
     <string name="edit_voice_hint">Kendi sesinle yanıtla, en fazla 30 saniye. İncelendikten sonra profilinde görünür.</string>
+    <string name="edit_voice_ready">Hazır olduğunda başla</string>
+    <string name="edit_voice_recording">Kaydediliyor…</string>
+    <string name="edit_voice_heard">Böyle duyuluyor</string>
     <string name="edit_voice_record">Kaydı başlat</string>
     <string name="edit_voice_stop">Durdur</string>
     <string name="edit_voice_again">Yeniden kaydet</string>
-    <string name="edit_voice_listen">Dinle</string>
     <string name="edit_voice_elapsed">%1$s / %2$s</string>
     <string name="edit_voice_too_short">Çok kısa. En az bir saniye kaydet.</string>
     <string name="edit_voice_mic_refused">Kayıt için telefonunun ayarlarından mikrofona izin ver.</string>
-    <!-- Invite friends (Profile → Invite friends) -->
-    <string name="invite_row">Arkadaşlarını davet et</string>
-    <string name="invite_title">Arkadaşlarını davet et</string>
-    <string name="invite_reward_both">İkiniz de %1$s kazanırsınız</string>
-    <string name="invite_reward_each">Sen %1$s, arkadaşın %2$s kazanır</string>
-    <string name="invite_reward_you">Katılan her arkadaşın için %1$s kazanırsın</string>
-    <string name="invite_how">Bağlantını paylaş. Bir arkadaşın bununla katılıp profili onaylandığında ödül ikinize de eklenir.</string>
-    <string name="invite_share">Bağlantıyı paylaş</string>
-    <string name="invite_copy">Bağlantıyı kopyala</string>
-    <string name="invite_copied">Kopyalandı</string>
-    <string name="invite_share_title">Bir arkadaşını davet et</string>
-    <string name="invite_share_text">Sen de gel: %1$s</string>
-    <string name="invite_joined">Katılan arkadaşlar</string>
-    <string name="invite_rewarded">Alınan ödüller</string>
-    <string name="invite_code_label">Davet kodun var mı?</string>
-    <string name="invite_code_placeholder">Örneğin K7M2Q9TX</string>
-    <string name="invite_code_apply">Kodu uygula</string>
-    <string name="invite_code_unknown">Bu kod geçerli değil.</string>
-    <string name="invite_code_self">Bu senin kendi kodun.</string>
-    <string name="invite_claimed">Kod kaydedildi. Ödülün, profilin onaylanınca gelir.</string>
-    <string name="invite_closed">Davetler şu anda kapalı.</string>
-    <string name="invite_retry">Tekrar dene</string>
     <!-- Profile video (Edit profile) -->
     <string name="edit_video">Video</string>
     <string name="edit_video_add">Kısa video ekle</string>
@@ -209,6 +212,9 @@
     <string name="edit_video_rejected_plain">Onaylanmadı. Yeniden denemek için değiştir.</string>
     <string name="edit_video_preparing">Videon hazırlanıyor…</string>
     <string name="edit_video_uploading">Yükleniyor… %1$s</string>
+    <string name="edit_video_goes_on">Bu sayfadan çıkabilirsin, kendi kendine devam eder.</string>
+    <string name="edit_video_after_review">Onaylanınca herkes görür.</string>
+    <string name="edit_video_on_card">İlk fotoğrafından sonra sessizce oynar.</string>
     <string name="edit_video_retry">Tekrar dene</string>
     <string name="edit_video_discard">Vazgeç</string>
     <string name="edit_video_failed">Videon yüklenemedi.</string>
@@ -223,7 +229,7 @@
     <string name="edit_video_delete_title">Videon silinsin mi?</string>
     <string name="edit_video_delete_body">Profilinden kaldırılır.</string>
     <string name="edit_video_trim_title">%1$s saniye seç</string>
-    <string name="edit_video_trim_body">Videon %1$s saniyeden uzun. Tutmak istediğin kısmı seçmek için kaydır.</string>
+    <string name="edit_video_trim_body">Videon %1$s saniyeden uzun. Çerçeveyi kalmasını istediğin kısma getir.</string>
     <string name="edit_video_trim_start">Kısmın başlangıcı</string>
     <string name="edit_video_trim_range">%1$s - %2$s</string>
     <string name="edit_video_trim_use">Bu kısmı kullan</string>
@@ -238,6 +244,28 @@
     <string name="devices_confirm_title">%1$s cihazından çıkılsın mı?</string>
     <string name="devices_confirm_body">Hesabın o telefonda kapanır; yeniden girmek için kod gerekir.</string>
     <string name="devices_keep">Kalsın</string>
-    <string name="devices_read_failed">Cihazların açılamadı.</string>
     <string name="devices_end_failed">Çıkış yapılamadı. Tekrar dene.</string>
+    <string name="settings_incognito_about">Seni yalnızca beğendiğin kişiler görür.</string>
+    <!-- The template row's value while it follows the phone's dark mode. -->
+    <string name="settings_template_phone">Telefon gibi</string>
+    <string name="delete_line">Hâlâ fikrini değiştirebilirsin.</string>
+    <string name="delete_now_when">Şu andan itibaren</string>
+    <string name="delete_restore_when">%1$s tarihine kadar</string>
+    <string name="delete_after_when">Ondan sonra</string>
+    <!-- The pages of an account that is not in: a review, a restriction, a deletion. -->
+    <string name="review_step_sent">Profilin bize ulaştı</string>
+    <string name="review_step_look">Şimdi bakıyoruz</string>
+    <string name="review_step_look_line">Ekibimizden biri fotoğraflarına ve yazdıklarına bakıyor.</string>
+    <string name="review_step_open">Onaylanınca Keşfet senin için açılır</string>
+    <string name="review_step_open_line">Cevap buraya gelir.</string>
+    <string name="review_fuller">Profilini tamamla</string>
+    <string name="review_still">Hâlâ inceliyoruz. Biraz sonra yine bak.</string>
+    <string name="state_step_done">Bitti</string>
+    <string name="state_step_now">Şimdi</string>
+    <string name="state_step_next">Sırada</string>
+    <!-- In the ring of days left before a deleted account is gone: the number large, the rest under it. -->
+    <plurals name="restore_days_left">
+        <item quantity="one">%1$s gün kaldı</item>
+        <item quantity="other">%1$s gün kaldı</item>
+    </plurals>
 </resources>

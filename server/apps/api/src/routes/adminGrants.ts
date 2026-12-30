@@ -13,7 +13,6 @@ import {
 } from '@app/db';
 import {
   BILLING_GIFTS_PER_HOUR,
-  FREE_PLAN_KEY,
   GRANT_START_AHEAD_DAYS_MAX,
   adminGrantCreateSchema,
   adminGrantListQuerySchema,
@@ -36,13 +35,13 @@ import {
   type GrantState,
   type Permission,
 } from '@app/shared';
-import { FOLLOW_UP_ATTEMPTS, FOLLOW_UP_BACKOFF_MS, iapJobIds } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { adminWrite } from '../admin/audit.js';
 import { pageOf, readCursorKey } from '../admin/cursors.js';
-import { afterCommit, worst } from '../admin/effects.js';
+import { worst } from '../admin/effects.js';
+import { GIFT_LIMIT, entitlementsTold, grantTimesQueued, planToGive } from '../admin/gifts.js';
 import { takeAdminLimit } from '../admin/limits.js';
 import { adminConflict, adminForbidden, fieldInvalid } from '../admin/problems.js';
 import { claimRequestOnce, viewStoreOf } from '../admin/purchases.js';
@@ -72,7 +71,6 @@ import { adminIdOf } from './adminAuth.js';
 const DAY_MS = 86_400_000;
 /** A start this far in the past is "now" given by a slow dialog; earlier is refused. */
 const START_SLACK_MS = 5 * 60_000;
-const GIFT_LIMIT = 'billing-gift';
 
 const grantParams = z.object({ id: idSchema });
 const userParams = z.object({ id: publicUidSchema });
@@ -125,15 +123,7 @@ function requireAny(app: FastifyInstance, request: FastifyRequest, permissions: 
 export const adminGrantRoutes: FastifyPluginAsyncZod = async (app) => {
   const tags = ['admin'];
   const read = app.requirePermission('billing.read');
-
-  /**
-   * After a grant or wallet change committed: the person's entitlements
-   * move to a new version and the build they use hears it (the view store
-   * was read before the change dropped the cached views).
-   */
-  function told(request: FastifyRequest, userId: string, viewStore: number) {
-    return afterCommit(request, 'entitlements changed', () => app.store.entitlements.changed(request, userId, viewStore, { publish: viewStore !== 0 }), { user: app.publicIds.user.encode(userId) });
-  }
+  const told = (request: FastifyRequest, userId: string, viewStore: number) => entitlementsTold(app, request, userId, viewStore);
 
   app.get(
     '/v1/admin/grants',
@@ -163,10 +153,7 @@ export const adminGrantRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request, reply) => {
       requireAny(app, request, ['billing.grant', 'users.gift']);
       const body = request.body;
-      const plan = app.cfg.get().plans.find((p) => p.key === body.plan);
-      if (!plan) throw fieldInvalid('/plan', 'unknown_plan', 'No such plan.');
-      if (plan.key === FREE_PLAN_KEY) throw fieldInvalid('/plan', 'free_plan', 'The free plan is everyone’s already.');
-      if (plan.archivedAtMs !== null) throw fieldInvalid('/plan', 'archived_plan', 'The plan is archived.');
+      const plan = planToGive(app, body.plan);
       const now = Date.now();
       const startsAtMs = body.startsAt === undefined ? now : Date.parse(body.startsAt);
       if (startsAtMs < now - START_SLACK_MS) throw fieldInvalid('/startsAt', 'starts_in_past', 'The start is in the past.');
@@ -212,16 +199,7 @@ export const adminGrantRoutes: FastifyPluginAsyncZod = async (app) => {
         await once.release();
         throw error;
       }
-      const jobs = (atMs: number) =>
-        app.jobs.add('iap', 'sub-end', iapJobIds.subEnd(userId, 0, atMs), { userId, store: 0, atMs }, { delayMs: Math.max(0, atMs - Date.now()), attempts: FOLLOW_UP_ATTEMPTS, backoffMs: FOLLOW_UP_BACKOFF_MS });
-      const sideEffects = worst(
-        await told(request, userId, viewStore),
-        // The grant's end, and a later start, recompute the store-0 subscription when they come.
-        await afterCommit(request, 'queue the grant times', async () => {
-          await jobs(endsAtMs + 1_000);
-          if (startsAtMs > now) await jobs(startsAtMs);
-        }),
-      );
+      const sideEffects = worst(await told(request, userId, viewStore), await grantTimesQueued(app, request, userId, startsAtMs, endsAtMs));
       reply.code(201);
       return { grant, sideEffects };
     },

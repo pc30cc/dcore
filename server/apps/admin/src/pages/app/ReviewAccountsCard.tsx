@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHead } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import type { MessageKey } from '@/i18n/messages';
 import type { Wording } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
@@ -15,6 +16,7 @@ import { apiRequest } from '@/lib/api';
 import { appKeys, useReviewAccounts } from '@/lib/appSettings';
 import { asciiDigits, formatDateTime, joinFacts } from '@/lib/format';
 import { asApiError, type ApiError } from '@/lib/http';
+import { homePrefix } from '@/lib/market';
 import { problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
 import { showToast } from '@/lib/toast';
@@ -26,12 +28,20 @@ function randomCode(length: number): string {
   return Array.from(values, (value) => String(value % 10)).join('');
 }
 
-/** Whether `text` reads as an international number (what the API's own check takes: spaces, dashes, dots, brackets and Persian digits aside). */
+/**
+ * Whether `text` reads as a number that signs in (what the API's own check
+ * takes: spaces, dashes, dots, brackets and Persian digits aside): an
+ * international one, and in an app for Iran alone the way it is said there,
+ * 0912… or 912….
+ */
 function phoneLooksValid(text: string): boolean {
   const compact = asciiDigits(text).replace(/[\s().-]/g, '');
+  if (homePrefix === '+98') return /^(?:(?:\+|00)?98|0)?9[0-9]{9}$/.test(compact);
   const e164 = compact.startsWith('00') ? `+${compact.slice(2)}` : compact;
   return /^\+[1-9][0-9]{7,14}$/.test(e164);
 }
+
+const numberProblem: MessageKey = homePrefix === null ? 'reviewAccounts.error.phone' : 'reviewAccounts.error.phoneHome';
 
 type FieldName = 'phone' | 'code' | 'label';
 type FieldErrors = Partial<Record<FieldName, Wording>>;
@@ -45,7 +55,7 @@ interface AddForm {
 /** The form's own checks (the API checks again). */
 function addFormErrors(form: AddForm, codeLength: number): FieldErrors {
   const errors: FieldErrors = {};
-  if (!phoneLooksValid(form.phone)) errors.phone = (t) => t('reviewAccounts.error.phone');
+  if (!phoneLooksValid(form.phone)) errors.phone = (t) => t(numberProblem);
   const code = asciiDigits(form.code.trim());
   if (!/^[0-9]+$/.test(code) || code.length !== codeLength) errors.code = (t) => t('reviewAccounts.error.code', { length: codeLength });
   const label = form.label.trim();
@@ -59,7 +69,7 @@ function refusalErrors(failure: ApiError, codeLength: number): FieldErrors | nul
   const errors: FieldErrors = {};
   for (const issue of failure.errors) {
     const field = issue.pointer.replace(/^\//, '').split('/')[0];
-    if (field === 'phone') errors.phone = issue.code === 'already_listed' ? (t) => t('reviewAccounts.error.listed') : (t) => t('reviewAccounts.error.phone');
+    if (field === 'phone') errors.phone = issue.code === 'already_listed' ? (t) => t('reviewAccounts.error.listed') : (t) => t(numberProblem);
     else if (field === 'code') errors.code = (t) => t('reviewAccounts.error.code', { length: codeLength });
     else if (field === 'label') errors.label = (t) => t('reviewAccounts.error.label', { max: REVIEW_ACCOUNT_LABEL_MAX });
   }
@@ -192,7 +202,7 @@ function ReviewAccounts({ view }: { view: AdminReviewAccountList }) {
           {t('reviewAccounts.add.title')}
         </h3>
         <fieldset disabled={adding || full} className="grid min-w-0 gap-4 md:grid-cols-2 [&_[data-slot=label]]:leading-snug">
-          <Field id={`${id}-phone`} label={t('reviewAccounts.phone')} hint={t('reviewAccounts.phone.hint')} error={errors.phone?.(t, locale)}>
+          <Field id={`${id}-phone`} label={t('reviewAccounts.phone')} hint={t(homePrefix === null ? 'reviewAccounts.phone.hint' : 'reviewAccounts.phone.hintHome')} error={errors.phone?.(t, locale)}>
             {(control) => <Input {...control} type="tel" dir="ltr" autoComplete="off" spellCheck={false} value={form.phone} onChange={(event) => update({ phone: event.target.value })} />}
           </Field>
           <Field id={`${id}-label`} label={t('reviewAccounts.label')} hint={t('reviewAccounts.label.hint')} error={errors.label?.(t, locale)}>

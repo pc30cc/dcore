@@ -4,11 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { messages } from '../src/i18n/messages';
 import { translate } from '../src/i18n/translate';
+import { shopWith } from './catalogFixtures';
 import { page } from './moderationFixtures';
 import { adminWith, fakeApi, isolatedIn, plan, planList, problem, renderPanel, resetPanel, signInAs, wholeText } from './panel';
 
 /**
- * A notice that stays on a page (the plan editor's bar, a refusal under a
+ * A notice that stays on a page (the look at a plan's changes, a refusal under a
  * form, a sign-in step's error, a field's error) holds how to word it, not
  * finished text, like a toast: it is worded when drawn, so after a
  * language switch it is in the new language, and a value from the API in
@@ -32,15 +33,14 @@ beforeEach(() => {
 });
 
 describe('a notice on a page', () => {
-  it('in the plan editor’s bar, isolates the API’s detail and follows a language switch', async () => {
+  it('in the look at a plan’s changes, isolates the API’s detail and follows a language switch', async () => {
     const plus = plan('plus', { rank: 1, sort: 1, names: { en: 'Plus', fa: 'پلاس' } });
-    const api = fakeApi({ 'GET /v1/admin/plans': () => planList([plan('free'), plus]), 'PATCH /v1/admin/plans/plus': () => refused('name is required.') });
+    const api = fakeApi({ 'GET /v1/admin/plans': () => planList([plan('free'), plus]), 'GET /v1/admin/store-products': () => shopWith([]), 'PATCH /v1/admin/plans/plus': () => refused('name is required.') });
     const user = userEvent.setup();
     renderPanel('/revenue/plans/plus', api, { locale: 'fa' });
-    const sort = await screen.findByLabelText(messages.fa['plan.sort']);
-    await user.clear(sort);
-    await user.type(sort, '7');
-    await user.click(screen.getByRole('button', { name: messages.fa['form.save'] }));
+    await user.click(await screen.findByRole('switch', { name: messages.fa['plan.first'] }));
+    await user.click(await screen.findByRole('button', { name: messages.fa['controls.capsule.review'] }));
+    await user.click(await screen.findByRole('button', { name: messages.fa['controls.review.publish'] }));
 
     // The panel's sentence; the API's English only on a smaller line of its own, isolated.
     const persian = await screen.findByText(wholeText(`${messages.fa['common.error.invalid']}جزئیات فنی: name is required.`));
@@ -172,7 +172,7 @@ describe('a notice on a page', () => {
     });
     const user = userEvent.setup();
     const { router } = renderPanel('/moderation/device-bans', api);
-    await user.type(await screen.findByRole('textbox', { name: 'Phone number' }), '09121234567{Enter}');
+    await user.type(await screen.findByRole('textbox', { name: 'Phone number' }), '05321234567{Enter}');
     await screen.findByText(messages.en['deviceBans.error.phone']);
     pick(messages.en['language.label'], 'fa');
     await screen.findByText(messages.fa['deviceBans.error.phone']);

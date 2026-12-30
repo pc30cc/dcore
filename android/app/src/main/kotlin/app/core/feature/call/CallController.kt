@@ -17,11 +17,18 @@ import kotlinx.coroutines.launch
 
 /** What waits on the permission dialog ([CallHost] runs it). */
 sealed interface CallRequest {
+    /** The runtime permissions it is about, whether the phone holds them or not. */
+    val needs: List<String>
+
     /** A call the person asked for: nobody is rung until the dialog is answered. */
-    data class Place(val peer: CallPeer, val kind: CallKind) : CallRequest
+    data class Place(val peer: CallPeer, val kind: CallKind) : CallRequest {
+        override val needs: List<String> get() = CallPermissions.needed(kind, withVideo = true)
+    }
 
     /** The call [callId] was answered already: [permissions] are asked while it connects. */
-    data class Grant(val callId: Id, val permissions: List<String>) : CallRequest
+    data class Grant(val callId: Id, val permissions: List<String>) : CallRequest {
+        override val needs: List<String> get() = permissions
+    }
 }
 
 /**
@@ -39,15 +46,14 @@ class CallController(
     private val scope: CoroutineScope,
     /** An incoming call ended on this phone: its ring comes down, as a missed call when it was one. */
     private val onRingEnded: (callId: Id, end: CallEnd) -> Unit = { _, _ -> },
-    private val lingerMs: Long = END_LINGER_MS,
-    /** How long an ended screen offering report and block stays before it closes by itself. */
-    private val safetyLingerMs: Long = SAFETY_LINGER_MS,
+    /** How long an ended screen with nothing to do about it stays before it closes by itself. */
+    private val lingerMs: () -> Long = { END_LINGER_MS },
     /** Whether touch exploration (TalkBack) is on: an ended screen offering report and block then never closes by itself. */
     private val touchExploration: () -> Boolean = { false },
     /**
      * Whether the phone is locked (the keyguard is up). An ended call is no
      * longer over the lock screen and report and block need an unlock first,
-     * so a call ending on a locked phone closes after [lingerMs] whatever else.
+     * so a call ending on a locked phone closes by itself whatever else.
      */
     private val locked: () -> Boolean = { false },
     /** The match's photo as the chat's cache has it for a conversation, or null (signed out, not stored). */
@@ -68,7 +74,7 @@ class CallController(
 
     private var lingering: Job? = null
 
-    /** The session whose ended screen stays up while a report or block is asked ([holdEnded]). */
+    /** The session whose ended screen stays up for now ([holdEnded]). */
     private var held: MatchCallSession? = null
 
     /** The session while its call is still on. */
@@ -163,7 +169,7 @@ class CallController(
         // the ring had none) come from the conversation the phone has stored.
         scope.launch {
             val face = runCatchingUnlessCancelled { cachedFace(link.conversationId) }.getOrNull() ?: return@launch
-            session.knowFace(link.conversationId, face.photo?.url, face.photo?.blurhash, face.verified, face.id)
+            session.knowFace(link.conversationId, face.photo, face.verified, face.id)
         }
         return true
     }
@@ -187,13 +193,10 @@ class CallController(
     private fun linger(session: MatchCallSession) {
         lingering?.cancel()
         lingering = null
-        val wait = when {
-            _minimised.value || locked() || !offersSafety(session) -> lingerMs
-            touchExploration() -> return
-            else -> safetyLingerMs
-        }
+        // Read aloud, report and block take longer to reach than any wait: the page stays until it is closed.
+        if (touchExploration() && offersSafety(session) && !_minimised.value && !locked()) return
         lingering = scope.launch {
-            delay(wait)
+            delay(lingerMs())
             if (_session.value === session) dismiss()
         }
     }
@@ -202,9 +205,9 @@ class CallController(
     private fun offersSafety(session: MatchCallSession): Boolean = session.callId != null && session.peer.value.reportable
 
     /**
-     * Keeps the call screen up once the call is over, while a report or a
-     * block is being asked from it: an end that closes by itself waits for
-     * [releaseEnded] (or [dismiss]).
+     * Keeps the call screen up once the call is over, while a finger rests on
+     * it or a report or a block is being asked from it: an end that closes by
+     * itself waits for [releaseEnded] (or [dismiss]).
      */
     fun holdEnded() {
         val session = _session.value ?: return
@@ -212,7 +215,7 @@ class CallController(
         lingering?.cancel()
     }
 
-    /** The report or block is done: an ended call that closes by itself does so after the usual moment. */
+    /** The finger is up, the report or block done: an ended call that closes by itself does so after the usual moment. */
     fun releaseEnded() {
         val session = held ?: return
         held = null
@@ -244,13 +247,20 @@ class CallController(
         session.close()
     }
 
-    /** "Call again" on a call that did not go through. */
+    /**
+     * "Call again" on a call that did not go through. With nothing left to
+     * ask of the phone the new call takes the old one's place at once, so
+     * what lies under the page never shows between the two.
+     */
     fun retry() {
         val session = _session.value ?: return
-        val peer = session.peer.value
-        val kind = session.kind
-        dismiss()
-        requestCall(peer, kind)
+        val again = CallRequest.Place(session.peer.value, session.kind)
+        if (CallPermissions.missing(again.needs, hasPermission).isEmpty()) {
+            place(again.peer, again.kind, microphone = true, camera = true)
+        } else {
+            dismiss()
+            requestCall(again.peer, again.kind)
+        }
     }
 
     /** End on the ongoing notification: true when the call on screen took it. */
@@ -262,11 +272,8 @@ class CallController(
     }
 
     internal companion object {
-        /** How long "Call ended" stays before the screen closes by itself. */
+        /** How long how it ended stays before the screen closes by itself. */
         const val END_LINGER_MS = 2_200L
-
-        /** The same, while the ended screen offers report and block: time to reach them. */
-        const val SAFETY_LINGER_MS = 15_000L
 
         /** Ends with nothing to do about them: the screen says so briefly and closes. */
         val CLOSES_BY_ITSELF = setOf(

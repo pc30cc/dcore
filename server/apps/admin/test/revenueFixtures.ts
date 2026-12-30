@@ -1,4 +1,4 @@
-import type { AdminGrant, AdminPurchaseDetail, AdminPurchaseListItem, AdminPurchaseSummary, AdminUserRef, AdminWalletAdjustment, Permission } from '@app/shared';
+import type { AdminGrant, AdminGroupGift, AdminPurchaseDetail, AdminPurchaseListItem, AdminPurchaseSummary, AdminUserRef, AdminWalletAdjustment, Permission } from '@app/shared';
 import { adminWith } from './panel';
 
 /** Purchases, grants and wallet rows as the admin API answers them, for the revenue pages' tests. */
@@ -23,9 +23,11 @@ export function summaryOf(id: string, overrides: Partial<AdminPurchaseSummary> =
     basePlanId: 'm1',
     kind: 'subscription',
     plan: 'premium',
+    period: 'P1M',
     item: null,
     grantQuantity: null,
     quantity: 1,
+    amount: { micros: '1490000000000', currency: 'IRR', estimated: true },
     state: 'active',
     user: personRef(),
     purchasedAt: '2026-10-18T10:00:00.000Z',
@@ -47,7 +49,6 @@ export function listItemOf(id: string, overrides: Partial<AdminPurchaseListItem>
 export function purchaseOf(id: string, overrides: Partial<AdminPurchaseDetail> = {}): AdminPurchaseDetail {
   return {
     ...summaryOf(id),
-    period: 'P1M',
     acknowledgedAt: '2026-10-18T10:01:00.000Z',
     consumedAt: null,
     creditedAt: null,
@@ -120,6 +121,28 @@ export function adjustmentOf(id: string, overrides: Partial<AdminWalletAdjustmen
     reason: 'gift',
     admin: { id: '1', displayName: 'Leila Moradi' },
     note: 'Thanks for the bug report',
+    ...overrides,
+  };
+}
+
+/** A gift to the women of Tehran, given out to all but two. */
+export function groupGiftOf(id: string, overrides: Partial<AdminGroupGift> = {}): AdminGroupGift {
+  return {
+    id,
+    at: '2026-11-25T10:00:00.000Z',
+    endedAt: '2026-11-25T10:01:00.000Z',
+    state: 'done',
+    givenBy: { id: '1', displayName: 'Leila Moradi' },
+    stoppedBy: null,
+    filter: { city: 112931, gender: 'woman' },
+    city: { en: 'Tehran', fa: 'تهران' },
+    what: 'superlike',
+    plan: null,
+    amount: 3,
+    note: 'Happy new year',
+    people: 120,
+    given: 118,
+    leftOut: 2,
     ...overrides,
   };
 }

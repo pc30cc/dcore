@@ -96,6 +96,29 @@ class StoreViewModelTest {
     }
 
     @Test
+    fun beforeAnythingIsOnSaleThePlansAreShownAndCannotBeBought() {
+        val r = Rig(Store.BAZAAR)
+        val sold = r.api.catalogue
+        val price = app.core.model.ListPrice(89_000_000, "IRR")
+        r.api.catalogue = app.core.model.StoreProducts(
+            store = sold.store,
+            billingRef = sold.billingRef,
+            preview = app.core.model.StorePreview(sold.plans, sold.subscriptions.map { it.copy(listPrice = price) }),
+        )
+        val vm = r.paywall()
+        assertTrue(vm.state.value.preview)
+        assertEquals(listOf("plus", "premium"), vm.state.value.plans)
+        assertEquals("sub.plus.1m", vm.state.value.selected)
+        vm.selectPlan("premium")
+        assertEquals("the plans can be looked through", "sub.premium.1m", vm.state.value.selected)
+        vm.resumed()
+        vm.buy(org.robolectric.Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup().get(), "sub.premium.1m")
+        assertTrue(r.billing.sheets.isEmpty())
+        assertEquals("the store is never asked", 0, r.billing.connects + r.billing.ownedQueries)
+        assertEquals(app.core.billing.PurchaseStep.Idle, vm.state.value.step)
+    }
+
+    @Test
     fun aFailedPurchaseLineGoesWhenAnotherPeriodOrPlanIsChosen() {
         val r = Rig(Store.PLAY)
         val vm = r.paywall()

@@ -2,11 +2,13 @@ package app.core.i18n
 
 import android.content.Context
 import android.content.res.Resources
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.core.brand.AppBrand
 
@@ -57,3 +59,28 @@ fun Resources.brandString(
     overrides: TextOverrides = TextOverrides.current,
     appName: String = overrides.appName?.takeIf { it.isNotBlank() } ?: runtimeAppName(),
 ): String = brandText(overrides.resolve(this, id, formatArgs) ?: getString(id, *formatArgs), appName)
+
+/**
+ * A sentence with a number (a plural resource), worded for [count], with the
+ * panel's override and `{appName}` filled in like [brandString]. [formatArgs]
+ * holds the number as it is written, digits of the screen's language.
+ */
+@Composable
+@ReadOnlyComposable
+fun brandPlural(@PluralsRes id: Int, count: Int, vararg formatArgs: Any): String {
+    val overrides = LocalTextOverrides.current
+    val appName = LocalAppName.current
+    if (!overrides.isEmpty) {
+        overrides.resolvePlural(LocalResources.current, id, count, formatArgs)?.let { return brandText(it, appName) }
+    }
+    return brandText(pluralStringResource(id, count, *formatArgs), appName)
+}
+
+/** The same outside composition, from a [Resources]; [overrides] and [appName] default to the ones on screen. */
+fun Resources.brandPlural(
+    @PluralsRes id: Int,
+    count: Int,
+    vararg formatArgs: Any,
+    overrides: TextOverrides = TextOverrides.current,
+    appName: String = overrides.appName?.takeIf { it.isNotBlank() } ?: runtimeAppName(),
+): String = brandText(overrides.resolvePlural(this, id, count, formatArgs) ?: getQuantityString(id, count, *formatArgs), appName)

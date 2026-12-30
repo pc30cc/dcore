@@ -22,6 +22,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.brand.Market
 import app.core.common.Clock
 import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.auth.CodeError
@@ -34,6 +35,7 @@ import app.core.feature.auth.OtpState
 import app.core.feature.auth.OtpSteps
 import app.core.feature.auth.PhoneNumbers
 import app.core.feature.auth.defaultCountry
+import app.core.feature.onboarding.StepOpening
 import app.core.i18n.AppLocales
 import app.core.i18n.brandString
 import app.core.i18n.screenLanguage
@@ -82,12 +84,16 @@ class PhoneChangeModel(
     current: suspend () -> String?,
     /** Keeps the new number (Settings, and the sign-in shown when that was a number). */
     private val remember: suspend (String) -> Unit,
+    private val market: Market = Market.ofBuild,
 ) : ViewModel(), OtpSteps {
 
     private val _state = MutableStateFlow(PhoneChangeUi(otp = OtpFlow.start(defaultCountry, clock.nowMillis())))
     val state: StateFlow<PhoneChangeUi> = _state.asStateFlow()
 
     private var ticker: Job? = null
+
+    /** The code asked for last, until the server has answered. */
+    private var sending: Job? = null
 
     init {
         viewModelScope.launch {
@@ -101,7 +107,7 @@ class PhoneChangeModel(
         }
     }
 
-    override fun phoneChanged(input: String) = updateOtp { OtpFlow.phoneChanged(it, input) }
+    override fun phoneChanged(input: String) = updateOtp { OtpFlow.phoneChanged(it, input, oneCountry = market.only != null) }
 
     override fun countryChanged(country: DialCountry) = updateOtp { OtpFlow.countryChanged(it, country) }
 
@@ -118,7 +124,7 @@ class PhoneChangeModel(
     }
 
     private fun runSend(effect: OtpEffect.Send) {
-        viewModelScope.launch {
+        sending = viewModelScope.launch {
             val hash = runCatchingUnlessCancelled { appHash() }.getOrNull()
             val request = PhoneStartRequest(phone = effect.e164, locale = locale(), channel = effect.channel, smsAppHash = hash)
             runCatchingUnlessCancelled { api.startPhoneChange(request) }
@@ -159,7 +165,8 @@ class PhoneChangeModel(
                 .onSuccess { finished(e164) }
                 .onFailure { error ->
                     val now = clock.nowMillis()
-                    updateOtp { OtpFlow.verifyFailed(it, error, now, reason = refusal(error, now)) }
+                    // A refusal is said under the code it is for, not under the next number's.
+                    updateOtp { if (it.challenge?.id == effect.challengeId) OtpFlow.verifyFailed(it, error, now, reason = refusal(error, now)) else it }
                 }
         }
     }
@@ -176,6 +183,8 @@ class PhoneChangeModel(
     /** Back from the code to the number; false on the number (the page closes). */
     override fun back(): Boolean {
         if (!_state.value.otp.onCodeStep || _state.value.success) return false
+        // A second code still on its way is for the number being corrected: nobody waits for it here.
+        sending?.cancel()
         updateOtp { OtpFlow.changeNumber(it) }
         stopTicker()
         if (_state.value.otp.sendBlocked) startTicker()
@@ -216,8 +225,9 @@ class PhoneChangeModel(
 /**
  * «شماره‌ی موبایل», over Settings: the number page (its title and one line
  * saying the new number replaces the old one for signing in, or is added),
- * then the code page; back from the code goes to the number, back from the
- * number closes. Closes by itself once the number is kept.
+ * then the code page, both as sign-in shows them, photograph and all; back
+ * from the code goes to the number, back from the number closes. Closes by
+ * itself once the number is kept.
  */
 @Composable
 fun PhoneChangeRoute(onBack: () -> Unit) {
@@ -263,7 +273,7 @@ fun PhoneChangeRoute(onBack: () -> Unit) {
         label = "phoneChange",
     ) { onCode ->
         if (onCode) {
-            CodePage(state.otp, model, language, success = state.success, hero = false)
+            CodePage(state.otp, model, language, success = state.success, hero = false, opening = StepOpening(brandString(R.string.auth_code_kicker), R.drawable.signup_code))
         } else {
             NumberPage(
                 otp = state.otp,
@@ -273,6 +283,7 @@ fun PhoneChangeRoute(onBack: () -> Unit) {
                 lead = brandString(if (state.current != null) R.string.phone_change_lead else R.string.phone_add_lead),
                 onBack = onBack,
                 hero = false,
+                opening = StepOpening(brandString(if (state.current != null) R.string.phone_change_kicker else R.string.phone_add_kicker), R.drawable.signup_phone),
             )
         }
     }

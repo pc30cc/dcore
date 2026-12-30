@@ -1,4 +1,4 @@
-import type { AdminAppeal, AdminHold, AdminQueuePhoto, AdminQueueVideo, AdminReportDetail, AdminReportSummary, AdminTextItem, AdminUserVideo, Permission } from '@app/shared';
+import type { AdminAppeal, AdminFaceQueue, AdminHold, AdminQueueFace, AdminQueuePhoto, AdminQueueVideo, AdminReportDetail, AdminReportSummary, AdminTextItem, AdminUserVideo, Permission } from '@app/shared';
 import { adminWith } from './panel';
 import { action } from './userFixtures';
 
@@ -44,6 +44,37 @@ export function queueVideo(id: string, n = 1, overrides: Partial<AdminQueueVideo
     ...overrides,
   };
 }
+
+/** A face check, sent `hours` ago with a week to be looked at. */
+export function queueFace(id: string, n = 1, overrides: Partial<AdminQueueFace> = {}, hours = 3): AdminQueueFace {
+  const sent = Date.now() - hours * 3_600_000;
+  return {
+    id,
+    prompts: ['turn_right', 'smile'],
+    durationMs: 9_120,
+    sentAt: new Date(sent).toISOString(),
+    expiresAt: new Date(sent + 7 * 86_400_000).toISOString(),
+    photos: [0, 1].map((position) => ({
+      id: `${id}${position}`,
+      position,
+      width: 1080,
+      height: 1350,
+      url: `https://cdn.test/p/${id}${position}-1080.webp`,
+      thumbUrl: `https://cdn.test/p/${id}${position}-320.webp`,
+    })),
+    earlier: [],
+    user: { ...person(n), age: 29, gender: 'woman', country: 'IR', verified: false },
+    ...overrides,
+  };
+}
+
+/** One page of the face check queue, with everyone who waits counted. */
+export const facePage = (items: AdminQueueFace[], waiting = items.length, nextCursor: string | null = null): AdminFaceQueue => ({
+  items,
+  nextCursor,
+  waiting,
+  ...(items[0] ? { oldestAt: items[0].sentAt } : {}),
+});
 
 /** `GET /v1/admin/users/{id}/video`'s video. */
 export function userVideo(id: string, overrides: Partial<AdminUserVideo> = {}): AdminUserVideo {
@@ -95,6 +126,7 @@ export function reportSummary(id: string, overrides: Partial<AdminReportSummary>
 export function reportDetail(id: string, overrides: Partial<AdminReportDetail> = {}): AdminReportDetail {
   return {
     ...reportSummary(id),
+    locale: 'en',
     details: 'They kept writing after I asked them to stop.',
     conversationId: '5001',
     evidenceAt: '2026-11-25T09:01:00.000Z',
@@ -107,7 +139,7 @@ export function reportDetail(id: string, overrides: Partial<AdminReportDetail> =
         details: 'They kept writing after I asked them to stop.',
         conversationId: '5001',
         messages: 2,
-        profile: { name: 'Reported One', about: 'Hello there', job: null, textState: 'approved', prompts: [], photos: [{ id: '71', status: 'approved' }] },
+        profile: { name: 'Reported One', about: 'Hello there', job: null, textState: 'approved', prompts: [], opener: { text: 'Coffee or tea?', status: 'approved' }, photos: [{ id: '71', status: 'approved' }] },
       },
     ],
     holds: [],

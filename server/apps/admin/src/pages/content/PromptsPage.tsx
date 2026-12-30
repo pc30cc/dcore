@@ -9,14 +9,17 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { IconChip } from '@/components/ui/icon-chip';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
 import { focusFirstInput } from '@/lib/dialogFocus';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { MessageKey } from '@/i18n/messages';
+import type { Wording } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { useWording } from '@/i18n/useWording';
 import { Worded } from '@/i18n/Worded';
+import { OPENER_IDEAS_KEY, OPENER_KEY, useOpenerSettings } from '@/lib/appSettings';
 import {
   contentKeys,
   contentName,
@@ -44,9 +47,14 @@ import { showToast } from '@/lib/toast';
 import { savedToast } from '@/lib/users';
 import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
+import { OpenerCard } from '../app/ConfigCards';
 import { ActiveCell, CatalogOrderDialog, EmptyCatalogue, FormSection, LanguageChips, LocalizedInputs, RowMenu, SwitchRow } from './CatalogParts';
 
-/** `/content/prompts`: the questions people answer on their profile, in the app's order; added, changed, turned off and reordered. */
+/**
+ * `/content/prompts`: the questions people answer on their profile, in the
+ * app's order; added, changed, turned off and reordered. Below them, the
+ * opening question's switch and the questions the app suggests for it.
+ */
 export function PromptsPage() {
   const { t, locale } = useI18n();
   const { me } = useSession();
@@ -171,6 +179,7 @@ export function PromptsPage() {
           </Table>
         )}
       </Card>
+      <OpenerSetting />
       {editing && (
         <PromptDialog
           prompt={editing === 'new' ? null : editing}
@@ -210,6 +219,18 @@ export function PromptsPage() {
       )}
     </div>
   );
+}
+
+/** The opening question's settings, read on their own so the prompts never wait for them. */
+function OpenerSetting() {
+  const settings = useOpenerSettings();
+  const [notice, setNotice] = useState<Wording | null>(null);
+  if (settings.isPending) return <Skeleton className="h-96 w-full rounded-xl" />;
+  if (settings.isError) return <LoadError error={settings.error} onRetry={() => void settings.refetch()} />;
+  const item = settings.data.items.find((held) => held.key === OPENER_KEY);
+  const ideas = settings.data.items.find((held) => held.key === OPENER_IDEAS_KEY);
+  // A notice is a function of the language: stored as a value, never run as a state updater.
+  return item && ideas ? <OpenerCard key={`${String(item.version)}-${String(ideas.version)}`} item={item} ideas={ideas} notice={notice} setNotice={(text) => setNotice(() => text)} /> : null;
 }
 
 const PROMPT_KINDS = ['text', 'voice'] as const;

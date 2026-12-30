@@ -84,9 +84,10 @@ describe('the appearance form', () => {
 describe('the appearance page', () => {
   it('is in the navigation for roles with the config permission, and its swatches carry the templates’ colours', async () => {
     const api = fakeApi({ 'GET /v1/admin/appearance': () => view('neon', ['neon', 'white'], 'v1', TEAL) });
-    renderPanel('/', api);
+    renderPanel('/control', api);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('link', { name: 'Appearance' }));
+    const menu = await screen.findByRole('navigation', { name: 'Sections' });
+    await user.click(await within(menu).findByRole('link', { name: 'Appearance' }));
     await screen.findByRole('heading', { name: 'App appearance' });
     await screen.findByRole('radiogroup', { name: 'Default template' });
     expect(defaults().getByRole('radio', { name: 'Dark' })).toHaveProperty('checked', true);
@@ -211,7 +212,7 @@ describe('the appearance page', () => {
     signInAs({ ...owner, roles: ['finance'], permissions: ['billing.read', 'billing.catalog'] });
     const api = fakeApi({});
     const { router } = renderPanel('/', api);
-    await screen.findByRole('link', { name: 'Plans' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/revenue/plans'));
     expect(screen.queryByRole('link', { name: 'Appearance' })).toBeNull();
     await router.navigate('/app/appearance');
     await screen.findByText('No access');

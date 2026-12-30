@@ -1,6 +1,6 @@
 package app.core.feature.onboarding
 
-import androidx.lifecycle.SavedStateHandle
+import app.core.brand.Market
 import app.core.common.Diag
 import app.core.common.FakeClock
 import app.core.feature.auth.AuthGate
@@ -133,15 +133,17 @@ class OnboardingViewModelTest {
         }
     }
 
-    private fun TestScope.model(s: Setup, askable: Boolean = false, api: ServerApi = s.api): OnboardingViewModel {
+    private fun TestScope.model(s: Setup, askable: Boolean = false, api: ServerApi = s.api, market: Market = Market()): OnboardingViewModel {
         val model = OnboardingViewModel(
             api = api, gate = s.gate, legal = s.legal, clock = clock, diag = Diag.Silent,
-            saved = SavedStateHandle(),
+            drafts = SignUpDrafts(MemorySecretStore()),
             config = { config },
             uploader = PhotoUploader(api, s.api, clock, Diag.Silent),
             photoCache = LocalPhotoCache(folder.newFolder()),
             notificationsAskable = { askable },
             zone = { ZoneOffset.UTC },
+            io = dispatcher,
+            market = market,
         )
         models += model
         runCurrent()
@@ -216,6 +218,7 @@ class OnboardingViewModelTest {
         assertEquals(OnboardingCodes.INTERESTED_IN, me.onboardingStep)
         assertTrue("the notice's versions went with the basics", ConsentKind.Terms !in me.consentsDue && ConsentKind.Privacy !in me.consentsDue)
         assertEquals(OnboardingStep.InterestedIn, model.state.value.step)
+        assertEquals("the fourth, and not one further for the notice that went along", 4, model.state.value.position)
         // Back from here skips the basics, which are set for good.
         assertTrue(model.state.value.canGoBack)
 
@@ -287,22 +290,147 @@ class OnboardingViewModelTest {
         // Finished: the done screen holds until the person moves on, then the app opens on its deck.
         assertEquals(AccountStatus.Active, model.state.value.done?.status)
         assertEquals(Root.Onboarding, s.gate.root.value)
-        var profileAsked = false
-        model.leave { profileAsked = true }
-        assertFalse("«بریم» goes to the deck", profileAsked)
+        model.leave()
         assertEquals(Root.Main, s.gate.root.value)
     }
 
+    /** [sample] whose every write in sign-up, and the city list, find no network while it is [away]. */
+    private class Cut(private val sample: SampleApi) : ServerApi by sample {
+        var away = false
+
+        private suspend fun <T> sent(call: suspend () -> T): T = if (away) throw ApiError.Network(IOException("offline")) else call()
+
+        override suspend fun updateProfile(patch: app.core.model.ProfilePatch) = sent { sample.updateProfile(patch) }
+        override suspend fun setBasics(birthDate: LocalDate, gender: Gender, consents: app.core.model.ConsentVersions) = sent { sample.setBasics(birthDate, gender, consents) }
+        override suspend fun setConsent(kind: ConsentKind, version: Int, accepted: Boolean) = sent { sample.setConsent(kind, version, accepted) }
+        override suspend fun updatePreferences(patch: app.core.model.PreferencesPatch) = sent { sample.updatePreferences(patch) }
+        override suspend fun updateLocation(update: app.core.model.LocationUpdate) = sent { sample.updateLocation(update) }
+        override suspend fun cities(query: String, country: String?) = sent { sample.cities(query, country) }
+    }
+
     @Test
-    fun `from the done screen the profile can be asked for, not while the profile waits for a review`() = vmTest {
+    fun `without a network every step says so, keeps its answer and goes on once there is one`() = vmTest {
+        val s = newAccount()
+        val cut = Cut(s.api)
+        val model = model(s, api = cut)
+
+        /** [send]s [step] without a network, then with it; [answer] is what the person had put in. */
+        fun walk(step: OnboardingStep, answer: () -> Any?, send: () -> Unit) {
+            assertEquals(step, model.state.value.step)
+            val said = answer()
+            cut.away = true
+            // Two quick taps are one.
+            repeat(2) { send() }
+            runCurrent()
+            assertEquals(step, model.state.value.step)
+            assertEquals("$step says nothing", StepError.Offline, model.state.value.error)
+            assertFalse("$step's button still turns", model.state.value.busy)
+            assertEquals("$step lost its answer", said, answer())
+            cut.away = false
+            repeat(2) { send() }
+            runCurrent()
+            assertTrue("$step did not go on", model.state.value.step != step || model.state.value.done != null)
+            assertNull(model.state.value.error)
+        }
+
+        model.nameChanged("Sara")
+        walk(OnboardingStep.Name, { model.state.value.name }) { model.submitName() }
+        model.birthDateChanged(LocalDate.of(1995, 4, 2))
+        model.submitBirthDate()
+        model.genderChanged(Gender.Woman)
+        walk(OnboardingStep.Gender, { model.state.value.birthDate to model.state.value.gender }) { model.submitBasics() }
+        model.interestChosen(setOf(Gender.Man))
+        walk(OnboardingStep.InterestedIn, { model.state.value.interestedIn }) { model.submitInterests() }
+        model.intentionChanged(Intention.Serious)
+        walk(OnboardingStep.Intention, { model.state.value.intention }) { model.submitIntention() }
+        repeat(2) { model.photos.add(bytes()) }
+        advance(2_000)
+        walk(OnboardingStep.Photos, { model.photos.state.value.uploaded.map { it.id } }) { model.submitPhotos() }
+        // The server has decided on them: from here on nothing is read behind the steps.
+        advance(20_000)
+        assertFalse(model.photos.state.value.processing)
+        model.promptAdded(1)
+        model.promptAnswered(1, "Hiking at dawn")
+        walk(OnboardingStep.Prompts, { model.state.value.prompts }) { model.submitPrompts() }
+        model.fieldChanged(1, FieldAnswer(number = 170))
+        walk(OnboardingStep.Fields, { model.state.value.fields }) { model.submitFields() }
+
+        // The city list without a network, then with it: what it said is gone with the first answer.
+        cut.away = true
+        model.cityQueryChanged("te")
+        advance(400)
+        assertEquals(StepError.Offline, model.state.value.error)
+        cut.away = false
+        model.cityQueryChanged("teh")
+        advance(400)
+        assertTrue(model.state.value.cityResults.isNotEmpty())
+        assertNull("«no network» over the cities it found", model.state.value.error)
+        walk(OnboardingStep.Location, { model.state.value.location }) { model.cityPicked(SampleData.city(112931)) }
+
+        walk(OnboardingStep.Guidelines, { model.state.value.position }) { model.acceptGuidelines() }
+        assertEquals(AccountStatus.Active, model.state.value.done?.status)
+        val account = stored(s.api)
+        assertEquals("Hiking at dawn", account.profile?.prompts?.single()?.answer)
+        assertEquals(listOf(Gender.Man), account.preferences?.interestedIn)
+    }
+
+    @Test
+    fun `what a step says is still there when a photo is decided behind it, and only the missing network goes with an answer`() = vmTest {
+        val s = newAccount()
+        var refusal: ApiError? = null
+        val refusing = object : ServerApi by s.api {
+            override suspend fun updateProfile(patch: app.core.model.ProfilePatch) = refusal?.let { throw it } ?: s.api.updateProfile(patch)
+        }
+        val model = model(s, api = refusing)
+        basics(model)
+        model.interestChosen(setOf(Gender.Man))
+        model.submitInterests()
+        runCurrent()
+        model.intentionChanged(Intention.Serious)
+        model.submitIntention()
+        runCurrent()
+        repeat(2) { model.photos.add(bytes()) }
+        advance(1_000)
+        model.submitPhotos()
+        runCurrent()
+        assertEquals(OnboardingStep.Prompts, model.state.value.step)
+
+        model.promptAdded(1)
+        model.promptAnswered(1, "Hiking at dawn")
+        refusal = ApiError.Http(422, app.core.model.Problem.of(422, app.core.model.ProblemCodes.TEXT_REFUSED))
+        model.submitPrompts()
+        runCurrent()
+        assertEquals(StepError.TextRefused, model.state.value.error)
+        assertTrue("the photos are still being looked at", model.photos.state.value.processing)
+        advance(20_000)
+        assertFalse(model.photos.state.value.processing)
+        assertEquals("the reason was taken away before it was read", StepError.TextRefused, model.state.value.error)
+        // Another answer, and it is gone.
+        model.promptAnswered(1, "Hiking at noon")
+        assertNull(model.state.value.error)
+
+        refusal = ApiError.Network(IOException("offline"))
+        model.submitPrompts()
+        runCurrent()
+        assertEquals(StepError.Offline, model.state.value.error)
+        // Back in front with a network: the server has answered.
+        model.refresh(quiet = true)
+        runCurrent()
+        assertNull(model.state.value.error)
+        assertEquals("Hiking at noon", model.state.value.prompts.single().answer)
+    }
+
+    @Test
+    fun `the done screen leads to the first deck, or to the review while the profile waits for one`() = vmTest {
         for (waitlist in listOf(false, true)) {
             val s = newAccount(waitlist = waitlist)
             val model = model(s)
             finishSignUp(model)
             assertEquals(Root.Onboarding, s.gate.root.value)
-            var profileAsked = false
-            model.leave(profile = true) { profileAsked = true }
-            assertEquals(!waitlist, profileAsked)
+            // The deck is named before the root moves: the tabs open on it, not on another one first.
+            var rootThen: Root? = null
+            model.leave(toDeck = { rootThen = s.gate.root.value })
+            assertEquals(if (waitlist) null else Root.Onboarding, rootThen)
             assertEquals(if (waitlist) Root.Review else Root.Main, s.gate.root.value)
         }
     }
@@ -493,6 +621,25 @@ class OnboardingViewModelTest {
     }
 
     @Test
+    fun `in an app for one country a phone abroad gets that country's cities and hears of no country`() = vmTest {
+        val s = newAccount()
+        val model = model(s, market = Market(listOf("IR")))
+        reachLocation(model)
+        s.api.closeSignUp("TR")
+        val (lat, lng) = SampleData.cityCentres.getValue(745044)
+        launch { model.locate { CoarseFix(lat, lng, 3_000, fromGps = true) } }
+        runCurrent()
+        assertEquals(LocationPhase.Outside, model.state.value.location)
+        assertNull(model.state.value.error)
+        assertEquals(OnboardingStep.Location, model.state.value.step)
+        // The city they choose is kept, and the step is passed.
+        model.cityPicked(SampleData.city(112931))
+        runCurrent()
+        assertEquals(112931, (model.state.value.location as LocationPhase.Set).city?.id)
+        assertEquals(112931, stored(s.api).location?.city?.id)
+    }
+
+    @Test
     fun `the last step with something missing on the server goes back to it`() = vmTest {
         val s = newAccount()
         val model = model(s)
@@ -523,6 +670,27 @@ class OnboardingViewModelTest {
     }
 
     @Test
+    fun `a finish that is taken and still lets nobody in leads to what is missing and says so`() = vmTest {
+        val s = newAccount()
+        var first = true
+        val taken = object : ServerApi by s.api {
+            override suspend fun updateProfile(patch: app.core.model.ProfilePatch): app.core.model.OwnProfile {
+                if (!first || patch.onboardingStep != OnboardingCodes.DONE) return s.api.updateProfile(patch)
+                first = false
+                // One of the two photos was taken away on another phone meanwhile.
+                s.api.deletePhoto(s.api.me().value.profile!!.photos.first().id)
+                return s.api.me().value.profile!!
+            }
+        }
+        val model = model(s, api = taken)
+        finishSignUp(model)
+        assertEquals(OnboardingStep.Photos, model.state.value.step)
+        assertEquals("the page comes without a word", StepError.Incomplete, model.state.value.error)
+        assertEquals("the grid shows the photo that is gone", 1, model.photos.state.value.uploaded.size)
+        assertFalse(model.state.value.finishing || model.state.value.busy)
+    }
+
+    @Test
     fun `a field made required since the configuration was read is asked for when the finish is refused`() = vmTest {
         val s = newAccount()
         var current = config
@@ -538,12 +706,13 @@ class OnboardingViewModelTest {
         }
         val model = OnboardingViewModel(
             api = refusing, gate = s.gate, legal = s.legal, clock = clock, diag = Diag.Silent,
-            saved = SavedStateHandle(),
+            drafts = SignUpDrafts(MemorySecretStore()),
             config = { current },
             uploader = PhotoUploader(refusing, s.api, clock, Diag.Silent),
             photoCache = LocalPhotoCache(folder.newFolder()),
             notificationsAskable = { false },
             zone = { ZoneOffset.UTC },
+            io = dispatcher,
             // The fresh copy: the panel made smoking required after this phone read the catalogue.
             refreshConfig = {
                 refreshed++

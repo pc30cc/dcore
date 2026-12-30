@@ -632,7 +632,7 @@ describe.skipIf(!hasDatabase || !hasRedis || !withFfmpeg)('the video jobs (Postg
     expect(storage.keys('uploads', `pvu/${owner(other)}/`)).toHaveLength(1);
   });
 
-  it('runs one job at a time and names only its two jobs', async () => {
+  it('runs one job at a time and takes only the jobs it has', async () => {
     const queue = videoQueue();
     expect(queue.name).toBe('video');
     expect(queue.concurrency).toBe(1);

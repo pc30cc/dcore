@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Why, and how it goes -->
+    <string name="verify_title">Sen olduğunu göster</string>
+    <string name="verify_why_line">Bir dakika sürer ve doğrulanmış rozetini alırsın.</string>
+    <string name="verify_why_gift">Bir dakika sürer: doğrulanmış rozetini alırsın, bir süper beğeni de bizden.</string>
+    <string name="verify_film_title">Yüzünden birkaç saniyelik video</string>
+    <string name="verify_film_line">İki basit hareket isteriz. Onları yapman yeterli.</string>
+    <string name="verify_team_title">Ekibimizden biri bakar</string>
+    <string name="verify_team_line">Fotoğraflarınla karşılaştırır. Kararı makine vermez.</string>
+    <string name="verify_gone_title">Cevaptan sonra silinir</string>
+    <string name="verify_gone_line">Profiline konmaz. Ses de kaydedilmez.</string>
+    <string name="verify_private">Videonu yalnızca inceleme ekibi görür, başka kimse görmez.</string>
+    <string name="verify_start">Başla</string>
+    <string name="verify_later">Sonra</string>
+    <string name="verify_retake">Tekrar çek</string>
+    <!-- Where it stands -->
+    <string name="verify_half_title">Yarım kaldı</string>
+    <string name="verify_half_line">Baştan yeni bir video çek.</string>
+    <string name="verify_half_go">Baştan</string>
+    <string name="verify_unseen_title">Yetişemedik</string>
+    <string name="verify_unseen_line">Kusura bakma, videona zamanında bakamadık ve silindi. Bu sayılmaz.</string>
+    <string name="verify_lapsed_title">Ana fotoğrafın değişti</string>
+    <string name="verify_lapsed_line">Rozetin geri gelsin diye bir kez daha sen olduğunu göster.</string>
+    <string name="verify_many_title">Şimdilik yeter</string>
+    <string name="verify_many_line">Üç kez denedin. Biraz ara ver, müsait olunca yine gel.</string>
+    <string name="verify_opens">%1$s tekrar deneyebilirsin</string>
+    <string name="verify_no_photo_title">Önce net bir fotoğraf koy</string>
+    <string name="verify_no_photo_line">Ana fotoğrafın senin net bir fotoğrafın olsun. Onaylanınca videonu onunla karşılaştırırız.</string>
+    <string name="verify_no_photo_go">Fotoğraflarıma git</string>
+    <string name="verify_photo_waits_title">Ana fotoğrafın henüz onaylanmadı</string>
+    <string name="verify_photo_waits_line">Bakıyoruz. Onaylanır onaylanmaz sen olduğunu göster.</string>
+    <string name="verify_unread_title">Şu an olmadı</string>
+    <string name="verify_other_line">Bu bölüm şu an kullanılamıyor.</string>
+    <string name="verify_old_line">Bunun için uygulamayı güncelle.</string>
+    <!-- The camera -->
+    <string name="verify_camera_title">Bunun için kamera gerekli</string>
+    <string name="verify_camera_asks">Yalnızca bu birkaç saniye için. Mikrofonu istemiyoruz.</string>
+    <string name="verify_camera_allow">İzin veriyorum</string>
+    <string name="verify_camera_refused">Telefonunun ayarlarından izin ver.</string>
+    <string name="verify_camera_missing_title">Ön kamera açılmadı</string>
+    <string name="verify_camera_missing_line">Bu, telefonun ön kamerasıyla yapılır. Telefonunu kapatıp aç ya da başka bir telefonla gel.</string>
+    <string name="verify_camera_taken">Kamerayı başka bir uygulama kullanıyor. Onu kapat, burada açılır.</string>
+    <string name="verify_camera_opens">Kamera açılıyor…</string>
+    <string name="verify_frame">Yüzünü çerçeveye getir</string>
+    <string name="verify_tip">Aydınlık bir yerde, tek başına ve güneş gözlüksüz dur.</string>
+    <string name="verify_ready">Hazırım</string>
+    <string name="verify_steady">Hazır ol</string>
+    <string name="verify_turn_right">Başını yavaşça sağa çevir</string>
+    <string name="verify_turn_left">Başını yavaşça sola çevir</string>
+    <string name="verify_smile">Gülümse</string>
+    <string name="verify_blink">Birkaç kez gözlerini kırp</string>
+    <string name="verify_done">Bitti, harikaydın!</string>
+    <string name="verify_rolling">Sessiz kaydediliyor</string>
+    <!-- The film, and sending it -->
+    <string name="verify_look_title">Net çıktın mı?</string>
+    <string name="verify_look_line">Yüzün aydınlık ve bütün olarak çerçevede olmalı.</string>
+    <string name="verify_left_title">Videon henüz ulaşmadı</string>
+    <string name="verify_left_line">Bir adım kaldı.</string>
+    <string name="verify_send">Gönder</string>
+    <string name="verify_send_again">Tekrar gönder</string>
+    <string name="verify_sending">Gönderiyoruz…</string>
+    <string name="verify_sending_line">Ulaşana kadar bu sayfadan ayrılma.</string>
+    <string name="verify_leave_title">Henüz göndermedin</string>
+    <string name="verify_leave_body">Çıkarsan videon silinir.</string>
+    <string name="verify_leave_stay">Kalıyorum</string>
+    <string name="verify_leave_go">Çıkıyorum</string>
+    <string name="verify_film_said">Yüzünün videosu</string>
+    <!-- What went wrong -->
+    <string name="verify_trouble_offline">İnternetini kontrol et ve tekrar dene.</string>
+    <string name="verify_trouble_unsent">Videon gönderilmedi. İnternetini kontrol et.</string>
+    <string name="verify_trouble_busy">Şu an olmuyor. Birazdan tekrar dene.</string>
+    <string name="verify_trouble_fast">Biraz bekle ve tekrar dene.</string>
+    <string name="verify_trouble_not_arrived">Videon tam ulaşmadı. Tekrar gönder.</string>
+    <string name="verify_trouble_heavy">Videon fazla büyük oldu. Bir kez daha çek.</string>
+    <string name="verify_trouble_unreadable">Bu video düzgün kaydedilmedi. Tekrar çek.</string>
+    <string name="verify_trouble_late">Bu videonun süresi doldu. Bir kez daha çek.</string>
+    <string name="verify_trouble_cut">Ortasında kesildi. Bir kez daha çek.</string>
+    <!-- The answers -->
+    <string name="verify_sent_title">Ulaştı!</string>
+    <string name="verify_sent_line">Ekibimizden biri bakıyor, sonucu sana haber vereceğiz.</string>
+    <string name="verify_waits_title">Bakıyoruz</string>
+    <string name="verify_waits_line">Ekibimizden biri videonu fotoğraflarınla karşılaştırıyor. Haber vereceğiz.</string>
+    <string name="verify_waits_tip">Cevap gelene kadar ana fotoğrafını değiştirme.</string>
+    <string name="verify_waits_bell">Açmak için dokun; cevap sana ulaşsın.</string>
+    <string name="verify_yes_title">Bu sensin!</string>
+    <string name="verify_yes_line">Doğrulandın. Artık rozetin adının yanında.</string>
+    <string name="verify_yes_seen">Diğerleri seni böyle görüyor</string>
+    <string name="verify_yes_gift">Bir süper beğeni de hediye aldın.</string>
+    <string name="verify_yes_go">Harika</string>
+    <string name="verify_badge_title">Doğrulandın</string>
+    <string name="verify_badge_line">Herkes adının yanında doğrulanmış rozetini görüyor.</string>
+    <string name="verify_no_title">Bu sefer olmadı</string>
+    <string name="verify_no_line">Bu sefer doğrulayamadık.</string>
+    <string name="verify_no_photos">Fotoğraflarıma bak</string>
+    <string name="verify_help_photo">Ana fotoğrafın kendi yüzünü net göstermeli.</string>
+    <string name="verify_help_light">Pencereye ya da bir lambaya dönük dur.</string>
+    <string name="verify_help_slow">Her hareketi yavaşça ve sonuna kadar yap.</string>
+    <string name="verify_help_alone">Çerçevede yalnızca kendi yüzün olsun.</string>
+    <!-- The ways to it -->
+    <string name="verify_card_line">Doğrulanmış rozeti için yüzünü birkaç saniye çek.</string>
+    <string name="verify_card_gift">Doğrulanmış rozetini al, bir süper beğeni de bizden.</string>
+    <string name="verify_home_line">Bir dakikada doğrulanmış rozetini al</string>
+    <string name="verify_home_yes">Doğrulandın. Rozetini görmek için dokun</string>
+    <string name="verify_home_later">Şimdi değil</string>
+    <string name="verify_badge_get">Doğrulanmış rozetini al</string>
+    <!-- The badge, explained -->
+    <string name="verify_about_open">Doğrulanmış ne demek?</string>
+    <string name="verify_about_line">Ekibimizden biri bu kişinin yüz videosunu fotoğraflarıyla karşılaştırdı. Bu rozet satın alınamaz.</string>
+    <string name="verify_about_me">Ben de istiyorum</string>
+    <!-- Another main photo -->
+    <string name="verify_photo_title">Ana fotoğraf değişsin mi?</string>
+    <string name="verify_photo_line">Ana fotoğrafını değiştirirsen doğrulanmış rozetin kalkar ve sen olduğunu yeniden göstermen gerekir.</string>
+    <string name="verify_photo_waits">Videonu bu fotoğrafla karşılaştırıyoruz. Değiştirirsen sen olduğunu yeniden göstermen gerekir.</string>
+    <string name="verify_photo_go">Değiştir</string>
+    <string name="verify_photo_stay">Vazgeç</string>
+</resources>

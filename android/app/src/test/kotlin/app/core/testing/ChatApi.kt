@@ -261,6 +261,12 @@ class ChatApi(val me: String = ME) : ServerApi by unsupportedApi() {
         return Fetched(page, changed)
     }
 
+    override suspend fun unmatch(conversationId: Id) {
+        log += "unmatch:$conversationId"
+        conversations.remove(conversationId)
+        listChanged = true
+    }
+
     override suspend fun updateDevice(update: DeviceUpdate) {
         log += "devices.current"
         devices += update

@@ -30,7 +30,7 @@ export function SectionCard({
   children: ReactNode;
 }) {
   return (
-    <section className={cn('flex min-w-0 flex-col rounded-xl border bg-card text-card-foreground shadow-card', flush && 'overflow-hidden', className)}>
+    <section className={cn('flex min-w-0 flex-col rounded-2xl border bg-card text-card-foreground shadow-card', flush && 'overflow-hidden', className)}>
       <CardHead icon={icon} tone={tone ?? 'neutral'} title={title} hint={hint} actions={actions} />
       {flush ? children : <div className="grid gap-4 px-5 pt-4 pb-5">{children}</div>}
     </section>

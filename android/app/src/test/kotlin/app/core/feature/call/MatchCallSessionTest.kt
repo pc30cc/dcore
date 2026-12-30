@@ -1,6 +1,7 @@
 package app.core.feature.call
 
 import app.core.common.Clock
+import app.core.common.Diag
 import app.core.model.CallAcceptance
 import app.core.model.CallKind
 import app.core.model.CallOutcome
@@ -38,6 +39,7 @@ class MatchCallSessionTest {
         val ringback = RecordingRingback()
         val foreground = RecordingForeground()
         val rang = mutableListOf<Id>()
+        val diag = Diag.Recording()
         val clock = Clock { T0 + scope.testScheduler.currentTime }
         val session = MatchCallSession(
             api = api,
@@ -47,6 +49,7 @@ class MatchCallSessionTest {
             foreground = foreground,
             rang = { rang += it },
             clock = clock,
+            diag = diag,
             dispatcher = StandardTestDispatcher(scope.testScheduler),
         )
         val phase get() = session.phase.value
@@ -326,6 +329,9 @@ class MatchCallSessionTest {
         runCurrent()
         assertEquals(CallEnd.FAILED, (r.phase as CallPhase.Ended).end)
         assertEquals("end", r.api.log.last())
+        // The page says it in words, so why it failed is read in the log, where nobody is named.
+        assertTrue("${r.diag.lines}", r.diag.lines.any { it.endsWith("ended 9001: failed join_timeout") })
+        assertTrue("${r.diag.lines}", r.diag.lines.none { peer.name.orEmpty() in it || "room-token" in it })
         r.session.close()
         runCurrent()
     }
@@ -812,6 +818,32 @@ class MatchCallSessionTest {
         runCurrent()
         assertEquals(CallPhase.Ended(CallEnd.PEER_ENDED), r.phase)
         r.session.close()
+        runCurrent()
+    }
+
+    @Test
+    fun howLongTheyTalkedIsKnownOnceItIsOver() = runTest {
+        val r = liveRig()
+        advanceTimeBy(742_000)
+        runCurrent()
+        assertNull("not while they talk", r.session.talked.value)
+        r.update(CallState.Ended, outcome = CallOutcome.Completed)
+        runCurrent()
+        assertEquals(742L, r.session.talked.value)
+        // Another word about the same call changes nothing.
+        advanceTimeBy(5_000)
+        r.session.hangUp()
+        runCurrent()
+        assertEquals(742L, r.session.talked.value)
+        r.session.close()
+
+        val unanswered = Rig(this)
+        unanswered.session.place(peer, CallKind.Audio)
+        runCurrent()
+        unanswered.update(CallState.Missed, outcome = CallOutcome.Missed)
+        runCurrent()
+        assertNull("nobody talked", unanswered.session.talked.value)
+        unanswered.session.close()
         runCurrent()
     }
 

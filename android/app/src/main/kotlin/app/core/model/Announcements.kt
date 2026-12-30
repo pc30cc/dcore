@@ -38,7 +38,12 @@ data class Announcement(
     /** Version codes, both inclusive; none: no bound. */
     val minVersion: Int? = null,
     val maxVersion: Int? = null,
-)
+    /** The pages a banner stands on; none: Discover ([standsOn]). */
+    val places: List<AnnouncementPlace>? = null,
+) {
+    /** Whether this banner's place is the head of [place]. */
+    fun standsOn(place: AnnouncementPlace): Boolean = places?.contains(place) ?: (place == AnnouncementPlace.Discover)
+}
 
 @Serializable(with = AnnouncementKind.Serializer::class)
 enum class AnnouncementKind(override val wire: String) : WireEnum {
@@ -48,6 +53,19 @@ enum class AnnouncementKind(override val wire: String) : WireEnum {
     ;
 
     internal object Serializer : WireEnumSerializer<AnnouncementKind>("AnnouncementKind", entries.toTypedArray(), Unknown)
+}
+
+/** A page a banner may stand at the head of. */
+@Serializable(with = AnnouncementPlace.Serializer::class)
+enum class AnnouncementPlace(override val wire: String) : WireEnum {
+    Home("home"),
+    Discover("discover"),
+    Likes("likes"),
+    Chats("chats"),
+    Unknown("unknown"),
+    ;
+
+    internal object Serializer : WireEnumSerializer<AnnouncementPlace>("AnnouncementPlace", entries.toTypedArray(), Unknown)
 }
 
 /** Who sees it by plan: everyone, only those without a paid plan, or only those with one. */

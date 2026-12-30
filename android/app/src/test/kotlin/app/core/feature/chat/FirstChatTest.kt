@@ -221,4 +221,23 @@ class FirstChatTest {
         assertEquals(true, texts[2].contains(" at 12:05"))
         assertEquals(false, texts[3].contains("12:05"))
     }
+
+    @Test
+    fun aNarrowBarSaysItShorter() {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        var ways = emptyList<List<String>>()
+        var time = ""
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                val clock = rememberChatClock()
+                fun noonish(daysAgo: Long) = today.minusDays(daysAgo).atTime(12, 5).atZone(zone).toInstant()
+                time = clock.time(noonish(0))
+                ways = listOf(lastSeenWays(clock, noonish(0), today), lastSeenWays(clock, noonish(1), today))
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(listOf("last seen today at $time", "last seen $time", "seen $time"), ways[0])
+        assertEquals(listOf("last seen yesterday at $time", "last seen yesterday", "seen yesterday"), ways[1])
+    }
 }

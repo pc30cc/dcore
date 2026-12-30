@@ -1,45 +1,17 @@
-import { expandGrants } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { brandView, configList, providersView, rtcView } from './appFixtures';
-import { adminWith, fakeApi, renderPanel, resetPanel, signInAs } from './panel';
+import { fakeApi, pagesOfOpenPlace, renderPanel, resetPanel } from './panel';
+import { pagesOf, signInRole as as } from './roles';
 import { pool as storagePool } from './storageFixtures';
 
 /**
- * The app area in the navigation: App settings and Brand for whoever reads
- * the configuration, Providers for the owner alone (a restricted
- * permission), after the other Product pages; New profiles in Moderation,
- * after the text queue, for whoever reads moderation. Each address refuses
- * the others without asking the API.
+ * The app area in the menu: App settings and Brand in the control centre for
+ * whoever reads the configuration, Providers in the technical place for the
+ * owner alone (a restricted permission); New profiles in Review, after the
+ * text queue, for whoever reads moderation. Each address refuses the others
+ * without asking the API.
  */
-
-const SEEDED_GRANTS: Readonly<Record<string, readonly string[]>> = {
-  superadmin: ['*'],
-  admin: [
-    'users.*',
-    'moderation.*',
-    'reports.*',
-    'appeals.*',
-    'content.*',
-    'billing.read',
-    'config.*',
-    'campaigns.*',
-    'support.*',
-    'dashboard.read',
-    'audit.read',
-    'billing.catalog',
-    'users.chats',
-    'users.bulk',
-    'dashboard.revenue',
-  ],
-  moderator: ['users.read', 'moderation.*', 'reports.*', 'appeals.*', 'dashboard.read', 'users.warn', 'users.suspend', 'users.ban', 'users.shadowban', 'users.lift', 'users.revoke_sessions'],
-  support: ['users.read', 'support.*', 'dashboard.read'],
-  finance: ['users.read', 'billing.*', 'dashboard.read', 'dashboard.revenue'],
-  marketing: ['campaigns.*', 'content.read', 'dashboard.read'],
-  analyst: ['dashboard.read', 'dashboard.revenue'],
-};
-
-const as = (role: string) => signInAs(adminWith(expandGrants(SEEDED_GRANTS[role]!), [role]));
 
 const api = () =>
   fakeApi({
@@ -51,36 +23,39 @@ const api = () =>
       items: [],
       nextCursor: null,
     }),
-    'GET /v1/admin/stats/live': () => ({}),
     'GET /v1/admin/storage': () => storagePool(),
   });
-
-const links = () =>
-  within(screen.getAllByRole('navigation', { name: 'Sections' })[0]!)
-    .getAllByRole('link')
-    .map((link) => [link.textContent?.trim(), link.getAttribute('href')] as const);
 
 beforeEach(() => {
   resetPanel();
 });
 
 describe('the app area in the navigation', () => {
-  it('gives the owner App settings, Brand and Providers after the other product pages, and New profiles after Texts', async () => {
+  it('gives the owner Brand after Appearance and App settings at the end of the control centre, Providers after the jobs and the crashes, and New profiles after the daily work of the review place', async () => {
     as('superadmin');
-    renderPanel('/app/config', api());
+    const view = renderPanel('/app/config', api());
     expect(await screen.findByRole('heading', { level: 1, name: 'App settings' })).toBeTruthy();
-    const all = links();
-    const at = all.findIndex(([, href]) => href === '/app/config');
-    expect(all.slice(at, at + 3)).toEqual([
-      ['App settings', '/app/config'],
-      ['Brand', '/app/brand'],
+    const control = await pagesOfOpenPlace();
+    expect(control.at(-1)).toEqual(['App settings', '/app/config']);
+    const look = control.findIndex(([, href]) => href === '/app/appearance');
+    expect(control[look + 1]).toEqual(['Brand', '/app/brand']);
+    view.unmount();
+
+    const technical = renderPanel('/app/providers', api());
+    expect(await screen.findByRole('heading', { level: 1, name: 'Providers' })).toBeTruthy();
+    expect((await pagesOfOpenPlace()).slice(0, 3)).toEqual([
+      ['Jobs and health', '/system/jobs'],
+      ['Crashes', '/system/crashes'],
       ['Providers', '/app/providers'],
     ]);
-    expect(at).toBeGreaterThan(all.findIndex(([, href]) => href === '/app/appearance'));
-    const texts = all.findIndex(([, href]) => href === '/moderation/texts');
-    expect(all[texts + 1]).toEqual(['New profiles', '/moderation/profiles']);
-    // The old placeholder is gone.
-    expect(all.find(([, href]) => href === '/brand')).toBeUndefined();
+    technical.unmount();
+
+    renderPanel('/moderation/profiles', api());
+    expect(await screen.findByRole('heading', { level: 1, name: 'New profiles' })).toBeTruthy();
+    const review = await pagesOfOpenPlace();
+    // Most new profiles are judged on their person's card: their own page comes after what is done every day.
+    const appeals = review.findIndex(([, href]) => href === '/moderation/appeals');
+    expect(review[appeals + 1]).toEqual(['New profiles', '/moderation/profiles']);
   });
 
   it('gives the admin role the settings, the brand and the queue, but not the providers, whose address it is refused', async () => {
@@ -88,9 +63,8 @@ describe('the app area in the navigation', () => {
     const fake = api();
     renderPanel('/app/providers', fake);
     expect(await screen.findByText('No access')).toBeTruthy();
-    const hrefs = links().map(([, href]) => href);
-    expect(hrefs).toEqual(expect.arrayContaining(['/app/config', '/app/brand', '/moderation/profiles']));
-    expect(hrefs).not.toContain('/app/providers');
+    expect(pagesOf('admin')).toEqual(expect.arrayContaining(['/app/config', '/app/brand', '/moderation/profiles']));
+    expect(pagesOf('admin')).not.toContain('/app/providers');
     await waitFor(() => expect(fake.of('GET /v1/admin/providers')).toHaveLength(0));
   });
 
@@ -99,10 +73,9 @@ describe('the app area in the navigation', () => {
     const fake = api();
     renderPanel('/moderation/profiles', fake);
     expect(await screen.findByRole('heading', { level: 1, name: 'New profiles' })).toBeTruthy();
-    const hrefs = links().map(([, href]) => href);
-    expect(hrefs).toContain('/moderation/profiles');
-    expect(hrefs).not.toContain('/app/config');
-    expect(hrefs).not.toContain('/app/brand');
+    expect((await pagesOfOpenPlace()).map(([, href]) => href)).toContain('/moderation/profiles');
+    expect(pagesOf('moderator')).not.toContain('/app/config');
+    expect(pagesOf('moderator')).not.toContain('/app/brand');
   });
 
   it.each(['support', 'finance', 'marketing', 'analyst'])('hides all four from a %s, and refuses their addresses', async (role) => {
@@ -110,16 +83,21 @@ describe('the app area in the navigation', () => {
     const fake = api();
     renderPanel('/app/config', fake);
     expect(await screen.findByText('No access')).toBeTruthy();
-    const hrefs = links().map(([, href]) => href);
-    for (const href of ['/app/config', '/app/brand', '/app/providers', '/moderation/profiles']) expect(hrefs, href).not.toContain(href);
+    for (const href of ['/app/config', '/app/brand', '/app/providers', '/moderation/profiles']) expect(pagesOf(role), href).not.toContain(href);
     await waitFor(() => expect(fake.of('GET /v1/admin/config')).toHaveLength(0));
   });
 
   it('names them in Persian', async () => {
     as('superadmin');
-    renderPanel('/app/brand', api(), { locale: 'fa' });
-    const nav = (await screen.findAllByRole('navigation', { name: 'بخش‌ها' }))[0]!;
-    for (const word of ['تنظیمات اپ', 'برند', 'سرویس‌دهنده‌ها', 'پروفایل‌های تازه']) expect(within(nav).getByText(word)).toBeTruthy();
+    const view = renderPanel('/app/brand', api(), { locale: 'fa' });
+    const names = async () => (await pagesOfOpenPlace('بخش‌ها')).map(([name]) => name);
+    expect(await names()).toEqual(expect.arrayContaining(['نام و آدرس‌ها', 'تنظیمات دیگر']));
+    view.unmount();
+    const technical = renderPanel('/app/providers', api(), { locale: 'fa' });
+    expect(await names()).toContain('پیامک و سرویس‌ها');
+    technical.unmount();
+    renderPanel('/moderation/profiles', api(), { locale: 'fa' });
+    expect(await names()).toContain('پروفایل‌های تازه');
   });
 
   it('opens the storage page from the providers for the owner, under the Providers item', async () => {

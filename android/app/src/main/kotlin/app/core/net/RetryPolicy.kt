@@ -6,9 +6,9 @@ import kotlin.random.Random
  * Whether sending a request twice can do something twice.
  *
  * The funnel retries only what cannot: a lost answer to a non-idempotent call
- * (a swipe, an OTP start that sends an SMS, a refresh that rotates the token,
- * a wallet spend) is reported, never resent, because the first one may well
- * have worked. Whoever called decides what to do next, with the whole picture.
+ * (a swipe, an OTP start that sends an SMS, a wallet spend) is reported, never
+ * resent, because the first one may well have worked. Whoever called decides
+ * what to do next, with the whole picture.
  */
 enum class Idempotency {
     /** A read. */
@@ -17,7 +17,7 @@ enum class Idempotency {
     /** PUT, DELETE and PATCH with absolute values: the second has the first's effect. */
     IDEMPOTENT,
 
-    /** A POST the server de-duplicates by a key in the body (a message's client id, a purchase token). */
+    /** A POST the server de-duplicates by a key in the body (a message's client id, a purchase token, the refresh token). */
     KEYED,
 
     /** Anything else. Never retried. */

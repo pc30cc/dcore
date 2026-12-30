@@ -7,30 +7,35 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -51,8 +56,10 @@ import app.core.model.ProblemCodes
 import app.core.net.ApiError
 import app.core.net.ServerApi
 import app.core.ui.components.AppBottomSheet
-import app.core.ui.components.AppTextField
+import app.core.ui.components.LocalSheetClose
+import app.core.ui.components.SoftSearch
 import app.core.ui.components.TextAction
+import app.core.ui.components.skeleton
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Space
@@ -161,7 +168,8 @@ class GifSearch(private val api: ServerApi) : ViewModel() {
 
 /**
  * The picker: a search field over a two-column grid; a tap sends that GIF
- * ([onPick]). A search the plan refuses closes it ([onNotInPlan]).
+ * ([onPick]) at once, and the sheet slides off it. A search the plan refuses
+ * closes it ([onNotInPlan]).
  */
 @Composable
 internal fun GifSheet(attribution: String?, onPick: (GifItem) -> Unit, onDismiss: () -> Unit, onNotInPlan: () -> Unit = {}) {
@@ -174,19 +182,20 @@ internal fun GifSheet(attribution: String?, onPick: (GifItem) -> Unit, onDismiss
     LaunchedEffect(search) { search.reopened() }
     LaunchedEffect(state.refusals) { if (state.refusals != refusedBefore) onNotInPlan() }
     AppBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter), verticalArrangement = Arrangement.spacedBy(GifLayout.gap)) {
-            AppTextField(
-                value = state.query,
-                onValueChange = search::query,
-                placeholder = brandString(R.string.chat_gif_search),
-                maxLength = GifLimits.QUERY_MAX,
-                clearable = true,
-                modifier = Modifier.fillMaxWidth().testTag(GIF_SEARCH_TAG),
-            )
+        val leave = LocalSheetClose.current
+        var picked by remember { mutableStateOf(false) }
+        val pick = { item: GifItem ->
+            if (!picked) {
+                picked = true
+                onPick(item)
+                leave { }
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(start = Space.gutter, end = Space.gutter, bottom = Space.md), verticalArrangement = Arrangement.spacedBy(GifLayout.gap)) {
+            SoftSearch(state.query, search::query, brandString(R.string.chat_gif_search), Modifier.fillMaxWidth().testTag(GIF_SEARCH_TAG), clearable = true)
             Box(Modifier.fillMaxWidth().height(GifLayout.grid)) {
                 when {
-                    state.status == GifSearchState.Status.Loading ->
-                        CircularProgressIndicator(color = t.colors.text3, modifier = Modifier.align(Alignment.Center))
+                    state.status == GifSearchState.Status.Loading -> GifGridSkeleton()
                     state.status == GifSearchState.Status.Unavailable ->
                         GifMessage(brandString(R.string.chat_gif_unavailable), Modifier.align(Alignment.Center))
                     state.status == GifSearchState.Status.NotInPlan ->
@@ -197,11 +206,28 @@ internal fun GifSheet(attribution: String?, onPick: (GifItem) -> Unit, onDismiss
                             TextAction(brandString(R.string.action_try_again), onClick = search::retry)
                         }
                     state.items.isEmpty() -> GifMessage(brandString(R.string.chat_gif_empty), Modifier.align(Alignment.Center))
-                    else -> GifGrid(state, onMore = search::more, onPick = onPick)
+                    else -> GifGrid(state, onMore = search::more, onPick = pick)
                 }
             }
             attribution?.takeIf { it.isNotBlank() }?.let {
                 Text(it, style = t.type.caption, color = t.colors.text3, modifier = Modifier.align(Alignment.CenterHorizontally))
+            }
+        }
+    }
+}
+
+/** The grid before it is read: tiles of its own kind, the last ones cut by its edge as they will be. */
+@Composable
+private fun GifGridSkeleton() {
+    val t = AppTheme.template
+    val loading = brandString(R.string.ui_loading)
+    Row(
+        Modifier.fillMaxSize().clipToBounds().clearAndSetSemantics { contentDescription = loading },
+        horizontalArrangement = Arrangement.spacedBy(GifLayout.tileGap),
+    ) {
+        for (tiles in GifLayout.waiting) {
+            Column(Modifier.weight(1f).wrapContentHeight(Alignment.Top, unbounded = true), verticalArrangement = Arrangement.spacedBy(GifLayout.tileGap)) {
+                for (tall in tiles) Box(Modifier.fillMaxWidth().height(tall).skeleton(RoundedCornerShape(t.radii.md)))
             }
         }
     }
@@ -274,6 +300,9 @@ private object GifLayout {
     val gap = 12.dp
     val grid = 380.dp
     val tileGap = 6.dp
+
+    /** The heights of the tiles that wait, by column. */
+    val waiting = listOf(listOf(132.dp, 176.dp, 120.dp), listOf(184.dp, 116.dp, 150.dp))
 }
 
 /** Ask for the next page when this close to the end. */

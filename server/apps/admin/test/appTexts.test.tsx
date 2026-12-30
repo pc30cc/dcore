@@ -59,6 +59,23 @@ describe('the app texts page', () => {
     expect(api.of('GET /v1/admin/i18n').at(-1)?.query).toEqual({ locale: 'en', limit: '50', cursor: 'c1' });
   });
 
+  it('marks the words for one of a sentence with a number, and stops one that lost its number', async () => {
+    const LIKES = text('app.paywall_likes', { group: 'paywall', default: '%1$s people like you', count: 'other' });
+    const ONE = text('app.paywall_likes__one', { group: 'paywall', default: '%1$s person likes you', count: 'one' });
+    const api = textsApi({}, [LIKES, ONE]);
+    const user = userEvent.setup();
+    renderPanel('/content/i18n', api);
+    const [likes, one] = await rows();
+    expect(within(likes!).queryByText('Only when the number is 1')).toBeNull();
+    expect(within(one!).getByText('Only when the number is 1')).toBeTruthy();
+    await user.click(within(likes!).getByRole('button'));
+    const dialog = await screen.findByRole('dialog', { name: 'app.paywall_likes' });
+    await user.type(within(dialog).getByLabelText('New text'), 'People like you');
+    expect(within(dialog).getByText('This sentence lost its number; keep its place.')).toBeTruthy();
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Save changes' }).disabled).toBe(true);
+    expect(api.calls.filter((call) => call.method === 'PUT')).toEqual([]);
+  });
+
   it('hides the default and last change columns on a phone, and keeps each row a button', async () => {
     renderPanel('/content/i18n', textsApi());
     const [block] = await rows();
@@ -244,7 +261,7 @@ describe('the app texts page', () => {
   it('reads in Persian', async () => {
     const api = textsApi({}, [text('app.chat_block_title', { default: '%1$s رو مسدود می‌کنی؟' })]);
     renderPanel('/content/i18n', api, { locale: 'fa' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'متن‌های اپ' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'نوشته‌های اپ' })).toBeTruthy();
     expect(api.of('GET /v1/admin/i18n')[0]?.query).toEqual({ locale: 'fa', limit: '50' });
     const [row] = await rows();
     expect(within(row!).getByText(wholeText('%1$s رو مسدود می‌کنی؟')).closest('[lang]')?.getAttribute('dir')).toBe('rtl');

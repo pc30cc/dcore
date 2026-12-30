@@ -5,6 +5,7 @@ import app.core.common.Diag
 import app.core.common.runCatchingUnlessCancelled
 import app.core.model.Announcement
 import app.core.model.AnnouncementKind
+import app.core.model.AnnouncementPlace
 import app.core.model.AnnouncementPlans
 import app.core.model.Config
 import app.core.net.ServerApi
@@ -43,9 +44,9 @@ object AnnouncementPicker {
         }
     }
 
-    /** The banner for the top of Discover: the newest eligible one not closed on this phone. */
-    fun banner(items: List<Announcement>, now: Instant, versionCode: Int, paid: Boolean?, dismissed: Set<Long>): Announcement? =
-        newest(items.filter { it.kind == AnnouncementKind.Banner && it.id !in dismissed && eligible(it, now, versionCode, paid) })
+    /** The banner for the head of [place]: the newest eligible one that stands there and was not closed on this phone, on whatever page. */
+    fun banner(items: List<Announcement>, place: AnnouncementPlace, now: Instant, versionCode: Int, paid: Boolean?, dismissed: Set<Long>): Announcement? =
+        newest(items.filter { it.kind == AnnouncementKind.Banner && it.standsOn(place) && it.id !in dismissed && eligible(it, now, versionCode, paid) })
 
     /** The dialog for this launch: the newest eligible one never shown on this phone. */
     fun dialog(items: List<Announcement>, now: Instant, versionCode: Int, paid: Boolean?, shown: Set<Long>): Announcement? =
@@ -111,7 +112,7 @@ enum class AnnouncementEvent(val wire: String) {
 /**
  * The announcements of the signed-in app: at most one dialog per launch (the
  * newest eligible one this phone never showed, marked shown when it is
- * handed out, whatever the button), the Discover banner, and the counts.
+ * handed out, whatever the button), each page's banner, and the counts.
  *
  * Counts are sent on [scope], once per announcement and event in this
  * process, never retried and never shown: the panel's numbers are
@@ -147,10 +148,10 @@ class Announcements(
         }
     }
 
-    /** The banner for Discover now, or null (also while the closed ones are not read yet). */
-    fun banner(config: Config?, paid: Boolean?, dismissed: Set<Long>?): Announcement? {
+    /** The banner for [place] now, or null (also while the closed ones are not read yet). */
+    fun banner(config: Config?, place: AnnouncementPlace, paid: Boolean?, dismissed: Set<Long>?): Announcement? {
         if (config == null || dismissed == null) return null
-        return AnnouncementPicker.banner(config.announcements, clock.now(), versionCode, paid, dismissed)
+        return AnnouncementPicker.banner(config.announcements, place, clock.now(), versionCode, paid, dismissed)
     }
 
     /**

@@ -62,23 +62,33 @@
     <string name="deck_location_body">Add your city in your profile.</string>
 
     <!-- What became of a like, a report or a block -->
-    <string name="deck_like_offline">Like not sent. You’re offline.</string>
+    <string name="deck_like_offline">You’re offline. Your like goes as soon as you’re back.</string>
     <string name="deck_like_failed">Like not sent. Try again.</string>
     <string name="deck_rate_limited">Wait a few seconds.</string>
     <string name="deck_out_of_likes_title">You’re out of likes for now</string>
     <string name="deck_out_of_superlikes_title">No super likes left</string>
-    <string name="deck_quota_resets">More at %1$s.</string>
+    <!-- When something is there again: the %1$s of deck_quota_resets, request_quota_at, verify_opens and auth_error_no_code_until. -->
+    <string name="again_at">at %1$s</string>
+    <string name="again_midnight">at midnight</string>
+    <string name="again_tomorrow">tomorrow at %1$s</string>
+    <!-- %1$s: a day of the week. -->
+    <string name="again_day">on %1$s</string>
+    <string name="again_day_at">on %1$s at %2$s</string>
+    <string name="deck_quota_resets">More %1$s.</string>
     <string name="deck_quota_resets_soon">More soon.</string>
     <string name="deck_rewind_nothing">Nothing to bring back.</string>
     <string name="deck_reported">Report sent.</string>
     <string name="deck_blocked">%1$s can’t find you anymore.</string>
     <string name="deck_safety_failed">Something went wrong. Try again.</string>
+    <!-- The city changed by itself: the person is somewhere else now. %1$s is the city. -->
+    <string name="deck_moved">You’re in %1$s now. Here are the people around you.</string>
     <string name="upsell_plans_generic">Included with a paid plan.</string>
 
     <!-- A like on one photo or one answer -->
     <string name="like_item_photo_title">Like %1$s’s photo</string>
     <string name="like_item_prompt_title">Like %1$s’s answer</string>
     <string name="like_item_comment_label">Note (optional)</string>
+    <string name="like_item_comment_hint">For example: where was this?</string>
     <string name="like_item_counter">%1$s/%2$s</string>
     <string name="like_item_send">Send like</string>
     <string name="like_item_super">Send a super like, you have %1$s</string>
@@ -102,7 +112,12 @@
     <string name="profile_view_photos">%1$s’s photos</string>
     <!-- Between the values of a field with several («فارسی، انگلیسی»); the trailing space is kept. -->
     <string name="profile_list_separator">", "</string>
-    <string name="profile_fact_looking_for">Looking for</string>
+    <string name="profile_goal_label">Looking for</string>
+    <string name="profile_goal_shared">You’re looking for the same</string>
+    <string name="profile_fact_city">City</string>
+    <string name="profile_fact_labelled">%1$s: %2$s</string>
+    <!-- A profile's chip: where somebody is from. -->
+    <string name="profile_fact_from">From %1$s</string>
     <string name="profile_fact_cm">%1$s cm</string>
     <string name="profile_fact_ft_in">%1$s′ %2$s″</string>
     <string name="profile_view_intention_serious">Something serious</string>
@@ -118,16 +133,21 @@
     <string name="profile_spotify_playlist">Playlist</string>
     <string name="profile_spotify_user">Profile</string>
     <string name="profile_block">Block</string>
+    <!-- One’s own page, as others see it -->
+    <string name="profile_preview_title">How others see you</string>
+    <string name="profile_preview_note">These buttons are for others. You’re looking at your own page.</string>
 
     <!-- The match moment -->
-    <string name="match_title">It’s a match!</string>
-    <string name="match_title_accent">match</string>
+    <string name="match_title">You and %1$s matched!</string>
+    <string name="match_shared_like">You both like %1$s</string>
+    <string name="match_shared_like_two">You both like %1$s and %2$s</string>
+    <string name="match_shared_origin">You’re both from %1$s</string>
+    <string name="match_shared_city">You’re both in %1$s</string>
+    <string name="match_shared_goal">You’re both looking for the same thing: %1$s</string>
     <string name="match_composer">Send a message…</string>
     <string name="match_send">Send</string>
     <string name="match_later">Later</string>
     <string name="match_announcement">It’s a match with %1$s</string>
-    <!-- Openers: a first message built from one of their answers (or its question), %1$s. -->
-    <string name="match_opener_plain">Tea or coffee?</string>
 
     <!-- Older states the likes list still shows -->
     <string name="deck_loading">Finding people for you</string>
@@ -181,12 +201,13 @@
     <string name="filters_limit">You’ve changed the distance a lot today. Try again tomorrow.</string>
     <string name="likes_show_more">Show more</string>
     <string name="likes_second_look">Second look</string>
-    <string name="likes_second_look_count">Second look · %1$s</string>
     <string name="likes_second_look_empty">Nobody you passed is waiting here</string>
     <string name="likes_second_look_unlock">See who you passed</string>
     <string name="likes_views">Views</string>
     <string name="likes_views_empty">Nobody has viewed your profile yet</string>
     <string name="explore_empty">No one here right now</string>
+    <!-- Under it: to the suggestions beside Explore ("discover_for_you"). -->
+    <string name="explore_empty_action">See people for you</string>
     <string name="explore_locked">Needs a plan</string>
     <string name="explore_collection">This week’s pick</string>
     <string name="explore_collection_until">This week’s pick, until %1$s</string>
@@ -194,98 +215,22 @@
     <string name="likes_quick_passes">Quick passes</string>
     <string name="likes_quick_passes_empty">Nobody you passed quickly is here</string>
     <string name="likes_quick_passes_unlock">See who you passed quickly</string>
+    <string name="likes_new">New</string>
+    <!-- Over the likes: a like back is a match at once. -->
+    <string name="likes_line">Like any of them and it’s a match right away</string>
+    <!-- The last tile of a locked list: how many more there are. -->
+    <string name="likes_more_people">and %1$s more</string>
+    <string name="likes_hidden_viewer">Someone who viewed your profile. Hidden on your plan.</string>
+    <string name="likes_hidden_passed">Someone you passed. Hidden on your plan.</string>
+    <string name="explore_filter_online">Online now only</string>
+    <string name="explore_filter_on">Filters are on</string>
+    <string name="explore_filter_nobody">No one here fits these filters</string>
+    <string name="explore_filter_clear">Clear the filters</string>
     <!-- The panel's announcements: the Discover banner and the launch's dialog -->
     <string name="announce_open">Open</string>
     <string name="announce_ok">OK</string>
     <string name="announce_later">Not now</string>
     <string name="announce_close">Close announcement</string>
-    <!-- Social mode: friends and activities apart from dating. -->
-    <string name="social_title">Social</string>
-    <string name="social_setup_title">Meet people to do things with</string>
-    <string name="social_setup_body">Social is apart from dating: friends for sport, coffee, walks or a new language. Only your rough area shows, never where you are.</string>
-    <string name="social_purposes_label">What are you up for? (up to three)</string>
-    <string name="social_line_label">A line about you (optional)</string>
-    <string name="social_line_placeholder">Friday hikes, anyone?</string>
-    <string name="social_on_map">Show me on the map</string>
-    <string name="social_on_map_hint">As a number in your area, never your place</string>
-    <string name="social_start">Start</string>
-    <string name="social_save">Save</string>
-    <string name="social_turn_off">Turn off Social</string>
-    <string name="social_edit">Edit your social profile</string>
-    <string name="social_view_map">Map</string>
-    <string name="social_view_list">Nearby</string>
-    <string name="social_view_waves">Waves</string>
-    <string name="social_all">All</string>
-    <string name="social_wave">Wave</string>
-    <string name="social_waved">Waved</string>
-    <string name="social_wave_to">Wave at %1$s</string>
-    <string name="social_wave_back">Wave back</string>
-    <string name="social_hide_wave">Hide</string>
-    <string name="social_waved_at_you">Waved at you</string>
-    <string name="social_empty">No one here yet</string>
-    <string name="social_empty_body">Try another purpose or come back later.</string>
-    <string name="social_waves_empty">No waves yet</string>
-    <string name="social_closed">Social isn’t open right now.</string>
-    <string name="social_retry">Try again</string>
-    <string name="social_line_rejected">That line can’t be used. Try other words.</string>
-    <string name="social_line_removed">Your line was removed by the team: %1$s</string>
-    <string name="social_line_removed_edit">Edit</string>
-    <string name="social_waves_used_up">You’ve used today’s waves. More tomorrow.</string>
-    <string name="social_wave_sent">Wave sent. If they wave back, you can chat.</string>
-    <string name="social_map_zoom_in">Zoom in</string>
-    <string name="social_map_zoom_out">Zoom out</string>
-    <string name="social_map_cell">People here: %1$s</string>
-    <string name="social_cell_title">In this area</string>
-    <string name="social_more">More about %1$s</string>
-    <string name="social_view_plans">Plans</string>
-    <string name="social_plan_new">New plan</string>
-    <string name="social_plans_mine">My plans</string>
-    <string name="social_plans_mine_waiting">My plans (%1$s)</string>
-    <string name="social_plans_empty">No plans nearby yet</string>
-    <string name="social_plans_empty_body">Post one: a hike, a coffee, a walk. People nearby can ask to join.</string>
-    <string name="social_plan_open">See plan: %1$s</string>
-    <string name="social_plan_going">%1$s of %2$s going</string>
-    <string name="social_plan_full">Full</string>
-    <string name="social_plan_cancelled">Cancelled</string>
-    <string name="social_plan_ended">Ended</string>
-    <string name="social_plan_request_pending">You asked to join</string>
-    <string name="social_plan_request_accepted">You’re going</string>
-    <string name="social_plan_request_declined">Not this time</string>
-    <string name="social_plan_ask">Ask to join</string>
-    <string name="social_plan_message_label">A word for %1$s (optional)</string>
-    <string name="social_plan_withdraw">Take back my ask</string>
-    <string name="social_plan_accepted_body">Agree where to meet in your chat with %1$s.</string>
-    <string name="social_plan_declined_body">There’s no place for you this time.</string>
-    <string name="social_plan_full_body">This plan is full.</string>
-    <string name="social_plan_place_note">A plan never shows a place: the host tells those going in the chat.</string>
-    <string name="social_plan_purpose">What for</string>
-    <string name="social_plan_title_label">Title</string>
-    <string name="social_plan_title_hint">Friday hike</string>
-    <string name="social_plan_note_label">Details (optional)</string>
-    <string name="social_plan_note_hint">The pace, what to bring, who it suits</string>
-    <string name="social_plan_capacity">How many can come</string>
-    <string name="social_plan_time_invalid">Pick a later time.</string>
-    <string name="social_plan_post">Post plan</string>
-    <string name="social_plans_hosting">You’re hosting</string>
-    <string name="social_plans_joined">You asked to join</string>
-    <string name="social_plans_mine_empty">You have no plans yet.</string>
-    <string name="social_plan_waiting">%1$s waiting for an answer</string>
-    <string name="social_plan_requests">Asks to join</string>
-    <string name="social_plan_requests_empty">No asks yet.</string>
-    <string name="social_plan_accept">Accept</string>
-    <string name="social_plan_decline">Decline</string>
-    <string name="social_plan_accepted_host">Going: you can chat</string>
-    <string name="social_plan_declined_host">Declined</string>
-    <string name="social_plan_cancel">Cancel plan</string>
-    <string name="social_plan_cancel_title">Cancel this plan?</string>
-    <string name="social_plan_cancel_body">Those going are told it’s off.</string>
-    <string name="social_plan_keep">Keep it</string>
-    <string name="social_plan_posted">Plan posted. People nearby can ask to join.</string>
-    <string name="social_plans_used_up">You have as many open plans as you can. Cancel one to post another.</string>
-    <string name="social_plan_cancelled_notice">Plan cancelled.</string>
-    <string name="social_plan_asked">Ask sent. You’ll hear if the host says yes.</string>
-    <string name="social_plan_gone">This plan isn’t available any more.</string>
-    <string name="social_plan_asks_used_up">You’ve sent today’s asks. More tomorrow.</string>
     <!-- Profile video on cards -->
     <plurals name="card_video">
         <item quantity="one">Video, %1$s second</item>
@@ -297,7 +242,9 @@
     <string name="card_video_sound_on">Turn sound on</string>
     <string name="card_video_sound_off">Turn sound off</string>
     <string name="birthday_today">Birthday</string>
-    <string name="birthday_today_long">It’s their birthday today! 🎂</string>
+    <string name="birthday_today_long">It’s their birthday today!</string>
     <string name="birthday_congratulate">Say happy birthday</string>
     <string name="birthday_wish">Happy birthday! 🎉</string>
+    <string name="deck_fact_both">Both: %1$s</string>
+    <string name="deck_exhausted_body">When someone new joins, you will see them right here.</string>
 </resources>

@@ -9,6 +9,8 @@ export interface DeletionStrings {
   phoneBody: string;
   phoneLabel: string;
   phoneHint: string;
+  /** The same hint where the app is for Iran alone: a number as it is written there. */
+  phoneHintIran: string;
   sendCode: string;
   googleTitle: string;
   googleBody: string;
@@ -31,6 +33,8 @@ export interface DeletionStrings {
   doneSupport: string;
   errorTitle: string;
   errors: Readonly<Record<AccountDeletionFormError, string>>;
+  /** `phone_invalid` where the app is for Iran alone. */
+  phoneInvalidIran: string;
   subscriptionsTitle: string;
   subscriptionsBody: string;
   subscriptionsLink: Readonly<Record<StoreId, string>>;
@@ -48,6 +52,7 @@ export const deletion: Localized<DeletionStrings> = {
       'Enter the number you signed up with. If an account uses it, we send a code to it by text message, so nobody but you can delete your account.',
     phoneLabel: 'Phone number',
     phoneHint: 'With the country code, for example +44 7700 900123.',
+    phoneHintIran: 'For example 0912 345 6789.',
     sendCode: 'Send the code',
     googleTitle: 'Signed in with Google?',
     googleBody: 'If your account uses Google sign-in and no phone number, confirm with your Google account instead.',
@@ -70,7 +75,7 @@ export const deletion: Localized<DeletionStrings> = {
     doneDescription: 'Your request is confirmed.',
     doneBody: [
       'Your account is hidden from everyone now, and you are signed out on every device.',
-      'It is deleted for good {graceDays} days after your request. Until then you can change your mind: sign in to {appName} with the same phone number or Google account and choose Restore.',
+      'It is deleted for good {graceDays} days after your request. Until then you can change your mind: sign in to {appName} with the same phone number or Google account and choose Restore my account.',
     ],
     doneSupport: 'Questions? Write to {supportEmail}.',
     errorTitle: 'There is a problem',
@@ -85,6 +90,7 @@ export const deletion: Localized<DeletionStrings> = {
       maintenance: 'The service is under maintenance. Please try again later.',
       error: 'Something went wrong. Please try again, or write to {supportEmail}.',
     },
+    phoneInvalidIran: 'That does not look like a mobile number. It has eleven digits and starts with 09, for example 0912 345 6789.',
     subscriptionsTitle: 'Subscriptions',
     subscriptionsBody: 'Deleting your account does not cancel a store subscription. Cancel it in the store you bought it from:',
     subscriptionsLink: {
@@ -105,21 +111,23 @@ export const deletion: Localized<DeletionStrings> = {
       {
         heading: 'What is deleted',
         body: [
-          'Your account is hidden from everyone as soon as you confirm, and you are signed out on every device. {graceDays} days later we permanently delete your profile, photos, prompts, preferences, location, matches and the messages in them. Likes you gave disappear within two more weeks.',
+          'Your account is hidden from everyone as soon as you confirm, and you are signed out on every device. {graceDays} days later we permanently delete your phone number, profile, photos, video, voice, answers, opening question, preferences, location, the numbers you hide from, and your matches with the messages in them. Likes you gave run out by themselves, about six weeks after you gave them.',
         ],
       },
       {
         heading: 'What is kept, and why',
         body: ['A few records stay, without your profile:'],
         list: [
-          'Purchase records, because tax and refund rules require them.',
+          'Purchase records, so that a question about a payment or a refund can be answered.',
           'Reports, moderation decisions and bans, so that safety work goes on and a banned person cannot simply come back. A ban keeps only a protected form of the phone number and the device, not the number itself.',
-          'Support conversations, for the period consumer law requires.',
+          'Support conversations, until {supportClosedDays} days after they close.',
+          'Which version of our texts you agreed to, and when.',
+          'An empty record that the account existed, without a name, number or birth date, and whose invitation it came with, if there was one.',
         ],
       },
       {
         heading: 'Changed your mind?',
-        body: ['Sign in to {appName} with the same phone number or Google account within {graceDays} days and choose Restore.'],
+        body: ['Sign in to {appName} with the same phone number or Google account within {graceDays} days and choose Restore my account.'],
       },
     ],
   },
@@ -132,6 +140,7 @@ export const deletion: Localized<DeletionStrings> = {
     phoneLabel: 'شماره‌ی موبایل',
     // U+2066/U+2069 keep the number left to right inside the Persian sentence.
     phoneHint: 'همراه با کد کشور، مثلاً \u2066+98 912 345 6789\u2069.',
+    phoneHintIran: 'مثلاً \u2066۰۹۱۲ ۳۴۵ ۶۷۸۹\u2069.',
     sendCode: 'ارسال کد',
     googleTitle: 'با Google وارد شده‌اید؟',
     googleBody: 'اگر حساب شما با Google وارد می‌شود و شماره‌ی موبایل ندارد، به‌جای آن با حساب Google خود تأیید کنید.',
@@ -153,7 +162,7 @@ export const deletion: Localized<DeletionStrings> = {
     doneDescription: 'درخواست شما تأیید شد.',
     doneBody: [
       'حساب شما اکنون از دید همه پنهان است و از همه‌ی دستگاه‌ها خارج شده‌اید.',
-      'حساب {graceDays} روز پس از درخواست شما برای همیشه حذف می‌شود. تا آن زمان می‌توانید نظرتان را تغییر دهید: با همان شماره‌ی موبایل یا حساب Google وارد {appName} شوید و «بازگرداندن حساب» را بزنید.',
+      'حساب {graceDays} روز پس از درخواست شما برای همیشه حذف می‌شود. تا آن زمان می‌توانید نظرتان را تغییر دهید: با همان شماره‌ی موبایل یا حساب Google وارد {appName} شوید و «حسابم رو برگردون» را بزنید.',
     ],
     doneSupport: 'پرسشی دارید؟ به {supportEmail} بنویسید.',
     errorTitle: 'مشکلی پیش آمد',
@@ -168,6 +177,7 @@ export const deletion: Localized<DeletionStrings> = {
       maintenance: 'سرویس در حال نگه‌داری است. لطفاً بعداً دوباره تلاش کنید.',
       error: 'مشکلی پیش آمد. لطفاً دوباره تلاش کنید یا به {supportEmail} بنویسید.',
     },
+    phoneInvalidIran: 'این شماره‌ی موبایل درست به نظر نمی‌رسد. شماره یازده رقم است و با ۰۹ شروع می‌شود، مثلاً \u2066۰۹۱۲ ۳۴۵ ۶۷۸۹\u2069.',
     subscriptionsTitle: 'اشتراک‌ها',
     subscriptionsBody: 'حذف حساب، اشتراک فروشگاه را لغو نمی‌کند. آن را در فروشگاهی که از آن خریده‌اید لغو کنید:',
     subscriptionsLink: {
@@ -188,21 +198,23 @@ export const deletion: Localized<DeletionStrings> = {
       {
         heading: 'چه چیزی حذف می‌شود',
         body: [
-          'حساب شما بلافاصله پس از تأیید از دید همه پنهان می‌شود و از همه‌ی دستگاه‌ها خارج می‌شوید. {graceDays} روز بعد پروفایل، عکس‌ها، پاسخ پرسش‌ها، ترجیحات، موقعیت، مچ‌ها و پیام‌های آن‌ها برای همیشه حذف می‌شوند. لایک‌هایی که داده‌اید تا دو هفته‌ی بعد از آن پاک می‌شوند.',
+          'حساب شما بلافاصله پس از تأیید از دید همه پنهان می‌شود و از همه‌ی دستگاه‌ها خارج می‌شوید. {graceDays} روز بعد شماره‌ی موبایل، پروفایل، عکس‌ها، ویدیو، صدا، پاسخ‌ها، سؤال شروع، ترجیحات، موقعیت، شماره‌هایی که از آن‌ها پنهان شده‌اید و مچ‌ها با پیام‌هایشان برای همیشه حذف می‌شوند. لایک‌هایی که داده‌اید حدود شش هفته پس از لایک کردن خودشان از بین می‌روند.',
         ],
       },
       {
         heading: 'چه چیزی نگه داشته می‌شود و چرا',
         body: ['چند سابقه، بدون پروفایل شما، می‌ماند:'],
         list: [
-          'سوابق خرید، چون قوانین مالیات و بازپرداخت آن‌ها را الزامی می‌کنند.',
+          'سوابق خرید، تا اگر درباره‌ی پرداخت یا برگشت پول پرسشی پیش آمد بشود پاسخ داد.',
           'گزارش‌ها، تصمیم‌های نظارتی و محرومیت‌ها، تا کار ایمنی ادامه پیدا کند و فرد محروم‌شده به‌سادگی برنگردد. برای محرومیت فقط شکل محافظت‌شده‌ای از شماره و دستگاه نگه داشته می‌شود، نه خود شماره.',
-          'گفتگوهای پشتیبانی، به مدتی که قانون حمایت از مصرف‌کننده الزام می‌کند.',
+          'گفتگوهای پشتیبانی، تا {supportClosedDays} روز پس از بسته شدنشان.',
+          'این‌که کدام نسخه‌ی متن‌های ما را پذیرفته‌اید و چه زمانی.',
+          'ردی خالی از این‌که چنین حسابی وجود داشته، بدون نام، شماره یا تاریخ تولد؛ و اگر با دعوت آمده بود، دعوت کدام حساب.',
         ],
       },
       {
         heading: 'نظرتان عوض شد؟',
-        body: ['ظرف {graceDays} روز با همان شماره‌ی موبایل یا حساب Google وارد {appName} شوید و «بازگرداندن حساب» را بزنید.'],
+        body: ['ظرف {graceDays} روز با همان شماره‌ی موبایل یا حساب Google وارد {appName} شوید و «حسابم رو برگردون» را بزنید.'],
       },
     ],
   },
@@ -214,6 +226,7 @@ export const deletion: Localized<DeletionStrings> = {
       'Kayıt olduğun numarayı gir. Bu numarayı kullanan bir hesap varsa ona SMS ile bir kod göndeririz; böylece hesabını senden başka kimse silemez.',
     phoneLabel: 'Telefon numarası',
     phoneHint: 'Ülke koduyla, örneğin +90 532 123 45 67.',
+    phoneHintIran: 'Örneğin 0912 345 6789.',
     sendCode: 'Kodu gönder',
     googleTitle: 'Google ile mi giriş yaptın?',
     googleBody: 'Hesabın telefon numarası olmadan Google ile giriş yapıyorsa, onun yerine Google hesabınla onayla.',
@@ -235,7 +248,7 @@ export const deletion: Localized<DeletionStrings> = {
     doneDescription: 'Talebin onaylandı.',
     doneBody: [
       'Hesabın artık herkesten gizli ve tüm cihazlardan çıkış yaptın.',
-      'Hesabın, talebinden {graceDays} gün sonra kalıcı olarak silinir. O zamana kadar fikrini değiştirebilirsin: aynı telefon numarası veya Google hesabıyla {appName} uygulamasına giriş yap ve Geri yükle’yi seç.',
+      'Hesabın, talebinden {graceDays} gün sonra kalıcı olarak silinir. O zamana kadar fikrini değiştirebilirsin: aynı telefon numarası veya Google hesabıyla {appName} uygulamasına giriş yap ve Hesabımı geri getir’i seç.',
     ],
     doneSupport: 'Sorun mu var? {supportEmail} adresine yaz.',
     errorTitle: 'Bir sorun var',
@@ -250,6 +263,7 @@ export const deletion: Localized<DeletionStrings> = {
       maintenance: 'Hizmet bakımda. Lütfen daha sonra yeniden dene.',
       error: 'Bir şeyler ters gitti. Lütfen yeniden dene ya da {supportEmail} adresine yaz.',
     },
+    phoneInvalidIran: 'Bu bir cep telefonu numarasına benzemiyor. Numara on bir hanelidir ve 09 ile başlar, örneğin 0912 345 6789.',
     subscriptionsTitle: 'Abonelikler',
     subscriptionsBody: 'Hesabını silmek mağaza aboneliğini iptal etmez. Aboneliği satın aldığın mağazadan iptal et:',
     subscriptionsLink: {
@@ -270,21 +284,23 @@ export const deletion: Localized<DeletionStrings> = {
       {
         heading: 'Neler silinir',
         body: [
-          'Onayladığın anda hesabın herkesten gizlenir ve tüm cihazlardan çıkış yaparsın. {graceDays} gün sonra profilini, fotoğraflarını, yanıtlarını, tercihlerini, konumunu, eşleşmelerini ve içlerindeki mesajları kalıcı olarak sileriz. Verdiğin beğeniler bundan sonraki iki hafta içinde kaybolur.',
+          'Onayladığın anda hesabın herkesten gizlenir ve tüm cihazlardan çıkış yaparsın. {graceDays} gün sonra telefon numaranı, profilini, fotoğraflarını, videonu, sesini, yanıtlarını, açılış sorunu, tercihlerini, konumunu, gizlendiğin numaraları ve içlerindeki mesajlarla birlikte eşleşmelerini kalıcı olarak sileriz. Verdiğin beğeniler, verdikten yaklaşık altı hafta sonra kendiliğinden biter.',
         ],
       },
       {
         heading: 'Neler saklanır ve neden',
         body: ['Birkaç kayıt, profilin olmadan kalır:'],
         list: [
-          'Satın alma kayıtları, çünkü vergi ve iade kuralları bunları gerektirir.',
+          'Satın alma kayıtları; bir ödeme ya da iade sorulduğunda yanıt verilebilsin diye.',
           'Şikâyetler, denetim kararları ve yasaklar; güvenlik çalışması sürsün ve yasaklanan biri kolayca geri dönemesin diye. Bir yasak için numaranın kendisi değil, yalnızca numaranın ve cihazın korunmuş bir biçimi saklanır.',
-          'Destek yazışmaları, tüketici mevzuatının gerektirdiği süre boyunca.',
+          'Destek yazışmaları, kapandıktan {supportClosedDays} gün sonrasına kadar.',
+          'Metinlerimizin hangi sürümünü ne zaman kabul ettiğin.',
+          'Hesabın var olduğuna dair, ad, numara ya da doğum tarihi içermeyen boş bir kayıt; davetle geldiyse hangi hesabın davetiyle geldiği.',
         ],
       },
       {
         heading: 'Fikrini mi değiştirdin?',
-        body: ['{graceDays} gün içinde aynı telefon numarası veya Google hesabıyla {appName} uygulamasına giriş yap ve Geri yükle’yi seç.'],
+        body: ['{graceDays} gün içinde aynı telefon numarası veya Google hesabıyla {appName} uygulamasına giriş yap ve Hesabımı geri getir’i seç.'],
       },
     ],
   },

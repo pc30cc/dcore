@@ -1,14 +1,14 @@
 package app.core.ui.components
 
-import app.core.i18n.brandString
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -23,36 +23,45 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.inset
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.core.R
+import app.core.i18n.brandString
 import app.core.template.TemplateRule
 import app.core.ui.theme.AppTemplate
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
+import app.core.ui.theme.Touch
+import app.core.ui.theme.rememberHaptics
 
 /**
- * The template picker (Settings, the first group): «پیش‌فرض» and each
- * offered template this build ships, in the server's order, each a 58 dp
- * swatch drawn from that template's own tokens (page, two text lines, the
- * primary button, the like disc; «پیش‌فرض» is the two split on a
- * diagonal) and under it the radio with the name beside it. When a name
- * and its radio do not fit their column on one line (a long word, a large
- * font scale), the options go one a row instead, the swatch at the start: a
- * name is never cut short, broken inside a word or pushed under its radio.
+ * The template picker (a sheet of Settings): «پیش‌فرض» and each offered
+ * template this build ships, in the server's order, each a small page of the
+ * app drawn from that template's own tokens ([TemplateSwatch]; «پیش‌فرض» is
+ * the two split on a diagonal) and under it the radio with the name beside
+ * it. When a name and its radio do not fit their column on one line (a long
+ * word, a large font scale), the options go one a row instead, the swatch at
+ * the end: a name is never cut short, broken inside a word or pushed under
+ * its radio.
  *
  * The checked option is the stored [choice], not the template being drawn
  * (except while the switch below follows the phone): a person on `default`
- * sees «پیش‌فرض» checked whichever template that is. A stored choice that is not among the options (no longer
- * offered, or a template a newer build ships) is drawn as the default,
- * which is what the rule then draws, so «پیش‌فرض» is checked.
+ * sees «پیش‌فرض» checked whichever template that is. A stored choice that is
+ * not among the options (no longer offered, or a template a newer build
+ * ships) is drawn as the default, which is what the rule then draws, so
+ * «پیش‌فرض» is checked ([shownChoice]).
  *
  * Under the swatches, while both of its templates are offered
  * ([TemplateRule.followsPhone]), a switch follows the phone's dark mode
@@ -70,19 +79,15 @@ fun TemplatePicker(
     modifier: Modifier = Modifier,
 ) {
     val t = AppTheme.template
-    val shape = RoundedCornerShape(t.radii.card)
-    val options = listOf(TemplateRule.DEFAULT) + offered.filter { it in Templates.ids }.distinct()
+    val haptics = rememberHaptics()
+    val options = templateOptions(offered)
     val followsPhone = choice == TemplateRule.SYSTEM && TemplateRule.followsPhone(offered)
-    val shown = if (followsPhone) drawn else choice
-    val checked = if (shown in options) shown else TemplateRule.DEFAULT
-    Column(
-        modifier
-            .fillMaxWidth()
-            .templateCard(shape)
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(brandString(R.string.settings_template), style = t.type.bodyStrong, color = t.colors.text)
+    val checked = shownChoice(if (followsPhone) drawn else choice, offered)
+    val choose = { id: String ->
+        haptics(Touch.Select)
+        onChoose(id)
+    }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val names = options.map { brandString(templateName(it)) }
         val measurer = rememberTextMeasurer()
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -96,34 +101,42 @@ fun TemplatePicker(
             if (sideBySide) {
                 Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     options.forEachIndexed { i, id ->
-                        TemplateOption(id, names[i], selected = id == checked, onClick = { onChoose(id) }, modifier = Modifier.weight(1f))
+                        TemplateOption(id, names[i], selected = id == checked, onClick = { choose(id) }, modifier = Modifier.weight(1f))
                     }
                 }
             } else {
-                Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                Column(Modifier.fillMaxWidth().selectableGroup()) {
                     options.forEachIndexed { i, id ->
-                        TemplateOptionRow(id, names[i], selected = id == checked, onClick = { onChoose(id) })
+                        TemplateOptionRow(id, names[i], selected = id == checked, onClick = { choose(id) })
                     }
                 }
             }
         }
         if (TemplateRule.followsPhone(offered)) {
             // Off keeps what is drawn now, so turning it off changes nothing on screen.
-            PhoneModeRow(followsPhone) { on -> onChoose(if (on) TemplateRule.SYSTEM else checked) }
+            PhoneModeRow(followsPhone) { on -> choose(if (on) TemplateRule.SYSTEM else checked) }
         }
     }
 }
+
+/** «پیش‌فرض» and the [offered] templates this build ships. */
+private fun templateOptions(offered: List<String>): List<String> = listOf(TemplateRule.DEFAULT) + offered.filter { it in Templates.ids }.distinct()
+
+/** The option that stands for a stored [choice]: itself while it can be picked, else the default, which the rule then draws. */
+fun shownChoice(choice: String, offered: List<String>): String = if (choice in templateOptions(offered)) choice else TemplateRule.DEFAULT
 
 /** The switch that follows the phone's dark mode: the whole row toggles, one TalkBack stop. */
 @Composable
 private fun PhoneModeRow(on: Boolean, onChange: (Boolean) -> Unit) {
     val t = AppTheme.template
+    val reach = LocalRowReach.current
     Row(
         Modifier
+            .reaching(reach)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(t.radii.md))
-            .heightIn(min = 48.dp)
-            .toggleable(value = on, role = Role.Switch, onValueChange = onChange),
+            .heightIn(min = 56.dp)
+            .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = reach),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -134,15 +147,15 @@ private fun PhoneModeRow(on: Boolean, onChange: (Boolean) -> Unit) {
 
 /** The swatch in its frame: a 2 dp `--primary-ring` when selected, a 1 dp `--line-strong` edge otherwise. */
 @Composable
-private fun FramedSwatch(id: String, selected: Boolean, modifier: Modifier, swatchHeight: androidx.compose.ui.unit.Dp = SWATCH_HEIGHT) {
+private fun FramedSwatch(id: String, selected: Boolean, modifier: Modifier, radius: Dp = SWATCH_RADIUS) {
     val t = AppTheme.template
-    val outer = RoundedCornerShape(t.radii.md)
-    Column(
+    val outer = RoundedCornerShape(radius)
+    Box(
         modifier
             .then(if (selected) Modifier.border(2.dp, t.paints.primaryRing, outer) else Modifier.border(1.dp, t.colors.lineStrong, outer))
-            .padding(2.dp),
+            .padding(4.dp),
     ) {
-        TemplateSwatch(id, Modifier.fillMaxWidth().height(swatchHeight).clip(RoundedCornerShape(t.radii.sm)))
+        TemplateSwatch(id, Modifier.fillMaxWidth().aspectRatio(SWATCH_ASPECT).clip(RoundedCornerShape(radius - 4.dp)))
     }
 }
 
@@ -150,9 +163,11 @@ private fun FramedSwatch(id: String, selected: Boolean, modifier: Modifier, swat
 @Composable
 private fun TemplateOption(id: String, name: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val t = AppTheme.template
+    // The radio sits in the lower corner: a rounder one there would cut a piece of its ring.
+    val shape = RoundedCornerShape(t.radii.md, t.radii.md, RADIO / 2, RADIO / 2)
     Column(
         modifier
-            .clip(RoundedCornerShape(t.radii.md))
+            .clip(shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -172,17 +187,19 @@ private fun TemplateOption(id: String, name: String, selected: Boolean, onClick:
 @Composable
 private fun TemplateOptionRow(id: String, name: String, selected: Boolean, onClick: () -> Unit) {
     val t = AppTheme.template
+    val reach = LocalRowReach.current
     Row(
         Modifier
+            .reaching(reach)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(t.radii.md))
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = reach, vertical = PICKER_GAP / 2),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         AppRadio(selected, size = RADIO)
         Text(name, style = t.type.bodyStrong, color = t.colors.text, modifier = Modifier.weight(1f))
-        FramedSwatch(id, selected, Modifier.width(ROW_SWATCH), swatchHeight = ROW_SWATCH_HEIGHT)
+        FramedSwatch(id, selected, Modifier.width(ROW_SWATCH), radius = t.radii.sm)
     }
 }
 
@@ -206,8 +223,8 @@ fun TemplateSwatch(id: String, modifier: Modifier = Modifier) {
                 miniature(white)
                 val split = Path().apply {
                     moveTo(0f, 0f)
-                    lineTo(size.width * 0.62f, 0f)
-                    lineTo(size.width * 0.38f, size.height)
+                    lineTo(size.width * 0.78f, 0f)
+                    lineTo(size.width * 0.22f, size.height)
                     lineTo(0f, size.height)
                     close()
                 }
@@ -218,40 +235,72 @@ fun TemplateSwatch(id: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * The page, two text lines at the top end, a hairline across, the like disc
- * at the bottom start and the primary button at the bottom end, physical
- * (like the picture, `assets/templates/<id>.png`: its 58-unit height, the
- * widths as parts of its width).
+ * Home in small, on a 100-unit width: the greeting, the own card with a
+ * person on it and their words, the likes and the visits, and the floating
+ * bar with its first tab chosen. Physical, as Persian reads it, the same in
+ * every language.
  */
 private fun DrawScope.miniature(t: AppTemplate) {
-    val w = size.width
-    val h = size.height
-    val u = h / 58f
-    drawRect(t.colors.bg)
-    val end = w * 0.842f
-    drawRoundRect(t.colors.text, topLeft = Offset(w * 0.386f, 12f * u), size = Size(end - w * 0.386f, 5f * u), cornerRadius = CornerRadius(2.5f * u))
-    drawRoundRect(t.colors.text2, topLeft = Offset(w * 0.545f, 22f * u), size = Size(end - w * 0.545f, 4f * u), cornerRadius = CornerRadius(2f * u))
-    drawRect(t.colors.line, topLeft = Offset(w * 0.119f, 32.5f * u), size = Size(w * 0.762f, maxOf(1f, u / 3f)))
-    val buttonLeft = w * 0.413f
-    val buttonTop = 39f * u
-    val buttonH = 12.7f * u
-    val buttonR = minOf(t.radii.button.toPx(), buttonH / 2f)
-    // Each fill in its own box, so a gradient spans the button and the disc, not the whole swatch.
-    inset(left = buttonLeft, top = buttonTop, right = w - end, bottom = h - buttonTop - buttonH) {
-        drawRoundRect(t.paints.primaryFill, cornerRadius = CornerRadius(buttonR))
+    val u = size.width / 100f
+    val h = size.height / u
+    val c = t.colors
+
+    /** A line of words or a plate, [left] to [right] and [top] to [bottom] in units. */
+    fun plate(left: Float, right: Float, top: Float, bottom: Float, color: Color, radius: Float = (bottom - top) / 2f) =
+        drawRoundRect(color, Offset(left * u, top * u), Size((right - left) * u, (bottom - top) * u), CornerRadius(radius * u))
+    drawRect(c.bg)
+    plate(64f, 92f, 8.5f, 14f, c.text)
+    drawCircle(c.surface2, radius = 4.6f * u, center = Offset(12.6f * u, 11.2f * u))
+
+    // The own card: a person in soft colours, the shade under their words, the words.
+    val tilesTop = h - 50f
+    val cardBottom = tilesTop - 4f
+    val person = t.tints.violet
+    val card = Path().apply { addRoundRect(RoundRect(8f * u, CARD_TOP * u, 92f * u, cardBottom * u, CornerRadius(8f * u))) }
+    clipPath(card) {
+        val head = CARD_TOP + (cardBottom - CARD_TOP) * 0.38f
+        drawRect(person.fill)
+        drawCircle(person.ink.copy(alpha = PERSON), radius = 10.5f * u, center = Offset(50f * u, head * u))
+        drawOval(person.ink.copy(alpha = PERSON), topLeft = Offset(26f * u, (head + 14f) * u), size = Size(48f * u, 56f * u))
+        drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)), startY = (cardBottom - 30f) * u, endY = cardBottom * u))
     }
-    val disc = 6.5f * u
-    val discX = w * 0.223f
-    val discY = buttonTop + buttonH / 2f
-    inset(left = discX - disc, top = discY - disc, right = w - discX - disc, bottom = h - discY - disc) {
+    plate(56f, 85f, cardBottom - 16.5f, cardBottom - 11.5f, Color.White)
+    plate(66f, 85f, cardBottom - 8.5f, cardBottom - 5.2f, Color.White.copy(alpha = 0.7f))
+    drawCircle(Color.White, radius = 4.6f * u, center = Offset(18f * u, (cardBottom - 10.5f) * u), style = Stroke(1.6f * u))
+
+    // Likes and visits, each on its own tint.
+    for ((left, tint) in listOf(8f to t.tints.violet, 52f to t.tints.rose)) {
+        val right = left + 40f
+        plate(left, right, tilesTop, tilesTop + 25f, tint.fill, radius = 6f)
+        plate(right - 15f, right - 5f, tilesTop + 7f, tilesTop + 12.5f, tint.ink)
+        plate(right - 24f, right - 5f, tilesTop + 16.5f, tilesTop + 19.7f, c.text3.copy(alpha = 0.7f))
+    }
+
+    // The floating bar: five tabs, the first chosen.
+    val bar = h - 19f
+    plate(8f, 92f, bar, bar + 13f, c.surface2)
+    plate(75f, 91f, bar + 1f, bar + 12f, c.surface3)
+    for (tab in 1 until SWATCH_TABS) drawCircle(c.text3, radius = 2.3f * u, center = Offset((83f - tab * 16.5f) * u, (bar + 6.5f) * u))
+    // Its gradient spans the dot, not the whole swatch.
+    val x = 83f
+    val y = bar + 6.5f
+    inset(left = (x - SWATCH_CHOSEN) * u, top = (y - SWATCH_CHOSEN) * u, right = size.width - (x + SWATCH_CHOSEN) * u, bottom = size.height - (y + SWATCH_CHOSEN) * u) {
         drawCircle(t.paints.likeFill)
     }
 }
 
+/** Where a swatch's card begins and how strong the person on it is; its tabs, and how large the chosen one's dot is. */
+private const val CARD_TOP = 19f
+private const val PERSON = 0.34f
+private const val SWATCH_TABS = 5
+private const val SWATCH_CHOSEN = 3.6f
+
+/** A swatch's width to its height: a page of the app, a little shorter than a phone. */
+private const val SWATCH_ASPECT = 0.74f
+private val SWATCH_RADIUS = 18.dp
 private val PICKER_GAP = 12.dp
 private val RADIO = 20.dp
 private val RADIO_GAP = 8.dp
-/** A stacked row's swatch: smaller than the columns' (58 dp high), the design's proportions kept. */
-private val ROW_SWATCH = 64.dp
-private val ROW_SWATCH_HEIGHT = 40.dp
-private val SWATCH_HEIGHT = 58.dp
+
+/** A stacked row's swatch. */
+private val ROW_SWATCH = 48.dp

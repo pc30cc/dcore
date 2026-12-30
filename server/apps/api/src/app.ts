@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createPool, instrumentPool, statementCounter, type Pool } from '@app/db';
+import { createPool, instrumentPool, pictureData, statementCounter, type Pool } from '@app/db';
 import {
   CentrifugoPublisher,
   ClientIpResolver,
@@ -41,16 +41,19 @@ import { apiLatencyPlugin, type ApiLatencyPluginOptions } from './plugins/apiLat
 import { ApiLogController, errorsPlugin } from './plugins/errors.js';
 import { openapiPlugin } from './plugins/openapi.js';
 import { originsPlugin, type OriginsOptions } from './plugins/origins.js';
+import { pairInUsePlugin } from './plugins/pairInUse.js';
 import { pgBudgetPlugin } from './plugins/pgBudget.js';
 import { rateLimitPlugin } from './plugins/rateLimit.js';
 import { securityPlugin } from './plugins/security.js';
 import { storePlugin, type StoreOptions } from './plugins/store.js';
+import { PictureShelf } from './services/pictures.js';
 import { providersPlugin, type ProvidersOptions } from './services/providers.js';
 import { storagePoolPlugin } from './services/storagePool.js';
 import { accountRoutes } from './routes/account.js';
 import { adminAccountRoutes } from './routes/adminAccounts.js';
 import { adminAppearanceRoutes } from './routes/adminAppearance.js';
 import { adminAuthRoutes } from './routes/adminAuth.js';
+import { adminFreshRoutes } from './routes/adminFresh.js';
 import { adminPasskeyRoutes } from './routes/adminPasskeys.js';
 import { adminCatalogRoutes } from './routes/adminCatalog.js';
 import { adminOriginsRoutes } from './routes/adminOrigins.js';
@@ -60,7 +63,9 @@ import { adminAuditRoutes } from './routes/adminAudit.js';
 import { adminDeviceBanRoutes } from './routes/adminDeviceBans.js';
 import { adminPhotoRoutes } from './routes/adminPhotos.js';
 import { adminVideoRoutes } from './routes/adminVideos.js';
+import { adminFaceCheckRoutes } from './routes/adminFaceChecks.js';
 import { adminReportRoutes } from './routes/adminReports.js';
+import { adminReviewPeopleRoutes } from './routes/adminReviewPeople.js';
 import { adminTermRoutes } from './routes/adminTerms.js';
 import { adminTextRoutes } from './routes/adminTexts.js';
 import { adminUserActionRoutes } from './routes/adminUserActions.js';
@@ -86,10 +91,14 @@ import { deckRoutes } from './routes/deck.js';
 import { exploreRoutes } from './routes/explore.js';
 import { deletionRoutes } from './routes/deletion.js';
 import { healthRoutes } from './routes/health.js';
+import { crashRoutes } from './routes/crash.js';
+import { newsRoutes } from './routes/news.js';
 import { photoRoutes } from './routes/photos.js';
 import { profileVideoRoutes } from './routes/profileVideo.js';
+import { faceCheckRoutes } from './routes/faceCheck.js';
 import { publicDeletionRoutes } from './routes/publicDeletion.js';
 import { safetyRoutes } from './routes/safety.js';
+import { hiddenContactRoutes } from './routes/hiddenContacts.js';
 import { conversationRoutes } from './routes/conversations.js';
 import { likeRoutes } from './routes/likes.js';
 import { swipeRoutes } from './routes/swipes.js';
@@ -97,7 +106,9 @@ import { BullJobProducer, type JobProducer } from './services/jobs.js';
 import { chatPlugin, type ChatOptions } from './plugins/chat.js';
 import { chatRoutes } from './routes/chat.js';
 import { gifRoutes } from './routes/gifs.js';
+import { pictureRoutes } from './routes/pictures.js';
 import type { GifOptions } from './services/gif/index.js';
+import { openerRoutes } from './routes/opener.js';
 import { requestRoutes } from './routes/requests.js';
 import { storeRoutes } from './routes/store.js';
 import { storePurchaseRoutes } from './routes/storePurchases.js';
@@ -126,6 +137,8 @@ declare module 'fastify' {
     clientPolicy: ClientPolicyHolder;
     /** Photo storage (private and media buckets, CDN links); null while S3 is not configured. */
     media: MediaStore | null;
+    /** The panel's pictures for the app, as this process serves them. */
+    pictures: PictureShelf;
     /** Jobs for the worker's queues. */
     jobs: JobProducer;
     /** Centrifugo's server API for the events the API publishes; null when not configured (nothing is published). */
@@ -308,6 +321,7 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   app.decorate('ids', ids);
   app.decorate('clientPolicy', clientPolicy);
   app.decorate('media', media);
+  app.decorate('pictures', new PictureShelf((hash) => pictureData(pool, hash)));
   app.decorate('jobs', jobs);
   app.decorate('realtime', realtime);
 
@@ -370,6 +384,7 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   });
   await app.register(originsPlugin, deps.origins ?? {});
   await app.register(authServicesPlugin, deps.authServices ?? {});
+  await app.register(pairInUsePlugin);
   await app.register(adminAuthPlugin, deps.adminAuth ?? {});
   // system
   await app.register(callsPlugin, deps.calls ?? {});
@@ -379,6 +394,8 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(storagePoolPlugin);
 
   await app.register(healthRoutes, { readiness });
+  await app.register(crashRoutes);
+  await app.register(newsRoutes);
   await app.register(accountRoutes);
   await app.register(deckRoutes);
   await app.register(exploreRoutes);
@@ -388,11 +405,15 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(conversationRoutes);
   await app.register(chatRoutes);
   await app.register(gifRoutes, deps.gif ?? {});
+  await app.register(pictureRoutes);
   await app.register(requestRoutes);
+  await app.register(openerRoutes);
   await app.register(safetyRoutes);
+  await app.register(hiddenContactRoutes);
   await app.register(authRoutes);
   await app.register(photoRoutes);
   await app.register(profileVideoRoutes);
+  await app.register(faceCheckRoutes);
   await app.register(deletionRoutes);
   await app.register(dataExportRoutes);
   await app.register(publicDeletionRoutes);
@@ -400,6 +421,7 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(livekitWebhookRoutes);
   await app.register(adminAuthRoutes);
   await app.register(adminPasskeyRoutes);
+  await app.register(adminFreshRoutes);
   await app.register(adminAccountRoutes);
   await app.register(adminCatalogRoutes);
   await app.register(adminAppearanceRoutes);
@@ -412,6 +434,8 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(adminTextRoutes);
   await app.register(adminPhotoRoutes);
   await app.register(adminVideoRoutes);
+  await app.register(adminFaceCheckRoutes);
+  await app.register(adminReviewPeopleRoutes);
   await app.register(adminReportRoutes);
   await app.register(adminAppealRoutes);
   await app.register(adminTermRoutes);

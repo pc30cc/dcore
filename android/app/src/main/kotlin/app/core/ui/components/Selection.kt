@@ -1,21 +1,22 @@
 package app.core.ui.components
 
-import app.core.i18n.brandString
-import app.core.R
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,42 +32,67 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import app.core.ui.icons.AppIcons
+import app.core.R
+import app.core.i18n.brandString
+import app.core.ui.theme.AppTemplate
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
+import app.core.ui.theme.Touch
 import app.core.ui.theme.outerShadow
-import androidx.compose.runtime.getValue
+import app.core.ui.theme.rememberHaptics
+import kotlin.math.abs
 import kotlin.math.floor
 
 /**
  * Two or three options on a 48 dp `--surface-2` track (`--r-button`); the
  * chosen one is the `--seg-thumb` with `--on-seg-thumb` and `--seg-shadow`,
- * the others `--text-2`. Labels stay on one line: when one no longer fits
+ * the others `--text-2`. The thumb slides to the next one, longer the faster
+ * it goes. Labels stay on one line: when one no longer fits
  * its segment (large text, a narrow phone), every label steps down to one
  * size at which all fit (11 sp at least) before any is cut. Each option
  * takes touches over its full 48 dp cell; the press shows inside the
@@ -83,6 +109,7 @@ fun SegmentedControl(
 ) {
     val t = AppTheme.template
     val reduced = LocalReducedMotion.current
+    val haptics = rememberHaptics()
     val shape = RoundedCornerShape(t.radii.button)
     BoxWithConstraints(
         modifier
@@ -96,13 +123,19 @@ fun SegmentedControl(
         val segment = (maxWidth - 8.dp - gap * (count - 1)) / count
         val index = selected.coerceIn(0, count - 1)
         val scale = labelScale(options, segment - SEGMENT_PADDING * 2)
-        val x by animateDpAsState((segment + gap) * index, tween(if (reduced) 0 else Motion.MEDIUM_MS, easing = Motion.Standard), label = "segment")
+        val at = remember { Animatable(index.toFloat()) }
+        LaunchedEffect(index) { if (reduced) at.snapTo(index.toFloat()) else at.animateTo(index.toFloat(), Motion.tabDrop()) }
         Box(
             Modifier
                 .padding(4.dp)
-                .offset { IntOffset(x.roundToPx(), 0) }
+                .offset { IntOffset(((segment + gap) * at.value).roundToPx(), 0) }
                 .width(segment)
                 .height(40.dp)
+                .graphicsLayer {
+                    val stretch = (abs(at.velocity) * 0.03f).coerceAtMost(0.12f)
+                    scaleX = 1f + stretch
+                    scaleY = 1f - stretch * 0.5f
+                }
                 .outerShadow(shape, t.shadows.segShadow)
                 .background(t.colors.segThumb, shape),
         )
@@ -110,11 +143,15 @@ fun SegmentedControl(
             options.forEachIndexed { i, label ->
                 val on = i == selected
                 val interaction = remember { MutableInteractionSource() }
+                val color by animateColorAsState(if (on) t.colors.onSegThumb else t.colors.text2, tween(if (reduced) 0 else Motion.SHORT_MS, easing = Motion.Standard), label = "segment label")
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .selectable(selected = on, interactionSource = interaction, indication = null, enabled = enabled, role = Role.Tab, onClick = { onSelect(i) }),
+                        .selectable(selected = on, interactionSource = interaction, indication = null, enabled = enabled, role = Role.Tab) {
+                            if (!on) haptics(Touch.Select)
+                            onSelect(i)
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(Modifier.fillMaxWidth().height(40.dp).clip(shape).indication(interaction, ripple()))
@@ -122,7 +159,7 @@ fun SegmentedControl(
                     Text(
                         label,
                         style = if (scale < 1f) style.copy(fontSize = style.fontSize * scale) else style,
-                        color = if (on) t.colors.onSegThumb else t.colors.text2,
+                        color = color,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = SEGMENT_PADDING),
@@ -160,10 +197,23 @@ private fun labelScale(labels: List<String>, width: Dp): Float {
     }
 }
 
+/** 0 while off and 1 while on, springing from one to the other; there at once with reduced motion. */
+@Composable
+private fun springTo(on: Boolean): Animatable<Float, AnimationVector1D> {
+    val reduced = LocalReducedMotion.current
+    val at = remember { Animatable(if (on) 1f else 0f) }
+    LaunchedEffect(on) {
+        val to = if (on) 1f else 0f
+        if (reduced) at.snapTo(to) else at.animateTo(to, spring(dampingRatio = 0.8f, stiffness = 620f))
+    }
+    return at
+}
+
 /**
- * A switch (52 × 32, a 48 dp target): off, `--switch-off` with a 2 dp
- * `--switch-off-ring` and a 16 dp thumb at the start; on, `--switch-on`
- * with a 24 dp `--switch-thumb` at the end.
+ * A switch (52 × 32, a 48 dp target): a white thumb on `--switch-off`, or on
+ * `--switch-on` once it is at the end. The thumb stretches while it moves
+ * and the colour comes with it. Without [onCheckedChange] it only shows: the
+ * row it is in toggles.
  */
 @Composable
 fun AppSwitch(
@@ -173,74 +223,127 @@ fun AppSwitch(
     enabled: Boolean = true,
 ) {
     val t = AppTheme.template
-    val reduced = LocalReducedMotion.current
-    val thumb by animateDpAsState(if (checked) 24.dp else 16.dp, tween(if (reduced) 0 else Motion.SHORT_MS), label = "thumb")
-    val travel by animateDpAsState(if (checked) 52.dp - 4.dp - 24.dp else 8.dp, tween(if (reduced) 0 else Motion.SHORT_MS, easing = Motion.Standard), label = "travel")
+    val haptics = rememberHaptics()
+    val at = springTo(checked)
     val toggle = if (onCheckedChange != null) {
-        Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+        Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch) {
+            haptics(Touch.Select)
+            onCheckedChange(it)
+        }
     } else {
         Modifier
     }
     // The whole 52 × 48 area toggles (the track is 32 dp tall inside it).
     Box(modifier.then(toggle).sizeIn(minWidth = 52.dp, minHeight = 48.dp), contentAlignment = Alignment.Center) {
-        Box(
+        Spacer(
             Modifier
                 .size(52.dp, 32.dp)
-                .clip(CircleShape)
-                .then(
-                    if (checked) {
-                        Modifier.background(t.paints.switchOn, CircleShape)
-                    } else {
-                        Modifier.background(t.colors.switchOff, CircleShape).border(2.dp, t.colors.switchOffRing, CircleShape)
-                    },
-                ),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Box(
-                Modifier
-                    .offset { IntOffset(travel.roundToPx(), 0) }
-                    .size(thumb)
-                    .background(if (checked) t.colors.switchThumb else t.colors.switchOffRing, CircleShape),
-            )
-        }
+                .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
+                .drawBehind { appSwitch(t, at.value.coerceIn(0f, 1f), at.velocity) },
+        )
     }
 }
 
-/** The check inside a 24 dp radio (15 dp) and checkbox (16 dp), drawn heavy (3 units). */
+/** The switch with its thumb [at] its way (0 to 1), longer the faster it goes ([speed], ways a second). */
+private fun DrawScope.appSwitch(t: AppTemplate, at: Float, speed: Float) {
+    val round = CornerRadius(size.height / 2f)
+    drawRoundRect(t.colors.switchOff, cornerRadius = round)
+    // Off, a quiet edge says where the switch is on a page of nearly its own colour.
+    val line = 1.dp.toPx()
+    drawRoundRect(
+        t.colors.switchOffRing,
+        topLeft = Offset(line / 2f, line / 2f),
+        size = Size(size.width - line, size.height - line),
+        cornerRadius = CornerRadius((size.height - line) / 2f),
+        alpha = 0.5f * (1f - at),
+        style = Stroke(line),
+    )
+    if (at > 0f) drawRoundRect(t.paints.switchOn, cornerRadius = round, alpha = at)
+    val pad = 3.dp.toPx()
+    val thumb = size.height - pad * 2f
+    val width = thumb + (abs(speed) * 1.dp.toPx()).coerceAtMost(7.dp.toPx())
+    val start = pad + (size.width - pad * 2f - width) * at
+    val left = if (layoutDirection == LayoutDirection.Rtl) size.width - start - width else start
+    val whole = Size(width, thumb)
+    val r = CornerRadius(thumb / 2f)
+    drawRoundRect(Color.Black.copy(alpha = 0.07f), Offset(left, pad + 2.5.dp.toPx()), whole, r)
+    drawRoundRect(Color.Black.copy(alpha = 0.10f), Offset(left, pad + 1.dp.toPx()), whole, r)
+    drawRoundRect(t.colors.switchThumb, Offset(left, pad), whole, r)
+}
+
+/** The check inside a 24 dp radio (15 dp) and checkbox (16 dp), drawn heavy (3 units of 24). */
 private const val RADIO_CHECK = 15f / 24f
 private const val CHECKBOX_CHECK = 16f / 24f
+private const val CHECK_LINE = 3f / 24f
 
-/** A radio (24 dp): a 2 dp `--outline` ring, or `--primary-fill` with an `--on-primary` check. */
+/** A radio (24 dp): a 2 dp `--outline` ring, or `--switch-on` with an `--on-primary` check that draws itself. */
 @Composable
-fun AppRadio(selected: Boolean, modifier: Modifier = Modifier, size: Dp = 24.dp) {
-    val t = AppTheme.template
-    if (selected) {
-        Box(modifier.size(size).background(t.paints.primaryFill, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(AppIcons.CheckHeavy, contentDescription = null, tint = t.colors.onPrimary, modifier = Modifier.size(size * RADIO_CHECK))
-        }
-    } else {
-        Box(modifier.size(size).border(2.dp, t.colors.outline, CircleShape))
-    }
-}
+fun AppRadio(selected: Boolean, modifier: Modifier = Modifier, size: Dp = 24.dp) = DrawnMark(selected, modifier, size, size / 2, RADIO_CHECK)
 
-/** A checkbox (24 dp, `--r-check`): a 2 dp `--outline` edge, or `--primary-fill` with an `--on-primary` check. */
+/** A checkbox (24 dp, `--r-check`): a 2 dp `--outline` edge, or `--switch-on` with an `--on-primary` check that draws itself. */
 @Composable
-fun AppCheckbox(checked: Boolean, modifier: Modifier = Modifier, size: Dp = 24.dp) {
+fun AppCheckbox(checked: Boolean, modifier: Modifier = Modifier, size: Dp = 24.dp) = DrawnMark(checked, modifier, size, AppTheme.template.radii.check, CHECKBOX_CHECK)
+
+/** An empty ring that fills from its middle as it is chosen, its check written after it; the other way round when it is not any more. */
+@Composable
+private fun DrawnMark(on: Boolean, modifier: Modifier, size: Dp, radius: Dp, checkShare: Float) {
     val t = AppTheme.template
-    val shape = RoundedCornerShape(t.radii.check)
-    if (checked) {
-        Box(modifier.size(size).background(t.paints.primaryFill, shape), contentAlignment = Alignment.Center) {
-            Icon(AppIcons.CheckHeavy, contentDescription = null, tint = t.colors.onPrimary, modifier = Modifier.size(size * CHECKBOX_CHECK))
-        }
-    } else {
-        Box(modifier.size(size).border(2.dp, t.colors.outline, shape))
-    }
+    val reduced = LocalReducedMotion.current
+    val filled = animateFloatAsState(
+        if (on) 1f else 0f,
+        tween(
+            when {
+                reduced -> 0
+                on -> Motion.MEDIUM_MS
+                else -> Motion.SHORT_MS
+            },
+            easing = Motion.Standard,
+        ),
+        label = "mark",
+    )
+    Spacer(
+        modifier.size(size).drawWithCache {
+            val side = this.size.width * checkShare
+            val unit = side / 24f
+            val from = (this.size.width - side) / 2f
+            val check = Path().apply {
+                moveTo(from + 5f * unit, from + 12.5f * unit)
+                lineTo(from + 9.5f * unit, from + 17f * unit)
+                lineTo(from + 19f * unit, from + 7.5f * unit)
+            }
+            val measure = PathMeasure().apply { setPath(check, false) }
+            val written = Path()
+            val corner = CornerRadius(radius.toPx())
+            val ring = 2.dp.toPx()
+            onDrawBehind {
+                val at = filled.value
+                if (at < 1f) {
+                    drawRoundRect(
+                        t.colors.outline,
+                        topLeft = Offset(ring / 2f, ring / 2f),
+                        size = Size(this.size.width - ring, this.size.height - ring),
+                        cornerRadius = CornerRadius((corner.x - ring / 2f).coerceAtLeast(0f)),
+                        alpha = 1f - at,
+                        style = Stroke(ring),
+                    )
+                }
+                if (at > 0f) {
+                    scale(0.6f + 0.4f * at) { drawRoundRect(t.paints.switchOn, cornerRadius = corner, alpha = (at * 2f).coerceAtMost(1f)) }
+                    written.rewind()
+                    if (measure.getSegment(0f, measure.length * ((at - 0.35f) / 0.65f).coerceIn(0f, 1f), written, true)) {
+                        drawPath(written, t.colors.onPrimary, style = Stroke(side * CHECK_LINE, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    }
+                }
+            }
+        },
+    )
 }
 
 /**
  * A choice row (60 dp, `--r-option`): the radio (or the checkbox when
  * [multiple]) at the start, the label in `--type-h3`; selected, the one
- * selected treatment. No description, no icon.
+ * selected treatment, which comes over the row at rest. No description, no
+ * icon.
  */
 @Composable
 fun OptionRow(
@@ -251,26 +354,33 @@ fun OptionRow(
     multiple: Boolean = false,
 ) {
     val t = AppTheme.template
+    val haptics = rememberHaptics()
     val shape = RoundedCornerShape(t.radii.option)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 60.dp)
-            .clip(shape)
-            .choiceFrame(selected, shape)
-            .then(
-                if (multiple) {
-                    Modifier.toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() })
-                } else {
-                    Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-                },
-            )
-            .padding(horizontal = if (selected) 16.dp else 18.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        if (multiple) AppCheckbox(selected) else AppRadio(selected)
-        Text(label, style = t.type.h3, color = t.colors.text, modifier = Modifier.weight(1f))
+    val chosen = animateFloatAsState(if (selected) 1f else 0f, tween(if (LocalReducedMotion.current) 0 else Motion.SHORT_MS, easing = Motion.Standard), label = "option")
+    val choose = {
+        haptics(Touch.Select)
+        onClick()
+    }
+    Box(modifier.fillMaxWidth().clip(shape).choiceFrame(false, shape)) {
+        Spacer(Modifier.matchParentSize().graphicsLayer { alpha = chosen.value }.choiceFrame(true, shape))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .then(
+                    if (multiple) {
+                        Modifier.toggleable(value = selected, role = Role.Checkbox, onValueChange = { choose() })
+                    } else {
+                        Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = choose)
+                    },
+                )
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (multiple) AppCheckbox(selected) else AppRadio(selected)
+            Text(label, style = t.type.h3, color = t.colors.text, modifier = Modifier.weight(1f))
+        }
     }
 }
 
@@ -321,24 +431,80 @@ private fun Modifier.trackToTheEdges(thumb: Dp): Modifier = layout { measurable,
     layout(width, placeable.height) { placeable.place(-extra / 2, 0) }
 }
 
-/** The slider thumb's touch target. */
+/** The slider's thumb and its touch target. */
+private val THUMB = 24.dp
 private val THUMB_TARGET = 48.dp
 
-/** A 24 dp `--slider-thumb` with `--slider-thumb-shadow`, in a 48 dp target; [description] names it to TalkBack. */
+/** A 24 dp `--slider-thumb` with `--slider-thumb-shadow`, in a 48 dp target, a little larger while [held] (0 to 1); [description] names it to TalkBack. */
 @Composable
-private fun SliderThumb(description: String? = null) {
+private fun SliderThumb(held: State<Float>, description: String? = null) {
     val t = AppTheme.template
     val named = if (description != null) Modifier.semantics { contentDescription = description } else Modifier
     Box(Modifier.size(THUMB_TARGET).then(named), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(24.dp).outerShadow(CircleShape, t.shadows.sliderThumbShadow).background(t.colors.sliderThumb, CircleShape))
+        Box(
+            Modifier
+                .graphicsLayer {
+                    val grown = 1f + 0.2f * held.value
+                    scaleX = grown
+                    scaleY = grown
+                }
+                .size(THUMB)
+                .outerShadow(CircleShape, t.shadows.sliderThumbShadow)
+                .background(t.colors.sliderThumb, CircleShape),
+        )
     }
 }
+
+/** How far a thumb is in the hand: 0 at rest, 1 while it is pressed or dragged. */
+@Composable
+private fun MutableInteractionSource.held(): State<Float> {
+    val pressed by collectIsPressedAsState()
+    val dragged by collectIsDraggedAsState()
+    return animateFloatAsState(if (pressed || dragged) 1f else 0f, if (LocalReducedMotion.current) tween(0) else Motion.badgePop(), label = "held")
+}
+
+/**
+ * The value of a thumb in the hand ([held]), in a bubble over it, where the
+ * finger does not cover it; it stays between the slider's ends. Every new
+ * value is felt as one tick. TalkBack has the value from the slider itself.
+ */
+@Composable
+private fun Modifier.valueBubble(text: String?, fraction: Float, held: State<Float>): Modifier {
+    if (text == null) return this
+    val t = AppTheme.template
+    val measurer = rememberTextMeasurer()
+    val words = remember(text, t, measurer) { measurer.measure(text, t.type.chipStrong, maxLines = 1, softWrap = false) }
+    val haptics = rememberHaptics()
+    val inHand by remember(held) { derivedStateOf { held.value > 0.5f } }
+    LaunchedEffect(text) { if (inHand) haptics(Touch.Select) }
+    return drawWithContent {
+        drawContent()
+        val shown = held.value.coerceIn(0f, 1f)
+        if (shown == 0f) return@drawWithContent
+        val width = words.size.width + BUBBLE_SIDE.toPx() * 2f
+        val height = words.size.height + BUBBLE_PAD.toPx() * 2f
+        val thumb = size.width * if (layoutDirection == LayoutDirection.Rtl) 1f - fraction else fraction
+        val left = (thumb - width / 2f).coerceIn(minOf(0f, size.width - width), maxOf(0f, size.width - width))
+        val top = (size.height - THUMB.toPx()) / 2f - BUBBLE_GAP.toPx() - height
+        scale(0.8f + 0.2f * shown, pivot = Offset(thumb, top + height)) {
+            inset(left, top, size.width - left - width, size.height - top - height) {
+                drawRoundRect(t.paints.primaryFill, cornerRadius = CornerRadius(height / 2f), alpha = shown)
+            }
+            drawText(words, t.colors.onPrimary, Offset(left + BUBBLE_SIDE.toPx(), top + BUBBLE_PAD.toPx()), alpha = shown)
+        }
+    }
+}
+
+private val BUBBLE_SIDE = 12.dp
+private val BUBBLE_PAD = 5.dp
+private val BUBBLE_GAP = 10.dp
 
 /**
  * A slider: `--slider-fill` from the start (the right in Persian), a 24 dp
  * thumb, 48 dp to touch. Without [filled] (a value not chosen yet) the
  * track is drawn bare under the thumb. TalkBack reads [label] and
- * [valueText] («فاصله»، «تا ۲۵ کیلومتر») rather than a bare percentage.
+ * [valueText] («فاصله»، «تا ۲۵ کیلومتر») rather than a bare percentage, and
+ * a finger on the thumb sees [valueText] over it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -362,26 +528,26 @@ fun AppSlider(
     } else {
         Modifier
     }
+    val interaction = remember { MutableInteractionSource() }
+    val held = interaction.held()
     Slider(
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,
-        modifier = modifier.then(named).trackToTheEdges(THUMB_TARGET),
+        modifier = modifier.then(named).valueBubble(valueText, valueRange.share(value), held).trackToTheEdges(THUMB_TARGET),
         valueRange = valueRange,
         steps = steps,
-        thumb = { SliderThumb() },
-        track = {
-            val span = valueRange.endInclusive - valueRange.start
-            val fraction = if (span == 0f || !filled) 0f else (it.value - valueRange.start) / span
-            SliderTrack(0f, fraction, t.paints.sliderFill, t.colors.sliderTrack)
-        },
+        interactionSource = interaction,
+        thumb = { SliderThumb(held) },
+        track = { SliderTrack(0f, if (filled) valueRange.share(it.value) else 0f, t.paints.sliderFill, t.colors.sliderTrack) },
     )
 }
 
 /**
  * A range slider (two thumbs), `--slider-fill` between them. With a
  * [label], TalkBack names each thumb by its end: «سن، از ۲۳» and «سن، تا
- * ۳۴» ([startText], [endText]).
+ * ۳۴» ([startText], [endText]); a finger on a thumb sees its own value over
+ * it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -399,29 +565,42 @@ fun AppRangeSlider(
     val t = AppTheme.template
     val startName = if (label != null && startText != null) brandString(R.string.a11y_range_from, label, startText) else null
     val endName = if (label != null && endText != null) brandString(R.string.a11y_range_to, label, endText) else null
+    val startInteraction = remember { MutableInteractionSource() }
+    val endInteraction = remember { MutableInteractionSource() }
+    val startHeld = startInteraction.held()
+    val endHeld = endInteraction.held()
     RangeSlider(
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,
-        modifier = modifier.trackToTheEdges(THUMB_TARGET),
+        modifier = modifier
+            .valueBubble(startText, valueRange.share(value.start), startHeld)
+            .valueBubble(endText, valueRange.share(value.endInclusive), endHeld)
+            .trackToTheEdges(THUMB_TARGET),
         valueRange = valueRange,
         steps = steps,
-        startThumb = { SliderThumb(startName) },
-        endThumb = { SliderThumb(endName) },
-        track = {
-            val span = valueRange.endInclusive - valueRange.start
-            val from = if (span == 0f) 0f else (it.activeRangeStart - valueRange.start) / span
-            val to = if (span == 0f) 0f else (it.activeRangeEnd - valueRange.start) / span
-            SliderTrack(from, to, t.paints.sliderFill, t.colors.sliderTrack)
-        },
+        startInteractionSource = startInteraction,
+        endInteractionSource = endInteraction,
+        startThumb = { SliderThumb(startHeld, startName) },
+        endThumb = { SliderThumb(endHeld, endName) },
+        track = { SliderTrack(valueRange.share(it.activeRangeStart), valueRange.share(it.activeRangeEnd), t.paints.sliderFill, t.colors.sliderTrack) },
     )
 }
 
-/** A 4 dp progress bar (`--progress-track`, `--progress-fill` from the start) at [fraction]. */
+/** Where [value] lies between the range's ends, 0 to 1. */
+private fun ClosedFloatingPointRange<Float>.share(value: Float): Float {
+    val span = endInclusive - start
+    return if (span == 0f) 0f else ((value - start) / span).coerceIn(0f, 1f)
+}
+
+/** A 4 dp progress bar (`--progress-track`, `--progress-fill` from the start) at [fraction], growing or shrinking to it when it changes. */
 @Composable
 fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
     val t = AppTheme.template
-    Box(modifier.fillMaxWidth().height(4.dp)) {
-        SliderTrack(0f, fraction.coerceIn(0f, 1f), t.paints.progressFill, t.colors.progressTrack)
-    }
+    val shown by animateFloatAsState(
+        fraction.coerceIn(0f, 1f),
+        tween(if (LocalReducedMotion.current) 0 else Motion.EMPHASIZED_MS, easing = Motion.EmphasizedDecelerate),
+        label = "progress",
+    )
+    Box(modifier.fillMaxWidth().height(4.dp)) { SliderTrack(0f, shown, t.paints.progressFill, t.colors.progressTrack) }
 }

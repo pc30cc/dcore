@@ -199,6 +199,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       ['admin_users', 'password_hash'], ['admin_users', 'totp_secret_enc'], ['admin_users', 'totp_last_step'],
       ['admin_users', 'passkey_handle'], ['admin_passkeys', 'credential_id'], ['admin_passkeys', 'public_key'],
       ['legal_holds', 'released_reason'],
+      ['hidden_contacts', 'owner_id'], ['hidden_contacts', 'viewer_id'], ['hidden_contacts', 'subject_hash'],
 
       // dashboard
       ['stats_moderation_daily', 'admin_id'], ['stats_moderation_daily', 'decisions'],
@@ -207,6 +208,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
 
       // revenue
       ['entitlement_grants', 'reason'], ['entitlement_grants', 'revoke_reason'], ['entitlement_grants', 'revoked_by'], ['wallet_ledger', 'note'],
+      ['gift_groups', 'filter'], ['gift_groups', 'note'], ['gift_groups', 'admin_id'], ['gift_group_people', 'user_id'],
 
       // growth
       ['referral_codes', 'code'],
@@ -233,6 +235,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       ['messages', 'kind'], ['message_requests', 'flags'], ['users', 'status'], ['user_locations', 'country'], ['discovery', 'gender'],
       ['field_values_ro', 'opt'], ['user_consents', 'kind'],
       ['profiles', 'text_reject_reason'], ['profile_prompts', 'reject_reason'], ['sessions', 'integrity'],
+      ['hidden_contacts', 'created_at'],
 
       // dashboard
       ['stats_daily', 'value'], ['stats_revenue_daily', 'gross_micros'],
@@ -240,6 +243,7 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       // content
 
       // revenue
+      ['gift_groups', 'given'], ['gift_groups', 'what'],
 
       // growth
       ['push_campaigns', 'deeplink'], ['push_campaigns', 'send_mode'], ['feature_flags', 'description'],
@@ -255,6 +259,8 @@ describe.skipIf(!hasDatabase)('schema: the real migrations', () => {
       ['support_tickets', 'due_at'], ['support_messages', 'kind'], ['support_tags', 'name'],
 
       // system
+      ['app_faults', 'reports'], ['app_fault_builds', 'build'], ['app_fault_days', 'day'], ['app_fault_facets', 'value'], ['app_fault_samples', 'stack'],
+      ['devices', 'news'],
     ];
     for (const [table, name] of allowed) expect(await column(table, name), `${table}.${name}`).toBe(true);
   });

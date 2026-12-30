@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The way in, among the privacy settings -->
+    <string name="hide_title">پنهان از آشناها</string>
+    <string name="hide_entry_line">کسایی که نباید اینجا ببیننت</string>
+    <string name="hide_entry_failed">یکی از شماره‌ها اضافه نشد</string>
+    <plurals name="hide_numbers">
+        <item quantity="one">%1$s شماره</item>
+        <item quantity="other">%1$s شماره</item>
+    </plurals>
+    <!-- The page: what it does, and the two ways to put somebody on the list -->
+    <string name="hide_hero">هر کی رو اینجا بذاری، تو رو توی اپ نمی‌بینه</string>
+    <string name="hide_hero_line">حتی اگه بعداً عضو بشه.</string>
+    <string name="hide_contacts">از مخاطب‌ها</string>
+    <string name="hide_contacts_line">فقط همونی که انتخاب کنی</string>
+    <string name="hide_write">شماره رو بنویس</string>
+    <string name="hide_write_line">اگه توی گوشیت نیست</string>
+    <string name="hide_limit">اگه با شماره‌ی دیگه‌ای بیاد، این کار نمی‌کنه.</string>
+    <plurals name="hide_left_today">
+        <item quantity="one">امروز %1$s شماره‌ی دیگه می‌تونی اضافه کنی.</item>
+        <item quantity="other">امروز %1$s شماره‌ی دیگه می‌تونی اضافه کنی.</item>
+    </plurals>
+    <plurals name="hide_left_all">
+        <item quantity="one">فهرستت فقط برای %1$s شماره‌ی دیگه جا داره.</item>
+        <item quantity="other">فهرستت فقط برای %1$s شماره‌ی دیگه جا داره.</item>
+    </plurals>
+    <!-- The list -->
+    <string name="hide_list">این‌ها تو رو نمی‌بینن</string>
+    <string name="hide_empty_title">هنوز کسی اینجا نیست</string>
+    <string name="hide_empty_body">فامیل، همکار، یه آشنای قدیمی…\nهر شماره‌ای اضافه کنی، بین خودمون می‌مونه.</string>
+    <string name="hide_unread">فهرستت باز نشد.</string>
+    <string name="hide_unnamed">یه شماره</string>
+    <string name="hide_coming">داره اضافه می‌شه…</string>
+    <string name="hide_since_today">از امروز</string>
+    <string name="hide_since_yesterday">از دیروز</string>
+    <plurals name="hide_since_days">
+        <item quantity="one">از %1$s روز پیش</item>
+        <item quantity="other">از %1$s روز پیش</item>
+    </plurals>
+    <string name="hide_since_date">از %1$s</string>
+    <string name="hide_tail_spoken">شماره‌ای که با %1$s تموم می‌شه</string>
+    <string name="hide_row_more">گزینه‌های %1$s</string>
+    <string name="hide_name_change">تغییر اسم</string>
+    <string name="hide_name_add">اسم بذار</string>
+    <string name="hide_name_title">به چه اسمی بشناسیش؟</string>
+    <string name="hide_name_field">اسم</string>
+    <string name="hide_remove">برداشتن</string>
+    <string name="hide_remove_all">برداشتن همه</string>
+    <!-- Good to know, under the list -->
+    <string name="hide_know">خوبه بدونی</string>
+    <string name="hide_know_told">خبردار نمی‌شه که ازش پنهان شدی. ما هم بهت نمی‌گیم اینجا هست یا نه.</string>
+    <string name="hide_know_you">چیزی که تو می‌بینی عوض نمی‌شه. اگه ببینیش و لایکش کنی، ممکنه مچ بشین.</string>
+    <string name="hide_know_match">اگه الان با هم مچین، گفتگوتون سر جاشه. برای تموم کردنش مسدودش کن.</string>
+    <string name="hide_know_number">اگه دو تا شماره داره، هر دو رو اضافه کن. کسی رو که بدون شماره وارد شده نمی‌شناسیم.</string>
+    <!-- Writing a number -->
+    <string name="hide_sheet_title">کی تو رو نبینه؟</string>
+    <string name="hide_sheet_number_line">خود شماره رو نگه نمی‌داریم.</string>
+    <string name="hide_sheet_name">اسم (اختیاری)</string>
+    <string name="hide_sheet_name_line">فقط توی همین گوشی می‌مونه، تا یادت باشه این شماره مال کیه.</string>
+    <string name="hide_sheet_action">پنهانم کن</string>
+    <!-- What came of it. The first line is the same for every number: never say or hint whether it is a member’s. -->
+    <string name="hide_done">انجام شد. با این شماره کسی پیدات نمی‌کنه.</string>
+    <string name="hide_another">یکی دیگه</string>
+    <string name="hide_there">این شماره از قبل توی فهرستت هست.</string>
+    <string name="hide_refused">%1$s اضافه نشد</string>
+    <string name="hide_refused_unnamed">این شماره اضافه نشد</string>
+    <string name="hide_error_number">این شماره موبایل نیست. این‌جوری بنویسش: %1$s</string>
+    <string name="hide_error_contact">از مخاطب‌ها نشد. شماره رو همین‌جا بنویس.</string>
+    <string name="hide_error_own">این شماره‌ی خودته.</string>
+    <string name="hide_error_soon">یه کم صبر کن و دوباره امتحان کن.</string>
+    <string name="hide_error_failed">نشد. دوباره امتحان کن.</string>
+    <string name="hide_full_title">فهرستت پره</string>
+    <string name="hide_full_body">برای یه شماره‌ی تازه، اول یکی رو بردار.</string>
+    <string name="hide_day_title">برای امروز کافیه</string>
+    <string name="hide_day_body">فردا بقیه رو اضافه کن.</string>
+    <string name="hide_soon_title">فعلاً کافیه</string>
+    <string name="hide_soon_body">از ساعت %1$s می‌تونی بقیه رو اضافه کنی.</string>
+    <string name="hide_often_title">امروز زیاد امتحان کردی</string>
+    <string name="hide_often_body">فردا دوباره بیا.</string>
+    <string name="hide_off_title">این بخش الان در دسترس نیست</string>
+    <string name="hide_off_body">کسایی که قبلاً اضافه کرده بودی هنوز نمی‌بیننت.</string>
+    <!-- Taking somebody off the list -->
+    <string name="hide_ask">دیگه از %1$s پنهان نباشی؟</string>
+    <string name="hide_ask_unnamed">دیگه از این شماره پنهان نباشی؟</string>
+    <string name="hide_ask_body">اگه اینجا باشه یا بیاد، ممکنه ببیندت.</string>
+    <string name="hide_ask_yes">آره، بردار</string>
+    <string name="hide_ask_no">نه، بمونه</string>
+    <string name="hide_ask_all">همه رو برداری؟</string>
+    <string name="hide_ask_all_body">هر کس از این فهرست که اینجا باشه یا بیاد، ممکنه ببیندت.</string>
+    <string name="hide_ask_all_yes">همه رو بردار</string>
+    <string name="hide_ask_all_no">نه، بمونن</string>
+    <string name="hide_stayed">برداشته نشد</string>
+    <!-- The offer in sign-up -->
+    <string name="hide_offer_kicker">قبل از این‌که کسی ببیندت</string>
+    <string name="hide_offer_title">فامیل و همکارها تو رو نبینن؟</string>
+    <string name="hide_offer_line">شماره‌شون رو اضافه کن تا از همون اول پنهان باشی.\nبعداً هم از تنظیمات می‌تونی.</string>
+    <string name="hide_offer_unread">مخاطب‌هات رو نمی‌خونیم؛ فقط همونی که خودت انتخاب کنی.</string>
+    <string name="hide_offer_untold">هیچ‌کس خبردار نمی‌شه.</string>
+    <string name="hide_offer_add">چند نفر رو اضافه کن</string>
+    <string name="hide_offer_later">بعداً</string>
+</resources>

@@ -2,11 +2,12 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs } from './panel';
+import { statsHandlers } from './statsFixtures';
 
 /**
  * A deployment that requires no second factor (ADMIN_TOTP_REQUIRED=false):
  * the login answer carries the finished sign-in, so the panel goes straight
- * in; and every page says, while it lasts, that the password alone signs in.
+ * in; and the frame says, while it lasts, that the password alone signs in.
  * The panel learns it from /v1/admin/me (`totpRequired`), never from its build.
  */
 
@@ -15,11 +16,17 @@ const MFA = `amf1.${'a'.repeat(43)}`;
 const superadmin = adminWith(['billing.read', 'billing.catalog', 'admins.read', 'admins.manage'], ['superadmin']);
 const later = (ms: number) => new Date(Date.now() + ms).toISOString();
 const token = (value: string) => ({ accessToken: value, expiresAt: later(600_000) });
+/** Said in full on the first page. */
 const WARNING = {
   en: 'Two-step sign-in is off: anyone who has an admin’s password can sign in.',
   fa: 'ورود دومرحله‌ای خاموش است؛ هر کس رمز را داشته باشد وارد می‌شود.',
   tr: 'İki adımlı giriş kapalı: bir yöneticinin parolasını bilen herkes giriş yapabilir.',
 };
+/** In the account's menu, on every page. */
+const OFF = { en: 'Two-step sign-in is off', fa: 'ورود دومرحله‌ای خاموش است', tr: 'İki adımlı giriş kapalı' };
+const ACCOUNT = { en: /Your account/, fa: /حساب شما/, tr: /Hesabınız/ };
+/** The dot on the account's picture. */
+const marked = (locale: keyof typeof ACCOUNT = 'en') => screen.getByRole('button', { name: ACCOUNT[locale] }).querySelector('.bg-warning-dot') !== null;
 const sessions = (mfa: boolean) => ({
   items: [
     { id: '77', createdAt: later(-60_000), refreshedAt: later(-1_000), expiresAt: later(3_600_000), ip: '203.0.113.9', userAgent: 'Firefox/140 (X11; Linux)', current: true, mfa },
@@ -54,7 +61,7 @@ describe('sign-in without a second factor', () => {
     expect(api.of('POST /v1/admin/auth/login')[0]?.credentials).toBe('include');
     expect(api.of('GET /v1/admin/me')[0]?.authorization).toBe('Bearer access-direct');
     expect(api.of('GET /v1/admin/plans')[0]?.authorization).toBe('Bearer access-direct');
-    expect(screen.getByText(WARNING.en).closest('[role="alert"]')).not.toBeNull();
+    expect(marked()).toBe(true);
   });
 
   it('signs an admin who has TOTP in from the session alone: that answer carries no ticket', async () => {
@@ -103,19 +110,28 @@ describe('the warning while no second factor is required', () => {
     renderPanel('/me/security', api());
     await screen.findByRole('heading', { name: 'Security and sessions' });
     await screen.findByText('This session');
-    for (const text of Object.values(WARNING)) expect(screen.queryByText(text)).toBeNull();
+    expect(marked()).toBe(false);
     expect(screen.queryByText('Two-step sign-in is off')).toBeNull();
     expect(screen.queryByText('Password only')).toBeNull();
   });
 
-  it.each(['en', 'fa', 'tr'] as const)('stays on every page, in %s', async (locale) => {
+  it.each(['en', 'fa', 'tr'] as const)('marks the account on every page and says why in its menu, in %s', async (locale) => {
     signInAs({ ...superadmin, totpRequired: false });
     const { router } = renderPanel('/me/security', api(), { locale });
-    const bar = await screen.findByText(WARNING[locale]);
-    expect(bar.closest('[role="alert"]')).not.toBeNull();
+    await screen.findByRole('button', { name: ACCOUNT[locale] });
+    expect(marked(locale)).toBe(true);
     await router.navigate('/revenue/plans');
     await waitFor(() => expect(router.state.location.pathname).toBe('/revenue/plans'));
-    expect(screen.getByText(WARNING[locale])).toBeTruthy();
+    expect(marked(locale)).toBe(true);
+    await userEvent.setup().click(screen.getByRole('button', { name: ACCOUNT[locale] }));
+    expect(within(await screen.findByRole('menu')).getByText(OFF[locale])).toBeTruthy();
+  });
+
+  it.each(['en', 'fa', 'tr'] as const)('says it in full on the first page, with the way to the security page, in %s', async (locale) => {
+    signInAs({ ...superadmin, permissions: [...superadmin.permissions, 'dashboard.read'], totpRequired: false });
+    renderPanel('/', fakeApi({ ...statsHandlers }), { locale });
+    const line = await screen.findByText(WARNING[locale]);
+    expect(line.closest('a')!.getAttribute('href')).toBe('/me/security');
   });
 
   it('says so on the security page too, and marks the sessions the password alone opened', async () => {

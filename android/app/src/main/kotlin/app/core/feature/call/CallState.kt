@@ -8,7 +8,9 @@ import app.core.model.CallKind
 import app.core.model.CallOutcome
 import app.core.model.CallRole
 import app.core.model.CallState
+import app.core.model.Conversation
 import app.core.model.Id
+import app.core.model.Photo
 import app.core.model.ProblemCodes
 import app.core.model.PublicUid
 import app.core.net.ApiError
@@ -42,7 +44,7 @@ sealed interface CallPhase {
      */
     data class Live(val since: Instant, val reconnecting: Boolean = false, val peerAway: Boolean = false) : CallPhase
 
-    /** Over, for [end]. [detail] is a short technical reason for a failure (shown small, under the title). */
+    /** Over, for [end]. [detail] is a short technical reason for a failure: for the log, the page says it in words. */
     data class Ended(val end: CallEnd, val detail: String? = null) : CallPhase
 
     val isOver: Boolean get() = this is Ended
@@ -123,7 +125,8 @@ enum class CallEnd {
     @StringRes
     fun title(kind: CallKind): Int = when (this) {
         HUNG_UP, PEER_ENDED -> R.string.call_end_ended
-        DECLINED, DECLINED_ELSEWHERE -> R.string.call_end_declined
+        DECLINED -> R.string.call_end_declined
+        DECLINED_ELSEWHERE -> R.string.call_end_declined_elsewhere
         CANCELLED -> R.string.call_end_cancelled
         NO_ANSWER -> R.string.call_end_no_answer
         MISSED -> if (kind == CallKind.Video) R.string.call_end_missed_video else R.string.call_end_missed_audio
@@ -231,6 +234,7 @@ enum class MicrophoneAccess { GRANTED, ASKING, REFUSED }
 data class CallPeer(
     val conversationId: Id,
     val name: String,
+    /** Their photo in the copy that is there at once: the chat, or the ring's notification, has fetched it. */
     val photoUrl: String? = null,
     val blurhash: String? = null,
     /** The match's verified mark, as the conversation carries it (a ring has none of its own). */
@@ -239,33 +243,46 @@ data class CallPeer(
     val peerId: PublicUid? = null,
     /** Blocked from this call: nothing is left to report or block. */
     val blocked: Boolean = false,
+    /** The same photo in the copy that is sharp where it is drawn large; null when there is no other. */
+    val sharpUrl: String? = null,
 ) {
     /** Report and block can name this peer (the conversation and the public id are known) and it is not blocked yet. */
     val reportable: Boolean get() = conversationId.isNotBlank() && !peerId.isNullOrBlank() && !blocked
 
     /**
      * This peer with the face the chat's cache knows for the conversation
-     * ([photoUrl] and [blurhash] of the match's photo there), for a ring that
-     * carried only a photo URL, or none:
-     * - no URL in the ring: the cached photo, URL and blurhash;
-     * - the same photo (same address without its signature): the ring's
-     *   fresher URL with the cached blurhash, drawn first while it loads;
+     * (the match's [photo] there), for a ring that carried only a photo URL,
+     * or none:
+     * - no URL in the ring: the cached photo, its addresses and blurhash;
+     * - the same photo, in whichever size the ring named it: the ring's own
+     *   URL (its copy is on the phone already) with the cached blurhash,
+     *   drawn first while it loads, and the sharp copy over it;
      * - another photo (the match changed it since): the ring's URL alone; an
      *   old picture's blur would show the wrong face first.
      * What the peer already has is kept.
      */
-    fun withCachedFace(photoUrl: String?, blurhash: String?): CallPeer {
-        val cachedUrl = photoUrl?.takeIf { it.isNotBlank() }
-        val cachedBlur = blurhash?.takeIf { it.isNotBlank() }
-        val ringUrl = this.photoUrl
+    fun withCachedFace(photo: Photo?): CallPeer {
+        if (photo == null || photo.url.isBlank()) return this
+        val ringUrl = photoUrl
         return when {
-            ringUrl == null -> copy(photoUrl = cachedUrl, blurhash = this.blurhash ?: cachedBlur.takeIf { cachedUrl != null })
-            this.blurhash != null -> this
-            cachedUrl != null && ImageLoading.cacheKey(cachedUrl) == ImageLoading.cacheKey(ringUrl) -> copy(blurhash = cachedBlur)
-            else -> this
+            ringUrl == null -> copy(photoUrl = photo.quick, sharpUrl = photo.sharperThan(photo.quick), blurhash = blurhash ?: photo.blurhash.ifBlank { null })
+            blurhash != null || photoOf(ringUrl) != photoOf(photo.url) -> this
+            else -> copy(sharpUrl = photo.sharperThan(ringUrl), blurhash = photo.blurhash.ifBlank { null })
         }
     }
 }
+
+/** The match of this conversation, as a call names them. */
+internal fun Conversation.callPeer() = CallPeer(id, peer.name, verified = peer.verified, peerId = peer.id).withCachedFace(peer.photo)
+
+/** The smallest copy of a photo: the chat's list and header have fetched it already. */
+internal val Photo.quick: String get() = thumb ?: small ?: url
+
+/** The copy that is sharp on the call's large round photo, unless that is [url] itself. */
+private fun Photo.sharperThan(url: String): String? = (small ?: this.url).takeIf { ImageLoading.cacheKey(it) != ImageLoading.cacheKey(url) }
+
+/** Which photo [url] shows: every size of one photo lies in one folder. */
+private fun photoOf(url: String): String = ImageLoading.cacheKey(url).substringBeforeLast('/')
 
 /**
  * What the rest of the app heard about a call, for the session on screen to

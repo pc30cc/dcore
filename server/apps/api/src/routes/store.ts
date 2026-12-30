@@ -1,8 +1,19 @@
-import { boostRequestSchema, boostStartedSchema, entitlementsSchema, restoreRequestSchema, restoreResultSchema, storeProductsSchema } from '@app/shared';
+import {
+  boostRequestSchema,
+  boostStartedSchema,
+  entitlementsSchema,
+  restoreRequestSchema,
+  restoreResultSchema,
+  storeProductsSchema,
+  type AppStore,
+  type Locale,
+} from '@app/shared';
+import type { CatalogListing, StoreCatalog } from '@app/shared/server';
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { HttpProblem } from '../lib/problem.js';
 import { activeAccount } from '../services/active.js';
+import { closedPart } from '../services/brakes.js';
 import { requireScope, sessionOf } from '../services/session.js';
 import { notModified } from './me.js';
 
@@ -19,7 +30,12 @@ import { notModified } from './me.js';
  *   of (no verifier: its credentials are not set) lists nothing, so no build
  *   sells what the server would refuse; its ETag differs from every ETag of
  *   a listing, so once the store is configured a client's stored ETag
- *   cannot keep the empty answer.
+ *   cannot keep the empty answer. While nothing can be bought, for that
+ *   reason or because no product is active yet, `preview` says what will be.
+ *   While the team holds the sales closed (`open.sales`) it is empty and
+ *   says so (`paused`, no preview and no ETag, so no stored listing lives
+ *   on); while letters before a match are closed their packs are left out.
+ *   What was paid is verified and given all the same (storePurchases.ts).
  * - `GET /v1/me/entitlements`: 0 statements warm, one on a miss; 304 on its ETag.
  * - `POST /v1/store/restore`: up to 20 tokens; 0 statements for tokens the
  *   server has recorded, one read for a recorded token whose cache entry is
@@ -32,6 +48,19 @@ import { notModified } from './me.js';
 function ifNoneMatch(request: FastifyRequest, etag: string): boolean {
   const header = request.headers['if-none-match'];
   return typeof header === 'string' && header.split(',').some((tag) => tag.trim() === etag || tag.trim() === `W/${etag}`);
+}
+
+const sells = (listing: CatalogListing) => listing.subscriptions.length + listing.consumables.length > 0;
+
+/** A listing without the packs of letters, which nobody could send. */
+function withoutLetters(listing: CatalogListing): CatalogListing {
+  return { ...listing, consumables: listing.consumables.filter(({ item }) => item !== 'dm') };
+}
+
+function previewOf(catalog: StoreCatalog, store: AppStore, locale: Locale, letters: boolean): { preview?: CatalogListing } {
+  const all = catalog.preview(store, locale);
+  const preview = all && !letters ? withoutLetters(all) : all;
+  return preview && sells(preview) ? { preview } : {};
 }
 
 export const storeRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -50,29 +79,47 @@ export const storeRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request, reply) => {
       const session = sessionOf(app, request);
       if (!session.store) throw new HttpProblem('store_not_supported', { detail: 'This session belongs to no store build.' });
-      app.cfg.get();
+      const cfg = app.cfg.get();
       const billingRef = app.publicIds.billing.encode(session.userId);
+      const catalog = app.store.catalog();
+      const locale = request.locale;
+      const closed = closedPart(cfg, 'open.sales', locale);
+      if (closed !== null) {
+        reply.header('cache-control', 'private, no-cache');
+        reply.header('vary', 'accept-language');
+        const { detail: message, ...until } = closed;
+        return { store: session.store, billingRef, plans: [], subscriptions: [], consumables: [], paused: true as const, message, ...until };
+      }
+      const letters = closedPart(cfg, 'open.first_messages', locale) === null;
+      const shown = letters ? '' : '-';
       if (!app.store.verifiers[session.store]) {
         if (!hiddenSaid.has(session.store)) {
           hiddenSaid.add(session.store);
           app.log.warn({ store: session.store }, 'store: products not listed: this store is not configured in this process');
         }
         // Every listing's ETag starts with `"p`: this one never matches one.
-        const etag = `"u-${billingRef}"`;
+        const etag = `"u${catalog.version}${shown}.${locale}-${billingRef}"`;
         reply.header('etag', etag);
         reply.header('cache-control', 'private, no-cache');
+        reply.header('vary', 'accept-language');
         if (ifNoneMatch(request, etag)) return notModified(reply);
-        return { store: session.store, billingRef, plans: [], subscriptions: [], consumables: [] };
+        return { store: session.store, billingRef, plans: [], subscriptions: [], consumables: [], ...previewOf(catalog, session.store, locale, letters) };
       }
-      const catalog = app.store.catalog();
-      const locale = request.locale;
-      const etag = `"p${catalog.version}.${locale}-${billingRef}"`;
+      const etag = `"p${catalog.version}${shown}.${locale}-${billingRef}"`;
       reply.header('etag', etag);
       reply.header('cache-control', 'private, no-cache');
       reply.header('vary', 'accept-language');
       if (ifNoneMatch(request, etag)) return notModified(reply);
-      const listing = catalog.listing(session.store, locale);
-      return { store: session.store, billingRef, plans: listing.plans, subscriptions: listing.subscriptions, consumables: listing.consumables };
+      const all = catalog.listing(session.store, locale);
+      const listing = letters ? all : withoutLetters(all);
+      return {
+        store: session.store,
+        billingRef,
+        plans: listing.plans,
+        subscriptions: listing.subscriptions,
+        consumables: listing.consumables,
+        ...(sells(listing) ? {} : previewOf(catalog, session.store, locale, letters)),
+      };
     },
   );
 

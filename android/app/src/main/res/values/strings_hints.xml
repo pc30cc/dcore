@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- First words made on the phone from two profiles (feature/hints). %1$s: a thing one of them chose or wrote, in its own words; %2$s: one of the questions below -->
+    <string name="hint_both">%1$s, me too! %2$s</string>
+    <string name="hint_both_2">You and me both: %1$s! %2$s</string>
+    <string name="hint_theirs">So, %1$s! %2$s</string>
+    <string name="hint_theirs_2">You picked %1$s. %2$s</string>
+    <string name="hint_dish">%1$s food</string>
+    <string name="hint_pet_both">%1$s: we both have one! What’s yours called?</string>
+    <string name="hint_pet_theirs">%1$s at home! What’s the name?</string>
+    <string name="hint_language_both">We both speak %1$s! What’s your favourite word in it?</string>
+    <string name="hint_language_theirs">You speak %1$s! Will you teach me a lovely line?</string>
+    <string name="hint_month">We’re both %1$s! Big birthday party or just two?</string>
+    <string name="hint_origin_both">We’re both from %1$s! What do you love most about it?</string>
+    <string name="hint_origin_theirs">You’re from %1$s! What do I have to taste there?</string>
+    <string name="hint_city_both">We’re both in %1$s! Where’s your favourite spot?</string>
+    <string name="hint_city_both_2">We’re both in %1$s! Which café do you like best?</string>
+    <string name="hint_city_theirs">If I ever come to %1$s, where should I go first?</string>
+    <string name="hint_job">So, %1$s! What’s it really like?</string>
+    <string name="hint_job_student">You’re a student! What are you studying?</string>
+    <string name="hint_wrote">You wrote “%1$s”. %2$s</string>
+
+    <!-- Questions about something they wrote themselves -->
+    <string name="hint_tell">Tell me more?</string>
+    <string name="hint_tell_2">What’s the story?</string>
+    <string name="hint_tell_trip">What do you remember most?</string>
+    <string name="hint_tell_day">When was the last time?</string>
+    <string name="hint_tell_date">Where would you suggest?</string>
+    <string name="hint_tell_food">Where was the best one?</string>
+    <string name="hint_tell_book">What stayed with you?</string>
+    <string name="hint_tell_dream">What’s the first step?</string>
+    <string name="hint_tell_skill">Where would you start?</string>
+    <string name="hint_tell_advice">Who told you that?</string>
+    <string name="hint_tell_job">What’s the best part of your work?</string>
+
+    <!-- Questions about the things people choose on their profiles -->
+    <string name="hint_ask_since">When did it start?</string>
+    <string name="hint_ask_favourite">Which one is the best?</string>
+    <string name="hint_ask_play">Do you play, or watch?</string>
+    <string name="hint_ask_travel">Where did you go last?</string>
+    <string name="hint_ask_travel_2">Where to next?</string>
+    <string name="hint_ask_music">What are you listening to these days?</string>
+    <string name="hint_ask_music_2">Which song always lifts you up?</string>
+    <string name="hint_ask_films">Seen a good one lately?</string>
+    <string name="hint_ask_films_2">Which one could you watch a hundred times?</string>
+    <string name="hint_ask_books">What are you reading now?</string>
+    <string name="hint_ask_books_2">Which one do you tell everyone about?</string>
+    <string name="hint_ask_cooking">What’s your best dish?</string>
+    <string name="hint_ask_cooking_2">What did you make last?</string>
+    <string name="hint_ask_photos">What do you photograph most?</string>
+    <string name="hint_ask_photos_2">Phone or camera?</string>
+    <string name="hint_ask_art">Who’s your favourite artist?</string>
+    <string name="hint_ask_nature">Forest or mountains?</string>
+    <string name="hint_ask_nature_2">What’s the loveliest place you’ve been?</string>
+    <string name="hint_ask_coffee">Black or with milk?</string>
+    <string name="hint_ask_games">What are you playing these days?</string>
+    <string name="hint_ask_tech">Found anything new lately?</string>
+    <string name="hint_ask_fashion">What’s your colour?</string>
+    <string name="hint_ask_dance">Which song gets you up?</string>
+    <string name="hint_ask_theatre">What did you see last?</string>
+    <string name="hint_ask_podcasts">Which one do you never miss?</string>
+    <string name="hint_ask_volunteering">What kind is closest to you?</string>
+    <string name="hint_ask_gardening">Which flower is your favourite?</string>
+    <string name="hint_ask_cars">What’s your dream car?</string>
+    <string name="hint_ask_history">Which era draws you most?</string>
+    <string name="hint_ask_tongues">Which one now?</string>
+    <string name="hint_ask_poetry">Hafez or Saadi?</string>
+    <string name="hint_ask_poetry_2">Is there a line you always remember?</string>
+    <string name="hint_ask_board_games">Which one do you always win?</string>
+    <string name="hint_ask_concerts">Who would you love to see live?</string>
+    <string name="hint_ask_museums">Which one would you go back to?</string>
+    <string name="hint_ask_camping">Where was the best night?</string>
+    <string name="hint_ask_meditation">Mornings or nights?</string>
+    <string name="hint_ask_writing">What do you write about?</string>
+    <string name="hint_ask_design">What do you love designing?</string>
+    <string name="hint_ask_animals">Cats or dogs?</string>
+    <string name="hint_ask_startups">What’s your own idea?</string>
+    <string name="hint_ask_football">Which team is yours?</string>
+    <string name="hint_ask_swimming">Sea or pool?</string>
+    <string name="hint_ask_hour">Early morning or late?</string>
+    <string name="hint_ask_yoga">At home or in a class?</string>
+    <string name="hint_ask_trail">What’s the loveliest trail you’ve walked?</string>
+    <string name="hint_ask_mountain">Which mountain was your last?</string>
+    <string name="hint_ask_cycling">Where do you like to ride?</string>
+    <string name="hint_ask_martial">Which one?</string>
+    <string name="hint_ask_skiing">Which slope do you like best?</string>
+    <string name="hint_ask_food_persian">Ghormeh sabzi or kebab?</string>
+    <string name="hint_ask_food_turkish">İskender or pide?</string>
+    <string name="hint_ask_food_italian">Pizza or pasta?</string>
+    <string name="hint_ask_food_asian">Sushi or noodles?</string>
+    <string name="hint_ask_food_fast">Pizza or burger?</string>
+    <string name="hint_ask_food_sea">Fish or shrimp?</string>
+    <string name="hint_ask_food_sweet">Baklava or ice cream?</string>
+
+    <!-- Where the two profiles say nothing to begin with: three of these, others every day (the panel's own sentences stand in for them) -->
+    <string name="hint_plain_1">Tea or coffee?</string>
+    <string name="hint_plain_2">What are you up to this weekend?</string>
+    <string name="hint_plain_3">What’s been making you smile lately?</string>
+    <string name="hint_plain_4">Mountains or sea?</string>
+    <string name="hint_plain_5">What was the last song you played?</string>
+    <string name="hint_plain_6">What was the best part of your week?</string>
+    <string name="hint_plain_7">Early bird or night owl?</string>
+    <string name="hint_plain_8">Where would you love to go back to?</string>
+    <string name="hint_plain_9">What was the last film you loved?</string>
+    <string name="hint_plain_10">Rain or sunshine?</string>
+    <string name="hint_plain_11">Which food could you eat every day?</string>
+    <string name="hint_plain_12">What made you laugh out loud last?</string>
+
+    <!-- What a tap on one of them does, for TalkBack: it is written into the message, not sent -->
+    <string name="hint_use">Put it in my message</string>
+
+    <!-- Somebody's own opening question, where a first message to them is written: %1$s the name, %2$s the question -->
+    <string name="opener_of">%1$s’s question</string>
+    <string name="opener_asks">%1$s asks: %2$s</string>
+    <string name="opener_answer">Answer</string>
+
+    <!-- The person's own opening question, in the profile editor -->
+    <string name="opener_mine">My opening question</string>
+    <string name="opener_why">Everyone who writes to you sees this first.</string>
+    <string name="opener_add">Write a question</string>
+    <string name="opener_hint">A simple, friendly question</string>
+    <string name="opener_use">Put it in my question</string>
+    <string name="opener_ideas">You can start from these</string>
+    <string name="opener_count">%1$s of %2$s</string>
+    <string name="opener_remove">Take it off</string>
+    <string name="opener_checking">We’re reading it. Others see it once it’s approved.</string>
+    <string name="opener_rejected">%1$s Write another one.</string>
+    <string name="opener_rejected_plain">This question was not approved. Write another one.</string>
+    <string name="opener_saved">Your question is saved.</string>
+    <string name="opener_saved_checking">Got it. We take a look, then others see it.</string>
+    <string name="opener_removed">Your question was taken off.</string>
+    <string name="opener_error_contact">No numbers, usernames or links here. Just a question.</string>
+    <string name="opener_error_length">Make it a little shorter: up to %1$s characters fit.</string>
+    <string name="opener_error_name">Write your name first.</string>
+    <string name="opener_error_often">You changed it a few times in a row. Try again in a while.</string>
+    <string name="opener_off">This part is off for now.</string>
+</resources>

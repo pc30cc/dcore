@@ -9,6 +9,7 @@ import app.core.model.CallKind
 import app.core.model.CallState
 import app.core.model.CallToken
 import app.core.model.Id
+import app.core.model.Photo
 import app.core.model.ProblemCodes
 import app.core.model.PublicUid
 import app.core.net.ApiError
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Duration
 import java.time.Instant
 
 /**
@@ -109,6 +111,10 @@ class MatchCallSession(
     /** Another app holds the audio (a cellular call): the microphone is not sent until it comes back. */
     private val _onHold = MutableStateFlow(false)
     val onHold: StateFlow<Boolean> = _onHold.asStateFlow()
+
+    /** How long the two talked, in seconds, once a call that was on is over; null until then, and for one that never was. */
+    private val _talked = MutableStateFlow<Long?>(null)
+    val talked: StateFlow<Long?> = _talked.asStateFlow()
 
     /** Whether the microphone may record: a call answered before it was allowed asks while it connects. */
     private val _microphone = MutableStateFlow(MicrophoneAccess.GRANTED)
@@ -245,10 +251,10 @@ class MatchCallSession(
      * for this call's own conversation. [peerId] is taken only while the call
      * itself has not named the other member ([learnPeer]).
      */
-    fun knowFace(conversationId: Id, photoUrl: String?, blurhash: String?, verified: Boolean = false, peerId: PublicUid? = null) {
+    fun knowFace(conversationId: Id, photo: Photo?, verified: Boolean = false, peerId: PublicUid? = null) {
         _peer.update { peer ->
             if (peer.conversationId == conversationId) {
-                peer.withCachedFace(photoUrl, blurhash).let { it.copy(verified = it.verified || verified, peerId = it.peerId ?: peerId) }
+                peer.withCachedFace(photo).let { it.copy(verified = it.verified || verified, peerId = it.peerId ?: peerId) }
             } else {
                 peer
             }
@@ -771,8 +777,9 @@ class MatchCallSession(
      */
     private fun finish(end: CallEnd, detail: String? = null, tell: Boolean) {
         if (_phase.value.isOver) return
+        _talked.value = (_phase.value as? CallPhase.Live)?.let { Duration.between(it.since, clock.now()).seconds.coerceAtLeast(0) }
         _phase.value = CallPhase.Ended(end, detail)
-        diag.info(AREA, "ended ${Diag.id(callId)}: ${end.name.lowercase()}")
+        diag.info(AREA, "ended ${Diag.id(callId)}: ${listOfNotNull(end.name.lowercase(), detail).joinToString(" ")}")
         ringback.stop()
         foreground.stop()
         callJob?.cancel()

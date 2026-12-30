@@ -1,5 +1,5 @@
 import { PLATFORM_TIME_ZONE, explorePageSchema, exploreTabsSchema, isBirthday, profileCardSchema, zonedDate } from '@app/shared';
-import { DeckFlag, cellCentre, homeCell } from '@app/shared/server';
+import { DeckFlag, addSeen, cellCentre, homeCell } from '@app/shared/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { call, migratedDatabase, problemExt, row, seedUser, setAppConfig, startHarness, statements, type Harness, type TestDatabase } from './accountSupport.js';
@@ -162,10 +162,38 @@ describe.skipIf(!hasInfrastructure)('Explore', () => {
     expect(statements(warm)).toBe(0);
     expect(jobs.jobs).toEqual([]);
 
-    // A cursor of an older list ends the paging; a broken one is refused.
-    await prepare(me.id, [[c.id, c.version, 8, 0]], builtAt + 1);
-    expect(explorePageSchema.parse((await call(h, `/v1/explore/top?cursor=${first.nextCursor}`, { token: me.token })).json())).toEqual({ cards: [] });
+    // A cursor of a list built again since goes on at its place in the new one; a broken one is refused.
+    await prepare(me.id, [[b.id, b.version, 3.4, 0], [a.id, a.version, 1.2, 0], [gone.id, gone.version, 2, 0], [c.id, c.version, 8, 0]], builtAt + 1);
+    expect(explorePageSchema.parse((await call(h, `/v1/explore/top?cursor=${first.nextCursor}`, { token: me.token })).json()).cards.map((card) => card.name)).toEqual(['Cem']);
     expect((await call(h, '/v1/explore/top?cursor=bad!', { token: me.token })).statusCode).toBe(400);
+  });
+
+  it('answers with a list some minutes old at once, less the people swiped since, and has it built again', async () => {
+    const me = await viewer();
+    const a = await person({ name: 'Ada' });
+    const b = await person({ name: 'Bea' });
+    const hourOld = Date.now() - 3_600_000;
+    await prepare(me.id, [[a.id, a.version, 1.2, 0], [b.id, b.version, 3.4, 0]], hourOld);
+    await addSeen(h.app.cache, h.app.keys, me.id, [a.id], { returnDays: 30 });
+    const page = explorePageSchema.parse((await call(h, '/v1/explore/top', { token: me.token })).json());
+    expect(page.cards.map((card) => card.name)).toEqual(['Bea']);
+    expect(page.building).toBeUndefined();
+    expect(jobs.jobs).toHaveLength(1);
+    expect(jobs.jobs[0]).toMatchObject({ queue: 'deck', name: 'explore', data: { userId: me.id, tab: 'top' } });
+  });
+
+  it('serves no list from before the person’s preferences changed, or from another day’s birthdays', async () => {
+    const me = await viewer();
+    const a = await person({ name: 'Ada' });
+    await prepare(me.id, [[a.id, a.version, 1.2, 0]]);
+    expect(explorePageSchema.parse((await call(h, '/v1/explore/top', { token: me.token })).json()).cards).toHaveLength(1);
+    const patched = await call(h, '/v1/me/preferences', { method: 'PATCH', token: me.token, body: { ageMax: 40 } });
+    expect(patched.statusCode, patched.body).toBe(200);
+    expect(explorePageSchema.parse((await call(h, '/v1/explore/top', { token: me.token })).json())).toEqual({ cards: [], building: true });
+
+    const yesterday = Date.now() - 86_400_000;
+    await h.app.cache.set(h.app.keys.exploreList(a.id, 'birthday'), JSON.stringify({ b: yesterday, e: [[me.id, me.version, 1, 0]] }), 'EX', 600);
+    expect(explorePageSchema.parse((await call(h, '/v1/explore/birthday', { token: a.token })).json())).toEqual({ cards: [], building: true });
   });
 
   describe('the week’s collection', () => {

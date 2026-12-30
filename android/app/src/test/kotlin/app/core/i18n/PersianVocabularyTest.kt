@@ -15,8 +15,9 @@ import java.util.Locale
  * One Persian word for each of the app's own ideas, on every screen, in
  * notifications and in what TalkBack reads: a match is «مچ» (never «هم‌پسندی»
  * or «همدیگر را پسندیدید» on one screen and «مچ» on the next), a like is
- * «لایک» (never «پسند»). Every string and plural this build can show, store
- * overrides included.
+ * «لایک» (never «پسند»), and who browses unseen is «نامرئی» (never
+ * «ناشناس»). Every string and plural this build can show, store overrides
+ * included.
  */
 @RunWith(AndroidJUnit4::class)
 class PersianVocabularyTest {
@@ -41,6 +42,7 @@ class PersianVocabularyTest {
     private val ideas = listOf(
         Idea("match", word = Regex("(?<!\\p{L})مچ"), others = Regex("هم‌پسند|همپسند|هم پسند|همدیگر را پسند")),
         Idea("like", word = Regex("لایک"), others = Regex("پسند")),
+        Idea("incognito", word = Regex("نامرئی"), others = Regex("ناشناس")),
     )
 
     @Test

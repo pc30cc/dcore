@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="poem_title">Fal of Hafez</string>
+    <string name="poem_wish_title">Make a wish</string>
+    <string name="poem_wish_body">Close your eyes and make a wish. Then hold your finger on the sun.</string>
+    <string name="poem_wish_word">نیت</string>
+    <string name="poem_hold">Keep holding until every petal is lit</string>
+    <string name="poem_open">Open my poem</string>
+    <string name="poem_number">Ghazal %1$s</string>
+    <string name="poem_choose">Tap a couplet to send that one.</string>
+    <string name="poem_share">Send this couplet</string>
+    <string name="poem_share_failed">The picture could not be made. Try again.</string>
+    <string name="poem_honest">A lovely old custom and a poem, not a prediction. Tomorrow brings another one.</string>
+    <string name="poem_signature">%1$s، غزل %2$s</string>
+    <string name="poem_card_title">Make a wish today</string>
+    <string name="poem_card_body">A ghazal of Hafez is waiting for you.</string>
+    <string name="poem_card_open">Open it</string>
+    <string name="poem_card_today">Your poem today</string>
+    <string name="poem_shared_title">A couplet for you two</string>
+    <string name="licences_poems">The poems</string>
+    <string name="licences_poem_font">The poems’ font</string>
+</resources>

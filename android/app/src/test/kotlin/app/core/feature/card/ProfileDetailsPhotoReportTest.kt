@@ -72,6 +72,8 @@ class ProfileDetailsPhotoReportTest {
         compose.onNode(hasStateDescription("Photo 1 of 4")).performCustomAccessibilityActionWithLabel("Next photo")
         compose.onNodeWithContentDescription("More").performClick()
         compose.onAllNodesWithText("Report this photo").onLast().performClick()
+        // Asked for once the sheet has gone.
+        compose.waitForIdle()
         assertEquals(listOf("photo:9001", "photo:9002"), reported)
     }
 

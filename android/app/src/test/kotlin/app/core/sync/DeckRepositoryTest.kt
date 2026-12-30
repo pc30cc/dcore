@@ -17,6 +17,9 @@ import app.core.model.SwipeOutcome
 import app.core.model.SwipeResult
 import app.core.model.SwipesResult
 import app.core.net.ApiError
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -89,8 +92,9 @@ class DeckRepositoryTest {
         store: DeckSnapshotStore = MemoryDeckSnapshotStore(),
         clock: FakeClock = FakeClock(),
         account: String? = "me00000000000",
+        scope: CoroutineScope = backgroundScope,
     ) = DeckRepository(
-        scope = backgroundScope,
+        scope = scope,
         fetchPage = server::page,
         sendSwipes = server::swipe,
         account = { account },
@@ -171,13 +175,88 @@ class DeckRepositoryTest {
         val deck = repository(server)
         deck.start()
         settle()
-        server.swipeError = ApiError.Network(IOException("offline"))
+        server.swipeError = ApiError.Http(429, Problem.of(429, "rate_limited"))
         val outcome = deck.like(deck.state.value.cards.first())
-        assertEquals(LikeOutcome.Offline, outcome)
+        assertEquals(LikeOutcome.RateLimited, outcome)
         assertEquals("p01", deck.state.value.cards.first().id)
         assertEquals(ReturningCard("p01", ReturnSide.Right), deck.state.value.returning)
         deck.returnShown("p01")
         assertNull(deck.state.value.returning)
+    }
+
+    @Test
+    fun aLikeWithoutANetworkWaitsAndGoesByItself() = runTest {
+        val server = Server(people(12))
+        val deck = repository(server)
+        deck.start()
+        settle()
+        server.swipeError = ApiError.Network(IOException("offline"))
+        assertEquals(LikeOutcome.Kept, deck.like(deck.state.value.cards[0]))
+        deck.pass(deck.state.value.cards[0])
+        assertEquals(LikeOutcome.Kept, deck.like(deck.state.value.cards[0], SwipeAction.Superlike))
+        assertEquals("the people liked do not come back", "p04", deck.state.value.cards.first().id)
+        val before = server.swipes.size
+
+        server.swipeError = null
+        deck.online()
+        settle()
+        assertEquals(
+            "in the order they were made",
+            listOf("p01" to SwipeAction.Like, "p02" to SwipeAction.Pass, "p03" to SwipeAction.Superlike),
+            server.swipes.drop(before).flatten().map { it.target to it.action },
+        )
+        assertEquals(0, deck.outbox.pendingCount)
+    }
+
+    @Test
+    fun aLikeOnOnePhotoIsNotKept() = runTest {
+        val server = Server(people(12))
+        val deck = repository(server)
+        deck.start()
+        settle()
+        server.swipeError = ApiError.Network(IOException("offline"))
+        assertEquals(LikeOutcome.Offline, deck.like(deck.state.value.cards.first(), item = LikedItem(ItemKind.Photo, "901"), comment = "nice"))
+        assertEquals("p01", deck.state.value.cards.first().id)
+        assertEquals(0, deck.outbox.pendingCount)
+    }
+
+    @Test
+    fun aKeptLikePastTheDaysLimitBringsItsPersonBack() = runTest {
+        val server = Server(people(12)).apply { likesLeft = 0 }
+        val deck = repository(server)
+        deck.start()
+        settle()
+        server.swipeError = ApiError.Network(IOException("offline"))
+        assertEquals(LikeOutcome.Kept, deck.like(deck.state.value.cards.first()))
+        assertEquals("p02", deck.state.value.cards.first().id)
+        server.swipeError = null
+        deck.online()
+        settle()
+        assertEquals("p01", deck.state.value.cards.first().id)
+        assertEquals(ReturningCard("p01", ReturnSide.Right), deck.state.value.returning)
+    }
+
+    @Test
+    fun aKeptLikeIsSentByTheNextLaunch() = runTest {
+        val server = Server(people(12))
+        val store = MemoryDeckSnapshotStore()
+        val process = CoroutineScope(backgroundScope.coroutineContext + Job())
+        val deck = repository(server, store = store, scope = process)
+        deck.start()
+        settle()
+        server.swipeError = ApiError.Network(IOException("offline"))
+        deck.like(deck.state.value.cards.first())
+        deck.onBackground()
+        settle()
+        process.cancel()
+
+        server.swipeError = null
+        val before = server.swipes.size
+        val pages = server.pages.size
+        repository(server, store = store).resume()
+        settle()
+        assertEquals(listOf("p01"), server.swipes.drop(before).flatten().map { it.target })
+        assertEquals("no page is asked for", pages, server.pages.size)
     }
 
     @Test

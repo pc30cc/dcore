@@ -18,7 +18,6 @@
     <string name="ui_unread">%1$s unread</string>
     <!-- A tab's label and its badge, as TalkBack reads them. -->
     <string name="ui_tab_badge">%1$s, %2$s</string>
-    <string name="ui_logo">Logo</string>
     <!-- The remove button on a photo slot. -->
     <string name="ui_remove_photo">Remove</string>
     <!-- The template picker in Settings: its title, the three options and the switch that follows the phone's dark mode. -->
@@ -27,4 +26,9 @@
     <string name="template_neon">Dark</string>
     <string name="template_white">White</string>
     <string name="template_system">Match the phone\'s dark mode</string>
+    <!-- A page that could not be read: no connection, or a failure of ours. A title and one human line. -->
+    <string name="state_offline_title">You’re offline</string>
+    <string name="state_offline_body">Check your connection. We’ll be right here.</string>
+    <string name="state_failed_title">Something got stuck</string>
+    <string name="state_failed_body">It’s not you. Give it another try.</string>
 </resources>

@@ -207,6 +207,22 @@ const KNOWN_COLUMNS = sql`p.id::text AS id, p.user_id::text AS user_id, p.store:
        p.order_id, p.last_event_ms::text AS last_event_ms, (extract(epoch FROM p.next_check_at) * 1000)::bigint::text AS next_check_ms,
        p.auto_renew`;
 
+/**
+ * Keeps the price the store showed before the purchase, as the app said it:
+ * a hint for the panel's price list (the first one said counts; events keep
+ * the amounts that revenue reads).
+ */
+export const recordShownPrice = defineQuery(
+  { name: 'billing.recordShownPrice', statements: 1 },
+  async (db, purchaseId: string, price: { amountMinor: number; currency: string }): Promise<void> => {
+    await execute(
+      db,
+      sql`UPDATE store_purchases SET shown_price_minor = ${price.amountMinor}::bigint, shown_currency = ${price.currency}::char(3)
+           WHERE id = ${purchaseId}::bigint AND shown_price_minor IS NULL`,
+    );
+  },
+);
+
 /** A purchase by its token (restore of a token whose record left the cache; jobs). */
 export const purchaseByToken = defineQuery(
   { name: 'billing.purchaseByToken', statements: 1 },

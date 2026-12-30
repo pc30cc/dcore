@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Invite friends (feature/referral). The card on Home, and the quiet line where Discover ends early in a small city -->
+    <string name="invite_row">Invite friends</string>
+    <string name="invite_row_line">There’s a ticket in your own name. Send it to them.</string>
+    <string name="invite_early">We’re just getting started. Invite your friends</string>
+    <string name="invite_title">Invite friends</string>
+
+    <!-- The ticket, on the page and in the picture that is sent. Whoever holds it reads it: %1$s is the first name of the one who invites -->
+    <string name="invite_ticket_label">Invitation</string>
+    <string name="invite_ticket_from">%1$s invited you</string>
+    <string name="invite_ticket_friend">A friend invited you</string>
+    <!-- Only the invited one gets something: what this ticket is worth -->
+    <string name="invite_ticket_gift">This ticket comes with %1$s</string>
+    <string name="invite_ticket_photo">Once your photo is approved</string>
+    <string name="invite_ticket_face">Once your photo and your face are confirmed</string>
+    <string name="invite_your_code">Invite code</string>
+    <string name="invite_copy_code">Copy the code</string>
+    <string name="invite_qr">QR code of your invitation</string>
+    <string name="invite_near">Friend right next to you? Their camera can read the code.</string>
+
+    <!-- What each side gets: %1$s and %2$s are counted things ("a boost", "3 super likes") -->
+    <string name="invite_reward_both">You both get %1$s</string>
+    <string name="invite_reward_each">You get %1$s, your friend gets %2$s</string>
+    <string name="invite_reward_you">You get %1$s for each friend who joins</string>
+    <string name="invite_reward_friend">Your friend gets %1$s</string>
+    <!-- In place of the number when the reward is a single one: "a boost". -->
+    <string name="invite_reward_single">a</string>
+
+    <!-- Sending it -->
+    <string name="invite_share">Send your ticket</string>
+    <string name="invite_copy">Copy link</string>
+    <string name="invite_copied">Copied</string>
+    <string name="invite_share_title">Invite a friend</string>
+    <string name="invite_share_failed">That didn’t work. Try again.</string>
+    <!-- What follows the sentence: %1$s the link, %2$s the code -->
+    <string name="invite_share_text">%1$s\nMy invite code: %2$s</string>
+    <!-- One of these goes with the ticket; the panel can put others in their place. Never say that somebody is a member -->
+    <string name="invite_words_1">I found a good app for meeting people. Come along.</string>
+    <string name="invite_words_2">I got this ticket for you. Maybe the one you’re looking for is there.</string>
+    <string name="invite_words_3">In the mood for new people? This ticket is yours.</string>
+    <string name="invite_words_label">This goes with it</string>
+    <string name="invite_words_next">Another sentence</string>
+
+    <!-- How it went -->
+    <string name="invite_joined">Friends who joined</string>
+    <string name="invite_rewarded">Gifts you got</string>
+    <plurals name="invite_waiting">
+        <item quantity="one">%1$s on the way: your gift comes once their photo is approved.</item>
+        <item quantity="other">%1$s on the way: your gifts come once their photos are approved.</item>
+    </plurals>
+    <plurals name="invite_waiting_face">
+        <item quantity="one">%1$s on the way: your gift comes once their photo and face are confirmed.</item>
+        <item quantity="other">%1$s on the way: your gifts come once their photos and faces are confirmed.</item>
+    </plurals>
+    <!-- The same where only the friend gets something: always, or while the inviter's month is full -->
+    <plurals name="invite_waiting_theirs">
+        <item quantity="one">%1$s on the way: their gift comes once their photo is approved.</item>
+        <item quantity="other">%1$s on the way: their gifts come once their photos are approved.</item>
+    </plurals>
+    <plurals name="invite_waiting_theirs_face">
+        <item quantity="one">%1$s on the way: their gift comes once their photo and face are confirmed.</item>
+        <item quantity="other">%1$s on the way: their gifts come once their photos and faces are confirmed.</item>
+    </plurals>
+    <string name="invite_when">Once a friend has joined and their photo is approved, the gift is there.</string>
+    <string name="invite_when_face">Once a friend has joined and their photo and face are confirmed, the gift is there.</string>
+    <string name="invite_month">This month</string>
+    <string name="invite_month_count">%1$s of %2$s</string>
+    <string name="invite_limit">Up to %1$s gifts a month for you.</string>
+    <string name="invite_full_title">That’s this month’s gifts, all of them</string>
+    <!-- %1$s: a day -->
+    <string name="invite_full_friends">Your friends still get theirs; yours start again on %1$s.</string>
+    <string name="invite_full_again">Yours start again on %1$s.</string>
+
+    <!-- How it works, before anybody has come -->
+    <string name="invite_how">How it works</string>
+    <string name="invite_how_send">Send your ticket to a friend</string>
+    <string name="invite_how_join">They join and their photo is approved</string>
+    <string name="invite_how_join_face">They join, and their photo and face are confirmed</string>
+
+    <!-- The code of whoever invited this person: at the end of sign-up, in Settings and on the page, while it may still be used -->
+    <string name="invite_code_label">Have an invite code?</string>
+    <string name="invite_code_body">If a friend invited you, put their code here. Their whole message works too.</string>
+    <string name="invite_code_placeholder">For example K7M2Q9TX</string>
+    <!-- %1$s: a day -->
+    <string name="invite_code_until">You can enter it until %1$s.</string>
+    <string name="invite_code_paste">Paste</string>
+    <string name="invite_code_none">No invite code in that text.</string>
+    <string name="invite_code_letters">A code has only English letters and digits, and never I, L, O, U, 0 or 1.</string>
+    <string name="invite_code_apply">Save the code</string>
+    <string name="invite_code_skip">I don’t have one</string>
+    <string name="invite_code_unknown">This code wasn’t found. Have another look at it.</string>
+    <string name="invite_code_self">That’s your own code. Put your friend’s here.</string>
+    <string name="invite_code_late">It’s too late for a code: it only works in the first days.</string>
+    <string name="invite_code_taken">You’ve already entered a code. That one is enough.</string>
+    <string name="invite_code_wait">That was a lot of tries. Try again a bit later.</string>
+    <string name="invite_code_closed">Invites are closed right now.</string>
+    <string name="invite_code_later">We’ll keep it and save it ourselves a bit later.</string>
+    <string name="invite_claimed">Code saved</string>
+    <string name="invite_claimed_photo">Once your photo is approved, you get %1$s.</string>
+    <string name="invite_claimed_face">Once your photo and your face are confirmed, you get %1$s.</string>
+
+    <!-- The Super Admin has invites closed -->
+    <string name="invite_closed">Invites aren’t open right now</string>
+    <string name="invite_closed_line">When they open again, your ticket will be right here.</string>
+</resources>

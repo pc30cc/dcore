@@ -137,7 +137,7 @@ describe.skipIf(!hasInfrastructure)('W7 acceptance (admin moderation in the app)
     const res = await admin(h, `/v1/admin/moderation/photos/${waiting}/reject`, { reason: 'nudity' }, { token: moderator, method: 'POST' });
     expect(res.statusCode, res.body).toBe(200);
     expect(adminPhotoDecisionSchema.parse(res.json())).toEqual({ photo: { id: waiting, status: 'rejected', rejectReason: 'nudity' }, sideEffects: 'done' });
-    const text = 'برهنگی یا محتوای جنسی مجاز نیست.';
+    const text = 'برهنگی و صحنه‌ی جنسی نمی‌شه گذاشت.';
     const heard = realtime.on(userChannel(a.publicUid)).filter((e) => e.t === 'profile');
     expect(realtimePayloads.profile.parse(heard.at(-1)?.d)).toEqual({ photo: { id: waiting, status: 'rejected', rejectReason: text } });
     const after = await call(h, '/v1/me', { token: a.token, headers: { ...fa, 'if-none-match': String(before.headers['etag']) } });

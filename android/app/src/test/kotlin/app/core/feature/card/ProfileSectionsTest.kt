@@ -1,47 +1,58 @@
 package app.core.feature.card
 
 import app.core.model.Catalog
+import app.core.model.FieldDef
+import app.core.model.Intention
+import app.core.model.OwnProfile
+import app.core.model.ProfileFieldValue
 import app.core.model.ProfilePrompt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The full profile after its first screen (the photos, the name and the
- * line) is one continuous page: about, the voice answers, the fact grid,
- * then each answer with one more photo after it.
+ * Someone's page after its first screen (the photos, the name and the line)
+ * reads like meeting them: what they look for, about them, the short facts,
+ * their voice, their answers with a photo between each two, the photos left
+ * and what they are into.
  */
 class ProfileSectionsTest {
 
+    private val voice = ProfilePrompt(3, null, audioMs = 14_200, audioUrl = "https://media.test/a/1.m4a")
+    private val spoken = ScreenTestData.negar.copy(prompts = listOf(voice, ProfilePrompt(1, "A trip north")))
+
     private fun shape(sections: List<ProfileSection>): List<String> = sections.map {
         when (it) {
-            is ProfileSection.PhotoBlock -> "photo${it.index + 1}"
+            is ProfileSection.Goal -> "goal"
             is ProfileSection.About -> "about"
+            is ProfileSection.Facts -> "facts"
             is ProfileSection.PromptBlock -> if (it.voice) "voice${it.prompt.promptId}" else "prompt${it.prompt.promptId}"
-            is ProfileSection.Fields -> "fields"
+            is ProfileSection.Photos -> it.photos.joinToString("+", "photo") { photo -> "${photo.index + 1}" }
             is ProfileSection.Chips -> "chips${it.fieldId}"
         }
     }
 
     @Test
-    fun aboutAndTheFactsLeadThenEachAnswerBringsOneMorePhoto() {
-        val sections = profileSections(ScreenTestData.negar, ScreenTestData.catalog)
+    fun whatTheyLookForLeadsAndAPhotoStandsBetweenTwoAnswers() {
         assertEquals(
-            listOf("about", "fields", "prompt1", "photo2", "prompt2", "photo3", "photo4"),
-            shape(sections),
+            listOf("goal", "about", "facts", "prompt1", "photo2", "prompt2", "photo3+4"),
+            shape(profileSections(ScreenTestData.negar, ScreenTestData.catalog)),
         )
     }
 
     @Test
     fun theFirstPhotoIsTheFirstScreensAndNeverRepeated() {
-        val sections = profileSections(ScreenTestData.negar, ScreenTestData.catalog)
-        assertTrue(sections.filterIsInstance<ProfileSection.PhotoBlock>().none { it.index == 0 })
+        val shown = profileSections(ScreenTestData.negar, ScreenTestData.catalog).filterIsInstance<ProfileSection.Photos>().flatMap { it.photos }
+        assertEquals(listOf(1, 2, 3), shown.map { it.index })
+        assertEquals(ScreenTestData.negar.photos.drop(1), shown.map { it.photo })
     }
 
     @Test
-    fun withNoPromptsThePhotosFollowTheFacts() {
+    fun withNoAnswersThePhotosFollowTheFactsAnOddOneFirst() {
         val card = ScreenTestData.negar.copy(prompts = emptyList(), about = null)
-        assertEquals(listOf("fields", "photo2", "photo3", "photo4"), shape(profileSections(card, ScreenTestData.catalog)))
+        assertEquals(listOf("goal", "facts", "photo2", "photo3+4"), shape(profileSections(card, ScreenTestData.catalog)))
+        val even = card.copy(photos = card.photos.take(3))
+        assertEquals(listOf("goal", "facts", "photo2+3"), shape(profileSections(even, ScreenTestData.catalog)))
     }
 
     @Test
@@ -51,17 +62,24 @@ class ProfileSectionsTest {
     }
 
     @Test
-    fun whatTheyLookForAloneStillMakesTheFactGrid() {
-        val card = ScreenTestData.olivia.copy(intention = app.core.model.Intention.Friendship)
-        val fields = profileSections(card, ScreenTestData.catalog).single() as ProfileSection.Fields
-        assertEquals(app.core.model.Intention.Friendship, fields.intention)
-        assertTrue(fields.lines.isEmpty())
+    fun whatTheyLookForAloneIsACardOfItsOwn() {
+        val card = ScreenTestData.olivia.copy(intention = Intention.Friendship)
+        assertEquals(listOf(ProfileSection.Goal(Intention.Friendship)), profileSections(card, ScreenTestData.catalog))
+        // One this version of the app does not know is not shown as something else.
+        assertEquals(emptyList<String>(), shape(profileSections(card.copy(intention = Intention.Unknown), ScreenTestData.catalog)))
     }
 
     @Test
-    fun aVoiceAnswerCountsAsAnAnswerAndComesBeforeTheFacts() {
-        val card = ScreenTestData.negar.copy(prompts = listOf(ProfilePrompt(3, null, audioMs = 14_200, audioUrl = "https://media.test/a/1.m4a"), ProfilePrompt(1, "A trip north")))
-        assertEquals(listOf("about", "voice3", "fields", "prompt1", "photo2", "photo3", "photo4"), shape(profileSections(card, ScreenTestData.catalog)))
+    fun theJobAndTheCityAreFactsToo() {
+        val facts = profileSections(ScreenTestData.negar, ScreenTestData.catalog).filterIsInstance<ProfileSection.Facts>().single()
+        assertEquals("Architect", facts.job?.trim('\u2068', '\u2069'))
+        assertEquals("Tehran", facts.city?.name)
+        assertEquals(listOf(1, 2), facts.lines.map { it.fieldId })
+    }
+
+    @Test
+    fun theirVoiceComesBeforeWhatTheyWrote() {
+        assertEquals(listOf("goal", "about", "facts", "voice3", "prompt1", "photo2", "photo3+4"), shape(profileSections(spoken, ScreenTestData.catalog)))
     }
 
     @Test
@@ -99,25 +117,16 @@ class ProfileSectionsTest {
     }
 
     @Test
-    fun eachKindOfBlockHasItsOwnContentType() {
-        val card = ScreenTestData.negar.copy(prompts = listOf(ProfilePrompt(3, null, audioMs = 14_200, audioUrl = "https://media.test/a/1.m4a"), ProfilePrompt(1, "A trip north")))
+    fun eachKindOfPartHasItsOwnContentType() {
+        val card = spoken.copy(fields = spoken.fields + ProfileFieldValue(3, options = listOf(31)))
         val types = profileSections(card, ScreenTestData.catalog).associate { shape(listOf(it)).single() to it.contentType }
-        assertEquals("about", types["about"])
-        assertEquals("voice", types["voice3"])
-        assertEquals("facts", types["fields"])
-        assertEquals("quote", types["prompt1"])
-        assertEquals("photo", types["photo2"])
-        assertEquals(5, types.values.toSet().size)
-    }
-
-    @Test
-    fun aVoiceAndAWrittenAnswerAreDifferentKindsAndPhotosShareOne() {
-        val voice = ProfileSection.PromptBlock(ProfilePrompt(3, null, audioMs = 14_200, audioUrl = "https://media.test/a/1.m4a"), "Q")
-        val written = ProfileSection.PromptBlock(ProfilePrompt(1, "A trip north"), "Q")
-        assertTrue(voice.contentType != written.contentType)
-        val photos = profileSections(ScreenTestData.negar, ScreenTestData.catalog).filterIsInstance<ProfileSection.PhotoBlock>()
-        assertTrue(photos.size >= 2)
-        assertEquals(setOf("photo"), photos.map { it.contentType }.toSet())
+        assertEquals(
+            mapOf(
+                "goal" to "goal", "about" to "about", "facts" to "facts", "voice3" to "voice", "prompt1" to "quote",
+                "photo2" to "photo", "photo3+4" to "photos", "chips3" to "chips",
+            ),
+            types,
+        )
     }
 
     @Test
@@ -127,16 +136,15 @@ class ProfileSectionsTest {
     }
 
     @Test
-    fun aMultipleChoiceFieldIsChipsAfterTheFactsInTheFieldsOrder() {
-        val card = ScreenTestData.negar.copy(fields = ScreenTestData.negar.fields + app.core.model.ProfileFieldValue(3, options = listOf(33, 31)))
+    fun aMultipleChoiceFieldIsChipsAtTheEndInTheFieldsOrder() {
+        val card = ScreenTestData.negar.copy(fields = ScreenTestData.negar.fields + ProfileFieldValue(3, options = listOf(33, 31)))
         val sections = profileSections(card, ScreenTestData.catalog)
-        assertEquals(listOf("about", "fields", "chips3", "prompt1", "photo2", "prompt2", "photo3", "photo4"), shape(sections))
+        assertEquals(listOf("goal", "about", "facts", "prompt1", "photo2", "prompt2", "photo3+4", "chips3"), shape(sections))
         val chips = sections.filterIsInstance<ProfileSection.Chips>().single()
         assertEquals("Languages", chips.label)
         assertEquals(listOf(ChipOption(31, "Persian"), ChipOption(33, "English")), chips.options)
-        // The fact grid no longer repeats it.
-        assertTrue(sections.filterIsInstance<ProfileSection.Fields>().single().lines.none { it.fieldId == 3 })
-        assertEquals("chips", chips.contentType)
+        // The facts no longer repeat it.
+        assertTrue(sections.filterIsInstance<ProfileSection.Facts>().single().lines.none { it.fieldId == 3 })
     }
 
     @Test
@@ -148,10 +156,66 @@ class ProfileSectionsTest {
     }
 
     @Test
+    fun theSameSingleAnswerIsSharedAndAnotherIsNot() {
+        val own = OwnProfile(id = "zzzzzzzzzzzzz", intention = Intention.Serious, fields = listOf(ProfileFieldValue(1, number = 168), ProfileFieldValue(2, option = 21)))
+        val mine = ownAnswers(own, ScreenTestData.negar)
+        assertEquals(Intention.Serious, mine.intention)
+        // Smoking is the same; an equal height is a coincidence, not something in common.
+        assertEquals(setOf(2), sharedFacts(ScreenTestData.negar, mine))
+        val other = ownAnswers(own.copy(fields = listOf(ProfileFieldValue(2, option = 22))), ScreenTestData.negar)
+        assertEquals(emptySet<Int>(), sharedFacts(ScreenTestData.negar, other))
+    }
+
+    @Test
+    fun nobodySharesAnythingWithThemselves() {
+        val own = OwnProfile(id = ScreenTestData.negar.id, intention = Intention.Serious, fields = ScreenTestData.negar.fields)
+        assertEquals(OwnAnswers(), ownAnswers(own, ScreenTestData.negar))
+        assertEquals(OwnAnswers(), ownAnswers(null, ScreenTestData.negar))
+    }
+
+    @Test
     fun anUnansweredOrUnknownChoiceMakesNoChips() {
-        val none = ScreenTestData.negar.copy(fields = ScreenTestData.negar.fields + app.core.model.ProfileFieldValue(3, options = listOf(99)))
+        val none = ScreenTestData.negar.copy(fields = ScreenTestData.negar.fields + ProfileFieldValue(3, options = listOf(99)))
         assertTrue(profileSections(none, ScreenTestData.catalog).none { it is ProfileSection.Chips })
-        val empty = ScreenTestData.negar.copy(fields = ScreenTestData.negar.fields + app.core.model.ProfileFieldValue(3, options = emptyList()))
+        val empty = ScreenTestData.negar.copy(fields = ScreenTestData.negar.fields + ProfileFieldValue(3, options = emptyList()))
         assertTrue(profileSections(empty, ScreenTestData.catalog).none { it is ProfileSection.Chips })
+    }
+
+    @Test
+    fun noTwoCardsAfterEachOtherShareATint() {
+        val answers = (1..7).map { ProfilePrompt(it, "Answer $it") }
+        for (intention in listOf(null, Intention.Serious, Intention.Marriage, Intention.Friendship, Intention.NotSure)) {
+            for (photos in listOf(ScreenTestData.negar.photos, ScreenTestData.negar.photos.take(1))) {
+                val sections = profileSections(ScreenTestData.negar.copy(intention = intention, prompts = answers + voice.copy(promptId = 8), photos = photos), ScreenTestData.catalog)
+                val tints = cardTints(sections)
+                val worn = sections.mapNotNull { tints[it.key] }
+                assertEquals("every answer has one", answers.size + 1 + if (intention != null) 1 else 0, worn.size)
+                assertTrue("$intention: $worn", worn.zipWithNext().none { (a, b) -> a == b })
+            }
+        }
+    }
+
+    @Test
+    fun theStoryBarsFollowTheFingerAndEmptyOnTheWayRound() {
+        fun bars(at: Float) = List(3) { storyFill(it, at, 3) }
+        assertEquals(listOf(1f, 0f, 0f), bars(0f))
+        assertEquals(listOf(1f, 0.5f, 0f), bars(0.5f))
+        assertEquals(listOf(1f, 1f, 1f), bars(2f))
+        // From the last to the first: the first stays full, the others run out together.
+        assertEquals(listOf(1f, 0.75f, 0.75f), bars(2.25f))
+    }
+
+    /** Somebody from a province or a city: its name on their page, never its code, and marked where the reader is from there too. */
+    @Test
+    fun whereTheyAreFromIsNamedAndSharedByItsCode() {
+        val catalog = ScreenTestData.catalog.copy(fields = ScreenTestData.catalog.fields + FieldDef(40, "origin", "Originally from", "place"))
+        val from = ProfileFieldValue(40, text = "p:17", place = "Fars")
+        val card = ScreenTestData.negar.copy(fields = ScreenTestData.negar.fields + from)
+        assertEquals("Fars", fieldLines(card, catalog).single { it.fieldId == 40 }.value)
+        val unnamed = card.copy(fields = listOf(from.copy(place = null)))
+        assertEquals("a name that did not come: nothing, not a code", emptyList<FieldLine>(), fieldLines(unnamed, catalog))
+        fun shares(code: String) = 40 in sharedFacts(card, ownAnswers(OwnProfile("me", fields = listOf(ProfileFieldValue(40, text = code, place = "x"))), card))
+        assertTrue(shares("p:17"))
+        assertTrue("a city of it is another answer", !shares("c:115019"))
     }
 }

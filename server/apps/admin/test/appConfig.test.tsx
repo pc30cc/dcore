@@ -415,6 +415,57 @@ describe('/app/config', () => {
     expect(await nudge.findByText('Use a number from 6 to 72.')).toBeTruthy();
   });
 
+  it('saves hiding from phone numbers beside the limits: the switch and the two limits, in the API\'s bounds', async () => {
+    const puts: Call[] = [];
+    const fake = api({ 'PUT /v1/admin/config/safety.hide': configSaved(puts) });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const hide = await card('Hidden from people they know');
+    expect(fake.of('GET /v1/admin/config')[0]!.query['keys']!.split(',')).toContain('safety.hide');
+    const titles = [...document.querySelectorAll('[data-slot="card-title"]')].map((title) => title.textContent);
+    expect(titles[titles.indexOf('Limits per person') + 1]).toBe('Hidden from people they know');
+    // What turning it off does, and what it does not, stands on the card.
+    expect(hide.getByText(/no new number is taken; people already hidden stay hidden\./)).toBeTruthy();
+    const perDay = hide.getByRole<HTMLInputElement>('textbox', { name: 'New numbers a day' });
+    const max = hide.getByRole<HTMLInputElement>('textbox', { name: 'Numbers in all' });
+    expect([perDay.value, max.value]).toEqual(['20', '300']);
+    expect(hide.getByRole('switch', { name: 'Hiding from phone numbers' }).getAttribute('aria-checked')).toBe('true');
+
+    await user.clear(perDay);
+    await user.type(perDay, '101');
+    await user.clear(max);
+    await user.type(max, '0');
+    await user.click(hide.getByRole('button', { name: 'Save' }));
+    expect(hide.getByText('Use a number from 1 to 100.')).toBeTruthy();
+    expect(hide.getByText('Use a number from 1 to 1000.')).toBeTruthy();
+    expect(puts).toHaveLength(0);
+
+    await user.clear(perDay);
+    await user.type(perDay, '۱۵');
+    await user.clear(max);
+    await user.type(max, '200');
+    await user.click(hide.getByRole('switch', { name: 'Hiding from phone numbers' }));
+    await user.click(hide.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.body).toEqual({ value: { enabled: false, per_day: 15, max: 200 }, baseVersion: v('safety.hide') });
+  });
+
+  it('starts hiding from phone numbers at its defaults when nothing is stored, and shows the API\'s refusal at its field', async () => {
+    const list = configList();
+    const fake = api({
+      'GET /v1/admin/config': (call: Call) => ({ items: list(call).items.map((entry) => (entry.key === 'safety.hide' ? { ...entry, value: null, version: v('none') } : entry)) }),
+      'PUT /v1/admin/config/safety.hide': () => problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/value/per_day', code: 'out_of_range', message: 'x' }] }),
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const hide = await card('Hidden from people they know');
+    expect(hide.getByRole<HTMLInputElement>('textbox', { name: 'New numbers a day' }).value).toBe('20');
+    expect(hide.getByRole<HTMLInputElement>('textbox', { name: 'Numbers in all' }).value).toBe('300');
+    await user.click(hide.getByRole('switch', { name: 'Hiding from phone numbers' }));
+    await user.click(hide.getByRole('button', { name: 'Save' }));
+    expect(await hide.findByText('Use a number from 1 to 100.')).toBeTruthy();
+  });
+
   it('saves the quick-pass window as a bare number of milliseconds, starting from 1500 when nothing is stored', async () => {
     const puts: Call[] = [];
     const list = configList();
@@ -459,6 +510,72 @@ describe('/app/config', () => {
     await user.click(quick.getByRole('button', { name: 'Save' }));
     expect(await quick.findByText('Use a number from 0 to 5000.')).toBeTruthy();
     expect(fake.of('PUT /v1/admin/config/deck.quick_pass_ms')[0]!.body).toEqual({ value: 1200, baseVersion: v('deck.quick_pass_ms') });
+  });
+
+  it('saves how news goes without Google: the switch, the minutes between two askings and the quiet connection', async () => {
+    const puts: Call[] = [];
+    const list = configList();
+    const fake = api({
+      // No stored row: the card starts from what the server goes by without one.
+      'GET /v1/admin/config': (call: Call) => ({ items: list(call).items.map((entry) => (entry.key === 'news.settings' ? { ...entry, value: null } : entry)) }),
+      'PUT /v1/admin/config/news.settings': configSaved(puts),
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const news = await card('News without Google');
+    expect(fake.of('GET /v1/admin/config')[0]!.query['keys']!.split(',')).toContain('news.settings');
+    const minutes = news.getByRole<HTMLInputElement>('textbox', { name: 'Asks every (minutes)' });
+    expect(minutes.value).toBe('15');
+    expect(news.getByRole('switch', { name: 'News from the server itself' }).getAttribute('aria-checked')).toBe('true');
+    expect(news.getByRole('switch', { name: 'Allow a quiet connection' }).getAttribute('aria-checked')).toBe('true');
+    await user.clear(minutes);
+    await user.type(minutes, '4');
+    await user.click(news.getByRole('button', { name: 'Save' }));
+    expect(news.getByText('Use a number from 15 to 720.')).toBeTruthy();
+    expect(puts).toHaveLength(0);
+    await user.clear(minutes);
+    await user.type(minutes, '۳۰');
+    await user.click(news.getByRole('switch', { name: 'Allow a quiet connection' }));
+    await user.click(news.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.body).toEqual({ value: { enabled: true, check_minutes: 30, live: false }, baseVersion: v('news.settings') });
+  });
+
+  it('saves the crash reports: the switch, a phone’s reports a day and the days they stay, with the API’s refusal at its field', async () => {
+    const puts: Call[] = [];
+    let refuse = false;
+    const saved = configSaved(puts);
+    const fake = api({
+      'PUT /v1/admin/config/crash.reports': (call: Call) =>
+        refuse ? problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/value/keep_days', code: 'out_of_range', message: 'x' }] }) : saved(call),
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const crash = await card('App crash reports');
+    expect(fake.of('GET /v1/admin/config')[0]!.query['keys']!.split(',')).toContain('crash.reports');
+    const perDay = crash.getByRole<HTMLInputElement>('textbox', { name: 'Reports from one phone a day' });
+    const keepDays = crash.getByRole<HTMLInputElement>('textbox', { name: 'Kept for (days)' });
+    expect([perDay.value, keepDays.value]).toEqual(['5', '90']);
+    await user.clear(perDay);
+    await user.type(perDay, '0');
+    await user.clear(keepDays);
+    await user.type(keepDays, '6');
+    await user.click(crash.getByRole('button', { name: 'Save' }));
+    expect(crash.getByText('Use a number from 1 to 50.')).toBeTruthy();
+    expect(crash.getByText('Use a number from 7 to 365.')).toBeTruthy();
+    expect(puts).toHaveLength(0);
+    await user.clear(perDay);
+    await user.type(perDay, '3');
+    await user.clear(keepDays);
+    await user.type(keepDays, '30');
+    refuse = true;
+    await user.click(crash.getByRole('button', { name: 'Save' }));
+    expect(await crash.findByText('Use a number from 7 to 365.')).toBeTruthy();
+    refuse = false;
+    await user.click(crash.getByRole('switch', { name: 'Take crash reports' }));
+    await user.click(crash.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.body).toEqual({ value: { enabled: false, per_day: 3, keep_days: 30 }, baseVersion: v('crash.reports') });
   });
 
   it('saves the automatic spam reports: the like burst (its share in percent), copied messages and the shadowban switch', async () => {

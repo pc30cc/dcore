@@ -27,14 +27,15 @@ import app.core.template.TemplateStore
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 
-/** True when the system's "remove animations" is on: motion is then cut to short fades or nothing. */
+/** True when the system's "remove animations" is on, or the panel keeps the app still ([Effects.Still]): motion is then cut to short fades or nothing. */
 val LocalReducedMotion = staticCompositionLocalOf { false }
 
 /**
  * Whether glass may blur what is behind it: Android 12+ (RenderEffect), not
  * while battery saver is on, not on a low-RAM phone, and only on a phone
  * that declares a media performance class of Android 12 or later or has at
- * least [GLASS_MIN_RAM_BYTES] of RAM ([glassBlurAllowed]). When false, every
+ * least [GLASS_MIN_RAM_BYTES] of RAM ([glassBlurAllowed]), and only while
+ * the panel wants all of it ([Effects.Full]). When false, every
  * glass layer draws its fixed fallback colour instead; it looks the same,
  * only flatter.
  */
@@ -42,6 +43,9 @@ val LocalGlass = compositionLocalOf { false }
 
 /** Whether this phone may blur at all, whatever the template's glass switch says: the white template's one glass, the tab bar. */
 val LocalBlur = compositionLocalOf { false }
+
+/** What the panel wants of motion and shine; read what comes of it on this phone ([LocalReducedMotion], [LocalBlur]) instead. */
+private val LocalEffects = staticCompositionLocalOf { Effects.Full }
 
 /** The template the app draws now: the effective one ([TemplateStore]), following every change at once. */
 @Composable
@@ -64,10 +68,16 @@ fun currentTemplate(): AppTemplate {
  * No Material You wallpaper colours: the colour belongs to the template.
  */
 @Composable
-fun AppTheme(
-    template: AppTemplate = currentTemplate(),
-    content: @Composable () -> Unit,
-) {
+fun AppTheme(template: AppTemplate = currentTemplate(), content: @Composable () -> Unit) = AppTheme(template, LocalEffects.current, content)
+
+/**
+ * The same with how much of it moves and shines, for all that is in it (a
+ * part in another template's clothes included). [effects] can only take
+ * motion and blur away: a phone that has its own animations off, or cannot
+ * blur, stays that way whatever they say.
+ */
+@Composable
+fun AppTheme(template: AppTemplate, effects: Effects, content: @Composable () -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     val persian = AppLanguage.fromTag(locale?.toLanguageTag()) == AppLanguage.FA
     val scripted = remember(template, persian) { template.inScript(persian) }
@@ -75,13 +85,15 @@ fun AppTheme(
     val typography = remember(scripted) { templateTypography(scripted) }
     val shapes = remember(template) { templateShapes(template) }
     val context = LocalContext.current
-    val reducedMotion = remember(context) {
+    val phoneStill = remember(context) {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
-    val blur = rememberGlassAvailable(context)
+    val reducedMotion = phoneStill || effects == Effects.Still
+    val blur = rememberGlassAvailable(context) && effects == Effects.Full
     val glass = blur && template.switches.glass
     CompositionLocalProvider(
         LocalAppTemplate provides scripted,
+        LocalEffects provides effects,
         LocalReducedMotion provides reducedMotion,
         LocalGlass provides glass,
         LocalBlur provides blur,

@@ -22,4 +22,15 @@
     <!-- A choice that follows the phone's dark mode: light here, dark in
          values-night; MainActivity hands it to the next launch's splash. -->
     <style name="Theme.App.Phone" parent="Theme.App.Light.Base" />
+
+    <!-- How a dialog's window comes and goes (ui/components/Overlays.kt). The
+         system draws it, so the choice acts at once while the dialog leaves. -->
+    <style name="Motion.Dialog" parent="">
+        <item name="android:windowEnterAnimation">@anim/dialog_in</item>
+        <item name="android:windowExitAnimation">@anim/dialog_out</item>
+    </style>
+    <style name="Motion.Dialog.Calm" parent="">
+        <item name="android:windowEnterAnimation">@anim/fade_in_quick</item>
+        <item name="android:windowExitAnimation">@anim/fade_out_quick</item>
+    </style>
 </resources>

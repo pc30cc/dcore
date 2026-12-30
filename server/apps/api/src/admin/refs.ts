@@ -11,6 +11,7 @@ import type {
   AdminUserDetailRow,
   AdminUserRefRow,
   AdminUserSummaryRow,
+  OpenerRow,
 } from '@app/db';
 import {
   accountStatus,
@@ -41,6 +42,7 @@ import {
   type AdminAppeal,
   type AdminFiling,
   type AdminHold,
+  type AdminProfileOpener,
   type AdminProfilePrompt,
   type AdminRef,
   type AdminReportSummary,
@@ -141,18 +143,19 @@ export function userRefOf(app: FastifyInstance, row: AdminUserRefRow): AdminUser
  * (support and finance hold that alone): shadowbans (`users.shadowban` or
  * `moderation.read`: the flag, the records, the list filter), internal notes
  * (a record's note, a lift's text, a device ban's reason) and the accounts
- * linked by device (`moderation.read`), legal holds (`reports.hold`). Those
- * are the things most likely to reach their subject through someone who
- * answers them.
+ * linked by device (`moderation.read`), legal holds (`reports.hold`), that
+ * somebody complained of them (`reports.read`). Those are the things most
+ * likely to reach their subject through someone who answers them.
  */
 export interface UserReadScope {
   shadow: boolean;
   notes: boolean;
   holds: boolean;
   linked: boolean;
+  complaints: boolean;
 }
 
-export const FULL_USER_SCOPE: UserReadScope = { shadow: true, notes: true, holds: true, linked: true };
+export const FULL_USER_SCOPE: UserReadScope = { shadow: true, notes: true, holds: true, linked: true, complaints: true };
 
 export function userReadScope(app: FastifyInstance, request: FastifyRequest): UserReadScope {
   const moderation = callerMay(app, request, 'moderation.read');
@@ -161,12 +164,13 @@ export function userReadScope(app: FastifyInstance, request: FastifyRequest): Us
     notes: moderation,
     holds: callerMay(app, request, 'reports.hold'),
     linked: moderation,
+    complaints: callerMay(app, request, 'reports.read'),
   };
 }
 
 const SHADOWBAN_KIND = 4;
 /** Records whose reasonText is written by an admin for the team, not for the person: internal notes. */
-const INTERNAL_TEXT_KINDS: ReadonlySet<number> = new Set([moderationKind.code('lift'), moderationKind.code('device_ban')]);
+const INTERNAL_TEXT_KINDS: ReadonlySet<number> = new Set([moderationKind.code('lift'), moderationKind.code('device_ban'), moderationKind.code('verification_revoked')]);
 
 export function userSummaryOf(app: FastifyInstance, row: AdminUserSummaryRow, scope: UserReadScope = FULL_USER_SCOPE): AdminUserSummary {
   return {
@@ -245,10 +249,18 @@ export function promptOf(app: FastifyInstance, cfg: ConfigSnapshot, ownerId: str
   };
 }
 
+/** A member's opening question as the admin reads it; undefined: none. */
+export function openerOf(row: OpenerRow | null | undefined): AdminProfileOpener | undefined {
+  if (!row) return undefined;
+  const rejectReason = row.rejectReason === null ? undefined : textRejectReason.nameOrUndefined(row.rejectReason);
+  return { text: row.text, status: textState.name(row.status), ...(rejectReason ? { rejectReason } : {}) };
+}
+
 export function userDetailOf(app: FastifyInstance, cfg: ConfigSnapshot, row: AdminUserDetailRow, scope: UserReadScope = FULL_USER_SCOPE): AdminUserDetail {
   const p = row.profile;
   const textReject = p?.textState === textState.code('rejected') && p.textRejectReason !== null ? textRejectReason.nameOrUndefined(p.textRejectReason) : undefined;
   const intent = p?.intention === null || p?.intention === undefined ? undefined : intention.nameOrUndefined(p.intention);
+  const opener = openerOf(p?.opener);
   return {
     ...userSummaryOf(app, row, scope),
     gender: row.gender === null ? null : (gender.nameOrUndefined(row.gender) ?? null),
@@ -274,18 +286,20 @@ export function userDetailOf(app: FastifyInstance, cfg: ConfigSnapshot, row: Adm
           completeness: p.completeness,
           version: p.version,
           prompts: p.prompts.map((pp) => promptOf(app, cfg, row.id, pp)),
+          ...(opener ? { opener } : {}),
           // As stored, whatever the configuration shows.
           links: { instagram: p.instagram ?? null, spotify: p.spotify ?? null },
         }
       : null,
     standing: row.standing.filter((a) => actionVisible(a, scope)).map((a) => actionOf(a, scope)),
-    openReports: { count: Math.min(row.openReports, 20), more: row.openReports > 20 },
+    openReports: scope.complaints ? { count: Math.min(row.openReports, 20), more: row.openReports > 20 } : { count: 0, more: false },
   };
 }
 
 export function textItemOf(app: FastifyInstance, cfg: ConfigSnapshot, row: AdminTextRow): AdminTextItem {
   const state = textState.name(row.textState);
   const textReject = row.textState === textState.code('rejected') && row.textRejectReason !== null ? textRejectReason.nameOrUndefined(row.textRejectReason) : undefined;
+  const opener = openerOf(row.opener);
   return {
     user: userRefOf(app, row.user),
     version: row.version,
@@ -293,6 +307,7 @@ export function textItemOf(app: FastifyInstance, cfg: ConfigSnapshot, row: Admin
     job: row.job === null ? null : { text: row.job, state },
     ...(textReject ? { textRejectReason: textReject } : {}),
     prompts: row.prompts.map((pp) => promptOf(app, cfg, row.user.id, pp)),
+    ...(opener ? { opener } : {}),
   };
 }
 

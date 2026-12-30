@@ -3,6 +3,7 @@ import {
   accountStatus,
   appealStatus,
   idTime,
+  isLocale,
   messageKind,
   moderationKind,
   myReportState,
@@ -14,9 +15,15 @@ import {
   socialPurposeIds,
   supportCategory,
   supportTicketStatus,
+  textRejectReason,
+  textState,
   userChannel,
+  verificationPrompt,
+  verificationRejectReason,
+  verificationStatus,
   VIEW_ONCE_DAYS,
   wireTime,
+  type Locale,
 } from '@app/shared';
 import {
   ADMIN_EXPORT_KEEP_SECONDS,
@@ -42,6 +49,7 @@ import {
   exportReadyValue,
   isViewOnce,
   photoVariantKey,
+  placeNameOf,
   PROFILE_VIDEO_SERVED_MAX_BYTES,
   profileVideoKey,
   readViewOnceMarks,
@@ -63,15 +71,19 @@ import { buildZip, type ZipEntry } from './zip.js';
  * bucket, then `account` with a presigned link to it, then (the same job,
  * delayed) the archive removed once the link ran out.
  *
- * The archive: `account.json` (account, preferences, consents),
+ * The archive: `account.json` (account, preferences, consents, and each face
+ * check with its times, the movements asked and how it ended; never its clip,
+ * which nobody but the team sees and which goes with the decision),
  * `profile.json` (profile, fields, prompts, and the names of the home city
  * and of a stay not ended yet, as the API named them when the export was
- * asked for; never a cell or coordinates), `social.json` (purposes, line,
+ * asked for, never a cell or coordinates; the opening question), `social.json` (purposes, line,
  * map switch; never a location), `moderation.json` (warnings, suspensions
  * and bans with the reason shown and their times, and each appeal with its
  * text and outcome; never a shadowban), `blocks.json` (whom the person
  * blocked, by their display name now or as a deleted account, and when),
- * `reports.json` (the reports the person filed as their own list reads them,
+ * `hidden-numbers.json` (how many phone numbers the person hides from, and
+ * when each was added: a number itself is not kept, and its hash is never
+ * written), `reports.json` (the reports the person filed as their own list reads them,
  * with their own note; never whom they named, never the evidence),
  * `conversations.json` (when each began and whether it is still on; never
  * who the other person is), `messages.json` (the person's own messages, by
@@ -384,6 +396,24 @@ function blocksOf(data: Record<string, unknown>, locale: string): { name: string
   return ((data['blocks'] as { name: string | null; at: string }[] | undefined) ?? []).map((b) => ({ name: b.name ?? deleted, at: b.at }));
 }
 
+type FaceCheckData = { startedAt?: string; sentAt?: string; decidedAt?: string; prompts?: number[]; durationMs?: number; status?: number; rejectReason?: number };
+
+/** `account.json`'s face checks, oldest first: the movements, where each ended and why, as words. */
+function faceChecksOf(data: Record<string, unknown>): Record<string, unknown>[] {
+  return ((data['faceChecks'] as FaceCheckData[] | undefined) ?? []).map(({ prompts, status, rejectReason, ...rest }) => ({
+    ...rest,
+    prompts: (prompts ?? []).map((code) => verificationPrompt.nameOrUndefined(code) ?? code),
+    status: status === undefined ? undefined : (verificationStatus.nameOrUndefined(status) ?? status),
+    ...(rejectReason === undefined ? {} : { rejectReason: verificationRejectReason.nameOrUndefined(rejectReason) ?? rejectReason }),
+  }));
+}
+
+/** `hidden-numbers.json`: how many phone numbers the person hides from, and when each was added. */
+function hiddenNumbersOf(data: Record<string, unknown>): { count: number; addedAt: string[] } {
+  const addedAt = (data['hiddenContacts'] as string[] | undefined) ?? [];
+  return { count: addedAt.length, addedAt };
+}
+
 /** `profile.json`'s video: its state by name, and the archive's file while it waits or is approved. */
 function videoOf(data: Record<string, unknown>, file: string | null): Record<string, unknown> | null {
   const video = data['video'] as { status?: number; rejectReason?: number; durationMs?: number; uploadedAt?: string } | null | undefined;
@@ -397,16 +427,35 @@ function videoOf(data: Record<string, unknown>, file: string | null): Record<str
   };
 }
 
-/** `profile.json`: the profile, its fields and prompts (with the file of a prompt's recording), the video, and the city names. */
-function profileOf(data: Record<string, unknown>, recordings: ReadonlyMap<number, string>, cities: ExportCities | undefined, videoFile: string | null): Record<string, unknown> {
+/** `profile.json`'s opening question: its text, its state by name, and the reason of a rejection. */
+function openerOf(data: Record<string, unknown>): Record<string, unknown> | null {
+  const opener = data['opener'] as { text?: string; status?: number; rejectReason?: number; updatedAt?: string } | null | undefined;
+  if (!opener || typeof opener.status !== 'number') return null;
+  return {
+    text: opener.text,
+    status: textState.nameOrUndefined(opener.status) ?? opener.status,
+    ...(typeof opener.rejectReason === 'number' ? { rejectReason: textRejectReason.nameOrUndefined(opener.rejectReason) ?? opener.rejectReason } : {}),
+    ...(opener.updatedAt ? { updatedAt: opener.updatedAt } : {}),
+  };
+}
+
+/** The answers as `profile.json` keeps them: a place by its name in the account's language, not by its code. */
+function fieldsOf(data: Record<string, unknown>, locale: Locale): unknown {
+  const fields = (data['fields'] as (Record<string, unknown> & { place?: string })[] | undefined) ?? [];
+  return fields.map((field) => (field.place === undefined ? field : { ...field, place: placeNameOf(field.place, locale) ?? field.place }));
+}
+
+/** `profile.json`: the profile, its fields and prompts (with the file of a prompt's recording), the opening question, the video, and the city names. */
+function profileOf(data: Record<string, unknown>, recordings: ReadonlyMap<number, string>, cities: ExportCities | undefined, videoFile: string | null, locale: string): Record<string, unknown> {
   const prompts = ((data['prompts'] as (Record<string, unknown> & { position?: number })[] | undefined) ?? []).map((p) => {
     const recording = p.position === undefined ? undefined : recordings.get(p.position);
     return recording ? { ...p, recording } : p;
   });
   return {
     profile: data['profile'] ?? null,
-    fields: data['fields'],
+    fields: fieldsOf(data, isLocale(locale) ? locale : 'en'),
     prompts,
+    opener: openerOf(data),
     video: videoOf(data, videoFile),
     ...(cities?.home ? { homeCity: cities.home } : {}),
     ...(cities?.travel ? { travelCity: { name: cities.travel.name, until: wireTime(cities.travel.untilMs) } } : {}),
@@ -447,12 +496,13 @@ async function build(
   if (admin) archive.add({ name: 'about.json', data: json({ messages: admin.messages, support: admin.support, reports: withReports, createdAt: wireTime(madeAt.getTime()) }) });
   archive.add({
     name: 'account.json',
-    data: json({ account: { ...accountData, status }, preferences: data['preferences'] ?? null, consents: data['consents'] }),
+    data: json({ account: { ...accountData, status }, preferences: data['preferences'] ?? null, consents: data['consents'], faceChecks: faceChecksOf(data) }),
   });
-  archive.add({ name: 'profile.json', data: json(profileOf(data, recordings, cities, videoFile)) });
+  archive.add({ name: 'profile.json', data: json(profileOf(data, recordings, cities, videoFile, locale)) });
   archive.add({ name: 'social.json', data: json(socialOf(data, locale)) });
   archive.add({ name: 'moderation.json', data: json(moderationOf(data)) });
   archive.add({ name: 'blocks.json', data: json(blocksOf(data, locale)) });
+  archive.add({ name: 'hidden-numbers.json', data: json(hiddenNumbersOf(data)) });
   if (withReports) archive.add({ name: 'reports.json', data: json(reportsOf(data)) });
   archive.add({ name: 'conversations.json', data: json(data['conversations']) });
   if (messages) archive.add({ name: 'messages.json', data: json(messages.conversations) });

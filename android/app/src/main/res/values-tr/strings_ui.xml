@@ -17,7 +17,6 @@
     <string name="ui_unread">%1$s okunmamış</string>
     <!-- A tab's label and its badge, as TalkBack reads them. -->
     <string name="ui_tab_badge">%1$s, %2$s</string>
-    <string name="ui_logo">Logo</string>
     <!-- The remove button on a photo slot. -->
     <string name="ui_remove_photo">Kaldır</string>
     <!-- The template picker in Settings: its title, the three options and the switch that follows the phone's dark mode. -->
@@ -26,4 +25,9 @@
     <string name="template_neon">Koyu</string>
     <string name="template_white">Beyaz</string>
     <string name="template_system">Telefonun koyu temasına uy</string>
+    <!-- A page that could not be read: no connection, or a failure of ours. A title and one human line. -->
+    <string name="state_offline_title">İnternet bağlantın yok</string>
+    <string name="state_offline_body">Bağlantını kontrol et. Biz buradayız.</string>
+    <string name="state_failed_title">Bir şey takıldı</string>
+    <string name="state_failed_body">Senden kaynaklanmıyor. Bir daha dene.</string>
 </resources>

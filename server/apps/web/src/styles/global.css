@@ -44,6 +44,11 @@ html[lang="fa"] {
   --font: var(--font-persian), Tahoma, ui-sans-serif, system-ui, sans-serif;
 }
 
+/* Steps are numbered in the digits the rest of the page uses. */
+html[lang="fa"] ol {
+  list-style-type: persian;
+}
+
 *,
 *::before,
 *::after {

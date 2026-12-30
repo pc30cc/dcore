@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -16,6 +19,7 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.GraphicsContext
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -37,6 +41,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -45,6 +50,7 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalGlass
 import app.core.ui.theme.ShadowLayer
 import app.core.ui.theme.outerShadow
+import com.kyant.backdrop.Backdrop
 import kotlin.math.ceil
 
 /**
@@ -58,12 +64,30 @@ import kotlin.math.ceil
  * its blur only when its offset from the source changes, never because both
  * moved together (a scrolling list, say). Glass that stays put while the
  * source moves under it re-records on every such frame unless [held].
+ *
+ * It is also what liquid glass ([liquidGlass]) bends the light of: the
+ * backdrop library reads the same layer through [drawBackdrop].
  */
 @Stable
-class GlassBackdrop internal constructor(internal val layer: GraphicsLayer) {
+class GlassBackdrop internal constructor(internal val layer: GraphicsLayer) : Backdrop {
     /** The source's coordinates while it is placed, else null. */
     internal var source: LayoutCoordinates? = null
         private set
+
+    /** Moves on each time the source is placed: liquid glass reads it while drawing, so it draws again when the source moved. */
+    private var placements by mutableIntStateOf(0)
+
+    override val isCoordinatesDependent: Boolean get() = true
+
+    /** The source as it lies under an element at [coordinates]: nothing while either is out of the window. */
+    override fun DrawScope.drawBackdrop(density: Density, coordinates: LayoutCoordinates?, layerBlock: (GraphicsLayerScope.() -> Unit)?) {
+        placements
+        val from = source?.takeIf { it.isAttached } ?: return
+        val here = coordinates?.takeIf { it.isAttached } ?: return
+        if (from.findRootCoordinates() !== here.findRootCoordinates()) return
+        val at = from.localPositionOf(here, Offset.Zero)
+        translate(-at.x, -at.y) { drawLayer(layer) }
+    }
 
     /**
      * While true, glass over this backdrop keeps the blur it has drawn when
@@ -93,6 +117,7 @@ class GlassBackdrop internal constructor(internal val layer: GraphicsLayer) {
     /** The source was placed at [coordinates] (null: it left the composition). */
     internal fun sourcePlaced(coordinates: LayoutCoordinates?) {
         source = coordinates
+        placements++
         var i = 0
         while (i < glass.size) {
             glass[i].sourceMoved()
@@ -160,13 +185,6 @@ data class GlassStyle(
                 stroke = lerp(Color.White.copy(alpha = edge), c.actLine, solid),
             )
         }
-
-        /** The deck's rewind, pass and boost (`--act-*`): blurred where glass is on. */
-        @Composable
-        fun deckAction(): GlassStyle {
-            val t = AppTheme.template
-            return GlassStyle(t.colors.actFill, t.colors.actFill, t.sizes.glassBlur, t.colors.actLine, t.shadows.actShadow)
-        }
     }
 }
 
@@ -192,7 +210,7 @@ fun GlassBox(
     Box(
         modifier = modifier
             .outerShadow(shape, style.shadow)
-            .then(if (blurs) GlassBlurElement(shape, style, backdrop!!) else GlassFillElement(shape, style)),
+            .then(if (blurs) GlassBlurElement(shape, style, backdrop) else GlassFillElement(shape, style)),
         contentAlignment = contentAlignment,
         content = content,
     )

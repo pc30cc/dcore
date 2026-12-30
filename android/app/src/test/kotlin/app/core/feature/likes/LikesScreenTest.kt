@@ -1,14 +1,19 @@
 package app.core.feature.likes
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
@@ -18,6 +23,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.feature.boost.BoostButton
 import app.core.feature.card.LikeTarget
@@ -114,32 +121,123 @@ class LikesScreenTest {
         compose.onNodeWithContentDescription("Finding people for you").assertIsDisplayed()
     }
 
+    /** Where the people start on the page, or their places while they are read. */
+    private fun listTop() = compose.onNode(hasContentDescription("Finding people for you") or hasScrollToNodeAction()).fetchSemanticsNode().boundsInRoot.top
+
+    @Test
+    fun nothingMovesWhenTheLikesAndTheOtherListsAreRead() {
+        val views = LikesUiState(status = LikesStatus.Ready, items = listOf(hidden, hidden), total = 5, source = LikesSource.Views)
+        var state by mutableStateOf(LikesUiState(status = LikesStatus.Loading))
+        var others by mutableStateOf<LikesUiState?>(null)
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(LocalRemoteImages provides false) {
+                    LikesScreen(state, ScreenTestData.catalog, 300, actions, views = others, coming = others == null)
+                }
+            }
+        }
+        val before = listTop()
+        // The likes first, while the views are still on their way.
+        state = LikesUiState(status = LikesStatus.Ready, items = listOf(reveal), total = 1, seeLikes = true)
+        compose.waitForIdle()
+        assertEquals(before, listTop(), 0.5f)
+        others = views
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("5 people viewed your profile").assertIsDisplayed()
+        assertEquals(before, listTop(), 0.5f)
+    }
+
+    @Test
+    fun pulledDownTheListIsReadAgain() {
+        show(LikesUiState(status = LikesStatus.Ready, items = listOf(reveal), total = 1, seeLikes = true))
+        val before = listTop()
+        compose.onNode(hasScrollToNodeAction()).performTouchInput { swipeDown() }
+        compose.waitForIdle()
+        assertEquals(listOf("refresh"), actions.calls)
+        assertEquals("the list goes back to its place", before, listTop(), 0.5f)
+    }
+
+    @Test
+    fun aHiddenLikeThatCameSinceTheLastLookIsMarkedNew() {
+        show(LikesUiState(status = LikesStatus.Ready, items = listOf(hidden, hidden, hidden), total = 3, seeLikes = false, freshHidden = 2))
+        assertEquals(2, compose.onAllNodes(hasContentDescription("Someone who likes you. Hidden on your plan.") and hasStateDescription("New")).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aCollectionWithNobodyInItLeadsToThePeopleBesideIt() {
+        show(LikesUiState(status = LikesStatus.Ready, source = LikesSource.Explore))
+        compose.onNodeWithText("No one here right now").assertIsDisplayed()
+        compose.onNodeWithText("See people for you").performClick()
+        assertEquals(listOf("browse"), actions.calls)
+    }
+
+    @Test
+    fun peopleNoneOfWhomFitTheFiltersSaySoWithTheWayBack() {
+        var cleared = 0
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(LocalRemoteImages provides false) {
+                    LikesScreen(
+                        LikesUiState(status = LikesStatus.Ready, items = listOf(reveal), total = 1, seeLikes = true, source = LikesSource.Explore),
+                        ScreenTestData.catalog,
+                        300,
+                        actions,
+                        top = {},
+                        lead = {},
+                        keep = { false },
+                        onKeepAll = { cleared++ },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("No one here fits these filters").assertIsDisplayed()
+        compose.onNodeWithText("Clear the filters").performClick()
+        assertEquals(1, cleared)
+    }
+
+    @Test
+    fun aFilterWhoseLastLikeWasAnsweredLeadsBackToAllOfThem() {
+        var state by mutableStateOf(LikesUiState(status = LikesStatus.Ready, items = listOf(superlike, reveal), total = 2, seeLikes = true))
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(LocalRemoteImages provides false) { LikesScreen(state, ScreenTestData.catalog, 300, actions) }
+            }
+        }
+        compose.onNodeWithText("Super likes").performClick()
+        state = state.copy(items = listOf(reveal), total = 1)
+        compose.waitForIdle()
+        compose.onNodeWithText("Clear the filters").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("\u2068Negar\u2069, 27").assertIsDisplayed()
+    }
+
     @Test
     fun theFreePlanSeesBlursAndOneButtonToThePlans() {
         show(LikesUiState(status = LikesStatus.Ready, items = listOf(superlike, hidden, hidden.copy(blurhash = "L6PZfSi_.AyE_3t7t7R**0o#DgR4")), total = 3, seeLikes = false))
-        // The filters with their counts: all three, one super like, one with a note.
-        compose.onNode(hasText("All") and hasText("3"), useUnmergedTree = false).assertIsDisplayed()
+        // The title says how many; the filters with their counts: one super like, one with a note.
+        compose.onNodeWithText("3 people like you").assertIsDisplayed()
+        compose.onNodeWithText("All").assertIsDisplayed()
         compose.onNode(hasText("Super likes") and hasText("1")).assertIsDisplayed()
         compose.onNode(hasText("With a note") and hasText("1")).assertIsDisplayed()
         compose.onNodeWithText("See who likes you").assertIsDisplayed()
         assertEquals(2, compose.onAllNodesWithContentDescription("Someone who likes you. Hidden on your plan.").fetchSemanticsNodes().size)
         compose.onAllNodesWithContentDescription("Someone who likes you. Hidden on your plan.")[0].performClick()
-        compose.onNodeWithText("See who likes you").performScrollTo().performClick()
+        compose.onNodeWithText("See who likes you").performClick()
         assertEquals(listOf("open:hidden", "open:hidden"), actions.calls)
     }
 
     @Test
-    fun theLockedGridIsTwoRowsOverTheButtonAndAsksForNoMorePages() {
+    fun aLockedListShowsEveryoneReadSoFarUnderThePinnedButtonAndAsksForNoMorePages() {
         val many = (1..9).map { hidden.copy(blurhash = "LEHV6nWB2yk8pyo0adR*.7kCMd$it") }
         show(LikesUiState(status = LikesStatus.Ready, items = listOf(superlike) + many, total = 12, nextCursor = "c10", seeLikes = false))
-        // The open super like and three blurred ones: four tiles, then the button.
-        assertEquals(3, compose.onAllNodesWithContentDescription("Someone who likes you. Hidden on your plan.").fetchSemanticsNodes().size)
+        compose.onNodeWithText("See who likes you").assertIsDisplayed()
+        // The last tile says how many more there are, with the button still in sight over it.
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("and 2 more"))
         compose.onNodeWithText("See who likes you").assertIsDisplayed()
         compose.waitForIdle()
-        assertTrue("no further blurred pages: ${actions.calls}", "more" !in actions.calls)
-        // Every open like stays, however many blurred ones came first.
-        assertEquals(listOf(superlike) + many.take(3), lockedPreview(listOf(superlike) + many))
-        assertEquals(many.take(3) + superlike, lockedPreview(many.take(5) + superlike))
+        assertTrue("no further hidden pages: ${actions.calls}", "more" !in actions.calls)
+        compose.onNodeWithContentDescription("and 2 more").performClick()
+        assertEquals(listOf("open:hidden"), actions.calls)
     }
 
     @Test
@@ -154,10 +252,10 @@ class LikesScreenTest {
     }
 
     @Test
-    fun theAllCountIsGroupedAsTheLanguageWritesIt() {
+    fun theCountIsGroupedAsTheLanguageWritesIt() {
         val open = (1..3).map { superlike.copy(liker = superlike.liker!!.copy(id = "open$it"), kind = app.core.model.LikeKind.Superlike) }
         show(LikesUiState(status = LikesStatus.Ready, items = open, total = 1245, seeLikes = true))
-        compose.onNodeWithText("1,245", substring = true, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("1,245 people like you").assertIsDisplayed()
     }
 
     @Test
@@ -204,7 +302,7 @@ class LikesScreenTest {
         compose.onNode(hasText("Super likes") and hasText("1")).performClick()
         compose.onNodeWithContentDescription("\u2068Negar\u2069, 27").assertDoesNotExist()
         compose.onNodeWithContentDescription("\u2068Elif\u2069, 25").assertIsDisplayed()
-        compose.onNode(hasText("All") and hasText("2")).performClick()
+        compose.onNodeWithText("All").performClick()
         compose.onNodeWithContentDescription("\u2068Negar\u2069, 27").assertIsDisplayed()
     }
 
@@ -225,7 +323,7 @@ class LikesScreenTest {
     @Test
     fun aFullBucketReadsNPlus() {
         show(LikesUiState(status = LikesStatus.Ready, items = listOf(superlike, hidden), total = 99, totalPlus = true, seeLikes = false))
-        compose.onNode(hasText("All") and hasText("99+")).assertIsDisplayed()
+        compose.onNodeWithText("99+ people like you").assertIsDisplayed()
     }
 
     @Test
@@ -247,6 +345,17 @@ class LikesScreenTest {
     }
 
     @Test
+    fun aProfileNobodyViewedOffersABoostToo() {
+        val asked = mutableListOf<String>()
+        show(LikesUiState(status = LikesStatus.Ready, source = LikesSource.Views), onBack = { asked += "back" }, boost = BoostButton(null, spotlight = false) { asked += "boost" })
+        compose.onNodeWithText("Nobody has viewed your profile yet").assertIsDisplayed()
+        compose.onNodeWithText("Get seen more").performClick()
+        assertEquals(listOf("boost"), asked)
+        compose.onNodeWithText("Back").performClick()
+        assertEquals("the page's own way back", listOf("browse"), actions.calls)
+    }
+
+    @Test
     fun aRunningBoostSaysItsMinutesOverTheLikes() {
         show(LikesUiState(status = LikesStatus.Ready, items = listOf(superlike), total = 1), boost = BoostButton(12, spotlight = false) {})
         compose.onNodeWithContentDescription("Boosted for 12 more minutes").assertIsDisplayed()
@@ -256,7 +365,7 @@ class LikesScreenTest {
     fun theViewsSayTheirCountAndOpenTheirList() {
         val views = LikesUiState(status = LikesStatus.Ready, items = listOf(hidden, hidden), total = 5, source = LikesSource.Views)
         show(LikesUiState(status = LikesStatus.Ready, items = emptyList()), views = views)
-        compose.onNodeWithText("5 people viewed your profile").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("5 people viewed your profile").assertIsDisplayed().performClick()
         assertEquals(listOf(LikesSource.Views), opened)
     }
 
@@ -383,7 +492,7 @@ class LikesScreenTest {
     @Config(qualifiers = "+fa")
     fun persianCountsInPersianDigits() {
         show(LikesUiState(status = LikesStatus.Ready, items = listOf(superlike, hidden), total = 12, seeLikes = false))
-        compose.onNode(hasText("همه") and hasText("۱۲")).assertIsDisplayed()
+        compose.onNodeWithText("۱۲ نفر لایکت کردن").assertIsDisplayed()
         compose.onNodeWithText("ببین کیا لایکت کردن").assertIsDisplayed()
     }
 }

@@ -4,6 +4,7 @@ import {
   adminPasskeyForSignIn,
   adminPasskeyInsert,
   adminPasskeySignInState,
+  adminPasskeyUsed,
   adminRecordFailure,
   adminSignInPasskey,
   type AdminPasskeyDescriptor,
@@ -32,6 +33,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { nextId } from '../auth/sessions.js';
 import { HttpProblem } from '../lib/problem.js';
 import { adminWrite, auditedTransaction, type AdminActor } from './audit.js';
+import { freshFromSignIn } from './fresh.js';
 import { adminConflict, fieldInvalid } from './problems.js';
 import { passkeyRpIdOf, relyingPartyOf, type RelyingParty } from './relyingParty.js';
 import {
@@ -64,6 +66,9 @@ import {
  *   lockout. A counter that did not go up (when either is not zero) is a
  *   copied authenticator: refused, counted and audited
  *   (`admin.passkey_clone`). Success opens the session as a code does.
+ * - The password asked again (`fresh.ts`): the same check for a session that
+ *   is open, with a challenge of its own under the session. A wrong answer
+ *   changes nothing about the account; the route's limit counts it.
  * - Own passkeys: adding one checks the current password first (options),
  *   then the browser's attestation (none asked; ES256, EdDSA, RS256).
  *
@@ -176,13 +181,18 @@ export async function adminPasskeySignInOptions(app: FastifyInstance, request: F
     throw mfaRefused();
   }
   if (state.credentials.length === 0) throw adminConflict('no_passkey', 'This account has no passkey for this address: sign in with a code.');
+  return requestOptions(app, party, state.credentials, signInKey(app, mfaToken));
+}
+
+/** Request options for these passkeys, their challenge kept under `key`. */
+async function requestOptions(app: FastifyInstance, party: RelyingParty, credentials: readonly AdminPasskeyDescriptor[], key: string): Promise<AdminPasskeyRequestOptions> {
   const options = await generateAuthenticationOptions({
     rpID: party.id,
-    allowCredentials: state.credentials.map(descriptor),
+    allowCredentials: credentials.map(descriptor),
     userVerification: 'required',
     timeout: CEREMONY_TIMEOUT_MS,
   });
-  await keepChallenge(app, signInKey(app, mfaToken), { c: options.challenge, rp: party.id, o: party.origin });
+  await keepChallenge(app, key, { c: options.challenge, rp: party.id, o: party.origin });
   return { ...options, allowCredentials: options.allowCredentials?.map(descriptorOut) };
 }
 
@@ -201,6 +211,37 @@ function assertionJson(credential: AdminPasskeyAssertion): AuthenticationRespons
 function sameBytes(a: Buffer, b: Buffer): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
+
+/**
+ * The answer to a challenge, checked with the passkey it names: the
+ * signature, user verification, the origin and the relying party. Null when
+ * it is not right. The counter is left to the caller ({@link isCopy}), after
+ * the signature: a copy is told apart from a wrong answer.
+ */
+async function verifyAssertion(
+  party: RelyingParty,
+  challenge: Challenge,
+  credential: AdminPasskeyAssertion,
+  passkey: { publicKey: Buffer; transports: string[] },
+): Promise<{ newCounter: number; credentialBackedUp: boolean } | null> {
+  try {
+    const result = await verifyAuthenticationResponse({
+      response: assertionJson(credential),
+      expectedChallenge: challenge.c,
+      expectedOrigin: party.origin,
+      expectedRPID: party.id,
+      credential: { id: credential.id, publicKey: new Uint8Array(passkey.publicKey), counter: 0, transports: knownTransports(passkey.transports) },
+      requireUserVerification: true,
+    });
+    return result.verified ? result.authenticationInfo : null;
+  } catch {
+    // Dropped on purpose: the library's message quotes the challenge.
+    return null;
+  }
+}
+
+/** A counter that did not go up, when either is not zero: a copied authenticator. */
+const isCopy = (stored: number, presented: number) => (stored > 0 || presented > 0) && presented <= stored;
 
 /**
  * The sign-in's passkey step: on success the session opens (the same answer
@@ -243,28 +284,13 @@ export async function adminPasskeySignIn(
   const userHandle = credential.response.userHandle;
   if (userHandle && (!found.handle || !sameBytes(Buffer.from(userHandle, 'base64url'), found.handle))) throw await wrong();
 
-  let verified: { newCounter: number; credentialBackedUp: boolean } | null = null;
-  try {
-    const result = await verifyAuthenticationResponse({
-      response: assertionJson(credential),
-      expectedChallenge: challenge.c,
-      expectedOrigin: party.origin,
-      expectedRPID: party.id,
-      // The counter is checked below, after the signature: a copy is told apart from a wrong answer.
-      credential: { id: credentialId.toString('base64url'), publicKey: new Uint8Array(passkey.publicKey), counter: 0, transports: passkey.transports },
-      requireUserVerification: true,
-    });
-    if (result.verified) verified = result.authenticationInfo;
-  } catch {
-    // Dropped on purpose: the library's message quotes the challenge.
-    verified = null;
-  }
+  const verified = await verifyAssertion(party, challenge, credential, passkey);
   if (!verified) throw await wrong();
 
   const stored = passkey.signCount;
   const presented = verified.newCounter;
   const actor: AdminActor = { adminId, sessionId: null, ip: request.clientIp };
-  if ((stored > 0 || presented > 0) && presented <= stored) {
+  if (isCopy(stored, presented)) {
     const outcome = await auditedTransaction(app, actor, async (tx, trail) => {
       const failure = await adminRecordFailure(tx, adminId, LOCK_POLICY);
       trail.record({ action: 'admin.passkey_clone', target: 'admin', targetId: adminId, detail: { passkeyId: passkey.id, storedCount: stored, presentedCount: presented } });
@@ -298,8 +324,57 @@ export async function adminPasskeySignIn(
   });
   await closeMfa(app, request, input.mfaToken);
   reply.header('set-cookie', refreshCookie(refresh.token, (signed.expiresAtMs - Date.now()) / 1_000));
+  await freshFromSignIn(app, request, sessionId);
   request.log.info({ adminId, via: 'passkey' }, 'admin signed in');
   return issueAdminAccess(app, adminId, sessionId, signed.roles);
+}
+
+// ─── The password asked again ──────────────────────────────────────────────
+
+/** Options to confirm an open session with a passkey: the account's passkeys of this relying party, and a new challenge under the session. */
+export async function adminPasskeyConfirmOptions(app: FastifyInstance, request: FastifyRequest, adminId: number, sessionId: string): Promise<AdminPasskeyRequestOptions> {
+  const party = relyingPartyOf(app, request);
+  const state = await adminPasskeySignInState(app.pg, adminId, party.id);
+  if (!state || state.disabled) throw new HttpProblem('unauthorized');
+  if (state.credentials.length === 0) throw adminConflict('no_passkey', 'This account has no passkey for this address: give the password.');
+  return requestOptions(app, party, state.credentials, app.keys.adminPasskeyConfirm(sessionId));
+}
+
+/**
+ * Checks a passkey in place of the password for an open session (the
+ * challenge is taken, single use); it throws unless it is right. A copied
+ * authenticator is refused and audited, as at the sign-in.
+ */
+export async function adminPasskeyConfirm(
+  app: FastifyInstance,
+  request: FastifyRequest,
+  adminId: number,
+  sessionId: string,
+  credential: AdminPasskeyAssertion,
+): Promise<void> {
+  const party = relyingPartyOf(app, request);
+  const challenge = await takeChallenge(app, app.keys.adminPasskeyConfirm(sessionId), party);
+  if (!challenge) throw credentialRefused('No passkey is being checked (or it took too long); ask for new options.');
+  const found = await adminPasskeyForSignIn(app.pg, adminId, party.id, Buffer.from(credential.rawId, 'base64url'));
+  if (!found || found.disabled) throw new HttpProblem('unauthorized');
+  const passkey = found.passkey;
+  const userHandle = credential.response.userHandle;
+  if (!passkey || credential.id !== credential.rawId) throw credentialRefused();
+  if (userHandle && (!found.handle || !sameBytes(Buffer.from(userHandle, 'base64url'), found.handle))) throw credentialRefused();
+  const verified = await verifyAssertion(party, challenge, credential, passkey);
+  if (!verified) throw credentialRefused();
+
+  const stored = passkey.signCount;
+  const presented = verified.newCounter;
+  if (isCopy(stored, presented)) {
+    await adminWrite(app, request, async (_tx, trail) => {
+      trail.record({ action: 'admin.passkey_clone', target: 'admin', targetId: adminId, detail: { passkeyId: passkey.id, storedCount: stored, presentedCount: presented } });
+    });
+    request.log.warn({ adminId, passkeyId: passkey.id }, 'admin: a passkey answered with a counter that did not go up (a copied authenticator?)');
+    throw credentialRefused();
+  }
+  // Another answer of the same passkey came first, or the passkey was removed meanwhile.
+  if (!(await adminPasskeyUsed(app.pg, { adminId, passkeyId: passkey.id, storedCount: stored, newCount: presented, backedUp: verified.credentialBackedUp }))) throw credentialRefused();
 }
 
 // ─── One's own passkeys ────────────────────────────────────────────────────

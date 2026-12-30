@@ -62,6 +62,15 @@ class NextStepTest {
     }
 
     @Test
+    fun theFaceCheckComesAfterWhatFillsThePageAndBeforeOnePhotoMore() {
+        val face = NextStep(NextStep.Kind.Face, 0)
+        assertEquals(NextStep(NextStep.Kind.About, 15), nextStep(profile(about = null), fields, face = true))
+        assertEquals(NextStep(NextStep.Kind.Intention, 10), nextStep(profile(intention = null), fields, face = true))
+        assertEquals("before a photo, an answer and the job", face, nextStep(profile(photos = 2, job = null), fields, face = true))
+        assertEquals("and on a page with nothing left to fill", face, nextStep(profile().copy(prompts = prompts(3)), fields, face = true))
+    }
+
+    @Test
     fun nothingLeftIsNoStep() {
         assertNull(nextStep(profile().copy(prompts = prompts(3)), fields))
         assertNull("no catalogue fields count as answered", nextStep(profile(answered = 0).copy(prompts = prompts(3)), emptyList()))

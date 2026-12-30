@@ -1,4 +1,4 @@
-import { appStores, isLocale, store as storeCodes, type AppConfig, type AppStore, type Locale } from '@app/shared';
+import { appStores, isLocale, store as storeCodes, wireTime, type AppConfig, type AppStore, type Locale } from '@app/shared';
 import type { FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 import { HttpProblem } from '../lib/problem.js';
@@ -9,8 +9,9 @@ import { HttpProblem } from '../lib/problem.js';
  *
  * - `426 upgrade_required` (`minVersionCode`) when the build is below the
  *   store's required version (app_config `app.min_version`);
- * - `503 maintenance` (`message`, in the request's language) while
- *   app_config `app.maintenance` is on.
+ * - `503 maintenance` (`message`, in the request's language, and `until`
+ *   when the app was closed for a time) while app_config `app.maintenance`
+ *   is on, and not a moment past its time.
  *
  * Exempt from all three: the probes and anything outside `/v1`, webhooks,
  * admin routes and the website's public routes (none of them is the app).
@@ -33,7 +34,8 @@ export interface ClientInfo {
 export interface ClientPolicy {
   /** Required version code per store; 0 lets every build in. */
   minVersion: Readonly<Record<AppStore, number>>;
-  maintenance: { enabled: boolean; message: Partial<Record<Locale, string>> };
+  /** `untilMs`: when the app opens again by itself; absent: when somebody opens it. */
+  maintenance: { enabled: boolean; message: Partial<Record<Locale, string>>; untilMs?: number | undefined };
 }
 
 /** Where the policy comes from: process memory, refreshed when config changes (never read on a request path). */
@@ -41,12 +43,16 @@ export type ClientPolicySource = () => ClientPolicy;
 
 export const OPEN_POLICY: ClientPolicy = { minVersion: { bazaar: 0, play: 0 }, maintenance: { enabled: false, message: {} } };
 
-/** The policy from app_config (`app.min_version` uses the SQL store words). */
-export function clientPolicyFromConfig(config: Pick<AppConfig, 'app.min_version' | 'app.maintenance'>): ClientPolicy {
+/** The policy from app_config (`app.min_version` uses the SQL store words); `untilMs` as in {@link ClientPolicy}. */
+export function clientPolicyFromConfig(config: Pick<AppConfig, 'app.min_version' | 'app.maintenance'>, untilMs?: number | null): ClientPolicy {
   const versions = config['app.min_version'];
   return {
     minVersion: { bazaar: versions.cafe_bazaar.required, play: versions.google_play.required },
-    maintenance: { enabled: config['app.maintenance'].enabled, message: config['app.maintenance'].message },
+    maintenance: {
+      enabled: config['app.maintenance'].enabled,
+      message: config['app.maintenance'].message,
+      ...(untilMs !== undefined && untilMs !== null && { untilMs }),
+    },
   };
 }
 
@@ -166,9 +172,15 @@ export const clientPlugin = fp<ClientPluginOptions>(
       }
       request.client = client;
       const current = policy();
-      if (rules.maintenance && current.maintenance.enabled) {
-        const message = current.maintenance.message[request.locale] ?? current.maintenance.message[defaultLocale];
-        throw new HttpProblem('maintenance', { extensions: { message }, headers: { 'retry-after': '120' }, expected: true });
+      const { enabled, message: messages, untilMs } = current.maintenance;
+      const leftMs = untilMs === undefined ? Infinity : untilMs - Date.now();
+      if (rules.maintenance && enabled && leftMs > 0) {
+        const message = messages[request.locale] ?? messages[defaultLocale];
+        throw new HttpProblem('maintenance', {
+          extensions: { message, ...(untilMs !== undefined && { until: wireTime(untilMs) }) },
+          headers: { 'retry-after': String(Math.min(120, Math.ceil(leftMs / 1_000))) },
+          expected: true,
+        });
       }
       const required = current.minVersion[client.store];
       if (rules.minVersion && client.versionCode < required) {

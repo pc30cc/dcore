@@ -21,6 +21,13 @@ export class ApiError extends Error {
   readonly reason: string | undefined;
   /** `forbidden` (`beyond_grants`): the permissions a refused role change would give. */
   readonly permissions: readonly string[];
+  /** `conflict` (`changed_since`): who changed it after all, and when; null: not known. */
+  readonly changed: { admin: string | null; at: string | null } | undefined;
+  /** `conflict` (`paid_holders`): what the change would take away, from how many who paid for it, when the last of them ends, and the plan they paid for when it is another one. */
+  readonly holders: number | undefined;
+  readonly lastEndsAt: string | undefined;
+  readonly takesAway: readonly string[];
+  readonly paidFor: string | undefined;
 
   constructor(
     status: number,
@@ -33,6 +40,11 @@ export class ApiError extends Error {
       requestId?: string | undefined;
       reason?: string | undefined;
       permissions?: readonly string[] | undefined;
+      changed?: { admin: string | null; at: string | null } | undefined;
+      holders?: number | undefined;
+      lastEndsAt?: string | undefined;
+      takesAway?: readonly string[] | undefined;
+      paidFor?: string | undefined;
     } = {},
   ) {
     super(message);
@@ -45,6 +57,11 @@ export class ApiError extends Error {
     this.requestId = extra.requestId;
     this.reason = extra.reason;
     this.permissions = extra.permissions ?? [];
+    this.changed = extra.changed;
+    this.holders = extra.holders;
+    this.lastEndsAt = extra.lastEndsAt;
+    this.takesAway = extra.takesAway ?? [];
+    this.paidFor = extra.paidFor;
   }
 }
 
@@ -52,6 +69,10 @@ const WORD = /^[a-z][a-z0-9_.]{0,63}$/;
 
 function word(value: unknown): string | undefined {
   return typeof value === 'string' && WORD.test(value) ? value : undefined;
+}
+
+function words(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(word).filter((it): it is string => it !== undefined) : [];
 }
 
 function count(value: unknown): number | undefined {
@@ -72,6 +93,11 @@ export function problemError(status: number, text: string, retryAfterHeader?: st
       requestId?: unknown;
       reason?: unknown;
       permissions?: unknown;
+      changed?: { admin?: unknown; at?: unknown } | null;
+      holders?: unknown;
+      lastEndsAt?: unknown;
+      takesAway?: unknown;
+      paidFor?: unknown;
     };
     const code = typeof body.code === 'string' ? body.code : `http_${status}`;
     const message = typeof body.detail === 'string' ? body.detail : typeof body.title === 'string' ? body.title : `HTTP ${status}`;
@@ -83,7 +109,12 @@ export function problemError(status: number, text: string, retryAfterHeader?: st
       retryAfterSeconds: count(body.retryAfterSeconds) ?? headerSeconds,
       requestId: typeof body.requestId === 'string' && body.requestId.length <= 100 ? body.requestId : undefined,
       reason: word(body.reason),
-      permissions: Array.isArray(body.permissions) ? body.permissions.map(word).filter((p): p is string => p !== undefined) : [],
+      permissions: words(body.permissions),
+      changed: body.changed ? { admin: typeof body.changed.admin === 'string' ? body.changed.admin : null, at: typeof body.changed.at === 'string' ? body.changed.at : null } : undefined,
+      holders: count(body.holders),
+      lastEndsAt: typeof body.lastEndsAt === 'string' && !Number.isNaN(Date.parse(body.lastEndsAt)) ? body.lastEndsAt : undefined,
+      takesAway: words(body.takesAway),
+      paidFor: word(body.paidFor),
     });
   } catch {
     return new ApiError(status, `http_${status}`, `HTTP ${status}`, [], { retryAfterSeconds: headerSeconds });
@@ -103,6 +134,7 @@ export type HttpMethod = 'GET' | 'PUT' | 'POST' | 'PATCH' | 'DELETE';
 
 export interface SendOptions {
   method?: HttpMethod;
+  /** Sent as JSON; a `Blob` (a picture's file) as it is, under its own type. */
   body?: unknown;
   /** The admin access token, when the route needs one. */
   token?: string | null | undefined;
@@ -111,6 +143,8 @@ export interface SendOptions {
   signal?: AbortSignal | undefined;
   /** The panel's language, for an answer that names things in it (`accept-language`). */
   language?: string | undefined;
+  /** Goes on when the page it was sent from is closed (a decision pressed just before leaving). */
+  keepalive?: boolean;
   /** Tests pass their own. */
   fetchFn?: typeof fetch;
 }
@@ -127,7 +161,8 @@ async function request(path: string, options: SendOptions, accept: string): Prom
   if (!config.ok) throw new ApiError(0, 'not_configured', config.reason);
   const headers: Record<string, string> = { accept };
   if (options.token) headers.authorization = `Bearer ${options.token}`;
-  if (options.body !== undefined) headers['content-type'] = 'application/json';
+  const file = options.body instanceof Blob ? options.body : null;
+  if (options.body !== undefined) headers['content-type'] = file ? file.type : 'application/json';
   if (options.language) headers['accept-language'] = options.language;
   const fetchFn = options.fetchFn ?? defaultFetch ?? fetch;
   let response: Response;
@@ -135,10 +170,11 @@ async function request(path: string, options: SendOptions, accept: string): Prom
     response = await fetchFn(`${config.config.apiOrigin}${path}`, {
       method: options.method ?? 'GET',
       headers,
-      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+      ...(options.body === undefined ? {} : { body: file ?? JSON.stringify(options.body) }),
       credentials: options.withCookie ? 'include' : 'omit',
       cache: 'no-store',
       ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.keepalive ? { keepalive: true } : {}),
     });
   } catch (error) {
     if (isAbort(error)) throw error;

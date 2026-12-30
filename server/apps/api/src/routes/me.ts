@@ -55,7 +55,7 @@ import {
   voicePromptTicketSchema,
   voicePromptUploadSchema,
 } from '@app/shared';
-import { dropMatchState, holdsContactDetails, jobTitleProblem, profileVideoUrls, utcDay, voicePromptKey } from '@app/shared/server';
+import { dropMatchState, dropPrepared, holdsContactDetails, jobTitleProblem, placeNameOf, profileVideoUrls, utcDay, voicePromptKey } from '@app/shared/server';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { refuseUnderAge } from '../auth/underAge.js';
@@ -77,7 +77,7 @@ import {
   type MeContext,
 } from '../services/me.js';
 import { requireScope, sessionOf, unauthorized, type AppSession } from '../services/session.js';
-import { FACE_VERIFICATION_ENABLED } from '../services/verification.js';
+import { faceCheckOn } from '../services/verification.js';
 import { VoicePromptRecordings } from '../services/voicePrompts.js';
 
 /**
@@ -235,6 +235,11 @@ function fieldValue(def: FieldDefinition, edit: FieldEdit, index: number, consen
     case 'country': {
       const code = edit.text?.trim().toUpperCase();
       if (!code || !/^[A-Z]{2}$/.test(code)) throw fieldInvalid('This field takes a country code.', `${pointer}/text`);
+      return { fieldId: def.id, num: null, opt: null, opts: null, txt: code };
+    }
+    case 'place': {
+      const code = edit.text?.trim();
+      if (!code || placeNameOf(code, 'en') === null) throw fieldInvalid('This field takes a province or a city.', `${pointer}/text`);
       return { fieldId: def.id, num: null, opt: null, opts: null, txt: code };
     }
     case 'text': {
@@ -571,7 +576,7 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
       const cfg = app.cfg.get();
       const body = request.body;
       const view = accountOf((await scrubbed(() => app.account.load(session.userId))).result);
-      const before = preferencesOf(view);
+      const before = preferencesOf(view, cfg);
       if (!before && body.interestedIn === undefined) throw fieldInvalid('Choose who to meet first.', '/interestedIn');
       const ageMin = body.ageMin ?? before?.ageMin ?? 18;
       const ageMax = body.ageMax ?? before?.ageMax ?? 99;
@@ -615,8 +620,8 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
         }
       }
 
-      // While face verification is off, verified-only is stored cleared whatever is sent (the answer says false).
-      const verifiedOnly = FACE_VERIFICATION_ENABLED ? body.verifiedOnly : false;
+      // While the face check is off, verified-only is stored cleared whatever is sent (the answer says false).
+      const verifiedOnly = faceCheckOn(cfg) ? body.verifiedOnly : false;
       const clear = preferenceFlags.code('whole_country') * (body.wholeCountry === undefined ? 0 : 1) + preferenceFlags.code('verified_only') * (verifiedOnly === undefined ? 0 : 1);
       const set = (body.wholeCountry ? preferenceFlags.code('whole_country') : 0) + (verifiedOnly ? preferenceFlags.code('verified_only') : 0);
       const row = await writing(() =>
@@ -635,21 +640,24 @@ export const meRoutes: FastifyPluginAsyncZod = async (app) => {
       );
       if (!row) throw fieldInvalid('Choose who to meet first.', '/interestedIn');
       await app.account.changed(session.userId);
-      // The prepared deck no longer matches; the next refill builds it with the new preferences.
-      await app.cache.del(app.keys.raw('deck', session.userId), app.keys.raw('deckm', session.userId)).catch((error: unknown) => request.log.warn({ err: error }, 'deck queue not cleared'));
-      const out = preferencesOf({
-        ...view,
-        preferences: {
-          interestedIn: row.interested_in,
-          ageMin: row.age_min,
-          ageMax: row.age_max,
-          maxDistanceKm: row.max_distance_km,
-          intents: row.intents,
-          flags: row.flags,
-          filters: row.filters,
-          ...(row.active_within === null ? {} : { activeWithin: row.active_within }),
+      // What was prepared no longer matches; the next refill builds it with the new preferences.
+      await dropPrepared(app.cache, app.keys, [session.userId]).catch((error: unknown) => request.log.warn({ err: error }, 'prepared people not dropped'));
+      const out = preferencesOf(
+        {
+          ...view,
+          preferences: {
+            interestedIn: row.interested_in,
+            ageMin: row.age_min,
+            ageMax: row.age_max,
+            maxDistanceKm: row.max_distance_km,
+            intents: row.intents,
+            flags: row.flags,
+            filters: row.filters,
+            ...(row.active_within === null ? {} : { activeWithin: row.active_within }),
+          },
         },
-      });
+        cfg,
+      );
       if (!out) throw new Error('preferences missing after the write');
       return out;
     },

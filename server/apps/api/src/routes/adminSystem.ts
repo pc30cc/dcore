@@ -1,7 +1,8 @@
-import { backupRunsRecent, partitionsOverview, type PartitionOverviewRow } from '@app/db';
+import { backupRunsRecent, partitionsOverview, phoneWays, type PartitionOverviewRow } from '@app/db';
 import {
   ALERT_TESTS_PER_HOUR,
   BACKUP_RUNS_SHOWN,
+  NEWS_PHONES_KEEP_SECONDS,
   STORAGE_BACKUP_RUNS_MS,
   storageBackupWorst,
   SYSTEM_WRITES_PER_HOUR,
@@ -16,9 +17,11 @@ import {
   adminDeadLetterQuerySchema,
   adminJobGroupResultSchema,
   adminJobGroupSchema,
+  adminNewsPhonesSchema,
   adminSystemAlertsSchema,
   adminSystemBackupsSchema,
   adminSystemHealthSchema,
+  adminSystemNewsSchema,
   adminSystemPartitionsSchema,
   adminSystemQueuesSchema,
   adminSystemStreamsSchema,
@@ -36,10 +39,12 @@ import {
   messageKind,
   restoreDrillOutcome,
   restoreDrillState,
+  statsDay,
   wireTime,
   type AdminDeadLetter,
   type AdminSystemBackups,
   type AdminSystemHealth,
+  type AdminSystemNews,
   type AdminSystemPartitions,
   type AdminTask,
   type StreamName,
@@ -59,11 +64,12 @@ import {
   runnableTasks,
   streamHealth,
   streamWaiting,
+  utcDay,
   type ActiveQueueName,
   type JobName,
   type ProcessEntry,
 } from '@app/shared/server';
-import type { FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
@@ -82,6 +88,7 @@ import { backupView, readBackupAttempts } from '../services/storagePool.js';
  * and the second factor):
  *
  *   GET  /v1/admin/system/health                          database, Valkey, workers, API processes, the day's GIF calls (≤ 1 statement)
+ *   GET  /v1/admin/system/news                            the phones by how a push reaches them, counted at most every ten minutes, and the day's pushes by way (≤ 1 statement)
  *   GET  /v1/admin/system/queues                          BullMQ counts, failed groups, scheduled tasks (Valkey only)
  *   GET  /v1/admin/system/streams                         write-behind streams (Valkey only)
  *   GET  /v1/admin/system/streams/:stream/dead-letters    failed entries, newest first (Valkey only)
@@ -236,6 +243,27 @@ export interface AdminSystemRoutesOptions {
   writesPerHour?: number | undefined;
 }
 
+/** The phones by how a push reaches them: the kept count, else a new one. */
+async function newsPhones(app: FastifyInstance, now: number): Promise<AdminSystemNews['phones']> {
+  const kept = await app.cache.get(app.keys.newsWays()).catch(() => null);
+  if (kept !== null) {
+    const parsed = adminNewsPhonesSchema.safeParse(JSON.parse(kept));
+    if (parsed.success) return parsed.data;
+  }
+  const counted = { at: wireTime(now), ...(await phoneWays(app.pg)) };
+  await app.cache.set(app.keys.newsWays(), JSON.stringify(counted), 'EX', NEWS_PHONES_KEEP_SECONDS).catch(() => undefined);
+  return counted;
+}
+
+/** The day's pushes by way: what FCM took, and what the phones that ask took. */
+async function newsPushes(app: FastifyInstance, now: number): Promise<NonNullable<AdminSystemNews['pushes']>> {
+  const day = utcDay(now);
+  const [fcm, checks, live] = (await app.redis.mget((['push_ok', 'news_checks', 'news_live'] as const).map((name) => app.keys.statsCounter(name, day)))).map((n) =>
+    Math.max(0, Number(n ?? 0) || 0),
+  );
+  return { day: statsDay(now), fcm: fcm!, checks: checks!, live: live! };
+}
+
 export const adminSystemRoutes: FastifyPluginAsyncZod<AdminSystemRoutesOptions> = async (app, options) => {
   const read = app.requirePermission('system.read');
   const write = [app.requirePermission('system.write'), app.requireMfa];
@@ -302,6 +330,33 @@ export const adminSystemRoutes: FastifyPluginAsyncZod<AdminSystemRoutesOptions> 
       };
       const gifSetting = app.cfg.peek()?.app['chat.gif'];
       if (gifSetting) body.gif = { day: gifDayNow, calls: gifCalls, cap: gifSetting.dailySearchCap, enabled: gifSetting.enabled };
+      return reply.headers(noStore).send(body);
+    },
+  );
+
+  app.get(
+    '/v1/admin/system/news',
+    {
+      preHandler: read,
+      config: { pgBudget: 1 },
+      schema: { tags, summary: 'Phones and pushes by the way they are reached', response: { 200: adminSystemNewsSchema } },
+    },
+    async (request, reply) => {
+      const now = Date.now();
+      const [phones, pushes] = await Promise.all([
+        newsPhones(app, now).catch((error: unknown) => {
+          request.log.warn({ err: error }, 'system: phones not counted');
+          return null;
+        }),
+        newsPushes(app, now).catch(() => null),
+      ]);
+      const settings = app.cfg.get().app['news.settings'];
+      const body: AdminSystemNews = {
+        at: wireTime(now),
+        settings: { enabled: settings.enabled, checkMinutes: settings.check_minutes, live: settings.live },
+        phones,
+        pushes,
+      };
       return reply.headers(noStore).send(body);
     },
   );
@@ -681,7 +736,10 @@ export const adminSystemRoutes: FastifyPluginAsyncZod<AdminSystemRoutesOptions> 
       const now = Date.now();
       if (app.alerts.enabled && app.redis.status !== 'ready') throw unavailable(new Error(`redis is ${app.redis.status}`));
       const body = await valkey(() => app.alerts.status(now));
-      return reply.headers(noStore).send(body);
+      // The minutes a photo may wait are a setting, as this process has it now.
+      const photoMinutes = app.cfg.peek()?.app['photos.rules'].alert_minutes ?? null;
+      const kinds = body.kinds.map((entry) => (entry.kind === 'photos_waiting' ? { ...entry, line: photoMinutes } : entry));
+      return reply.headers(noStore).send({ ...body, kinds });
     },
   );
 

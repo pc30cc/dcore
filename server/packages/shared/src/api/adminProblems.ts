@@ -57,9 +57,15 @@ export const adminConflictReasons = [
   'lifted',
   /** A rejected profile video is never approved again: its files are gone. */
   'files_gone',
+  /** The main photo a face check was sent with is no longer the approved main photo: the check lapsed. */
+  'photo_changed',
+  /** Nobody looked at the face check in time: its clip is deleted. */
+  'check_expired',
   // People
   /** The account is in onboarding, deleted or purged: its birth date and gender are not corrected. */
   'account_not_editable',
+  /** The person has no verified mark to take back. */
+  'not_verified',
   // Admin accounts
   'self_change',
   'last_owner',
@@ -87,6 +93,10 @@ export const adminConflictReasons = [
   // content
   /** Another field is the deck's height filter. */
   'height_taken',
+  /** A setting shows the picture: it is taken out there first. */
+  'picture_in_use',
+  /** The library keeps as many pictures as it may. */
+  'pictures_full',
 
   // revenue
   /** The purchase is in another state than the admin saw (`from`). */
@@ -103,10 +113,20 @@ export const adminConflictReasons = [
   'grant_ended',
   /** The `requestId` of a grant or wallet write was used before: that write was done. */
   'duplicate_request',
+  /** The change takes something away from people who paid for the plan (`holders`, `lastEndsAt`, `takesAway`): it is for a new plan, sold from now on. */
+  'paid_holders',
+  /** More people are in the group now than were shown when the total was typed. */
+  'gift_changed',
+  /** Another gift to a group is being given: one at a time. */
+  'gift_running',
+  /** The gift to a group ended already: nothing to stop. */
+  'gift_ended',
 
   // growth
   /** The campaign is not a draft (only a draft changes), or it ended (nothing to cancel). */
   'campaign_locked',
+  /** A brake still holds campaigns back: it is opened first. */
+  'brake_closed',
   /** A flag of this key exists (a create without `baseRev`). */
   'flag_exists',
   /** The announcement ended (only a draft or a published one changes), or it is not in the state the action needs. */
@@ -123,6 +143,12 @@ export const adminConflictReasons = [
   'storage_changed',
   /** A walk of the member is running (a resync waits for it). */
   'walk_running',
+  /** The control was changed again since the change to be taken back (`changed` says which, by whom and when). */
+  'changed_since',
+  /** What it would go back to was for a time that is over by now. */
+  'time_over',
+  /** What it would go back to does not fit any more (a picture that left the library, a part this build does not have). */
+  'value_gone',
   /** Abandon needs 14 days of failed calls and a last Test that failed. */
   'not_failing_long_enough',
   /** A new mark only under the keys and settings the recorded mark was last seen with. */
@@ -141,10 +167,14 @@ export const adminConflictReasons = [
   'ticket_changed',
   /** A reply to a closed request (reopen it first). */
   'ticket_closed',
+  /** The person has a request that is not closed: the team writes there. */
+  'ticket_open',
   /** The person's account is erased: no reply reaches them. */
   'account_purged',
   /** support.settings was saved by someone else since it was read (`baseVersion`). */
   'support_settings_changed',
+  /** A saved reply was added or deleted since the list was read: its order names other replies. */
+  'support_replies_changed',
   /** A tag of that name exists. */
   'tag_exists',
 
@@ -181,12 +211,16 @@ export const adminForbiddenReasons = [
   'support_restricted',
   /** A data export that holds the reports the person filed opens only for a role granted `reports.read`. */
   'reports_restricted',
+  /** The person's private chats are closed: they open for half an hour from a complaint, a support request or (the owner) a written reason. */
+  'chat_pass_needed',
 
   // dashboard
 
   // content
 
   // revenue
+  /** The password or a passkey was given too long ago (or never in this session): it is asked again, then the request is sent once more. */
+  'fresh_required',
 
   // growth
 
@@ -274,6 +308,10 @@ export const adminFieldCodes = [
   'under_age',
   /** A support request that does not exist or is another person's. */
   'not_their_ticket',
+  /** A complaint that does not exist or is about somebody else. */
+  'not_their_report',
+  /** The complaint or the support request closed too long ago to open the person's chats. */
+  'closed_long_ago',
   'unknown_admin',
   'unknown_user',
   'unknown_conversation',
@@ -323,6 +361,13 @@ export const adminFieldCodes = [
   'slots_full',
   /** A consent, legal, deletion or payment text: never overridden. */
   'text_locked',
+  /** The file is no JPEG, PNG or WebP. */
+  'picture_format',
+  'picture_unreadable',
+  'picture_too_large',
+  'picture_too_small',
+  /** A setting names a picture the library does not have (any more). */
+  'picture_missing',
   /** An Explore collection names a profile field the catalogue does not have. */
   'unknown_field',
   /** A collection's field is a single or multiple choice field. */
@@ -341,6 +386,12 @@ export const adminFieldCodes = [
   ...textIssueCodes,
 
   // revenue
+  /** More of it than one gift may hold. */
+  'gift_too_big',
+  /** Nobody can be given this gift: the filter finds nobody, or everybody had one lately. */
+  'gift_nobody',
+  /** The filter finds more people than one gift may reach. */
+  'gift_too_many',
   'archived_plan',
   'starts_in_past',
   'starts_too_far',
@@ -383,7 +434,7 @@ export const adminFieldCodes = [
   'steps_order',
   /** Quiet hours that start and end at the same minute. */
   'quiet_empty',
-  /** Invites qualify on face verification, which the server does not have. */
+  /** Invites qualify on face verification while the face check is off. */
   'verification_unavailable',
 
   // app
@@ -472,6 +523,8 @@ export const adminFieldCodes = [
   'not_runnable',
   /** No such queue (or job name) in this build. */
   'unknown_job',
+  /** A fault cannot be solved in a build that has reported it (a newer one only). */
+  'already_reported',
 
   // sign-in
   /** The number is a review number already (remove it first to change its code or label). */

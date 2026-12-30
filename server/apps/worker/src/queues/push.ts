@@ -1,11 +1,24 @@
 import { pushTargetsOf } from '@app/db';
 import { idTime, notifyFlags, pushPayload, type PushPayload } from '@app/shared';
-import { chatKeys, countPendingLikes } from '@app/shared/server';
+import { chatKeys, countPendingLikes, messageAfterUnsent, pushId } from '@app/shared/server';
 import { DelayedError, type Job } from 'bullmq';
 import { z } from 'zod';
-import { deliverPush, type PushDevice } from '../push/deliver.js';
-import { deckSettingsOf } from '../deck/settings.js';
-import { likeText, matchText, messageText, nudgeText, pushLocale, pushOverridesOf, referralRewardText, reportOutcomeText, requestText, socialText, supportText } from '../push/texts.js';
+import { deliverPush, noWay, pushWaysOf, reachable, type PushDevice } from '../push/deliver.js';
+import { deckSettingsOf, isBraked } from '../deck/settings.js';
+import {
+  likeText,
+  matchText,
+  messageText,
+  nudgeText,
+  pushLocale,
+  pushOverridesOf,
+  referralRewardText,
+  reportOutcomeText,
+  requestText,
+  socialText,
+  supportText,
+  verificationText,
+} from '../push/texts.js';
 import type { JobContext, QueueDefinition } from './types.js';
 
 /**
@@ -17,27 +30,37 @@ import type { JobContext, QueueDefinition } from './types.js';
  * says only that the team answered and follows no push switch; an invite's reward
  * (`send.referral.<inviteeId>`) names nobody and follows none either, nor
  * does a closed report's outcome to its reporter (`send.report.<reportId>`:
- * whether something was done, never what or to whom); social
+ * whether something was done, never what or to whom) or a face check's
+ * (`send.verification.<checkId>`: that it is there, never what it was about
+ * or what it said); social
  * mode's pushes (a wave, a plan's request, acceptance, cancellation or
  * removal) name nobody and follow the matches switch; a reminder of a quiet turn or of a new match nobody wrote in
  * (`send.nudge.<conversationId>.<uid>.<day>`, queued by the chat sweep) follows the messages or the matches switch and
  * names the other person only with previews. The job reads where the push goes (one
  * statement: the person's push switches, language and devices with a live
  * session), builds the text in each device's language and sends it through
- * FCM. Nothing is stored about the push itself.
+ * FCM, and into the list of a phone that asks for its news itself, under
+ * one id made from the job (`deliverPush`). Nothing else is stored about the
+ * push itself.
  *
  * - A message push waits until its message is MESSAGE_PUSH_SETTLE_MS old,
  *   then looks again: no push while the person has that conversation on
  *   screen (`view:<uid>`, set by the app's read receipts), once they read
- *   past it on another device, or once the conversation ended. A push left
- *   out that way gives its `push:m:` window back, so the next message after
- *   the person looked away is pushed.
- * - Retries go only to the devices FCM did not take yet (the job records
- *   the ones it did), so a retry never alerts a phone twice. Whatever makes
- *   the last attempt fail (FCM, PostgreSQL or Valkey away), the text a push
- *   would have shown and the names in it are dropped from the job before it
- *   is kept as failed.
+ *   past it on another device, once its sender took it back, or once the
+ *   conversation ended. A push left out that way gives its `push:m:` window
+ *   back, so the next message after the person looked away is pushed. Where
+ *   a later message waits unread behind one taken back, the push is about
+ *   that one, and shows no words: that message had no push of its own.
+ * - Retries go only where the push did not go yet (the job records the
+ *   devices FCM took it for and the ones whose list holds it), so a retry
+ *   never alerts a phone twice. Whatever makes the last attempt fail (FCM,
+ *   PostgreSQL or Valkey away), the text a push would have shown and the
+ *   names in it are dropped from the job before it is kept as failed. A
+ *   phone that has the push in its list needs no FCM in the end: the job is
+ *   done, however long Google was away.
  * - A dead token is cleared on its device row (`deliverPush`).
+ * - While the brake on every push is closed only what somebody waits for goes
+ *   ({@link alwaysGoes}); the rest is left out, not sent later.
  */
 
 export const PUSH_QUEUE = 'push';
@@ -70,6 +93,8 @@ export const pushJobSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('referral_reward'), userId: ID }),
   // A report the person filed was closed (`send.report.<reportId>`): whether something was done, never what or to whom.
   z.object({ type: z.literal('report_outcome'), userId: ID, reportId: ID, outcome: z.enum(['actioned', 'reviewed']) }),
+  // A face check has its answer (`send.verification.<checkId>`): generic words, the same for a yes and a no.
+  z.object({ type: z.literal('verification'), userId: ID }),
   // Social mode, naming nobody: a wave received (`send.social.<uid>.<hour>`, one an hour at most); a request to join
   // the person's plan (`send.social.plan.<planId>.<hour>`, one an hour at most per plan); the host accepted the
   // person (`send.social.accepted.<planId>.<uid>`); a plan the person was going to was cancelled
@@ -85,17 +110,17 @@ export const pushJobSchema = z.discriminatedUnion('type', [
 ]);
 export type PushJob = z.infer<typeof pushJobSchema>;
 
-/** What a job keeps of its own progress: the devices FCM already took. */
-const progressSchema = z.object({ sent: z.array(ID).max(256).optional() });
+/** What a job keeps of its own progress: the devices FCM already took, and the ones whose own list holds the push. */
+const progressSchema = z.object({ sent: z.array(ID).max(256).optional(), put: z.array(ID).max(256).optional() });
 
-export type PushSkipReason = 'no_sender' | 'no_account' | 'switched_off' | 'no_devices' | 'nothing_pending' | 'viewing' | 'read' | 'ended';
+export type PushSkipReason = 'no_sender' | 'no_account' | 'switched_off' | 'no_devices' | 'nothing_pending' | 'viewing' | 'read' | 'unsent' | 'ended' | 'paused';
 
 export type PushResult =
   | { outcome: 'sent'; devices: number; failed: number; cleared: number }
   | { outcome: 'skipped'; reason: PushSkipReason };
 
 /** What the processor needs of BullMQ's job (tests pass a stand-in). */
-export type PushJobRun = Pick<Job, 'name' | 'data'> & Partial<Pick<Job, 'attemptsMade' | 'opts' | 'moveToDelayed' | 'updateData'>>;
+export type PushJobRun = Pick<Job, 'name' | 'data'> & Partial<Pick<Job, 'id' | 'timestamp' | 'attemptsMade' | 'opts' | 'moveToDelayed' | 'updateData'>>;
 
 export interface PushJobOptions {
   /** The clock of the settle wait (tests move it). */
@@ -104,7 +129,7 @@ export interface PushJobOptions {
 }
 
 /**
- * The push switch each type follows; a support answer, an invite's reward and a report's outcome follow none (the phone's
+ * The push switch each type follows; a support answer, an invite's reward, a report's outcome and a face check's follow none (the phone's
  * account channel can be muted). A reminder follows the switch of its channel: messages for a turn, matches for a match.
  */
 const FLAG = {
@@ -115,11 +140,35 @@ const FLAG = {
   support: null,
   referral_reward: null,
   report_outcome: null,
+  verification: null,
   // A wave is the start of a match: the matches switch.
   social: notifyFlags.code('matches'),
 } as const;
 const NUDGE_FLAG = { turn: notifyFlags.code('messages'), match: notifyFlags.code('matches') } as const;
 const PREVIEWS = notifyFlags.code('previews');
+
+/**
+ * What goes while the brake on every push is closed: what somebody wrote to
+ * the person, and what happened to their account, their money, their report
+ * or a plan of theirs. The calls ring from a queue of their own.
+ */
+function alwaysGoes(data: PushJob): boolean {
+  switch (data.type) {
+    case 'message':
+    case 'request':
+    case 'support':
+    case 'referral_reward':
+    case 'report_outcome':
+    case 'verification':
+      return true;
+    case 'social':
+      return data.kind === 'plan_cancelled';
+    case 'like':
+    case 'match':
+    case 'nudge':
+      return false;
+  }
+}
 
 export class PushRetryError extends Error {
   constructor(failed: number) {
@@ -134,11 +183,16 @@ function newer(a: string, b: string): boolean {
 
 /**
  * Whether a message push is still due, from Valkey only: the conversation
- * has not ended, the person does not have it on screen and has not read
- * past the message. When it is not due, the person's `push:m:` window of
- * the conversation is given back.
+ * has not ended, the message was not taken back, the person does not have
+ * the conversation on screen and has not read past the message. When it is
+ * not due, the person's `push:m:` window of the conversation is given back.
+ * `about`: the message the push is about, a later one when the job's own was
+ * taken back.
  */
-async function messageStillDue(context: JobContext, data: Extract<PushJob, { type: 'message' }>): Promise<'due' | 'viewing' | 'read' | 'ended'> {
+async function messageStillDue(
+  context: JobContext,
+  data: Extract<PushJob, { type: 'message' }>,
+): Promise<{ verdict: 'due' | 'viewing' | 'read' | 'unsent' | 'ended'; about: string }> {
   const { redis, services } = context;
   const c = chatKeys(services.keys);
   const replies = await redis
@@ -147,6 +201,7 @@ async function messageStillDue(context: JobContext, data: Extract<PushJob, { typ
     .get(c.viewing(data.userId))
     .hmget(services.keys.matchState(data.conversationId), 'lo', 'hi')
     .hmget(c.readPointers(data.conversationId), 'lo', 'hi')
+    .exists(services.keys.newsUnsent(data.messageId))
     .exec();
   const failed = replies?.find(([error]) => error !== null)?.[0];
   if (!replies || failed) throw failed ?? new Error('the push re-check got no answer');
@@ -154,17 +209,21 @@ async function messageStillDue(context: JobContext, data: Extract<PushJob, { typ
   const viewing = replies[1]![1] as string | null;
   const [lo, hi] = replies[2]![1] as (string | null)[];
   const [readLo, readHi] = replies[3]![1] as (string | null)[];
-  let verdict: 'due' | 'viewing' | 'read' | 'ended' = 'due';
+  const side = data.userId === lo ? 'lo' : data.userId === hi ? 'hi' : null;
+  const readUpTo = (side === 'lo' ? readLo : side === 'hi' ? readHi : null) ?? null;
+  let about = data.messageId;
+  let verdict: 'due' | 'viewing' | 'read' | 'unsent' | 'ended' = 'due';
   if (ended) verdict = 'ended';
   else if (viewing === data.conversationId) verdict = 'viewing';
-  else {
-    const read = data.userId === lo ? readLo : data.userId === hi ? readHi : null;
-    if (read && !newer(data.messageId, read)) verdict = 'read';
-  }
-  if (verdict === 'viewing' || verdict === 'read') {
+  else if (replies[4]![1] === 1) {
+    const later = side && (await messageAfterUnsent(redis, services.keys, { conversationId: data.conversationId, messageId: data.messageId, side, readUpTo }));
+    if (later) about = later;
+    else verdict = 'unsent';
+  } else if (readUpTo && !newer(data.messageId, readUpTo)) verdict = 'read';
+  if (verdict === 'viewing' || verdict === 'read' || verdict === 'unsent') {
     await redis.del(c.messagePush(data.conversationId, data.userId)).catch((error: unknown) => context.log.warn({ err: error }, 'push: collapse window not given back'));
   }
-  return verdict;
+  return { verdict, about };
 }
 
 /** The job data's words a push would have shown: never kept with a job that failed for good. */
@@ -203,10 +262,13 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
   const data = pushJobSchema.parse(job.data);
   const progress = progressSchema.safeParse(job.data);
   const sentBefore = new Set(progress.success ? (progress.data.sent ?? []) : []);
-  const sender = services.push;
-  if (!sender) return { outcome: 'skipped', reason: 'no_sender' };
+  const putBefore = new Set(progress.success ? (progress.data.put ?? []) : []);
+  const ways = await pushWaysOf(context);
+  if (noWay(ways)) return { outcome: 'skipped', reason: 'no_sender' };
+  if (!alwaysGoes(data) && isBraked(await deckSettingsOf(services, context.redis, log).get(), 'open.pushes')) return { outcome: 'skipped', reason: 'paused' };
 
   let total = 0;
+  let about = '';
   if (data.type === 'like') {
     // Read now, not when the like was made: the push says how many are waiting.
     total = (await countPendingLikes(context.redis, services.keys, data.userId)).total;
@@ -220,15 +282,22 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
       await job.moveToDelayed(Date.now() + wait, context.token);
       throw new DelayedError();
     }
-    const verdict = await messageStillDue(context, data);
-    if (verdict !== 'due') return { outcome: 'skipped', reason: verdict };
+    const still = await messageStillDue(context, data);
+    if (still.verdict !== 'due') return { outcome: 'skipped', reason: still.verdict };
+    about = still.about;
   }
 
-  const target = await pushTargetsOf(services.pg, data.userId);
+  const target = await pushTargetsOf(services.pg, data.userId, data.type === 'like');
   if (!target) return { outcome: 'skipped', reason: 'no_account' };
+  if (data.type === 'like' && target.hiders.length > 0) {
+    // People who have hidden this person's number are neither shown nor counted to them.
+    total = (await countPendingLikes(context.redis, services.keys, data.userId, Date.now(), target.hiders)).total;
+    if (total === 0) return { outcome: 'skipped', reason: 'nothing_pending' };
+  }
   const flag = data.type === 'nudge' ? NUDGE_FLAG[data.kind] : FLAG[data.type];
   if (flag !== null && (target.notifyFlags & flag) === 0) return { outcome: 'skipped', reason: 'switched_off' };
-  if (target.devices.length === 0) return { outcome: 'skipped', reason: 'no_devices' };
+  const devices = target.devices.filter((device) => reachable(ways, device));
+  if (devices.length === 0) return { outcome: 'skipped', reason: 'no_devices' };
   const previews = (target.notifyFlags & PREVIEWS) !== 0;
   const texts = await pushOverridesOf(deckSettingsOf(services, context.redis, log), log);
 
@@ -240,12 +309,12 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
         return pushPayload('like', { total: String(Math.min(total, 9_999_999_999)) }, { text: likeText(locale, total, own) });
       case 'match':
         return pushPayload('match', { conversationId: data.conversationId }, { text: matchText(locale, previews, data.peerName, own) });
-      case 'message':
-        return pushPayload(
-          'message',
-          { conversationId: data.conversationId, messageId: data.messageId },
-          { text: messageText(locale, previews, data.senderName, data.preview, own, data.viewOnce === true) },
-        );
+      case 'message': {
+        // The job's words are its own message's: one that came later is told without any.
+        const plain = messageText(locale, previews, data.senderName, undefined, own);
+        const text = about === data.messageId ? messageText(locale, previews, data.senderName, data.preview, own, data.viewOnce === true) : plain;
+        return pushPayload('message', { conversationId: data.conversationId, messageId: about }, { text, plainBody: plain.body });
+      }
       case 'request':
         return pushPayload('request', { requestId: data.requestId }, { text: requestText(locale, own) });
       case 'nudge':
@@ -256,21 +325,32 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
         return pushPayload('referral_reward', {}, { text: referralRewardText(locale, own) });
       case 'report_outcome':
         return pushPayload('report_outcome', { reportId: data.reportId, outcome: data.outcome }, { text: reportOutcomeText(locale, data.outcome, own) });
+      case 'verification':
+        return pushPayload('verification', {}, { text: verificationText(locale, own) });
       case 'social':
         return pushPayload('social', { kind: data.kind, ...(data.planId ? { planId: data.planId } : {}) }, { text: socialText(locale, data.kind, own, data.reason?.[locale]) });
     }
   };
 
-  const considered = target.devices.filter((device) => !sentBefore.has(device.id)).length;
-  const delivery = await deliverPush(context, sender, target.devices, payloadOf, sentBefore);
-  if (delivery.retry.length > 0) {
-    const sent = [...sentBefore, ...delivery.sent];
-    const next: Record<string, unknown> = { ...(job.data as Record<string, unknown>), sent };
+  const delivery = await deliverPush(context, ways, {
+    userId: data.userId,
+    id: pushId(job.id ?? data.type, job.timestamp ?? Date.now()),
+    devices,
+    payloadOf,
+    sent: sentBefore,
+    put: putBefore,
+  });
+  const sent = [...sentBefore, ...delivery.sent];
+  const put = [...putBefore, ...delivery.put];
+  const has = new Set([...sent, ...put]);
+  const lastAttempt = (job.attemptsMade ?? 0) + 1 >= (job.opts?.attempts ?? 1);
+  if (delivery.retry.length > 0 && !(lastAttempt && delivery.retry.every((id) => has.has(id)))) {
+    const next: Record<string, unknown> = { ...(job.data as Record<string, unknown>), sent, ...(put.length > 0 ? { put } : {}) };
     // On the last attempt the words go too, as the failure is thrown (dropTextOnLastFailure).
     if (job.updateData) await job.updateData(next).catch((error: unknown) => log.warn({ err: error }, 'push: progress not recorded'));
     throw new PushRetryError(delivery.retry.length);
   }
-  return { outcome: 'sent', devices: target.devices.length, failed: considered - delivery.sent.length, cleared: delivery.cleared };
+  return { outcome: 'sent', devices: devices.length, failed: devices.filter((device) => !has.has(device.id)).length, cleared: delivery.cleared };
 }
 
 export const pushQueue: QueueDefinition<unknown, PushResult> = {

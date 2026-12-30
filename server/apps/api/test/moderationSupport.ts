@@ -3,7 +3,7 @@ import { newRefreshToken } from '../src/auth/sessions.js';
 import { row, type Harness, type SeededUser } from './accountSupport.js';
 
 /**
- * Seeds for the admin moderation suites, in plain SQL: photos and profile videos in any state,
+ * Seeds for the admin moderation suites, in plain SQL: photos, profile videos and face checks in any state,
  * profile texts and prompt answers waiting for a decision, reports, a phone
  * identity (hashed and sealed as sign-in writes it) and a refresh token for
  * a seeded session.
@@ -55,6 +55,42 @@ export async function seedVideo(h: Harness, userId: string, options: VideoSeed =
     ],
   );
   return id;
+}
+
+export interface FaceCheckSeed {
+  /** 1 started, 2 waiting for a human (default), 3 yes (with the badge), 4 no, 5 expired, 6 lapsed. */
+  status?: 1 | 2 | 3 | 4 | 5 | 6;
+  /** Whether its clip was sent (default: all but a started one). */
+  sent?: boolean;
+  /** Why it got a no (default 1, not the same person). */
+  reason?: number;
+  /** The movements asked (default a smile, then a turn to the left). */
+  prompts?: readonly [number, number];
+  /** Started, sent and decided this long ago. */
+  hoursAgo?: number;
+}
+
+let faceSeq = 0;
+
+/** A face check as the API, the worker or a decision leaves it, on the person's approved main photo. */
+export async function seedFaceCheck(h: Harness, userId: string, options: FaceCheckSeed = {}): Promise<string> {
+  const status = options.status ?? 2;
+  const sent = options.sent ?? status !== 1;
+  const hours = options.hoursAgo ?? 0;
+  faceSeq = (faceSeq + 1) % 1_000;
+  const seeded = await row<{ id: string }>(
+    h.db,
+    `INSERT INTO verifications (id, user_id, photo_id, method, status, prompts, submitted_at, duration_ms, reject_reason, decided_at, media_purge_at)
+     VALUES (CASE WHEN $6::double precision > 0 THEN id_floor(now() - make_interval(secs => $6 * 3600)) + $7::integer ELSE $8::bigint END, $1,
+             (SELECT p.id FROM photos p WHERE p.user_id = $1 AND p.position = 0 AND p.status = 3), 2, $2::smallint, $3::smallint[],
+             CASE WHEN $4 THEN now() - make_interval(secs => $6 * 3600) END, CASE WHEN $4 AND $2::smallint <> 1 THEN 9200 END, $5::smallint,
+             CASE WHEN $2::smallint IN (3, 4, 6) OR ($2::smallint = 5 AND $4) THEN now() - make_interval(secs => $6 * 3600) END,
+             CASE WHEN $2::smallint IN (1, 2) THEN now() + (CASE WHEN $4 THEN interval '7 days' ELSE interval '1 hour' END) END)
+     RETURNING id::text`,
+    [userId, status, [...(options.prompts ?? [3, 2])], sent, status === 4 ? (options.reason ?? 1) : null, hours, faceSeq, h.app.ids.nextId()],
+  );
+  if (status === 3) await h.db.sql.query(`UPDATE users SET is_verified = true WHERE id = $1`, [userId]);
+  return seeded.id;
 }
 
 let promptSeq = 0;

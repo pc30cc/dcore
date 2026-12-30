@@ -1,65 +1,47 @@
 import type { AdminAction, AdminUserDetail } from '@app/shared';
 import { BadgeX, EyeOff, Gavel, ImageOff, LogOut, ShieldAlert, ShieldOff, Smartphone, StickyNote, TriangleAlert, Type, Undo2, type LucideIcon } from 'lucide-react';
 import { CopyId } from '@/components/CopyId';
-import { LoadError, TableSkeleton } from '@/components/QueryState';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { EmptyState } from '@/components/ui/empty-state';
 import { IconChip, type Tone } from '@/components/ui/icon-chip';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { useUserPages } from '@/lib/queries';
-import { LIFT_DEFAULT_TEXT, actionTone, photoNoteId, reasonLabel, reasonlessKinds, textPartsOf } from '@/lib/users';
+import { LIFT_DEFAULT_TEXT, actionTone, photoNoteId, reasonLabel, reasonlessKinds, teamTextKinds, textPartsOf } from '@/lib/users';
+import { RecordList } from '../record/parts';
 
 /** Every moderation record of the person, newest first: the shadowban and internal notes included. */
 export function ModerationTab({ user }: { user: AdminUserDetail }) {
   const { t } = useI18n();
   const pages = useUserPages<AdminAction>(user.id, 'moderation', `/v1/admin/users/${user.id}/moderation`);
-  if (pages.isPending) return <TableSkeleton rows={3} />;
-  if (pages.isError) return <LoadError error={pages.error} onRetry={() => void pages.refetch()} />;
-  const items = pages.data.pages.flatMap((page) => page.items);
-  if (items.length === 0)
-    return (
-      <div className="rounded-xl border bg-card shadow-card">
-        <EmptyState icon={Gavel} title={t('moderation.empty')} />
-      </div>
-    );
+  const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
   return (
-    <div className="grid gap-4">
-      <ul className="grid divide-y rounded-xl border bg-card shadow-card">
-        {items.map((action) => (
-          <ActionRow key={action.id} action={action} />
-        ))}
-      </ul>
-      {pages.hasNextPage && (
-        <div className="text-center">
-          <Button variant="outline" size="sm" onClick={() => void pages.fetchNextPage()} disabled={pages.isFetchingNextPage}>
-            {t('common.loadMore')}
-          </Button>
-        </div>
-      )}
-    </div>
+    <RecordList read={pages} icon={Gavel} empty={t('user.record.moderation.empty')} count={items.length}>
+      {items.map((action) => (
+        <ActionRow key={action.id} action={action} />
+      ))}
+    </RecordList>
   );
 }
 
 /**
  * One record. What the person read (a warning's, suspension's or ban's
  * text) is in a box; a text rejection names its parts in words (its note is
- * written by the server); a lift's text is internal (empty for a caller
- * without moderation.read); a sign-out or a device ban has no reason of its own.
+ * written by the server); the text of a lift or of a verified mark taken
+ * back is internal (empty for a caller without moderation.read); a sign-out
+ * or a device ban has no reason of its own.
  */
 export function ActionRow({ action }: { action: AdminAction }) {
   const { t, locale } = useI18n();
   const by = action.admin ? t('moderation.by', { name: action.admin.displayName }) : t('common.automatic');
   const parts = action.kind === 'text_rejected' && action.note ? textPartsOf(action.note, t) : null;
-  // A lift's text comes empty to a caller without moderation.read (it is internal).
+  // The team's own text comes empty to a caller without moderation.read (it is internal).
   // A photo rejection's note is the server's own ("photo <id>"): the photo, not a note.
   const photoId = action.kind === 'photo_rejected' ? photoNoteId(action.note) : null;
-  const note = parts || photoId ? null : action.kind === 'lift' ? (action.reasonText && action.reasonText !== LIFT_DEFAULT_TEXT ? action.reasonText : null) : action.note;
+  const note = parts || photoId ? null : teamTextKinds.has(action.kind) ? (action.reasonText && action.reasonText !== LIFT_DEFAULT_TEXT ? action.reasonText : null) : action.note;
   const [Icon, tone, mirror = false] = KIND_LOOK[action.kind] ?? [StickyNote, 'neutral'];
   return (
-    <li className="flex gap-3.5 px-5 py-4 text-sm">
+    <li className="flex gap-3.5 px-4 py-4 text-sm sm:px-5">
       <IconChip icon={Icon} tone={tone} mirror={mirror} className="mt-0.5" />
       <div className="grid min-w-0 flex-1 gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -88,7 +70,7 @@ export function ActionRow({ action }: { action: AdminAction }) {
           </div>
         )}
         {photoId && (
-          <p className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+          <p className="flex flex-wrap items-center gap-1.5 text-muted-foreground max-sm:[&>button]:min-h-10">
             <span>{t('moderation.photo')}</span>
             <CopyId value={photoId} />
           </p>

@@ -8,6 +8,7 @@ import { localeNames } from '@/i18n/localeNames';
 import { useI18n } from '@/i18n/useI18n';
 import { campaignCitiesOf, campaignLocales, cityLabel, localDayText, useCampaignSettings, usePlanChoices, wallTimeText } from '@/lib/campaigns';
 import { formatDateTime, formatNumber, listOf, regionName } from '@/lib/format';
+import { onlyCountry } from '@/lib/market';
 import { PushCard } from './PushPreview';
 
 /** One line of a summary: the label at the start, the value at the end. */
@@ -75,7 +76,9 @@ export function CampaignSummary({ campaign }: { campaign: AdminCampaign }) {
         <CardBody>
           <dl>
             <Row label={t('campaign.store')}>{t(`store.${audience.store}`)}</Row>
-            <Row label={t('campaign.countries')}>{audience.countries.length === 0 ? t('campaign.countries.all') : listOf(audience.countries.map((code) => regionName(code, locale)), locale)}</Row>
+            {onlyCountry === null && (
+              <Row label={t('campaign.countries')}>{audience.countries.length === 0 ? t('campaign.countries.all') : listOf(audience.countries.map((code) => regionName(code, locale)), locale)}</Row>
+            )}
             <Row label={t('campaign.cities')}>{cities.length === 0 ? t('campaign.cities.all') : listOf(cities.map((city) => cityLabel(city, locale, t)), locale)}</Row>
             <Row label={t('campaign.genders')}>{audience.genders.length === 0 ? t('campaign.any') : listOf(audience.genders.map((g) => t(`gender.${g}`)), locale)}</Row>
             <Row label={t('campaign.plans')}>{audience.plans.length === 0 ? t('campaign.any') : listOf(audience.plans.map(plans.name), locale)}</Row>

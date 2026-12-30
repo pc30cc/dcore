@@ -42,12 +42,15 @@ export function createKeys(prefix: string) {
     refreshGrace: (sid: string | bigint) => k('rtg', sid),
 
     // Sign-in
-    otp: (phoneHash: string) => k('otp', phoneHash),
+    /** The codes sent to a number that are still good, by HMAC. */
+    otpCodes: (phoneHash: string) => k('otp', 'n', phoneHash),
     otpPhoneLimit: (phoneHash: string) => k('otp', 'rl', 'p', phoneHash),
     otpIpLimit: (ip: string) => k('otp', 'rl', 'ip', ip),
     otpPrefixLimit: (prefix: string, hour: string) => k('otp', 'rl', 'cc', prefix, hour),
-    otpChallenge: (challengeId: string) => k('otp', 'c', challengeId),
+    otpChallenge: (challengeId: string) => k('otp', 'ch', challengeId),
     otpResendWait: (phoneHash: string) => k('otp', 'rl', 'w', phoneHash),
+    /** The SMS service the number's last code went through, while that code is good. */
+    otpSentVia: (phoneHash: string) => k('otp', 'via', phoneHash),
     otpVerifyIpLimit: (ip: string) => k('otp', 'rl', 'v', ip),
     otpInstallLimit: (installId: string) => k('otp', 'rl', 'i', installId),
     otpReviewWrong: (phoneHash: string) => k('otp', 'rl', 'rv', phoneHash),
@@ -61,6 +64,10 @@ export function createKeys(prefix: string) {
     adminPasskeySignIn: (tokenHash: string) => k('adm', 'pks', tokenHash),
     /** The challenge of a passkey being added (kv-core, 5 min, single use; a newer one replaces it), by admin session. */
     adminPasskeyAdd: (sessionId: string) => k('adm', 'pka', sessionId),
+    /** When an admin session last gave the password or a passkey (kv-core, 10 min): the writes that ask for it again read it. */
+    adminFresh: (sessionId: string) => k('adm', 'fresh', sessionId),
+    /** The passkey challenge of giving it again (kv-core, 5 min, single use; a newer one replaces it), by admin session. */
+    adminPasskeyConfirm: (sessionId: string) => k('adm', 'pkc', sessionId),
     /** Admin logins from every address together (fixed window, kv-core). */
     adminLoginLimit: () => k('adm', 'rl', 'login'),
     deletionRequest: (token: string) => k('delreq', token),
@@ -121,6 +128,8 @@ export function createKeys(prefix: string) {
     configBroadcastLock: () => k('cfg', 'bc'),
     /** The last `cfg:v` announced on the shared channel (kv-core, no TTL): only ever raised, so replicas announce a version once. */
     configBroadcastVersion: () => k('cfg', 'bv'),
+    /** What the phones read in the newest `cfg:v` an API process loaded, and the version that last changed it (kv-core hash, no TTL). */
+    configPublic: () => k('cfg', 'pub'),
 
     // Activity
     activeDay: (day: string) => k('la', day),
@@ -144,8 +153,10 @@ export function createKeys(prefix: string) {
     seenCount: (uid: string | bigint, period: number) => k('seen', uid, period, 'n'),
     /** How many swipes each person received on UTC day `day` (`YYYYMMDD`), one hash per bucket of the id's keyed hash (uid → count, two days). */
     showCounts: (day: string, bucket: number) => k('shw', day, bucket),
-    /** An Explore tab's prepared list (kv-cache, a few minutes): `{ b: built ms, e: [[id, ver, km|null, flags], …] }`. */
+    /** An Explore tab's prepared list (kv-cache, at most a day): `{ b: built ms, e: [[id, ver, km|null, flags], …] }`. */
     exploreList: (uid: string | bigint, tab: string) => k('xpl', uid, tab),
+    /** Lists of `uid` built up to this time (ms) no longer fit: other preferences, another place, someone blocked, their number hidden by someone (kv-cache). */
+    exploreOutdated: (uid: string | bigint) => k('xplo', uid),
     /** When a person last used the app, to the minute (kv-cache, 1 h; at most one write per 5 minutes per process): Explore's online tab. */
     recentlyActive: (uid: string | bigint) => k('act', uid),
 
@@ -278,8 +289,10 @@ export function createKeys(prefix: string) {
     campaignDue: () => k('cmp', 'due'),
     /** Campaigns sending now (kv-core set; rebuilt by the hourly sweep). */
     campaignRunning: () => k('cmp', 'running'),
-    /** Why a due campaign waits (kv-core hash, id → busy | daily_limit | memory). */
+    /** Why a due campaign waits (kv-core hash, id → busy | daily_limit | memory), or that a brake stopped one (paused: until somebody lets it go on). */
     campaignHold: () => k('cmp', 'hold'),
+    /** When somebody let a campaign go on that a brake had stopped (kv-core hash, id → ms, until it ends). */
+    campaignResumed: () => k('cmp', 'resumed'),
     /** Campaigns started in a UTC day (kv-core counter, 2 days). */
     campaignStarts: (day: string) => k('cmp', 'starts', day),
     /** A campaign's recipients by the time their push is due (kv-core zset uid → ms, 4 days). */
@@ -312,7 +325,12 @@ export function createKeys(prefix: string) {
     socialMapMeta: () => k('socmap', 'meta'),
     /** A person's social list (`soc:<uid>:<cell|near>.<purpose>`, kv-cache, 10 min): `{ b: built ms, e: [[id, ver, km|null, purposes, flags, line|null], …] }`. */
     socialList: (uid: string | bigint, key: string) => k('soc', uid, key),
-    /** The resolution-5 cell (hex) a person's social map opens at, or `-` (kv-cache, 10 min). */
+    /** Social lists of `uid` (people and plans) built up to this time (ms) no longer fit: their number was hidden by someone, or is another one now (kv-cache, 15 min). */
+    socialOutdated: (uid: string | bigint) => k('soco', uid),
+    /**
+     * The resolution-5 cell (hex) a person's social map opens at, or `-`; then, after a `|`, the resolution-7 cells of the
+     * people on the map who have hidden the person's number, with commas between: one less there (kv-cache, 10 min).
+     */
     socialHome: (uid: string | bigint) => k('socme', uid),
     /** People whose social line changed or was cleared lately (kv-core zset uid → ms, kept 15 min): lists built before drop it. */
     socialLineChanged: () => k('soc', 'lc'),
@@ -462,6 +480,27 @@ export function createKeys(prefix: string) {
      * the files of a purged conversation no hold names, then removes the member).
      */
     retentionPurgeMedia: () => k('ret', 'purge', 'media'),
+    /** The crash reports of one address and phone in 24 hours (`crash:src:<hash>`, kv-core, a fixed window; a keyed hash of both, so no key name holds an address). */
+    crashSource: (hash: string) => k('crash', 'src', hash),
+    /** The crash reports of one address in an hour, whatever phones they name (`crash:addr:<hash>`, kv-core, a fixed window; a keyed hash of the address). */
+    crashAddress: (hash: string) => k('crash', 'addr', hash),
+    /** The new faults one address added in an hour (`crash:add:<hash>`, kv-core, a fixed window; the same hash). */
+    crashAdded: (hash: string) => k('crash', 'add', hash),
+    /** Every crash report taken in an hour (`crash:all`, kv-core, a fixed window). */
+    crashAll: () => k('crash', 'all'),
+    /** The reports of new faults in ten minutes (`crash:new:<slot>`, kv-core hash faultId → reports, 2 hours; slot: ten-minute periods since 1970). */
+    crashNew: (slot: number) => k('crash', 'new', slot),
+    /** The pushes that wait for one phone that asks for them itself (`news:<device id>`, kv-core hash, until the last of them is of no use, three days at most; `server/news`). */
+    news: (did: string | bigint) => k('news', did),
+    /**
+     * The phone asks for that list (`news:ask:<device id>`, kv-core hash): made when it registers or asks, kept two weeks
+     * after each; without it nothing is put by.
+     */
+    newsAsk: (did: string | bigint) => k('news', 'ask', did),
+    /** A message its sender took back (`news:unsent:<message id>`, kv-core, three days): a push about it is not sent, or not handed out. */
+    newsUnsent: (messageId: string | bigint) => k('news', 'unsent', messageId),
+    /** The phones per way as the panel shows them (`news:ways`, kv-cache, ten minutes). */
+    newsWays: () => k('news', 'ways'),
   };
 }
 
