@@ -21,7 +21,7 @@ import type { Page } from '@/lib/queries';
 import { decideItem } from '@/lib/queueDecision';
 import { useQueueKeys } from '@/lib/queueKeys';
 import { warmUp } from '@/lib/reviewPeople';
-import { useFromHead, useQueue, type QueueRead } from '@/lib/useQueue';
+import { once, useFromHead, useQueue, type QueueRead } from '@/lib/useQueue';
 import { useSeen, type Seen } from '@/lib/useSeen';
 import { useWide } from '@/lib/useWide';
 import { cn } from '@/lib/utils';
@@ -132,7 +132,7 @@ export function ReviewQueue<T extends { user: Person }, W = 'reject'>({
 }) {
   const { t, locale } = useI18n();
   const wide = useWide();
-  const loaded = useMemo(() => queue.data?.pages.flatMap((page) => page.items) ?? [], [queue.data]);
+  const loaded = useMemo(() => once(queue.data?.pages.flatMap((page) => page.items) ?? [], keyOf), [queue.data, keyOf]);
   const covered = useCovered();
   const items = useUndecided(loaded, keyOf);
   const { current, index, select, show } = useQueue(queue, items, keyOf);
@@ -188,6 +188,8 @@ export function ReviewQueue<T extends { user: Person }, W = 'reject'>({
   });
 
   const title = t(words.title);
+  /** What was read is decided, and more waits than was read. */
+  const coming = !current && queue.hasNextPage;
   const beside = strip !== undefined && strip.side !== true;
   const column = strip?.side === true && items.length > 1;
   // The walk goes round: after the last, whoever was passed over.
@@ -218,10 +220,10 @@ export function ReviewQueue<T extends { user: Person }, W = 'reject'>({
       />
       {/* Taken back, or not recorded after all: it is not said any more that it was decided. */}
       <QueuePosition text={current ? position(index + 1) : ''} done={done && covered.has(done.key) ? done.text : null} />
-      {queue.isPending ? (
+      {queue.isPending || (coming && !queue.isError) ? (
         <QueueSkeleton beside={beside} />
-      ) : queue.isError && loaded.length === 0 ? (
-        <LoadError error={queue.error} onRetry={() => void queue.refetch()} />
+      ) : queue.isError && (coming || loaded.length === 0) ? (
+        <LoadError error={queue.error} onRetry={() => void (coming ? queue.fetchNextPage() : queue.refetch())} />
       ) : !current || !view ? (
         <QueueDone kinds={[words.work]} title={t(words.done)} />
       ) : (

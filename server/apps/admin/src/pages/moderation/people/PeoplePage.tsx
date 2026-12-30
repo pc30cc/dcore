@@ -19,7 +19,7 @@ import { useQueueKeys } from '@/lib/queueKeys';
 import { acceptance, dropParts, lookAt, partKey, picturesOf, sendParts, unseenOf, unseenText, useReviewPeople, warmUp } from '@/lib/reviewPeople';
 import { can } from '@/lib/session';
 import { showToast } from '@/lib/toast';
-import { useFromHead, useQueue } from '@/lib/useQueue';
+import { once, useFromHead, useQueue } from '@/lib/useQueue';
 import { useSeen } from '@/lib/useSeen';
 import { useSession } from '@/lib/useSession';
 import { useWide } from '@/lib/useWide';
@@ -74,7 +74,7 @@ export function PeoplePage() {
   /** What the last press did, read aloud: a decision (`key`) only until it is taken back or turns out not recorded. */
   const [done, setDone] = useState<{ text: string; key?: string } | null>(null);
 
-  const loaded = useMemo(() => queue.data?.pages.flatMap((page) => page.items) ?? [], [queue.data]);
+  const loaded = useMemo(() => once(queue.data?.pages.flatMap((page) => page.items) ?? [], uidOf), [queue.data]);
   const people = useMemo(
     () =>
       loaded.flatMap((item) => {
@@ -172,6 +172,8 @@ export function PeoplePage() {
     onUndo: undoLast,
   });
 
+  /** Everybody read is decided, and more wait than were read. */
+  const coming = !current && queue.hasNextPage;
   const total = Math.max(people.length, (queue.data?.pages[0]?.waiting ?? 0) - (loaded.length - people.length));
   const count = t('queue.waitingPeople', { count: total });
   let note = null;
@@ -201,10 +203,10 @@ export function PeoplePage() {
         actions={wide && <RefreshButton onClick={() => void queue.refetch()} busy={queue.isFetching} />}
       />
       <QueuePosition text={current ? `${nameIn(t, current)}. ${count}` : ''} done={done && (done.key === undefined || covered.has(done.key)) ? done.text : null} />
-      {queue.isPending ? (
+      {queue.isPending || (coming && !queue.isError) ? (
         <CardSkeleton />
-      ) : queue.isError && loaded.length === 0 ? (
-        <LoadError error={queue.error} onRetry={() => void queue.refetch()} />
+      ) : queue.isError && (coming || loaded.length === 0) ? (
+        <LoadError error={queue.error} onRetry={() => void (coming ? queue.fetchNextPage() : queue.refetch())} />
       ) : !current ? (
         <QueueDone kinds={KINDS} title={t('reviewPeople.done')} />
       ) : (

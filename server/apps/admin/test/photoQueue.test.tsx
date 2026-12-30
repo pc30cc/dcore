@@ -118,6 +118,38 @@ describe('the photo queue', () => {
     expect(posts(api)).toHaveLength(1);
   });
 
+  it('says that nothing waits only when there is no next page, and asks for a refused one no more than it is pressed for', async () => {
+    let more: (answer: unknown) => void = () => undefined;
+    let asked = 0;
+    const api = queueApi({
+      'GET /v1/admin/moderation/photos': ({ query }) => {
+        if (!query['cursor']) return page([photo('12', 2)], 'more');
+        asked++;
+        return new Promise((resolve) => (more = resolve));
+      },
+    });
+    renderPanel('/moderation/photos', api);
+    await screen.findByText('Photo 1 of 1+', LIVE);
+    await waitFor(() => expect(asked).toBe(1));
+    await act(async () => more(problem(403, 'forbidden', { reason: 'role' })));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 300)));
+    expect(asked).toBe(1);
+    // The photo that was read is there all the same. The next one is asked for again as the admin goes on.
+    await see();
+    key('KeyA', 'a');
+    await waitFor(() => expect(asked).toBe(2));
+    expect(screen.queryByRole('region', { name: 'Photo under review' })).toBeNull();
+    expect(screen.queryByText('No photo is waiting')).toBeNull();
+    await act(async () => more(problem(403, 'forbidden', { reason: 'role' })));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 300)));
+    expect(asked).toBe(2);
+    expect(screen.queryByText('No photo is waiting')).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(asked).toBe(3));
+    await act(async () => more(page([photo('13', 3)])));
+    expect(within(await screen.findByRole('region', { name: 'Photo under review' })).getByText('Person 3')).toBeTruthy();
+  });
+
   it('takes a decided photo out for good, though the next page was on its way when it was sent', async () => {
     let more: (answer: unknown) => void = () => undefined;
     const api = queueApi({

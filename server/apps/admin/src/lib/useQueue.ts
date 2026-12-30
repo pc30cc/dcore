@@ -6,6 +6,8 @@ export interface QueueRead {
   isSuccess: boolean;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
+  /** The next page was asked for and did not come. */
+  isFetchNextPageError: boolean;
   fetchNextPage: () => unknown;
   refetch: () => unknown;
 }
@@ -28,9 +30,10 @@ const LOOK_AGAIN_MS = 45_000;
  * one that could not be sent) does not move them. When the item under
  * review leaves, the one after it takes its place.
  *
- * The next page is read when `ahead` items are left; a queue with nothing
- * left looks again by itself: who waits for work need not press for it.
- * Leaving the page sends the decisions that still wait for their ten
+ * The next page is read when `ahead` items are left (one that did not come
+ * is asked for again as the admin goes on, never by itself); a queue with
+ * nothing left looks again by itself: who waits for work need not press for
+ * it. Leaving the page sends the decisions that still wait for their ten
  * seconds.
  */
 export function useQueue<T>(read: QueueRead, items: readonly T[], keyOf: (item: T) => string, ahead = 5): QueuePlace<T> {
@@ -40,10 +43,15 @@ export function useQueue<T>(read: QueueRead, items: readonly T[], keyOf: (item: 
   const current = items[index];
   if (current !== undefined && (place.index !== index || place.key !== keyOf(current))) setPlace({ key: keyOf(current), index });
 
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = read;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = read;
+  const near = hasNextPage && items.length - index <= ahead;
+  const here = `${items.length} ${index}`;
+  const askedFrom = useRef('');
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage && items.length - index <= ahead) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, items.length, index, ahead]);
+    if (!near || isFetchingNextPage || (isFetchNextPageError && askedFrom.current === here)) return;
+    askedFrom.current = here;
+    void fetchNextPage();
+  }, [near, here, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   useLookAgain(read.isSuccess && items.length === 0 && !hasNextPage, read.refetch);
   useEffect(() => () => void sendDecisions(), []);
 
@@ -57,6 +65,15 @@ export function useQueue<T>(read: QueueRead, items: readonly T[], keyOf: (item: 
     },
     show: (key) => setPlace((was) => ({ ...was, key })),
   };
+}
+
+/**
+ * A list read page after page, each thing in it once: what comes again with
+ * a later page (somebody whose words were moved to the back meanwhile)
+ * keeps its place, as it was read last.
+ */
+export function once<T>(items: readonly T[], keyOf: (item: T) => string): T[] {
+  return [...new Map(items.map((item) => [keyOf(item), item])).values()];
 }
 
 /** A list with nothing in it looks again by itself while somebody looks at it. */

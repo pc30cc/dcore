@@ -231,6 +231,28 @@ describe('a person judged once', () => {
     expect(sent(api, item)).toEqual([[{ kind: 'text', id: '41', decision: 'approve' }], [{ kind: 'text', id: '42', decision: 'approve' }]]);
   });
 
+  it('shows somebody once who comes again with a later page, as they are now, and walks past them', async () => {
+    // A photo of theirs was decided meanwhile, which put their words at the back of the queue.
+    const first = reviewed(1, [photoPart('11', 0), wordsPart('41')]);
+    const again = reviewed(1, [wordsPart('41')]);
+    open([first, simple(2), simple(7), simple(8)], {
+      [LIST]: ({ query }) => (query['cursor'] ? peoplePage([again, simple(8)], 4) : peoplePage([first, simple(2), simple(7)], 4, 'more')),
+      [decideOf(first)]: decided(),
+    });
+    await card(1);
+    await waitFor(() => expect(part('photo:11')).toBeNull());
+    for (const n of [2, 7, 8, 1]) {
+      key('KeyJ');
+      await card(n);
+    }
+    expect(screen.getAllByText('4 people waiting').length).toBeGreaterThan(0);
+    await look(...words());
+    await userEvent.click(all());
+    await leave();
+    await card(2);
+    expect(screen.getAllByText('3 people waiting').length).toBeGreaterThan(0);
+  });
+
   it('sends a new profile back with words the person reads', async () => {
     const item = reviewed(1, [doorPart('51')]);
     const { api } = open([item]);
