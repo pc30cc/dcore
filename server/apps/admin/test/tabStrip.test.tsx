@@ -305,7 +305,7 @@ describe('the pages of a place on a phone', () => {
   async function open(locale: 'fa' | 'tr'): Promise<{ link: HTMLElement; strip: HTMLElement }> {
     signInAs(moderator);
     renderPanel('/moderation/device-bans', fakeApi({ 'GET /v1/admin/device-bans': () => ({ items: [], nextCursor: null }) }), { locale });
-    const name = locale === 'fa' ? 'شماره‌ها و گوشی‌های مسدود' : 'Engelli numaralar ve telefonlar';
+    const name = locale === 'fa' ? 'شماره‌ها و گوشی‌های مسدود' : 'Engellenen numaralar ve telefonlar';
     const link = await waitFor(() => {
       const found = [...document.querySelectorAll<HTMLElement>('[data-slot="place-tabs"] a')].find((it) => it.textContent === name);
       if (!found) throw new Error('not there yet');

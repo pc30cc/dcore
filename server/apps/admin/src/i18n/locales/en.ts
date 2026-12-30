@@ -1490,7 +1490,7 @@ export const en = {
   'appeals.body': 'What they say',
   'appeals.decision': 'What we decided',
   'appeals.told': 'They read this:',
-  'appeals.report': 'See the complaint',
+  'appeals.report': 'See the report',
   'appeals.history': '{count, plural, one {# other record} other {# other records}}',
   'appeals.liftedAlready': 'This restriction is gone already; the appeal can only be accepted.',
   'appeals.uphold': 'Refuse the appeal',

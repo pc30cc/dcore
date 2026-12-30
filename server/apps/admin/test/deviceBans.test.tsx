@@ -351,7 +351,7 @@ describe('its words', () => {
 
   it('is in Turkish too', async () => {
     renderPanel('/moderation/device-bans', bansApi(), { locale: 'tr' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Engelli numaralar ve telefonlar' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Engellenen numaralar ve telefonlar' })).toBeTruthy();
     expect((await screen.findAllByRole('button', { name: 'Engeli kaldır' })).length).toBe(2);
   });
 });

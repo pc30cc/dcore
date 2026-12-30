@@ -51,7 +51,7 @@ describe('the appeals page', () => {
     expect(card.getByText(/permanent/i).textContent).toMatch(/2026 · Permanent · by /i);
     expect(card.getByText('You harassed other members.')).toBeTruthy();
     expect(card.getByText('Four people complained.')).toBeTruthy();
-    expect(card.getByRole('link', { name: 'See the complaint' }).getAttribute('href')).toBe('/moderation/reports/21');
+    expect(card.getByRole('link', { name: 'See the report' }).getAttribute('href')).toBe('/moderation/reports/21');
     expect(card.getByText('1 other record')).toBeTruthy();
     expect(card.getByText('Please be kind.')).toBeTruthy();
     expect(button(/^Reject/)).toBeTruthy();

@@ -62,7 +62,7 @@ export const tr = {
   'search.page.moderation.appeals': 'itiraz, yasak, neden',
   'search.page.moderation.holds': 'mahkeme, polis, yasa',
   'search.page.moderation.terms': 'kötü sözler, küfür, filtre',
-  'search.page.moderation.device-bans': 'engelli telefonlar, telefon numarası, yasaklı',
+  'search.page.moderation.device-bans': 'engellenen telefonlar, telefon numarası, yasaklı',
   'search.page.users': 'kullanıcılar, kişi, telefon numarası, engelle, ara',
   'search.page.support': 'talepler, mesajlar, sorular, yanıtla',
   'search.page.support.settings': 'hazır yanıtlar, etiketler, saatler',

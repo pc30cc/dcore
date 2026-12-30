@@ -49,7 +49,7 @@ export function DeviceBansPage() {
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       <PageHeader
-        title={t('deviceBans.title')}
+        title={<span className="text-pretty whitespace-normal">{t('deviceBans.title')}</span>}
         description={t('deviceBans.about')}
         actions={
           writer && (
