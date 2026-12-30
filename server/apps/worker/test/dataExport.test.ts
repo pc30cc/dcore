@@ -240,6 +240,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
       'account.json',
       'blocks.json',
       'conversations.json',
+      'hidden-numbers.json',
       'messages.json',
       'moderation.json',
       'photos/1.webp',
@@ -267,6 +268,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
     // Nothing of the rest yet: an empty social profile, record, block list and report list.
     expect(JSON.parse(entries.get('social.json')!.toString('utf8'))).toBeNull();
     for (const name of ['moderation.json', 'blocks.json', 'reports.json']) expect(JSON.parse(entries.get(name)!.toString('utf8')), name).toEqual([]);
+    expect(JSON.parse(entries.get('hidden-numbers.json')!.toString('utf8'))).toEqual({ count: 0, addedAt: [] });
     // A block reads as an ended conversation, like any other end.
     const conversations = JSON.parse(entries.get('conversations.json')!.toString('utf8')) as { conversationId: string; state: string }[];
     expect(conversations.map((c) => [c.conversationId, c.state])).toEqual([
@@ -643,6 +645,34 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
     expect(text).not.toMatch(/"(lat|lng|h3|cell|geo|cityId|homeH3|travelH3|target|evidence)"/i);
   });
 
+  it('says how many numbers the person hides from and when, never which; somebody who hides the person’s own number is nowhere in theirs', async () => {
+    const her = await person('Sara');
+    const him = await person('Brother Name');
+    const [his, nobodys] = [randomBytes(32), randomBytes(32)];
+    await db.admin.query(
+      `INSERT INTO hidden_contacts (id, owner_id, viewer_id, created_at, subject_hash)
+       VALUES ($1, $2, $3, '2026-12-01T10:00:00Z', $4), ($5, $2, NULL, '2026-12-03T11:30:00Z', $6)`,
+      [ids.nextId(), her, him, his, ids.nextId(), nobodys],
+    );
+    // He blocked her before.
+    const [lo, hi] = BigInt(him) < BigInt(her) ? [him, her] : [her, him];
+    await db.admin.query(`INSERT INTO blocks (user_lo, user_hi, blocked_by) VALUES ($1, $2, $3)`, [lo, hi, him === lo ? 1 : 2]);
+    const textOf = (entries: Map<string, Buffer>) => [...entries.values()].map((data) => data.toString('utf8')).join('\n');
+
+    const hers = await archiveOf({ userId: her, exportId: ids.nextId() });
+    const numbers = parsed(hers, 'hidden-numbers.json') as { count: number; addedAt: string[] };
+    expect(numbers.count).toBe(2);
+    expect(numbers.addedAt.map((at) => new Date(at).toISOString())).toEqual(['2026-12-01T10:00:00.000Z', '2026-12-03T11:30:00.000Z']);
+    expect(Object.keys(numbers)).toEqual(['count', 'addedAt']);
+    for (const hash of [his, nobodys]) for (const form of ['hex', 'base64', 'base64url'] as const) expect(textOf(hers)).not.toContain(hash.toString(form));
+    expect(textOf(hers)).not.toContain('Brother Name');
+
+    const theirs = await archiveOf({ userId: him, exportId: ids.nextId() });
+    expect(parsed(theirs, 'hidden-numbers.json')).toEqual({ count: 0, addedAt: [] });
+    expect((parsed(theirs, 'blocks.json') as { name: string }[]).map((b) => b.name)).toEqual(['Deleted account']);
+    expect(textOf(theirs)).not.toContain('Sara');
+  });
+
   describe('for an admin', () => {
     const part = (messages: boolean, support: boolean, reports = true) => `m${messages ? 1 : 0}s${support ? 1 : 0}${reports ? '' : 'r0'}`;
 
@@ -707,6 +737,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
         'account.json',
         'blocks.json',
         'conversations.json',
+        'hidden-numbers.json',
         'messages.json',
         'moderation.json',
         'profile.json',
@@ -750,6 +781,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the account/export job (PostgreSQL, 
         'account.json',
         'blocks.json',
         'conversations.json',
+        'hidden-numbers.json',
         'moderation.json',
         'profile.json',
         'purchases.json',
