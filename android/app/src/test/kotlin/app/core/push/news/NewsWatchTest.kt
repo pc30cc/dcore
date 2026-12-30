@@ -208,6 +208,18 @@ class NewsWatchTest {
         assertEquals(0, asked)
     }
 
+    /** Before Android 9 the job runs without a network too: nothing is tried, and nothing is tried again a minute later. */
+    @Test
+    fun withoutANetworkTheBackgroundJobAsksNothing() = runTest {
+        signedInWith(on)
+        online = false
+        assertEquals(NewsAnswer.Asked(900), watch.check())
+        assertEquals(0, asked)
+        online = true
+        watch.check()
+        assertEquals(1, asked)
+    }
+
     @Test
     fun theFrontAsksOnceAndTheTimeOfLeavingCountsOnlyWithAnAnswer() = runTest {
         signedInWith(on)

@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import androidx.work.Constraints
+import androidx.work.NetworkType
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -38,3 +41,24 @@ fun Context.internetAvailability(): Flow<Boolean> = callbackFlow {
     runCatching { manager.registerDefaultNetworkCallback(callback) }
     awaitClose { runCatching { manager.unregisterNetworkCallback(callback) } }
 }.distinctUntilChanged()
+
+/**
+ * The network a background job waits for: one that leads to the internet,
+ * also where Android could not prove that it does.
+ *
+ * What WorkManager calls connected is a network Android has "validated": an
+ * address of Google's has answered over it. Where Google is out of reach none
+ * ever is. The phone is online all day, and a job that waits for that never
+ * runs. From Android 9 on a job says itself what it needs; [before] is what
+ * an older phone is asked for.
+ */
+fun anyNetwork(before: NetworkType = NetworkType.CONNECTED): Constraints = Constraints.Builder()
+    .setRequiredNetworkRequest(
+        NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            // Asked for unless it is said: a VPN leads there as well.
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build(),
+        before,
+    )
+    .build()

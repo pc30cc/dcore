@@ -157,7 +157,8 @@ class NewsWatch(
     suspend fun check(): NewsAnswer {
         // Nobody is here: the server hears of a change when the app is opened.
         settle("check", tell = false)
-        if (mode() == NewsMode.None || inFront()) return NewsAnswer.Asked(pace())
+        // Without a network there is nobody to ask, and the next turn is soon enough.
+        if (mode() == NewsMode.None || inFront() || !online()) return NewsAnswer.Asked(pace())
         return ask()
     }
 
