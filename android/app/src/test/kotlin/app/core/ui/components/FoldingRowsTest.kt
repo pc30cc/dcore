@@ -34,15 +34,30 @@ class FoldingRowsTest {
 
     private fun top(text: String) = compose.onNodeWithText(text).getUnclippedBoundsInRoot().top
 
+    /** The list becomes [next] and a few frames go by, with its rows on their way: from here the clock stands still. */
+    private fun onTheWayTo(next: List<String>) {
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        items = next
+        repeat(4) {
+            // What changed is told to the composition first (the clock does not move), then a frame draws it.
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+        }
+    }
+
+    private fun arrive() {
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+    }
+
     @Test
     fun theOneThatLeavesFoldsAwayWhereItStood() {
         rows()
-        compose.mainClock.autoAdvance = false
-        items = listOf("B", "C")
-        repeat(4) { compose.mainClock.advanceTimeByFrame() }
+        onTheWayTo(listOf("B", "C"))
         // Still there, over the one that is the first already.
         assertTrue(top("A first going") < top("B first"))
-        compose.mainClock.advanceTimeBy(2_000)
+        arrive()
         compose.onAllNodesWithText("A", substring = true).assertCountEquals(0)
         assertTrue(top("B first") < top("C"))
     }
@@ -67,11 +82,10 @@ class FoldingRowsTest {
     @Test
     fun oneThatComesBackWhileItGoesStays() {
         rows()
-        compose.mainClock.autoAdvance = false
-        items = listOf("A", "C")
-        repeat(4) { compose.mainClock.advanceTimeByFrame() }
-        items = listOf("A", "B", "C")
-        compose.mainClock.advanceTimeBy(2_000)
+        onTheWayTo(listOf("A", "C"))
+        compose.onNodeWithText("B going").assertExists()
+        onTheWayTo(listOf("A", "B", "C"))
+        arrive()
         assertTrue(top("A first") < top("B") && top("B") < top("C"))
     }
 }
