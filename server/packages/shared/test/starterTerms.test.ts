@@ -53,6 +53,12 @@ describe('the starter terms', () => {
     for (const term of refused) expect(term.locale, term.term).toBe(PERSIAN_LETTERS.test(term.term) ? 'fa' : null);
   });
 
+  it('lists a refused pair of Persian words joined too where nothing shows the difference: the first ends in a letter that never joins the next', () => {
+    const persian = new Set(STARTER_TERMS.filter((term) => term.places === STARTER_REFUSED_PLACES && term.locale === 'fa').map((term) => term.term));
+    // Alef, dal, zal, reh, zeh, jeh and vav.
+    for (const term of persian) expect(persian.has(term.replace(/(?<=[\u0627\u062F\u0630\u0631\u0632\u0698\u0648])[ \u200C]/gu, '')), term).toBe(true);
+  });
+
   it('writes Persian with its own letters (or as Finglish), and no invisible character but the non-joiner inside Persian words', () => {
     for (const { term, locale } of STARTER_TERMS) {
       expect(INVISIBLE.test(term), `${locale} ${term}`).toBe(false);
