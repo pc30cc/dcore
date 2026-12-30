@@ -11,6 +11,7 @@ import {
   crashAndroid,
   crashBuildName,
   crashFaultOf,
+  crashLineKind,
   crashPhone,
   crashReportBodySchema,
   crashScreen,
@@ -198,6 +199,20 @@ describe('crashFaultOf', () => {
     const native = stack('#00 pc 04e0c8 /apex/lib64/bionic/libc.so (abort+168)', '#01 pc 01d8f30 /data/app/x/libopus.so (opus_encode+44)', '#02 pc 0123 /data/app/x/libopus.so');
     expect(crashFaultOf('native', native, '')).toMatchObject({ error: null, place: 'libopus.so opus_encode' });
     expect(crashFaultOf('native', native.replace('+44', '+51'), '').key).toBe(crashFaultOf('native', native, '').key);
+  });
+
+  it('tells the lines of a kept stack apart for its reader: the errors, the app\'s own frames, the phone\'s', () => {
+    const kept = stack(
+      'java.lang.RuntimeException: hello',
+      'at android.os.Handler.dispatchMessage(Handler.java:106)',
+      'at a.b.c(SourceFile:12)',
+      '#00 pc 04e0c8 /apex/lib64/bionic/libc.so (abort+168)',
+      '#01 pc 01d8f30 /data/app/x/libopus.so (opus_encode+44)',
+      '... 9 more',
+      'Caused by: a.d',
+      'Suppressed: java.io.IOException',
+    );
+    expect(kept.split('\n').map(crashLineKind)).toEqual(['error', 'platform', 'own', 'platform', 'own', 'platform', 'error', 'error']);
   });
 });
 

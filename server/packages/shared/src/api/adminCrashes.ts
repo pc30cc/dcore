@@ -65,6 +65,9 @@ export type AdminCrashFault = z.infer<typeof adminCrashFaultSchema>;
 
 /** The first page's figures: the newest builds that reported anything, and every fault's reports of the last days (today last). */
 export const adminCrashOverviewSchema = z.object({
+  /** `crash.reports`: whether reports are taken now, and the days a fault stays after its last one. */
+  enabled: z.boolean(),
+  keepDays: int,
   builds: z.array(z.object({ build, name: z.string(), faults: int, reports: int })).max(CRASH_LIST_BUILDS),
   days: z.array(z.object({ day: dateSchema, reports: int })).length(CRASH_LIST_DAYS),
 });

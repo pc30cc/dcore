@@ -2,13 +2,15 @@ import { expandGrants } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { adminWith, fakeApi, renderPanel, resetPanel, signInAs } from './panel';
-import { HOLDERS, ROLES, alerts, backups, health, partitions, queues, streams } from './systemFixtures';
+import { detail, fault, overview } from './crashFixtures';
+import { HOLDERS, ROLES, alerts, backups, health, news, partitions, queues, streams } from './systemFixtures';
 
 /**
  * The system area in the navigation: Roles after Admins (`admins.read`),
- * Jobs and health at the end of the System group (`system.read`), among the
- * seeded roles both held by the owner role alone; `/system` opens the jobs page. Each
- * address refuses the others without asking the API.
+ * Jobs and health and Crashes at the end of the System group
+ * (`system.read`), among the seeded roles all held by the owner role alone;
+ * `/system` opens the jobs page. Each address refuses the others without
+ * asking the API.
  */
 
 const SEEDED_GRANTS: Readonly<Record<string, readonly string[]>> = {
@@ -31,6 +33,9 @@ const api = () =>
     'GET /v1/admin/system/partitions': () => partitions(),
     'GET /v1/admin/system/backups': () => backups(),
     'GET /v1/admin/system/alerts': () => alerts(),
+    'GET /v1/admin/system/news': () => news(),
+    'GET /v1/admin/system/crashes': () => ({ items: [fault()], nextCursor: null, overview: overview() }),
+    'GET /v1/admin/system/crashes/7': () => detail(),
     'GET /v1/admin/roles': () => ({ items: ROLES }),
     'GET /v1/admin/roles/holders': () => HOLDERS,
     'GET /v1/admin/stats/live': () => ({}),
@@ -46,14 +51,17 @@ beforeEach(() => {
 });
 
 describe('the system area in the navigation', () => {
-  it('gives the owner Roles after Admins and Jobs and health at the end of the System group', async () => {
+  it('gives the owner Roles after Admins, and Jobs and health and Crashes at the end of the System group', async () => {
     as('superadmin');
     renderPanel('/system/roles', api());
     expect(await screen.findByRole('heading', { level: 1, name: 'Roles' })).toBeTruthy();
     const all = links();
     const admins = all.findIndex(([, href]) => href === '/system/admins');
     expect(all[admins + 1]).toEqual(['Roles', '/system/roles']);
-    expect(all.at(-1)).toEqual(['Jobs and health', '/system/jobs']);
+    expect(all.slice(-2)).toEqual([
+      ['Jobs and health', '/system/jobs'],
+      ['Crashes', '/system/crashes'],
+    ]);
     // The placeholder is gone.
     expect(all.find(([, href]) => href === '/system')).toBeUndefined();
   });
@@ -65,20 +73,27 @@ describe('the system area in the navigation', () => {
     expect(router.state.location.pathname).toBe('/system/jobs');
   });
 
-  it.each(['admin', 'moderator', 'support', 'finance', 'marketing', 'analyst'])('hides both from a %s and refuses their addresses', async (role) => {
+  it.each(['admin', 'moderator', 'support', 'finance', 'marketing', 'analyst'])('hides them from a %s and refuses their addresses', async (role) => {
     as(role);
     const fake = api();
+    for (const address of ['/system/crashes', '/system/crashes/7']) {
+      const view = renderPanel(address, fake);
+      expect(await screen.findByText('No access'), address).toBeTruthy();
+      view.unmount();
+    }
     renderPanel('/system/jobs', fake);
     expect(await screen.findByText('No access')).toBeTruthy();
     const hrefs = links().map(([, href]) => href);
     expect(hrefs).not.toContain('/system/jobs');
+    expect(hrefs).not.toContain('/system/crashes');
     expect(hrefs).not.toContain('/system/roles');
+    expect(fake.calls.filter((call) => call.path.startsWith('/v1/admin/system/crashes'))).toHaveLength(0);
     await waitFor(() => expect(fake.of('GET /v1/admin/system/health')).toHaveLength(0));
     expect(fake.of('GET /v1/admin/system/queues')).toHaveLength(0);
     expect(fake.of('GET /v1/admin/system/backups')).toHaveLength(0);
   });
 
-  it('opens Roles alone to an admin holding admins.read, and Jobs and health alone with system.read', async () => {
+  it('opens Roles alone to an admin holding admins.read, and Jobs and health and Crashes alone with system.read', async () => {
     signInAs(adminWith(['admins.read'], ['ops']));
     const fake = api();
     const view = renderPanel('/system/jobs', fake);
@@ -88,7 +103,9 @@ describe('the system area in the navigation', () => {
     signInAs(adminWith(['system.read'], ['ops']));
     renderPanel('/system/roles', fake);
     expect(await screen.findByText('No access')).toBeTruthy();
-    expect(links().map(([, href]) => href)).toContain('/system/jobs');
+    const system = links().map(([, href]) => href);
+    expect(system).toContain('/system/jobs');
+    expect(system).toContain('/system/crashes');
     expect(fake.of('GET /v1/admin/roles/holders')).toHaveLength(0);
   });
 
@@ -96,6 +113,6 @@ describe('the system area in the navigation', () => {
     as('superadmin');
     renderPanel('/system/jobs', api(), { locale: 'fa' });
     const nav = (await screen.findAllByRole('navigation', { name: 'بخش‌ها' }))[0]!;
-    for (const word of ['نقش‌ها', 'کارها و سلامت سیستم']) expect(within(nav).getByText(word)).toBeTruthy();
+    for (const word of ['نقش‌ها', 'کارها و سلامت سیستم', 'کرش‌ها']) expect(within(nav).getByText(word)).toBeTruthy();
   });
 });

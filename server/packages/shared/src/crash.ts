@@ -22,7 +22,7 @@ import type { CrashKind } from './codes.js';
 
 /** The longest stack a report may carry, in characters. */
 export const CRASH_STACK_MAX = 16_384;
-/** The reports of one address and phone in a UTC day, and the days a fault is kept, without a stored row; and their bounds. */
+/** The reports of one address and phone in 24 hours, and the days a fault is kept, without a stored row; and their bounds. */
 export const CRASH_REPORTS_DEFAULT = { enabled: true, per_day: 5, keep_days: 90 } as const;
 export const CRASH_REPORTS_BOUNDS = { perDay: { min: 1, max: 50 }, keepDays: { min: 7, max: 365 } } as const;
 /** Android's own ceiling of a version code. */
@@ -160,6 +160,13 @@ function frameOf(line: string): StackFrame | null {
   const native = /^\t#\d+ pc ([0-9a-f]+) (\S+)(?: \((.+?)(?:\+\d+)?\))?$/.exec(line);
   if (native) return { name: `${native[2]!} ${native[3] ?? native[1]!}`, platform: PLATFORM_LIBRARY.test(native[2]!) };
   return null;
+}
+
+/** What a line of a kept stack is to its reader: an error's class, a frame of the app's own, or one of the phone's and the language's. */
+export function crashLineKind(line: string): 'error' | 'own' | 'platform' {
+  const frame = frameOf(line);
+  if (frame) return frame.platform ? 'platform' : 'own';
+  return line.startsWith('\t') ? 'platform' : 'error';
 }
 
 export interface CrashFault {

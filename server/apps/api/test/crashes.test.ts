@@ -241,6 +241,8 @@ describe.skipIf(!hasInfrastructure)('crash reports', () => {
       expect(json(res)).toMatchObject({ code: 'crash_reports_off' });
       expect(statements(res)).toBe(0);
       expect(await documentOf()).toEqual({ enabled: false, perDay: 5 });
+      // The panel says so too: an empty list must not read as an app without crashes.
+      expect((await list()).overview).toMatchObject({ enabled: false, keepDays: 90 });
       await setAppConfig(h, 'crash.reports', { enabled: true, per_day: 2, keep_days: 90 });
       expect(await documentOf()).toEqual({ enabled: true, perDay: 2 });
       expect([(await send(report())).statusCode, (await send(report())).statusCode, (await send(report())).statusCode]).toEqual([204, 204, 429]);
@@ -274,6 +276,7 @@ describe.skipIf(!hasInfrastructure)('crash reports', () => {
     it('counts a time that cannot be as now', async () => {
       for (const at of [new Date(Date.now() + 3 * DAY).toISOString(), new Date(Date.now() - 400 * DAY).toISOString(), 'yesterday']) expect((await sendFromAnother({ at })).statusCode).toBe(204);
       const { overview } = await list();
+      expect(overview).toMatchObject({ enabled: true, keepDays: 90 });
       expect(overview!.days).toHaveLength(CRASH_LIST_DAYS);
       expect(overview!.days.at(-1)).toEqual({ day: today(), reports: 3 });
       expect(overview!.builds).toEqual([{ build: 42, name: '1.4.2', faults: 1, reports: 3 }]);

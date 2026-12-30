@@ -135,6 +135,7 @@ export const adminCrashRoutes: FastifyPluginAsyncZod = async (app) => {
     async (request, reply) => {
       const { build, kind, state, cursor, limit } = request.query;
       const after = readCursor(cursor);
+      const settings = app.cfg.get().app['crash.reports'];
       const { faults, overview } = await crashList(app.pg, {
         state,
         kind: kind === undefined ? null : crashKind.code(kind),
@@ -149,7 +150,9 @@ export const adminCrashRoutes: FastifyPluginAsyncZod = async (app) => {
       return reply.headers(noStore).send({
         items: page.map(faultOf),
         nextCursor: faults.length > limit && last !== undefined ? encodeCursor(lastKey(last)) : null,
-        ...(overview === null ? {} : { overview: { builds: overview.builds, days: lastDays(overview.days, CRASH_LIST_DAYS, Date.now()) } }),
+        ...(overview === null
+          ? {}
+          : { overview: { enabled: settings.enabled, keepDays: settings.keep_days, builds: overview.builds, days: lastDays(overview.days, CRASH_LIST_DAYS, Date.now()) } }),
       });
     },
   );
