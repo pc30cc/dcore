@@ -33,6 +33,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -173,6 +174,9 @@ interface ChatActions {
     /** «نه، مشکلی نیست»: the word of care under [message] goes away for good. */
     fun hideCaution(message: ChatMessage) {}
 
+    /** The thread is left with [text] in its composer: it waits there. */
+    fun left(text: String) {}
+
     /** First messages: accepts theirs, declines them, or takes the account's own back ([ChatUiState.first]). */
     fun acceptFirst() {}
     fun declineFirst() {}
@@ -200,6 +204,7 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit, onOpenSafety: () -> Unit =
             ownProfile = { graph.api.cachedMe()?.profile },
             presence = graph.api::conversationPresence,
             knownCards = KnownCards.shared,
+            drafts = Drafts.shared,
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -263,6 +268,7 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit, onOpenSafety: () -> Unit =
                 if (checkInAt != null) graph.appScope.launch { graph.safetyCheckIns.plan(conversationId, name, checkInAt) }
             }
             override fun openSafety() = safety()
+            override fun left(text: String) = vm.left(text)
         }
     }
     ChatScreen(
@@ -278,6 +284,7 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit, onOpenSafety: () -> Unit =
         gifs = config?.gif?.takeIf { it.enabled },
         pace = pace,
         waves = waves,
+        half = remember(vm) { vm.draft },
     )
 }
 
@@ -311,9 +318,11 @@ fun ChatScreen(
     pace: Float? = null,
     /** How loud the voice messages on this phone are along their length. */
     waves: VoiceWaves = remember { VoiceWaves(file = { null }) },
+    /** What was typed here before and not sent. */
+    half: String = "",
 ) {
     val snackbar = remember { SnackbarHostState() }
-    var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(half, TextRange(half.length))) }
     val focus = remember { FocusRequester() }
     var sheet by remember { mutableStateOf<ChatSheet?>(null) }
     var gifSheet by remember { mutableStateOf(false) }
@@ -354,6 +363,9 @@ fun ChatScreen(
     }
 
     val live = !state.ended && !state.gone
+    // Half a message waits for the next visit; in a thread that ended there is nothing to finish it for.
+    val waits by rememberUpdatedState(if (live) draft.text else "")
+    DisposableEffect(actions) { onDispose { actions.left(waits) } }
     val attachments = attachments(
         media,
         onPhoto = if (canSendPhotos) ({ pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) else null,

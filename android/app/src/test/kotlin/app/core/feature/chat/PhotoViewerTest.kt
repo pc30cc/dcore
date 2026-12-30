@@ -34,10 +34,10 @@ class PhotoViewerTest {
 
     @get:Rule val compose = createComposeRule()
 
-    private val actions = Proxy.newProxyInstance(ChatActions::class.java.classLoader, arrayOf(ChatActions::class.java)) { _, method, _ ->
+    private val actions = Proxy.newProxyInstance(ChatActions::class.java.classLoader, arrayOf(ChatActions::class.java)) { self, method, args ->
         when (method.name) {
             "hashCode" -> 1
-            "equals" -> false
+            "equals" -> self === args[0]
             "toString" -> "actions"
             else -> null
         }

@@ -38,6 +38,8 @@ data class ConversationsUiState(
     /** Conversations with a last message, newest activity first. */
     val conversations: List<Conversation> = emptyList(),
     val typing: Set<Id> = emptySet(),
+    /** What waits unsent in a conversation's composer ([Drafts]). */
+    val drafts: Map<Id, String> = emptyMap(),
     /** First messages with people not matched yet, whichever way, by person. */
     val firsts: List<FirstTalk> = emptyList(),
     /** Which of theirs were looked at ([ChatSync.seenFirsts]). */
@@ -71,6 +73,8 @@ class ConversationsViewModel(
     pushAvailability: Flow<PushAvailability>,
     /** How many like the account without it seeing who; null when it sees them, or nobody does. */
     hiddenLikes: Flow<LikesTotal?> = flowOf(null),
+    /** Where half a message waits for the next visit. */
+    drafts: Drafts = Drafts(),
     /** The account's own profile as stored on the phone (no request); null when none is. */
     private val ownProfile: suspend () -> OwnProfile? = { null },
 ) : ViewModel() {
@@ -93,19 +97,26 @@ class ConversationsViewModel(
         availability == PushAvailability.NO_PLAY_SERVICES && !dismissed
     }
 
+    /** Who writes, and what of the account's own is half written. */
+    private val writing = combine(
+        sync.typing,
+        sync.account.flatMapLatest { who -> if (who == null) flowOf(emptyMap<Id, String>()) else drafts.of(who) },
+    ) { typing, half -> typing.keys to half }
+
     private val firsts = combine(sync.requests.inbox, sync.requests.sent, sync.seenFirsts) { inbox, sent, seen -> firstTalks(inbox.items, sent.items) to seen }
 
     /** What stands around the rows. */
     private class Around(val list: Triple<ListSyncState, RealtimeHealth, Boolean>, val pushUnavailable: Boolean, val own: OwnProfile?, val likes: LikesTotal?, val notice: ChatNotice?)
 
     val state: StateFlow<ConversationsUiState> =
-        combine(sync.account, rows, sync.typing, firsts, combine(status, push, own, hiddenLikes, notice, ::Around)) { me, all, typing, (firsts, seen), around ->
+        combine(sync.account, rows, writing, firsts, combine(status, push, own, hiddenLikes, notice, ::Around)) { me, all, (typing, half), (firsts, seen), around ->
             val (list, health, pull) = around.list
             ConversationsUiState(
                 me = me,
                 newMatches = all.filter { it.lastMessage == null },
                 conversations = all.filter { it.lastMessage != null },
-                typing = typing.keys,
+                typing = typing,
+                drafts = half,
                 // One's own to someone who is a conversation by now is that conversation.
                 firsts = firsts.filter { f -> f.received.isNotEmpty() || all.none { it.peer.id == f.peer.id } },
                 seenFirsts = seen,

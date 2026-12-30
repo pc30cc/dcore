@@ -320,6 +320,16 @@ class ConversationsScreenTest {
     }
 
     @Test
+    fun halfAMessageOfTheirOwnWaitsInItsRow() {
+        val state = ready(talking, mineLast).copy(drafts = mapOf("2002" to "Friday is", "2003" to "Shall we say\nsix?"))
+        show(state)
+        compose.onNode(hasContentDescription("Sara, Draft: \u2068Shall we say\u2069, ", substring = true)).assertIsDisplayed()
+        compose.onNodeWithText("Draft:", useUnmergedTree = true).assertExists()
+        // What she wrote since comes before what was not said yet.
+        compose.onNode(hasContentDescription("Negar, Verified, 3 unread, \u2068Are you free on Friday?\u2069", substring = true)).assertIsDisplayed()
+    }
+
+    @Test
     fun typingReplacesThePreview() {
         show(ready(talking, typing = setOf("2002")))
         compose.onNode(hasContentDescription("Negar, Verified, 3 unread, typing…", substring = true)).assertIsDisplayed()
@@ -401,16 +411,23 @@ class ConversationsScreenTest {
 
     @Test
     fun aTurkishNameIsFoundWhicheverIItIsTypedWith() {
-        fun named(name: String) = conversation(id = "3001", peer = peer(id = "eturk00000001", name = name), lastMessage = wire(5100, NEGAR, "Merhaba"))
-        assertTrue(matchesSearch(named("İrem"), "irem"))
-        assertTrue(matchesSearch(named("İrem"), "İrem"))
-        assertTrue(matchesSearch(named("İrem"), "İR"))
-        assertTrue(matchesSearch(named("Işıl"), "ışıl"))
-        assertTrue(matchesSearch(named("Işıl"), "Işıl"))
-        assertTrue(matchesSearch(named("Işıl"), "isil"))
-        assertTrue(matchesSearch(named("José"), "jose"))
-        assertTrue(matchesSearch(named("Negar"), "neg"))
-        assertTrue(!matchesSearch(named("Irem"), "arem"))
+        assertTrue(nameMatches("İrem", "irem"))
+        assertTrue(nameMatches("İrem", "İrem"))
+        assertTrue(nameMatches("İrem", "İR"))
+        assertTrue(nameMatches("Işıl", "ışıl"))
+        assertTrue(nameMatches("Işıl", "Işıl"))
+        assertTrue(nameMatches("Işıl", "isil"))
+        assertTrue(nameMatches("José", "jose"))
+        assertTrue(nameMatches("Negar", "neg"))
+        assertTrue(!nameMatches("Irem", "arem"))
+    }
+
+    @Test
+    fun aPersianNameIsFoundWithAnyKeyboardAndWithoutItsHalfSpace() {
+        assertTrue("an Arabic yeh", nameMatches("علی", "\u0639\u0644\u064a"))
+        assertTrue("an Arabic kaf", nameMatches("کیانا", "\u0643\u06cc\u0627"))
+        assertTrue(nameMatches("گل\u200cنار", "گلنار"))
+        assertTrue(!nameMatches("علی", "مینا"))
     }
 
     @Test

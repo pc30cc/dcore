@@ -5,6 +5,7 @@
     <string name="chat_list_loading">در حال بارگذاری گفتگوها</string>
     <string name="chats_search">جستجو</string>
     <string name="chats_search_none">کسی با این اسم نیست</string>
+    <string name="chats_draft">پیش‌نویس:</string>
     <string name="chats_filter_unread">خوانده‌نشده</string>
     <string name="chats_new_match">با هم مچ شدید</string>
     <string name="chats_unread_none">پیام نخونده‌ای نداری</string>

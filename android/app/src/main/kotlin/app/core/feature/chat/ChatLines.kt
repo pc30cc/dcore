@@ -70,6 +70,7 @@ internal fun ConversationLine(
     me: String?,
     own: OwnProfile?,
     typing: Boolean,
+    draft: String?,
     clock: ChatClockText,
     today: LocalDate,
     onClick: () -> Unit,
@@ -80,9 +81,16 @@ internal fun ConversationLine(
     val last = conversation.lastMessage
     val unread = conversation.unread
     val liked = likedKindOf(last, me, own)
-    val preview = if (typing) brandString(R.string.chat_typing) else previewText(last, me, liked = liked, named = false) ?: brandString(R.string.chats_new_match)
+    // Half a message of the account's own waits to be finished: that is what the chat stands at, until they write something new.
+    val half = draft?.takeIf { !typing && unread == 0 }?.let { isolate(it.trim().lineSequence().first()) }
+    val lead = half?.let { brandString(R.string.chats_draft) }
+    val preview = if (typing) brandString(R.string.chat_typing) else half ?: previewText(last, me, liked = liked, named = false) ?: brandString(R.string.chats_new_match)
     // What TalkBack reads: a call's length in words ("12 minutes, 34 seconds"), not the short units shown.
-    val spoken = if (typing) preview else previewText(last, me, spoken = true, liked = liked) ?: preview
+    val spoken = when {
+        typing -> preview
+        half != null -> "$lead $half"
+        else -> previewText(last, me, spoken = true, liked = liked) ?: preview
+    }
     val time = chatTime(clock, last?.at ?: conversation.createdAt, today)
     val myTurn = !typing && isMyTurn(conversation)
     val said = buildList {
@@ -106,8 +114,9 @@ internal fun ConversationLine(
         onClick = onClick,
         onMenu = onMenu,
         modifier = modifier,
-        ticks = ticksOf(conversation, me),
-        sign = if (typing) null else signOf(last),
+        ticks = if (half == null) ticksOf(conversation, me) else null,
+        sign = if (typing || half != null) null else signOf(last),
+        lead = lead,
         typing = typing,
         unread = unread,
         muted = conversation.muted,
@@ -159,7 +168,8 @@ internal fun FirstTalkLine(
  * One line of the list, as a messenger's: the round photo with the online
  * dot, the name in bold with the time at its end, and under them the last
  * message on one line after its signs (how far one's own got, what a photo,
- * a recording or a call is), «داره می‌نویسه…» in green while they write. What
+ * a recording or a call is), «داره می‌نویسه…» in green while they write, or
+ * [lead] in colour before one's own words that were not sent yet. What
  * waits to be read is darker and bolder, its count at the end; where only an
  * answer is due ([myTurn]), a small dot stands there. No lines between the
  * rows: the photos keep them apart.
@@ -178,6 +188,7 @@ private fun ChatLine(
     modifier: Modifier,
     ticks: RowTicks? = null,
     sign: ImageVector? = null,
+    lead: String? = null,
     typing: Boolean = false,
     unread: Int = 0,
     muted: Boolean = false,
@@ -229,6 +240,7 @@ private fun ChatLine(
                         )
                     }
                     if (sign != null) Icon(sign, contentDescription = null, tint = if (waits) c.text2 else c.text3, modifier = signs)
+                    if (lead != null) Text(lead, style = t.type.bodyStrong, color = c.primary, maxLines = 1)
                     WholeWords(
                         preview,
                         style = if (waits || typing) t.type.bodyStrong else t.type.body,

@@ -232,6 +232,8 @@ class ChatViewModel(
     private val presence: (suspend (Id) -> PeerPresence)? = null,
     /** Profiles this phone was shown already, for the start of a thread; none is asked for. */
     private val knownCards: KnownCards = KnownCards(),
+    /** Where half a message waits for the next visit. */
+    private val drafts: Drafts = Drafts(),
 ) : ViewModel() {
 
     private val window = MutableStateFlow(WINDOW)
@@ -290,6 +292,14 @@ class ChatViewModel(
 
     private val player: ThreadVoicePlayer? = voice?.let {
         ThreadVoicePlayer(viewModelScope, it.source, it.engine(), diag, onFailed = { offline -> notify { id -> ChatNotice.VoiceFailed(id, offline) } })
+    }
+
+    /** What was typed here before and not sent. */
+    val draft: String get() = account.value?.let { drafts.of(it, conversationId) }.orEmpty()
+
+    /** The thread is left with [text] in its composer. */
+    fun left(text: String) {
+        account.value?.let { drafts.keep(it, conversationId, text) }
     }
 
     /** The voice message playing (or paused, or being fetched), by its bubble's key. */

@@ -67,6 +67,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.i18n.brandString
+import app.core.i18n.searchFold
 import app.core.model.Catalog
 import app.core.model.Conversation
 import app.core.model.Id
@@ -91,10 +92,8 @@ import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalBlur
 import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
-import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
-import java.util.Locale
 import kotlinx.coroutines.flow.combine
 
 /** What the chat list can be asked to do. */
@@ -128,6 +127,7 @@ fun ConversationsRoute(onOpen: (Id) -> Unit, onOpenFirst: (PublicUid) -> Unit, o
             graph.chat.sync,
             graph.push.availability,
             ownProfile = { graph.api.cachedMe()?.profile },
+            drafts = Drafts.shared,
             hiddenLikes = combine(graph.likesFeed.total, graph.entitlements.entitlements) { total, plan ->
                 total?.takeIf { it.count > 0 && plan?.features?.seeLikes == false }
             },
@@ -452,6 +452,7 @@ private fun LazyListScope.chatLines(
             state.me,
             state.own,
             typing = row.conversation.id in state.typing,
+            draft = state.drafts[row.conversation.id],
             clock = clock,
             today = today,
             onClick = { actions.open(row.conversation.id) },
@@ -527,20 +528,13 @@ internal fun chatRows(state: ConversationsUiState, query: String, filter: ChatFi
 }.sortedByDescending { it.at }
 
 /**
- * Whether [conversation] is one the search for [query] keeps: its name, in
- * any case and without marks, Turkish's dotted and dotless i read as one
- * («İrem» for "irem", «Işıl» for "ışıl").
+ * Whether the search for [query] keeps someone called [name]: in any case and
+ * without marks, Turkish's dotted and dotless i read as one («İrem» for
+ * "irem", «Işıl» for "ışıl"), an Arabic keyboard's letters as Persian ones
+ * («علي» for «علی»), with a half space or without.
  */
-internal fun matchesSearch(conversation: Conversation, query: String): Boolean =
-    nameMatches(conversation.peer.name, query)
-
-private fun nameMatches(name: String, query: String): Boolean = query.isBlank() || searchFold(name).contains(searchFold(query))
-
-private val MARKS = Regex("\\p{M}+")
-
-/** [text] as the search compares it: lower case, decomposed with its marks dropped, «ı» as "i". */
-internal fun searchFold(text: String): String =
-    Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(MARKS, "").replace('ı', 'i')
+internal fun nameMatches(name: String, query: String): Boolean =
+    query.isBlank() || searchFold(name, joiner = "").contains(searchFold(query, joiner = ""))
 
 private const val SEARCH_KEY = "search"
 private const val PAGE_AHEAD = 3

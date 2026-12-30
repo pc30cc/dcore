@@ -65,7 +65,10 @@ class ComposerTest {
     private val calls = mutableListOf<String>()
     private var recording by mutableStateOf<RecordingState?>(null)
 
-    private val actions = Proxy.newProxyInstance(ChatActions::class.java.classLoader, arrayOf(ChatActions::class.java)) { _, method, args ->
+    /** The thread is on the screen. */
+    private var there by mutableStateOf(true)
+
+    private val actions = Proxy.newProxyInstance(ChatActions::class.java.classLoader, arrayOf(ChatActions::class.java)) { self, method, args ->
         when (method.name) {
             "startRecording" -> {
                 calls += "start"
@@ -84,8 +87,11 @@ class ComposerTest {
                 calls += "text:${args[0]}"
                 true
             }
+            "left" -> {
+                calls += "left:${args[0]}"
+            }
             "hashCode" -> 1
-            "equals" -> false
+            "equals" -> self === args[0]
             "toString" -> "actions"
             else -> null
         }
@@ -94,19 +100,20 @@ class ComposerTest {
     @Before
     fun allowTheMicrophone() = shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(Manifest.permission.RECORD_AUDIO)
 
-    private fun show(rows: List<ChatMessage> = listOf(row(1, mine = false, body = "Hey")), direction: LayoutDirection = LayoutDirection.Ltr) {
+    private fun show(rows: List<ChatMessage> = listOf(row(1, mine = false, body = "Hey")), direction: LayoutDirection = LayoutDirection.Ltr, half: String = "", ended: Boolean = false) {
         val state = ChatUiState(
             me = ME,
             conversation = conversation(),
             items = buildTranscript(rows, emptyList(), conversation(), readReceipts = true, atTop = true, me = ME, zone = ChatTestData.zone),
             loading = false,
             moreOlder = false,
+            ended = ended,
             connection = RealtimeHealth.CONNECTED,
         )
         compose.setContent {
             AppTheme(template = Templates.of(Templates.WHITE)) {
                 CompositionLocalProvider(LocalRemoteImages provides false, LocalLayoutDirection provides direction) {
-                    ChatScreen(state, actions, messageMax = 2_000, catalog = ScreenTestData.catalog, canRecord = true, recording = recording)
+                    if (there) ChatScreen(state, actions, messageMax = 2_000, catalog = ScreenTestData.catalog, canRecord = true, recording = recording, half = half)
                 }
             }
         }
@@ -251,6 +258,27 @@ class ComposerTest {
         show()
         compose.onNodeWithText("What are you up to this weekend?").assertDoesNotExist()
         compose.onAllNodesWithTag(RECORD_TAG).assertCountEquals(1)
+    }
+
+    @Test
+    fun halfAMessageIsThereAgainAndWaitsWhenTheThreadIsLeft() {
+        show(half = "See you")
+        compose.onNode(hasSetTextAction()).assertTextEquals("See you")
+        // Its end is where the writing goes on.
+        compose.onNode(hasSetTextAction()).performTextInput(" at six")
+        compose.waitForIdle()
+        assertTrue(calls.isEmpty())
+        there = false
+        compose.waitForIdle()
+        assertEquals(listOf("left:See you at six"), calls)
+    }
+
+    @Test
+    fun nothingWaitsInAThreadThatEnded() {
+        show(half = "See you", ended = true)
+        there = false
+        compose.waitForIdle()
+        assertEquals(listOf("left:"), calls)
     }
 
     @Test

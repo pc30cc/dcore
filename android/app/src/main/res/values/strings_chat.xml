@@ -10,6 +10,7 @@
     <string name="chat_list_loading">Loading conversations</string>
     <string name="chats_search">Search</string>
     <string name="chats_search_none">No one by that name</string>
+    <string name="chats_draft">Draft:</string>
     <string name="chats_filter_unread">Unread</string>
     <string name="chats_new_match">You matched</string>
     <string name="chats_unread_none">No unread messages</string>

@@ -5,6 +5,7 @@
     <string name="chat_list_loading">Sohbetler yükleniyor</string>
     <string name="chats_search">Ara</string>
     <string name="chats_search_none">Bu isimde kimse yok</string>
+    <string name="chats_draft">Taslak:</string>
     <string name="chats_filter_unread">Okunmamış</string>
     <string name="chats_new_match">Eşleştiniz</string>
     <string name="chats_unread_none">Okunmamış mesaj yok</string>
