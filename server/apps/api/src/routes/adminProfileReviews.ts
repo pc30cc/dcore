@@ -86,11 +86,18 @@ function itemOf(app: FastifyInstance, cfg: ConfigSnapshot, row: ProfileReviewIte
   };
 }
 
-type Decision = { to: 'approved' } | { to: 'needs_changes' | 'rejected'; reasonText: string };
+export type ProfileDecision = { to: 'approved' } | { to: 'needs_changes' | 'rejected'; reasonText: string };
 
-const ACTION = { approved: 'profile.approve', needs_changes: 'profile.needs_changes', rejected: 'profile.reject' } as const satisfies Record<Decision['to'], AuditAction>;
+const ACTION = { approved: 'profile.approve', needs_changes: 'profile.needs_changes', rejected: 'profile.reject' } as const satisfies Record<ProfileDecision['to'], AuditAction>;
 
-async function decide(app: FastifyInstance, request: FastifyRequest, publicUid: string, from: ProfileReviewState, decision: Decision, note: string | undefined): Promise<AdminProfileDecision> {
+export async function decideProfile(
+  app: FastifyInstance,
+  request: FastifyRequest,
+  publicUid: string,
+  from: ProfileReviewState,
+  decision: ProfileDecision,
+  note: string | undefined,
+): Promise<AdminProfileDecision> {
   const userId = readUserParam(app, publicUid);
   const adminId = actorOf(request).adminId;
   const result = await adminWrite(app, request, async (tx, trail) => {
@@ -165,7 +172,7 @@ export const adminProfileReviewRoutes: FastifyPluginAsyncZod = async (app) => {
       config: { pgBudget: 3 },
       schema: { tags, summary: 'Accept a new profile', params: userParams, body: adminProfileApproveSchema, response: { 200: adminProfileDecisionSchema } },
     },
-    async (request) => decide(app, request, request.params.id, request.body.from, { to: 'approved' }, request.body.note || undefined),
+    async (request) => decideProfile(app, request, request.params.id, request.body.from, { to: 'approved' }, request.body.note || undefined),
   );
 
   app.post(
@@ -175,7 +182,7 @@ export const adminProfileReviewRoutes: FastifyPluginAsyncZod = async (app) => {
       config: { pgBudget: 3 },
       schema: { tags, summary: 'Send a new profile back with what to change', params: userParams, body: adminProfileNeedsChangesSchema, response: { 200: adminProfileDecisionSchema } },
     },
-    async (request) => decide(app, request, request.params.id, request.body.from, { to: 'needs_changes', reasonText: request.body.reasonText }, request.body.note || undefined),
+    async (request) => decideProfile(app, request, request.params.id, request.body.from, { to: 'needs_changes', reasonText: request.body.reasonText }, request.body.note || undefined),
   );
 
   app.post(
@@ -185,6 +192,6 @@ export const adminProfileReviewRoutes: FastifyPluginAsyncZod = async (app) => {
       config: { pgBudget: 3 },
       schema: { tags, summary: 'Refuse a new profile, with the reason the person reads', params: userParams, body: adminProfileRejectSchema, response: { 200: adminProfileDecisionSchema } },
     },
-    async (request) => decide(app, request, request.params.id, request.body.from, { to: 'rejected', reasonText: request.body.reasonText }, request.body.note || undefined),
+    async (request) => decideProfile(app, request, request.params.id, request.body.from, { to: 'rejected', reasonText: request.body.reasonText }, request.body.note || undefined),
   );
 };

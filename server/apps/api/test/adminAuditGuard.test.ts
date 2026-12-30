@@ -15,7 +15,7 @@ import type { LightMyRequestResponse } from 'fastify';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
-import { migratedDatabase, row, seedUser, setAppConfig, type SeededUser, type TestDatabase } from './accountSupport.js';
+import { json, migratedDatabase, row, seedUser, setAppConfig, type SeededUser, type TestDatabase } from './accountSupport.js';
 import {
   admin,
   adminAs,
@@ -619,6 +619,19 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     'POST /v1/admin/moderation/faces/{id}/reject': {
       actions: ['verification.reject'],
       prepare: async () => as(videoEditor, 'POST', `/v1/admin/moderation/faces/${await faceCheck()}/reject`, { reason: 'unclear' }),
+    },
+    // A person's parts are decided one by one: the refused one is answered `failed` (200) and keeps waiting.
+    'POST /v1/admin/moderation/people/{id}/decide': {
+      actions: ['photo.approve'],
+      prepare: async () => {
+        const user = await person();
+        const id = await seedPhoto(h, user.id, { status: 2 });
+        return as(videoEditor, 'POST', `/v1/admin/moderation/people/${user.publicUid}/decide`, { parts: [{ kind: 'photo', id, decision: 'approve' }] });
+      },
+      refused: (response) => {
+        expect(response.statusCode, response.body).toBe(200);
+        expect((json(response)['results'] as { outcome: string }[]).map((result) => result.outcome)).toEqual(['failed']);
+      },
     },
     'POST /v1/admin/reports/{id}/evidence': { actions: ['report.view_chat'], prepare: async () => send('POST', `/v1/admin/reports/${await chatReport()}/evidence`) },
     'POST /v1/admin/reports/{id}/evidence/{messageId}/recording': {

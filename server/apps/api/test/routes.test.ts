@@ -255,6 +255,8 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/admin/moderation/faces/{id}/clip', '200', false],
   ['POST', '/v1/admin/moderation/faces/{id}/approve', '200', true],
   ['POST', '/v1/admin/moderation/faces/{id}/reject', '200', true],
+  ['GET', '/v1/admin/moderation/people', '200', true],
+  ['POST', '/v1/admin/moderation/people/{id}/decide', '200', true],
   ['GET', '/v1/admin/reports', '200', true],
   ['GET', '/v1/admin/reports/{id}', '200', true],
   ['POST', '/v1/admin/reports/{id}/evidence', '200', true],

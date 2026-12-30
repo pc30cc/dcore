@@ -29,6 +29,7 @@ export * from './photos.js';
 export * from './profileVideos.js';
 export * from './requests.js';
 export * from './retention.js';
+export * from './reviewPeople.js';
 export * from './safety.js';
 export * from './social.js';
 export * from './billing.js';

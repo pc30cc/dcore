@@ -26,6 +26,7 @@ import { englishReason, pictureReasonOffered } from '../admin/reasons.js';
 import { personLocale, photoUrls, userRefOf } from '../admin/refs.js';
 import { adminConflict, fieldInvalid } from '../admin/problems.js';
 import { HttpProblem } from '../lib/problem.js';
+import type { ConfigSnapshot } from '../services/cfg.js';
 import { rejectText } from '../services/me.js';
 import { queueReferralCheck } from '../services/referrals.js';
 import { adminIdOf } from './adminAuth.js';
@@ -60,7 +61,19 @@ const photoParams = z.object({ id: idSchema });
 const photoCursor = z.object({ id: idSchema });
 const approvedCursor = z.object({ at: exactTimeKeySchema, id: idSchema });
 
-function modFlagNames(mask: number): string[] {
+/** What a decision asked for beside other parts of a person needs to know: the part is judged only while it still waits. */
+export interface DecideOptions {
+  /** One already decided, even the same way, is a 409: what another admin did is neither repeated nor counted twice. */
+  waitingOnly?: boolean;
+}
+
+/** Why `reason` is not one an admin gives a photo now; null: it is. */
+export function photoReasonRefused(cfg: ConfigSnapshot, reason: PhotoRejectReason): string | null {
+  if (reason === 'unreadable') return 'This reason is set by the automatic checks only.';
+  return pictureReasonOffered(cfg, reason) ? null : 'This reason is turned off in the photo rules.';
+}
+
+export function modFlagNames(mask: number): string[] {
   return photoModFlags.names.filter((name) => (mask & photoModFlags.code(name)) !== 0);
 }
 
@@ -94,18 +107,19 @@ function stateOf(state: { status: number; rejectReason?: number | undefined }) {
   return { status: photoStatus.name(state.status), ...(reason ? { rejectReason: reason } : {}) };
 }
 
-async function decide(
+export async function decidePhoto(
   app: FastifyInstance,
   request: FastifyRequest,
   photoId: string,
   reason: PhotoRejectReason | null,
   from: PhotoStatus | undefined,
+  { waitingOnly = false }: DecideOptions = {},
 ): Promise<AdminPhotoDecision> {
   const cfg = app.cfg.get();
   const adminId = adminIdOf(request);
   const reasonCode = reason === null ? null : photoRejectReason.code(reason);
-  if (reason === 'unreadable') throw fieldInvalid('/reason', 'wrong_reason', 'This reason is set by the automatic checks only.');
-  if (reason !== null && !pictureReasonOffered(cfg, reason)) throw fieldInvalid('/reason', 'wrong_reason', 'This reason is turned off in the photo rules.');
+  const refused = reason === null ? null : photoReasonRefused(cfg, reason);
+  if (refused !== null) throw fieldInvalid('/reason', 'wrong_reason', refused);
   const actionId = reason === null ? null : await withIdLease(() => app.ids.nextId());
   const outcome = await adminWrite(app, request, async (tx, trail) => {
     const decided = await adminDecidePhoto(tx, {
@@ -126,6 +140,7 @@ async function decide(
         // Another admin decided it since this one saw it: nothing is written, their decision stands.
         throw adminConflict('already_decided', 'Already decided.');
       case 'unchanged':
+        if (waitingOnly) throw adminConflict('already_decided', 'Already decided.');
         trail.unchanged();
         break;
       case 'decided':
@@ -238,7 +253,7 @@ export const adminPhotoRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: { tags, summary: 'Approve a photo, or keep one that is approved', params: photoParams, body: adminPhotoApproveRequestSchema, response: { 200: adminPhotoDecisionSchema } },
     },
     async (request) =>
-      request.body.from === 'approved' ? keep(app, request, request.params.id) : decide(app, request, request.params.id, null, request.body.from),
+      request.body.from === 'approved' ? keep(app, request, request.params.id) : decidePhoto(app, request, request.params.id, null, request.body.from),
   );
 
   app.post(
@@ -248,6 +263,6 @@ export const adminPhotoRoutes: FastifyPluginAsyncZod = async (app) => {
       config: { pgBudget: 2 },
       schema: { tags, summary: 'Reject a photo with the reason the person reads', params: photoParams, body: adminPhotoRejectRequestSchema, response: { 200: adminPhotoDecisionSchema } },
     },
-    async (request) => decide(app, request, request.params.id, request.body.reason, request.body.from),
+    async (request) => decidePhoto(app, request, request.params.id, request.body.reason, request.body.from),
   );
 };

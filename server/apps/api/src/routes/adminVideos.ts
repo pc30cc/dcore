@@ -29,8 +29,10 @@ import { adminConflict, fieldInvalid } from '../admin/problems.js';
 import { pictureReasonOffered } from '../admin/reasons.js';
 import { adminRefOf, noSuchUser, personLocale, readUserParam, userRefOf } from '../admin/refs.js';
 import { HttpProblem } from '../lib/problem.js';
+import type { ConfigSnapshot } from '../services/cfg.js';
 import { videoRejectText } from '../services/me.js';
 import { adminIdOf } from './adminAuth.js';
+import type { DecideOptions } from './adminPhotos.js';
 
 /**
  * The profile video queue and the decisions on a video, with the same
@@ -58,11 +60,17 @@ const videoCursor = z.object({ id: idSchema });
 /** Reasons only the automatic checks set, or that a video never has. */
 const NOT_AN_ADMIN_REASON: ReadonlySet<PhotoRejectReason> = new Set(['unreadable', 'no_face']);
 
+/** Why `reason` is not one an admin gives a video now; null: it is. */
+export function videoReasonRefused(cfg: ConfigSnapshot, reason: PhotoRejectReason): string | null {
+  if (NOT_AN_ADMIN_REASON.has(reason)) return 'This reason is not one an admin gives a video.';
+  return pictureReasonOffered(cfg, reason) ? null : 'This reason is turned off in the photo rules.';
+}
+
 function modFlagNames(mask: number): string[] {
   return photoModFlags.names.filter((name) => (mask & photoModFlags.code(name)) !== 0);
 }
 
-function videoUrlsOf(app: FastifyInstance, userId: string, videoId: string): { url?: string; posterUrl?: string } {
+export function videoUrlsOf(app: FastifyInstance, userId: string, videoId: string): { url?: string; posterUrl?: string } {
   return profileVideoUrls(app.media, app.publicIds.user.encode(userId), videoId) ?? {};
 }
 
@@ -90,17 +98,18 @@ function stateOf(state: { status: number; rejectReason?: number | undefined }) {
   return { status: photoStatus.name(state.status), ...(reason ? { rejectReason: reason } : {}) };
 }
 
-async function decide(
+export async function decideVideo(
   app: FastifyInstance,
   request: FastifyRequest,
   videoId: string,
   reason: PhotoRejectReason | null,
   from: PhotoStatus | undefined,
+  { waitingOnly = false }: DecideOptions = {},
 ): Promise<AdminVideoDecision> {
   const cfg = app.cfg.get();
   const adminId = adminIdOf(request);
-  if (reason !== null && NOT_AN_ADMIN_REASON.has(reason)) throw fieldInvalid('/reason', 'wrong_reason', 'This reason is not one an admin gives a video.');
-  if (reason !== null && !pictureReasonOffered(cfg, reason)) throw fieldInvalid('/reason', 'wrong_reason', 'This reason is turned off in the photo rules.');
+  const refused = reason === null ? null : videoReasonRefused(cfg, reason);
+  if (refused !== null) throw fieldInvalid('/reason', 'wrong_reason', refused);
   const outcome = await adminWrite(app, request, async (tx, trail) => {
     const decided = await adminDecideVideo(tx, {
       videoId,
@@ -119,6 +128,7 @@ async function decide(
       case 'rejected':
         throw adminConflict('files_gone', 'The video was rejected and its files are gone.');
       case 'unchanged':
+        if (waitingOnly) throw adminConflict('already_decided', 'Already decided.');
         trail.unchanged();
         break;
       case 'decided':
@@ -190,7 +200,7 @@ export const adminVideoRoutes: FastifyPluginAsyncZod = async (app) => {
       config: { pgBudget: 2 },
       schema: { tags, summary: 'Approve a profile video', params: videoParams, body: adminVideoApproveRequestSchema, response: { 200: adminVideoDecisionSchema } },
     },
-    async (request) => decide(app, request, request.params.id, null, request.body.from),
+    async (request) => decideVideo(app, request, request.params.id, null, request.body.from),
   );
 
   app.post(
@@ -200,7 +210,7 @@ export const adminVideoRoutes: FastifyPluginAsyncZod = async (app) => {
       config: { pgBudget: 2 },
       schema: { tags, summary: 'Reject a profile video with the reason the person reads', params: videoParams, body: adminVideoRejectRequestSchema, response: { 200: adminVideoDecisionSchema } },
     },
-    async (request) => decide(app, request, request.params.id, request.body.reason, request.body.from),
+    async (request) => decideVideo(app, request, request.params.id, request.body.reason, request.body.from),
   );
 
   app.get(
