@@ -1,6 +1,6 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { createPool, instrumentPool, statementCounter, type Pool } from '@app/db';
-import { newsChannel, pushDataSchema } from '@app/shared';
+import { messageKind, newsChannel, pushDataSchema } from '@app/shared';
 import {
   FakeRealtimePublisher,
   FcmEndpointFake,
@@ -9,6 +9,7 @@ import {
   acceptCall,
   callKeys,
   cancelCall,
+  chatKeys,
   createKeys,
   createPublicIds,
   giveNews,
@@ -17,6 +18,7 @@ import {
   parseServiceAccount,
   placeCall,
   readCall,
+  sendMessage,
   takeNews,
   type CallJobQueue,
   type WaitingNews,
@@ -311,6 +313,42 @@ describe.skipIf(!hasDatabase || !hasRedis)('pushes for the phones that ask for t
       expect(await send(pushJob(data))).toEqual({ outcome: 'skipped', reason: 'unsent' });
       expect(await waiting(only)).toEqual([]);
       expect(fcm.requests).toHaveLength(0);
+    });
+
+    it('is the message that came after one its sender took back, in no words of either', async () => {
+      const ava = await person();
+      const ben = await person({ flags: 15 | 32 });
+      const only = await phone(ben, CHECKS, 'tok-news-after');
+      const conv = await conversation(ava, ben);
+      const [lo, hi] = BigInt(ava) < BigInt(ben) ? [ava, ben] : [ben, ava];
+      const write = async (body: string) => {
+        const id = ids.nextId();
+        const written = { id, matchId: conv, senderId: ava, refId: null, kind: messageKind.code('text'), flags: 0, body };
+        expect(await sendMessage(redis, keys, lo, hi, { message: written, clientId: `c${id}`, deliver: true })).toMatchObject({ outcome: 'sent' });
+        return id;
+      };
+      const about = (messageId: string, preview: string) => pushJob({ ...message(ben, conv, { senderName: 'Ava', preview }), messageId });
+      // One push speaks for every message of ten minutes: the second one had none of its own.
+      const collapse = chatKeys(keys).messagePush(conv, ben);
+      await redis.set(collapse, '1');
+      const first = await write('something regretted');
+      const later = await write('hello');
+      await noteUnsent(redis, keys, first);
+      expect(await send(about(first, 'something regretted'))).toEqual({ outcome: 'sent', devices: 1, failed: 0, cleared: 0 });
+      const listed = await asked(only);
+      expect(listed.map((item) => item.data)).toEqual([expect.objectContaining({ messageId: later, title: 'Ava', body: 'Sent you a message.' })]);
+      expect(fcm.requests.map((r) => r.body.message.data)).toEqual(listed.map((item) => item.data));
+      expect(await redis.exists(collapse)).toBe(1);
+
+      // Taken back as well: nobody is told anything, and the next message has a push of its own.
+      await noteUnsent(redis, keys, later);
+      expect(await send(about(first, 'something regretted'))).toEqual({ outcome: 'skipped', reason: 'unsent' });
+      expect(await redis.exists(collapse)).toBe(0);
+      // Nor of one they have read by now.
+      const read = await write('seen already');
+      await redis.hset(chatKeys(keys).readPointers(conv), ben === lo ? 'lo' : 'hi', read);
+      expect(await send(about(first, 'something regretted'))).toEqual({ outcome: 'skipped', reason: 'unsent' });
+      expect(fcm.requests).toHaveLength(1);
     });
 
     it('is kept for no phone that has neither registered nor asked for weeks', async () => {

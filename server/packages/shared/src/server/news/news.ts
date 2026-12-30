@@ -4,6 +4,7 @@ import { deviceNews, type DeviceNews } from '../../codes.js';
 import { ID_EPOCH_MS, composeId, idTime } from '../../ids.js';
 import { NEWS_KEEP_MS, NEWS_LIST_MAX } from '../../news.js';
 import { appDrawnPush, type PushPayload } from '../../push.js';
+import { chatKeys } from '../chat/keys.js';
 import type { KeyBuilder } from '../kv/keys.js';
 import { luaScript, runScript } from '../kv/scripts.js';
 
@@ -46,6 +47,8 @@ export interface NewsPush {
   /** When it is of no use any more (epoch ms); never past three days. */
   expiresMs: number;
   data: Record<string, string>;
+  /** Its body once the message it is about was taken back ({@link messageAfterUnsent}); absent: the one in `data` says nothing of it. */
+  plainBody?: string | undefined;
 }
 
 /** The slot of a call's ring, which its stop takes over. */
@@ -64,6 +67,7 @@ export function newsPush(payload: PushPayload, id: string, nowMs: number, option
     slot: options.slot ?? payload.tag ?? id,
     expiresMs: Math.min(options.expiresMs ?? nowMs + payload.ttlSeconds * 1_000, nowMs + NEWS_KEEP_MS),
     data: appDrawnPush(payload, id).data,
+    plainBody: payload.plainBody,
   };
 }
 
@@ -84,7 +88,8 @@ export async function forgetNews(redis: Redis, keys: KeyBuilder, deviceIds: read
 export type NewsPut = 'put' | 'same' | 'older' | 'gone';
 
 function entryArgs(push: NewsPush, way: number, nowMs: number): (string | number)[] {
-  return [nowMs, NEWS_LIST_MAX, push.slot, push.id, push.expiresMs, way, JSON.stringify(push.data)];
+  // No type has a key of this name, and the phone is never told it.
+  return [nowMs, NEWS_LIST_MAX, push.slot, push.id, push.expiresMs, way, JSON.stringify({ ...push.data, plainBody: push.plainBody })];
 }
 
 /** Puts a push by for a phone; `way`: how it asks (devices.news). A push that is there already stays as it is. */
@@ -113,6 +118,8 @@ export interface WaitingNews {
   /** Handed out before; the phone has not said that it got it. */
   given: boolean;
   data: Record<string, string>;
+  /** Its body once the message it is about was taken back; absent: the one in `data`. */
+  plainBody?: string | undefined;
 }
 
 const ENTRY = /^([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) ([01]) (.*)$/s;
@@ -120,7 +127,8 @@ const ENTRY = /^([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) ([01]) (.*)$/s;
 function waitingOf(value: string): WaitingNews {
   const m = ENTRY.exec(value);
   if (!m) throw new TypeError('news: an entry that no step writes');
-  return { number: m[1]!, id: m[2]!, sentMs: Number(m[3]), expiresMs: Number(m[4]), given: m[5] === '1', data: JSON.parse(m[6]!) as Record<string, string> };
+  const { plainBody, ...data } = JSON.parse(m[6]!) as Record<string, string>;
+  return { number: m[1]!, id: m[2]!, sentMs: Number(m[3]), expiresMs: Number(m[4]), given: m[5] === '1', data, ...(plainBody === undefined ? {} : { plainBody }) };
 }
 
 /**
@@ -148,4 +156,17 @@ export async function giveNews(redis: Redis, keys: KeyBuilder, deviceId: string,
 /** A message its sender took back: a push about it is not sent any more, or not handed out. */
 export async function noteUnsent(redis: Redis, keys: KeyBuilder, messageId: string): Promise<void> {
   await redis.set(keys.newsUnsent(messageId), 1, 'EX', NEWS_UNSENT_SECONDS);
+}
+
+/**
+ * What a push is about once its message was taken back: the newest message
+ * that counted for the person after it, while they have not read it and its
+ * sender has not taken it back as well. One push speaks for every message of
+ * its ten minutes (`push:m:`), so the others must not go with the first.
+ * Null: nothing is left to tell.
+ */
+export async function messageAfterUnsent(redis: Redis, keys: KeyBuilder, unsent: { conversationId: string; messageId: string; side: 'lo' | 'hi'; readUpTo: string | null }): Promise<string | null> {
+  const newest = await redis.hget(chatKeys(keys).lastMessage(unsent.conversationId), `u${unsent.side}`);
+  if (!newest || BigInt(newest) <= BigInt(unsent.messageId) || (unsent.readUpTo !== null && BigInt(newest) <= BigInt(unsent.readUpTo))) return null;
+  return (await redis.exists(keys.newsUnsent(newest))) === 1 ? null : newest;
 }

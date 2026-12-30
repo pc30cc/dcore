@@ -280,7 +280,7 @@ export const tr = {
   'jobs.summary.maint.sessions-cleanup.deleted': 'Silinen oturum',
   'jobs.summary.maint.sessions-cleanup.chunks': 'İşlenen parça',
   'jobs.summary.maint.travel-expire.ended': 'Biten seyahat',
-  'jobs.summary.maint.crash-sweep.faults': 'Unutulan çökmeler',
+  'jobs.summary.maint.crash-sweep.faults': 'Silinen eski çökmeler',
   'jobs.summary.maint.crash-sweep.days': 'Silinen eski günler',
   'jobs.summary.maint.crash-sweep.stacks': 'Silinen eski izler',
   'jobs.summary.maint.lk-rebuild.likes': 'Okunan beğeni',

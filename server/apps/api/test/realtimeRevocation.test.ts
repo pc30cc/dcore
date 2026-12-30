@@ -5,6 +5,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BROADCAST_CHANNEL, newsTokenSchema, realtimeEnvelope, realtimeTokenSchema, userChannel } from '@app/shared';
+import { centrifugoOnlineUsers } from '@app/shared/server';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildSubscribeProxy, type SubscribeProxy } from '../src/realtime/subscribeProxy.js';
@@ -185,6 +186,9 @@ describe.skipIf(!hasInfrastructure || !binary)('revocation end to end on Centrif
     return envelope.id;
   }
 
+  /** The dashboard's count of the people with the app open. */
+  const online = () => centrifugoOnlineUsers({ apiUrl: `http://127.0.0.1:${ports.internal}`, apiKey: API_KEY });
+
   const delivered = (client: RealtimeClient, id: string) => client.pushes.some((p) => ((p['pub'] as Frame | undefined)?.['data'] as Frame | undefined)?.['id'] === id);
 
   async function mint(token: string): Promise<string> {
@@ -355,6 +359,7 @@ describe.skipIf(!hasInfrastructure || !binary)('revocation end to end on Centrif
     const res = await call(h, '/v1/devices/current/news/token', { method: 'POST', token: user.token });
     expect(statements(res)).toBe(0);
     const { token, channel } = newsTokenSchema.parse(res.json());
+    const others = await online();
     const quiet = await RealtimeClient.open(wsUrl);
     clients.push(quiet);
     expect((await quiet.connect(token))['connect']).toBeDefined();
@@ -366,6 +371,7 @@ describe.skipIf(!hasInfrastructure || !binary)('revocation end to end on Centrif
     const refused = await quiet.subscribe(userChannel(user.publicUid));
     expect((refused['error'] as Frame | undefined)?.['code'], JSON.stringify(refused)).toBe(403);
     expect(await presence(user)).toBe(0);
+    expect(await online()).toBe(others);
 
     const envelope = realtimeEnvelope('news', h.app.ids.nextId(), Date.now(), {});
     await h.app.realtime!.publish(channel, envelope);
@@ -374,12 +380,14 @@ describe.skipIf(!hasInfrastructure || !binary)('revocation end to end on Centrif
     // The app opened on the same phone is what makes the person online, and only for as long as it is open.
     const open = await live(user, await mint(user.token));
     expect(await presence(user)).toBe(1);
+    expect(await online()).toBe(others + 1);
     const event = await publish(user);
     await eventually(() => (delivered(open, event) ? true : undefined), 3_000, 'the event in the open app');
     expect(delivered(quiet, event)).toBe(false);
     open.close();
     await eventually(async () => ((await presence(user)) === 0 ? true : undefined), 5_000, 'the open app to be gone');
     expect(quiet.closed).toBeNull();
+    expect(await online()).toBe(others);
 
     expect((await call(h, '/v1/auth/logout', { method: 'POST', token: user.token, body: {} })).statusCode).toBe(204);
     expect(await quiet.closedWith()).toMatchObject({ code: 3005 });

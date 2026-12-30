@@ -219,6 +219,8 @@ export interface PushPayload {
   /** Only for `notification` messages: the text, already in the person's language. */
   title?: string | undefined;
   body?: string | undefined;
+  /** The body without a word of the message it is about, when it has some: what a phone's own list says once that was taken back and another one waits. */
+  plainBody?: string | undefined;
 }
 
 export interface PushText {
@@ -233,7 +235,7 @@ export interface PushText {
 export function pushPayload<T extends PushType>(
   type: T,
   data: PushData<T>,
-  options: { text?: PushText | undefined; ttlSeconds?: number | undefined } = {},
+  options: { text?: PushText | undefined; plainBody?: string | undefined; ttlSeconds?: number | undefined } = {},
 ): PushPayload {
   const spec: PushTypeSpec = pushTypes[type];
   const parsed = spec.data.parse(data) as Record<string, string | undefined>;
@@ -257,6 +259,7 @@ export function pushPayload<T extends PushType>(
     visibility: spec.visibility,
     title: options.text?.title,
     body: options.text?.body,
+    ...(options.plainBody === undefined || options.plainBody === options.text?.body ? {} : { plainBody: options.plainBody }),
   };
 }
 

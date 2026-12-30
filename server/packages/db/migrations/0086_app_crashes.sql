@@ -16,7 +16,8 @@
 --   class and method names with line numbers, never a message or a text.
 -- - app_crash_note(...): one report, in one statement of the API. At most 100
 --   new faults are taken in an hour (a flood of made-up stacks cannot fill
---   the tables; the reports of known faults still count).
+--   the tables; the reports of known faults still count), and none where the
+--   API says that the address behind it added its share of them.
 -- - audit_log.target_type gains 26 (app fault).
 -- - app_config: crash.reports {enabled, per_day, keep_days} (on, 5, 90).
 -- - Grants: app_rw reads and writes the five tables (0009's default
@@ -125,16 +126,18 @@ COMMENT ON TABLE app_fault_samples IS
   'A fault''s newest five stacks, each with the phone it came from. store: 1 play, 2 bazaar. stack: one frame a line, class and method names with line numbers as the build carries them (shrunk names); everything else was dropped before it was stored (empty: the report had no frame). free_mb: free memory of the phone then; open_seconds: how long the app had been open. NULL: the app did not say. Nothing about a person.';
 
 -- ─── One report ───────────────────────────────────────────────────────────
--- Counts one report and answers the fault it belongs to (noted_id), and
--- whether that fault is new: added, or back after "solved", within the last
--- seven days (noted_new; the alert watches those). No row: the last hour took
--- 100 new faults already and this one is not known, so nothing was kept.
+-- Counts one report and answers the fault it belongs to (noted_id), whether
+-- that fault is new: added, or back after "solved", within the last seven
+-- days (noted_new; the alert watches those), and whether this very report
+-- added it (noted_added). No row: the fault is not known, and the last hour
+-- took 100 new ones already or p_may_add is false, so nothing was kept.
 CREATE OR REPLACE FUNCTION app_crash_note(
   p_fingerprint bytea, p_kind smallint, p_error text, p_place text,
   p_build integer, p_build_name text, p_store smallint, p_at timestamptz,
   p_phone text, p_android text, p_screen text,
-  p_free_mb integer, p_low_memory boolean, p_open_seconds integer, p_stack text
-) RETURNS TABLE (noted_id bigint, noted_new boolean)
+  p_free_mb integer, p_low_memory boolean, p_open_seconds integer, p_stack text,
+  p_may_add boolean
+) RETURNS TABLE (noted_id bigint, noted_new boolean, noted_added boolean)
   LANGUAGE plpgsql
   SET search_path = public, pg_temp
 AS $$
@@ -143,12 +146,13 @@ DECLARE
   c_values     CONSTANT integer := 100;
   c_samples    CONSTANT integer := 5;
   c_new_for    CONSTANT interval := interval '7 days';
-  v_at  timestamptz := least(p_at, now());
-  v_id  bigint;
-  v_new boolean;
+  v_at    timestamptz := least(p_at, now());
+  v_id    bigint;
+  v_new   boolean;
+  v_added boolean;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM app_faults f WHERE f.fingerprint = p_fingerprint)
-     AND (SELECT count(*) FROM app_faults f WHERE f.added_at > now() - interval '1 hour') >= c_new_hourly THEN
+     AND (NOT p_may_add OR (SELECT count(*) FROM app_faults f WHERE f.added_at > now() - interval '1 hour') >= c_new_hourly) THEN
     RETURN;
   END IF;
 
@@ -165,7 +169,7 @@ BEGIN
          last_build         = greatest(f.last_build, p_build),
          last_build_reports = CASE WHEN p_build > f.last_build THEN 1 WHEN p_build = f.last_build THEN f.last_build_reports + 1 ELSE f.last_build_reports END,
          returned_at        = CASE WHEN f.returned_at IS NULL AND p_build >= f.solved_build THEN now() ELSE f.returned_at END
-  RETURNING f.id, greatest(f.added_at, f.returned_at) > now() - c_new_for INTO v_id, v_new;
+  RETURNING f.id, greatest(f.added_at, f.returned_at) > now() - c_new_for, f.reports = 1 INTO v_id, v_new, v_added;
 
   INSERT INTO app_fault_builds AS b (fault_id, build, name, last_seen_at)
   VALUES (v_id, p_build, p_build_name, v_at)
@@ -199,12 +203,13 @@ BEGIN
 
   noted_id := v_id;
   noted_new := v_new;
+  noted_added := v_added;
   RETURN NEXT;
 END
 $$;
 
-COMMENT ON FUNCTION app_crash_note(bytea, smallint, text, text, integer, text, smallint, timestamptz, text, text, text, integer, boolean, integer, text) IS
-  'One crash report counted: its fault (by fingerprint), build, day, facets and, for the newest few, its stack. A time in the future counts as now. Answers the fault and whether it is new or back within seven days; no row when the last hour took 100 new faults already and this one is not known.';
+COMMENT ON FUNCTION app_crash_note(bytea, smallint, text, text, integer, text, smallint, timestamptz, text, text, text, integer, boolean, integer, text, boolean) IS
+  'One crash report counted: its fault (by fingerprint), build, day, facets and, for the newest few, its stack. A time in the future counts as now. Answers the fault, whether it is new or back within seven days, and whether this report added it; no row when it is not known and the last hour took 100 new faults already or p_may_add is false.';
 
 -- ─── Audit target ─────────────────────────────────────────────────────────
 COMMENT ON COLUMN audit_log.target_type IS
@@ -216,13 +221,13 @@ INSERT INTO app_config (key, value) VALUES
 ON CONFLICT (key) DO NOTHING;
 
 -- ─── Grants ───────────────────────────────────────────────────────────────
-REVOKE ALL ON FUNCTION app_crash_note(bytea, smallint, text, text, integer, text, smallint, timestamptz, text, text, text, integer, boolean, integer, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app_crash_note(bytea, smallint, text, text, integer, text, smallint, timestamptz, text, text, text, integer, boolean, integer, text, boolean) FROM PUBLIC;
 
 DO $grants$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_rw') THEN
     GRANT SELECT, INSERT, UPDATE, DELETE ON app_faults, app_fault_builds, app_fault_days, app_fault_facets, app_fault_samples TO app_rw;
-    GRANT EXECUTE ON FUNCTION app_crash_note(bytea, smallint, text, text, integer, text, smallint, timestamptz, text, text, text, integer, boolean, integer, text) TO app_rw;
+    GRANT EXECUTE ON FUNCTION app_crash_note(bytea, smallint, text, text, integer, text, smallint, timestamptz, text, text, text, integer, boolean, integer, text, boolean) TO app_rw;
   ELSE
     RAISE NOTICE 'role app_rw does not exist: grants skipped (development database?)';
   END IF;
