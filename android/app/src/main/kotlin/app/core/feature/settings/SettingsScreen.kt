@@ -48,6 +48,7 @@ import app.core.LocalAppGraph
 import app.core.R
 import app.core.brand.AppBrand
 import app.core.feature.auth.PhoneNumbers
+import app.core.feature.card.UnitChoice
 import app.core.feature.chat.listTime
 import app.core.feature.chat.rememberChatClock
 import app.core.feature.onboarding.CoarseLocation
@@ -225,14 +226,17 @@ fun SettingsRoute(links: SettingsLinks) {
                             sheet = SettingsSheet.Location
                         },
                     )
-                    SettingsRow(
-                        brandString(R.string.settings_units),
-                        icon = AppIcons.Height,
-                        value = brandString(unitsValue(unitChoice)),
-                        divider = true,
-                        minHeight = SettingsLayout.row,
-                        onClick = { sheet = SettingsSheet.Units },
-                    )
+                    // One language is one market, which measures one way; a choice made before stays reachable.
+                    if (languages || unitChoice != UnitChoice.Auto) {
+                        SettingsRow(
+                            brandString(R.string.settings_units),
+                            icon = AppIcons.Height,
+                            value = brandString(unitsValue(unitChoice)),
+                            divider = true,
+                            minHeight = SettingsLayout.row,
+                            onClick = { sheet = SettingsSheet.Units },
+                        )
+                    }
                     SettingsRow(brandString(R.string.settings_notifications), icon = AppIcons.Bell, divider = true, minHeight = SettingsLayout.row, onClick = {
                         model.ensureLoaded()
                         sheet = SettingsSheet.Notifications

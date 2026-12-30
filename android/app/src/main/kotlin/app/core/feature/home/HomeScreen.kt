@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -354,7 +355,9 @@ private fun ProfileCard(me: Me?, profile: OwnProfile, actions: HomeActions, modi
     ) {
         Box(Modifier.matchParentSize().glassSource(glass).background(c.photoPlaceholder)) {
             profile.mainPhoto?.let { OwnPhotoImage(it, Modifier.fillMaxSize(), alignment = HomeLayout.focus) }
-            PhotoScrimBottom(Modifier.align(Alignment.BottomCenter).fillMaxHeight(HomeLayout.SCRIM))
+            // Large text writes higher up the photo: the shade under it rises with it.
+            val shade = (HomeLayout.SCRIM * LocalDensity.current.fontScale).coerceIn(HomeLayout.SCRIM, 1f)
+            PhotoScrimBottom(Modifier.align(Alignment.BottomCenter).fillMaxHeight(shade))
         }
         if (percent < 100) {
             GlassBox(CircleShape, GlassStyle.photoChip(), Modifier.align(Alignment.TopStart).padding(Space.md), glass) {
