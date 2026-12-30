@@ -1,5 +1,6 @@
 package app.core.feature.home
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -22,11 +23,18 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.core.controls.AppControls
+import app.core.controls.ControlsHere
+import app.core.controls.LocalControls
 import app.core.feature.likes.LikesStatus
 import app.core.feature.likes.LikesUiState
 import app.core.feature.onboarding.StepError
+import app.core.feature.poem.Couplet
+import app.core.feature.poem.DailyPoem
+import app.core.feature.poem.Ghazal
 import app.core.feature.profile.OwnProfileUi
 import app.core.model.City
+import app.core.model.Controls
 import app.core.model.Entitlements
 import app.core.model.LikeItem
 import app.core.model.LikeKind
@@ -38,9 +46,14 @@ import app.core.model.ProfileCard
 import app.core.model.Quota
 import app.core.model.Quotas
 import app.core.model.Wallet
+import app.core.ui.season.LocalSeason
+import app.core.ui.season.Season
 import app.core.ui.theme.AppTemplate
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -93,9 +106,15 @@ class HomeScreenTest {
         views: LikesUiState? = null,
         people: LikesUiState? = null,
         newLikes: Int = 0,
+        season: Season? = null,
+        poem: DailyPoem.Today? = null,
+        /** What the panel says of Home's parts: their order, and those left out. */
+        parts: Pair<List<HomePart>, List<HomePart>>? = null,
+        invites: Boolean = false,
     ) {
         compose.setContent {
             AppTheme(template = template) {
+              CompositionLocalProvider(LocalControls provides ControlsHere(controls(parts)), LocalSeason provides season) {
                 HomeScreen(
                     own = own,
                     entitlements = entitlements,
@@ -113,16 +132,26 @@ class HomeScreenTest {
                         onPerson = { calls += it.liker?.name.orEmpty() },
                         onRetry = { calls += "retry" },
                         onRefresh = { calls += "refresh" },
+                        onPoem = { calls += "poem" },
+                        onInvite = { calls += "invite" }.takeIf { invites },
                     ),
                     likes = likes,
                     newLikes = newLikes,
                     views = views,
                     people = people,
                     peopleTitle = "Near you",
+                    poem = poem,
                 )
+              }
             }
         }
         compose.waitForIdle()
+    }
+
+    private fun controls(parts: Pair<List<HomePart>, List<HomePart>>?): Controls {
+        val (order, off) = parts ?: return Controls.Own
+        fun names(list: List<HomePart>) = JsonArray(list.map { JsonPrimitive(it.wire) })
+        return Controls(JsonObject(mapOf(AppControls.HomeParts.id to JsonObject(mapOf("order" to names(order), "off" to names(off))))))
     }
 
     private fun count(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size
@@ -334,6 +363,66 @@ class HomeScreenTest {
         compose.onNode(hasContentDescription("Sara", substring = true)).performScrollTo().performClick()
         compose.onNode(hasContentDescription("All, Near you")).performScrollTo().performClick()
         assertEquals(listOf("Sara", "people"), calls)
+    }
+
+    private val wish = DailyPoem.Today(day = 1, ghazal = Ghazal(12, listOf(Couplet("اول", "دوم"))), opened = false)
+    private val nowruz = Season("nowruz", greeting = "Happy Nowruz", line = "A new day")
+
+    /** Where each part begins on the page, first to last (all of it on a screen tall enough for the whole page). */
+    private fun order(): List<String> = listOf(
+        "season" to hasText("Happy Nowruz"),
+        "poster" to (hasText("Edit profile") and hasClickAction()),
+        "next_step" to hasText("Write a few lines about yourself"),
+        "interests" to hasText("Likes for you"),
+        "poem" to hasText("Make a wish today"),
+        "shelf" to hasText("Near you"),
+        "store" to hasText("Super like"),
+        "invite" to hasText("Invite friends"),
+    ).mapNotNull { (name, words) -> compose.onAllNodes(words).fetchSemanticsNodes().firstOrNull()?.let { name to it.boundsInRoot.top } }.sortedBy { it.second }.map { it.first }
+
+    private val everything: List<String> = HomePart.entries.map { it.wire }
+
+    @Test
+    @Config(qualifiers = "w411dp-h2600dp")
+    fun onAFestivalHomeHasEveryPartInItsOwnOrder() {
+        show(me(), people = ready(1, listOf(person("p1", "Sara"))), season = nowruz, poem = wish, invites = true)
+        assertEquals(everything, order())
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h2600dp")
+    fun thePanelOrdersThePartsAndLeavesSomeOut() {
+        val order = listOf(HomePart.Store, HomePart.Poem, HomePart.Season, HomePart.Shelf, HomePart.Poster, HomePart.Interests, HomePart.NextStep, HomePart.Invite)
+        show(me(), people = ready(1, listOf(person("p1", "Sara"))), season = nowruz, poem = wish, invites = true, parts = order to listOf(HomePart.Interests, HomePart.Season))
+        assertEquals(listOf("store", "poem", "shelf", "poster", "next_step", "invite"), order())
+        // What is left out is not read out either.
+        compose.onNodeWithText("Likes for you").assertDoesNotExist()
+        compose.onNodeWithText("Happy Nowruz").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h2600dp")
+    fun onAnOrdinaryDayAPartWithNothingToSayIsNotThere() {
+        show(me(completeness = 100), season = Season("quiet", calm = true))
+        assertEquals(listOf("poster", "interests", "store"), order())
+    }
+
+    /** What stands together keeps closer than two parts of the page, whichever of them comes first; nothing leaves its gap behind. */
+    @Test
+    @Config(qualifiers = "w411dp-h2600dp")
+    fun aPartLeftOutLeavesNoGap() {
+        show(me(), parts = listOf(HomePart.Interests, HomePart.Season, HomePart.Poem, HomePart.Store) to listOf(HomePart.Poster, HomePart.NextStep, HomePart.Shelf, HomePart.Invite))
+        val likes = bounds(hasText("Likes for you"))
+        val hello = bounds(hasText("Hello", substring = true))
+        assertTrue("the first part starts right under the greeting (${likes.top - hello.bottom})", likes.top - hello.bottom < with(compose.density) { 40.dp.toPx() })
+        assertEquals(listOf("interests", "store"), order())
+    }
+
+    @Test
+    fun theDaysPoemOpensFromHome() {
+        show(me(), poem = wish)
+        compose.onNodeWithText("Make a wish today").performScrollTo().performClick()
+        assertEquals(listOf("poem"), calls)
     }
 
     @Test

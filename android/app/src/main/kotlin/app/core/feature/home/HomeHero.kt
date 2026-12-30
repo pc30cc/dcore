@@ -1,7 +1,6 @@
 package app.core.feature.home
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -87,10 +86,11 @@ import app.core.ui.theme.Space
  * way to the editor, and how complete the profile is as a ring. A tap on the
  * photo shows the profile as others see it, the photo flying into it
  * ([origin]); without one (every photo refused) a camera stands there and a
- * tap leads to the editor. It lingers while the page scrolls ([lingers]).
+ * tap leads to the editor. It lingers while the page scrolls ([lingers]);
+ * [past] is how far the page has run since the poster stood at its head.
  */
 @Composable
-internal fun HomeHero(me: Me?, profile: OwnProfile, height: Dp, scroll: ScrollState, origin: PhotoOrigin, ring: () -> Float, onEdit: () -> Unit, onPreview: () -> Unit, modifier: Modifier = Modifier) {
+internal fun HomeHero(me: Me?, profile: OwnProfile, height: Dp, past: () -> Float, origin: PhotoOrigin, ring: () -> Float, onEdit: () -> Unit, onPreview: () -> Unit, modifier: Modifier = Modifier) {
     val t = AppTheme.template
     val c = t.colors
     val language = screenLanguage()
@@ -102,7 +102,7 @@ internal fun HomeHero(me: Me?, profile: OwnProfile, height: Dp, scroll: ScrollSt
     Box(
         modifier
             .fillMaxWidth()
-            .lingers(scroll)
+            .lingers(past)
             // A finger may tap the photo itself; TalkBack has the buttons that say so.
             .pointerInput(Unit) { detectTapGestures { tap() } }
             .heightIn(min = height),
@@ -114,7 +114,7 @@ internal fun HomeHero(me: Me?, profile: OwnProfile, height: Dp, scroll: ScrollSt
         // The shade and the words keep their place on the page while the photo behind them lingers.
         Box(
             Modifier.matchParentSize().graphicsLayer {
-                translationY = -scroll.value / 2f
+                translationY = -past() / 2f
                 alpha = if (origin.away) 0f else 1f
             },
         ) {
@@ -126,7 +126,7 @@ internal fun HomeHero(me: Me?, profile: OwnProfile, height: Dp, scroll: ScrollSt
             Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
-                    translationY = -scroll.value / 2f
+                    translationY = -past() / 2f
                     alpha = if (origin.away) 0f else 1f
                 }
                 .padding(start = HeroLayout.inset, end = HeroLayout.inset, bottom = HeroLayout.inset, top = HeroLayout.wordsTop),
@@ -277,8 +277,8 @@ private fun stepIcon(kind: NextStep.Kind) = when (kind) {
  * lower edge keeps its place over what follows, so the photo goes behind the
  * page like a poster, not with it.
  */
-private fun Modifier.lingers(scroll: ScrollState): Modifier = graphicsLayer {
-    val late = (scroll.value / 2f).coerceIn(0f, size.height / 2f)
+private fun Modifier.lingers(past: () -> Float): Modifier = graphicsLayer {
+    val late = (past() / 2f).coerceIn(0f, size.height / 2f)
     translationY = late
     clip = true
     shape = UpTo(size.height - late, HeroLayout.radius)

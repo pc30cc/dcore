@@ -37,6 +37,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,13 +51,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,6 +70,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.core.LocalAppGraph
 import app.core.R
+import app.core.controls.AppControls
+import app.core.controls.rememberControl
 import app.core.feature.boost.BoostHost
 import app.core.feature.card.DetailsSource
 import app.core.feature.card.ProfileDetailsDialog
@@ -83,16 +91,20 @@ import app.core.feature.likes.rememberPeopleSheets
 import app.core.feature.onboarding.stepErrorText
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
+import app.core.feature.poem.DailyPoem
+import app.core.feature.poem.PoemCard
 import app.core.feature.profile.OwnProfileModel
 import app.core.feature.profile.OwnProfileUi
 import app.core.feature.profile.asSeenByOthers
 import app.core.feature.profile.nextStep
+import app.core.feature.season.SeasonHead
 import app.core.i18n.brandString
 import app.core.model.Catalog
 import app.core.model.Entitlements
 import app.core.model.FieldDef
 import app.core.model.Id
 import app.core.model.LikeItem
+import app.core.model.OwnProfile
 import app.core.model.RealtimeEvent
 import app.core.model.WalletItem
 import app.core.net.internetAvailability
@@ -109,6 +121,7 @@ import app.core.ui.components.snackbarBottomPadding
 import app.core.ui.components.tabTopInsets
 import app.core.ui.components.templateCard
 import app.core.ui.icons.AppIcons
+import app.core.ui.season.LocalSeason
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.LocalReducedMotion
 import app.core.ui.theme.Motion
@@ -118,11 +131,13 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**
- * Home, the first tab: hello, one's own photo as a poster (the name on it,
- * how complete the profile is, the editor and the preview) over the
- * profile's next step, who liked and who viewed it, a few people to meet,
- * what the account has (the subscription, the messages, the boosts and the
- * super likes, [Store]) and the invites.
+ * Home, the first tab: hello and the season's greeting, one's own photo as a
+ * poster (the name on it, how complete the profile is, the editor and the
+ * preview) over the profile's next step, who liked and who viewed it, the
+ * day's ghazal ([onPoem] opens it), a few people to meet, what the account
+ * has (the subscription, the messages, the boosts and the super likes,
+ * [Store]) and the invites. The panel may order these another way and leave
+ * some out ([AppControls.HomeParts]).
  *
  * The likes, the views and the people are the same lists the Likes tab and
  * Explore show ([likesList]): read once, whichever comes to the front first.
@@ -138,6 +153,7 @@ fun HomeRoute(
     onOpenInvite: () -> Unit,
     modifier: Modifier = Modifier,
     onTotal: (LikesTotal) -> Unit = {},
+    onPoem: () -> Unit = {},
 ) {
     val graph = LocalAppGraph.current
     val context = LocalContext.current
@@ -147,6 +163,7 @@ fun HomeRoute(
     val own by model.state.collectAsStateWithLifecycle()
     val config by graph.config.config.collectAsStateWithLifecycle()
     val entitlements by graph.entitlements.entitlements.collectAsStateWithLifecycle()
+    val poem by graph.dailyPoem.state.collectAsStateWithLifecycle()
 
     val likes = likesList(LikesSource.Likes)
     val views = likesList(LikesSource.Views)
@@ -173,6 +190,7 @@ fun HomeRoute(
         views.start()
         explore.start()
         scope.launch { graph.entitlements.refresh() }
+        scope.launch { graph.dailyPoem.refresh() }
         onStopOrDispose { }
     }
     // A photo or a text the team decided on shows its new state at once.
@@ -217,6 +235,7 @@ fun HomeRoute(
                 onViews = onViews,
                 onPeople = onPeople,
                 onPerson = { people?.open(it) },
+                onPoem = onPoem,
                 onRetry = model::refresh,
                 onRefresh = {
                     model.refresh()
@@ -234,6 +253,7 @@ fun HomeRoute(
             // Its place is kept while Explore is read for the first time, so the store does not move under a finger.
             people = peopleState ?: LikesUiState(source = LikesSource.Explore).takeIf { exploreState.status == ExploreStatus.Loading },
             peopleTitle = shelf?.label.orEmpty(),
+            poem = poem.takeIf { config?.poems?.daily != false },
             refreshing = likesState.refreshing || viewsState.refreshing,
         )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = Space.gutter, end = Space.gutter, bottom = snackbarBottomPadding)) { data ->
@@ -286,6 +306,8 @@ class HomeActions(
     /** Everyone on the shelf: Explore. */
     val onPeople: () -> Unit = {},
     val onPerson: (LikeItem) -> Unit = {},
+    /** The day's ghazal: the wish, or the page once it is open. */
+    val onPoem: () -> Unit = {},
     val onRetry: () -> Unit = {},
     /** The page pulled down: everything on it is read again. */
     val onRefresh: () -> Unit = {},
@@ -293,10 +315,10 @@ class HomeActions(
 
 /**
  * Home drawn from what was read so far: hello and the eye that shows the
- * profile as others see it, one's own poster with its one next step, who
- * liked and viewed it, a few people to meet, what the account has, and the
- * invites. Each part stands on its own, so one that is late or failed keeps
- * no other back. [fields] are the catalogue's, for the next step.
+ * profile as others see it, then the parts in the panel's order (the app's
+ * own is [HomePart]'s). Each stands on its own, so one that is late or
+ * failed keeps no other back, and one with nothing to show leaves no gap.
+ * [fields] are the catalogue's, for the next step.
  *
  * The parts come in one after the other the first time ([HomeEntrance]).
  */
@@ -314,6 +336,8 @@ fun HomeScreen(
     views: LikesUiState? = null,
     people: LikesUiState? = null,
     peopleTitle: String = "",
+    /** The day's ghazal; null while it is read, and while it is taken off. */
+    poem: DailyPoem.Today? = null,
     /** Whether the page is being read again after a pull. */
     refreshing: Boolean = false,
 ) {
@@ -329,44 +353,49 @@ fun HomeScreen(
         actions.onPreview()
     }
     ToTopOnTabAgain { scroll.animateScrollTo(0) }
+    val season = LocalSeason.current
+    val step = profile?.takeIf { it.completeness < 100 }?.let { nextStep(it, fields) }
+    val somebody = people != null && (people.status == LikesStatus.Loading || people.items.any { it.liker != null })
+    val parts = rememberControl(AppControls.HomeParts).filter {
+        when (it) {
+            HomePart.Season -> season?.greeting != null
+            HomePart.NextStep -> step != null || (profile == null && own.loading)
+            HomePart.Poem -> poem != null
+            HomePart.Shelf -> somebody
+            HomePart.Invite -> actions.onInvite != null
+            HomePart.Poster, HomePart.Interests, HomePart.Store -> true
+        }
+    }
+    // What stands over the poster scrolls away first; only then does it linger.
+    var overPoster by remember { mutableFloatStateOf(0f) }
+    val first = with(LocalDensity.current) { HomeLayout.gap(null, HomePart.Poster).toPx() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val poster = (maxHeight * HeroLayout.SHARE).coerceIn(HeroLayout.least, HeroLayout.most)
         val inset = Modifier.padding(horizontal = Space.gutter)
         HeartRefreshBox(refreshing, actions.onRefresh, Modifier.fillMaxSize(), below = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll).tabTopInsets().padding(bottom = listBottomPadding)) {
                 Greeting(profile?.name, preview.takeIf { profile != null }, entrance.part(0))
-                Spacer(Modifier.height(Space.sm))
-                AnimatedContent(
-                    targetState = if (profile != null) Own.Read else if (own.loading) Own.Loading else Own.Failed,
-                    transitionSpec = { fadeIn(tween(Motion.SHORT_MS)) togetherWith fadeOut(tween(Motion.SHORT_MS)) using null },
-                    label = "own",
-                    modifier = entrance.part(1).then(inset),
-                ) { read ->
-                    val current = own.me?.profile
-                    when {
-                        read == Own.Failed -> Unread(stepErrorText(own.error) ?: brandString(R.string.error_generic), actions.onRetry)
-                        read == Own.Loading || current == null -> Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                            Box(Modifier.fillMaxWidth().height(poster).skeleton(RoundedCornerShape(HeroLayout.radius)))
-                            Box(Modifier.fillMaxWidth().height(HeroLayout.strip).skeleton(RoundedCornerShape(t.radii.card)))
-                        }
-                        else -> Column(verticalArrangement = Arrangement.spacedBy(Space.md)) {
-                            HomeHero(own.me, current, poster, scroll, origin, entrance::ring, actions.onEdit, preview)
-                            if (current.completeness < 100) nextStep(current, fields)?.let { NextStepStrip(current.completeness, it, actions.onEdit) }
+                Column(Modifier.fillMaxWidth()) {
+                    parts.forEachIndexed { index, part ->
+                        key(part) {
+                            Spacer(Modifier.height(HomeLayout.gap(parts.getOrNull(index - 1), part)))
+                            val place = entrance.part(index + 1).then(if (part == HomePart.Shelf) Modifier else inset)
+                            when (part) {
+                                HomePart.Season -> season?.let { SeasonHead(it, place) }
+                                HomePart.Poster -> Poster(own, poster, actions.onRetry, Modifier.onPlaced { overPoster = it.positionInParent().y - first }.then(place)) { current ->
+                                    HomeHero(own.me, current, poster, { (scroll.value - overPoster).coerceAtLeast(0f) }, origin, entrance::ring, actions.onEdit, preview)
+                                }
+                                HomePart.NextStep ->
+                                    if (step != null && profile != null) NextStepStrip(profile.completeness, step, actions.onEdit, place)
+                                    else Box(place.fillMaxWidth().height(HeroLayout.strip).skeleton(RoundedCornerShape(t.radii.card)))
+                                HomePart.Interests -> Interests(likes, newLikes, views, actions, place)
+                                HomePart.Poem -> poem?.let { PoemCard(it, actions.onPoem, place) }
+                                HomePart.Shelf -> people?.let { Shelf(peopleTitle, it, actions, place) }
+                                HomePart.Store -> Store(entitlements, planNames, boostMinutes, actions, place)
+                                HomePart.Invite -> actions.onInvite?.let { InviteRow(it, place) }
+                            }
                         }
                     }
-                }
-                Spacer(Modifier.height(HomeLayout.section))
-                Interests(likes, newLikes, views, actions, entrance.part(2).then(inset))
-                if (people != null && (people.status == LikesStatus.Loading || people.items.any { it.liker != null })) {
-                    // Its heading's own room makes up the rest of the gap.
-                    Spacer(Modifier.height(HomeLayout.section - HomeLayout.heading))
-                    Shelf(peopleTitle, people, actions, entrance.part(3))
-                }
-                Spacer(Modifier.height(HomeLayout.section))
-                Store(entitlements, planNames, boostMinutes, actions, entrance.part(4).then(inset))
-                actions.onInvite?.let { invite ->
-                    Spacer(Modifier.height(Space.md))
-                    InviteRow(invite, entrance.part(5).then(inset))
                 }
             }
         }
@@ -376,6 +405,24 @@ fun HomeScreen(
 
 /** Whether one's own account is read, on its way, or could not be. */
 private enum class Own { Read, Loading, Failed }
+
+/** One's own poster ([hero]) as soon as the account is read; its place until then, and why when it could not be. */
+@Composable
+private fun Poster(own: OwnProfileUi, height: Dp, onRetry: () -> Unit, modifier: Modifier, hero: @Composable (OwnProfile) -> Unit) {
+    val profile = own.me?.profile
+    AnimatedContent(
+        targetState = if (profile != null) Own.Read else if (own.loading) Own.Loading else Own.Failed,
+        transitionSpec = { fadeIn(tween(Motion.SHORT_MS)) togetherWith fadeOut(tween(Motion.SHORT_MS)) using null },
+        label = "own",
+        modifier = modifier,
+    ) { read ->
+        when {
+            read == Own.Failed -> Unread(stepErrorText(own.error) ?: brandString(R.string.error_generic), onRetry)
+            read == Own.Loading || profile == null -> Box(Modifier.fillMaxWidth().height(height).skeleton(RoundedCornerShape(HeroLayout.radius)))
+            else -> hero(profile)
+        }
+    }
+}
 
 /** Hello by name, and the round eye that shows the profile as others see it. */
 @Composable
@@ -498,6 +545,16 @@ private object HomeLayout {
     /** Between two parts of the page; a heading's own target is this much taller than its words. */
     val section = 28.dp
     val heading = 12.dp
+
+    /** Over [part], under [before] (null: under the greeting). What belongs together stands closer. */
+    fun gap(before: HomePart?, part: HomePart): Dp = when {
+        before == null -> Space.sm
+        TOGETHER.any { before in it && part in it } -> Space.md
+        part == HomePart.Shelf -> section - heading
+        else -> section
+    }
+
+    private val TOGETHER = listOf(setOf(HomePart.Poster, HomePart.NextStep), setOf(HomePart.Season, HomePart.Poster), setOf(HomePart.Store, HomePart.Invite))
 
     /** How far a part comes up into its place. */
     val rise = 12.dp

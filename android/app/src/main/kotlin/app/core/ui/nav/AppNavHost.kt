@@ -307,6 +307,7 @@ fun AppNavHost(config: Config?) {
                                 tabRequests = tabRequests,
                                 onOpenEdit = { backStack.push(EditProfileKey) },
                                 onOpenInvite = { backStack.push(InviteKey) },
+                                onOpenPoem = { backStack.push(PoemKey) },
                                 onOpenSocial = { backStack.push(SocialKey()) },
                                 onDeleteAccount = { backStack.push(DeleteAccountKey) },
                                 onOpenStanding = { backStack.push(StandingKey) },

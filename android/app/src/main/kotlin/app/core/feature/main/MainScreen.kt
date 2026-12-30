@@ -121,6 +121,7 @@ fun MainRoute(
     tabRequests: Flow<MainTab> = emptyFlow(),
     onOpenEdit: () -> Unit = {},
     onOpenInvite: () -> Unit = {},
+    onOpenPoem: () -> Unit = {},
     onOpenSocial: () -> Unit = {},
     onDeleteAccount: () -> Unit = {},
     onOpenStanding: () -> Unit = {},
@@ -260,6 +261,7 @@ fun MainRoute(
                             },
                             onOpenEdit = onOpenEdit,
                             onOpenInvite = onOpenInvite,
+                            onPoem = onOpenPoem,
                             onTotal = graph.likesFeed::listed,
                         )
                     }
