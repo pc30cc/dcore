@@ -298,7 +298,7 @@ class AuthViewModel(
         saved.remove<String>(KEY_STAGE)
         CHALLENGE_KEYS.forEach { saved.remove<Any>(it) }
         _state.update { it.copy(success = true, otp = it.otp.copy(verifying = false)) }
-        // Long enough to see the code turn green and feel the tick; short enough not to wait for.
+        // Long enough to see the code's cells turn, one after the other; short enough not to wait for.
         delay(SUCCESS_MS)
         gate.signedIn(result.user)
     }
@@ -372,7 +372,9 @@ class AuthViewModel(
 
     companion object {
         private const val TICK_MS = 1_000L
-        private const val SUCCESS_MS = 450L
+
+        /** A right code is in sight for this long before the next page: its cells turn one after the other, and stand for a moment. */
+        internal const val SUCCESS_MS = 580L
         private const val KEY_STAGE = "auth.stage"
         private const val KEY_PHONE = "auth.phone"
         private const val KEY_COUNTRY = "auth.country"

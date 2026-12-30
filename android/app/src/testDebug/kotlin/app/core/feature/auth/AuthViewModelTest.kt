@@ -142,7 +142,7 @@ class AuthViewModelTest {
         s.model.codeChanged("123456")
         runCurrent()
         assertTrue(s.model.state.value.success)
-        advance(500)
+        advance(AuthViewModel.SUCCESS_MS + 50)
         assertEquals(Root.Onboarding, s.gate.root.value)
         assertTrue(s.api.hasSession())
         assertEquals(listOf("auth.otp.start", "auth.otp.verify", "auth.otp.verify"), s.api.requestLog)
@@ -158,7 +158,7 @@ class AuthViewModelTest {
         runCurrent()
         s.model.codeReceived("123456")
         runCurrent()
-        advance(500)
+        advance(AuthViewModel.SUCCESS_MS + 50)
         assertEquals(Root.Main, s.gate.root.value)
     }
 
@@ -262,7 +262,7 @@ class AuthViewModelTest {
         assertEquals(id, restored.model.state.value.otp.challenge?.id)
         restored.model.codeChanged("123456")
         runCurrent()
-        advance(500)
+        advance(AuthViewModel.SUCCESS_MS + 50)
         assertEquals(Root.Onboarding, restored.gate.root.value)
     }
 

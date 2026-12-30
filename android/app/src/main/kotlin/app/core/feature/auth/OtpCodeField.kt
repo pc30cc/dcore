@@ -34,20 +34,23 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.LayoutDirection
 import app.core.i18n.AppLanguage
 import app.core.i18n.Digits
-import app.core.ui.components.OtpCells
-import app.core.ui.components.OtpState as CellState
 import app.core.ui.theme.LocalReducedMotion
+import app.core.ui.theme.Touch
+import app.core.ui.theme.rememberHaptics
 
 /**
  * The code, as [length] cells (the length the server sent). One text field
  * underneath takes the keyboard, a paste, and the keyboard's or the
  * platform's suggestion of the code from the message (autofill content type
- * `SmsOtpCode`); the cells only draw it ([OtpCells]). Always left to right,
+ * `SmsOtpCode`); the cells only draw it ([CodeCells]). Always left to right,
  * also in Persian, as digits are.
  *
  * [shown] is what the cells draw when it differs from what the field holds
  * (a wrong code stays in sight, in the error colour, until a new digit is
- * typed). [errorKey] changing shakes the cells once (a wrong code).
+ * typed). [errorKey] changing shakes the cells once and is felt (a wrong
+ * code). [held] keeps what is typed out while the field, and the keyboard
+ * with it, stay (a code being checked); [isRight] turns the cells to a right
+ * code's colours.
  */
 @Composable
 fun OtpCodeField(
@@ -58,7 +61,9 @@ fun OtpCodeField(
     label: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    held: Boolean = false,
     isError: Boolean = false,
+    isRight: Boolean = false,
     errorKey: Any? = null,
     shown: String = code,
     onDone: () -> Unit = {},
@@ -67,10 +72,15 @@ fun OtpCodeField(
     var focused by remember { mutableStateOf(false) }
     val shake = remember { Animatable(0f) }
     val reduced = LocalReducedMotion.current
+    val haptics = rememberHaptics()
+    // An error that is there when the page is made again was felt before.
+    val known = remember { arrayOf(errorKey) }
     LaunchedEffect(errorKey) {
-        if (errorKey != null && !reduced) {
-            for (x in listOf(14f, -12f, 9f, -6f, 3f, 0f)) shake.animateTo(x, tween(40))
-        }
+        val news = errorKey != null && errorKey != known[0]
+        known[0] = errorKey
+        if (!news) return@LaunchedEffect
+        haptics(Touch.Refuse)
+        if (!reduced) for (x in SHAKE) shake.animateTo(x, tween(SHAKE_MS))
     }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
@@ -79,7 +89,7 @@ fun OtpCodeField(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BasicTextField(
             value = value,
-            onValueChange = { onCodeChange(Digits.ascii(it.text).filter(Char::isDigit).take(length)) },
+            onValueChange = { if (!held) onCodeChange(Digits.ascii(it.text).filter(Char::isDigit).take(length)) },
             enabled = enabled,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
@@ -99,16 +109,24 @@ fun OtpCodeField(
                     // The real field stays in the tree for the keyboard and
                     // autofill, drawn invisibly behind the cells.
                     Box(Modifier.graphicsLayer { alpha = 0f }) { inner() }
-                    OtpCells(
+                    CodeCells(
                         code = shown,
                         length = length,
-                        modifier = Modifier.fillMaxWidth().graphicsLayer { translationX = shake.value * density },
-                        focused = focused && enabled,
-                        state = if (isError) CellState.Error else CellState.Normal,
                         language = language,
+                        focused = focused && enabled,
+                        stand = when {
+                            isRight -> CodeStand.Right
+                            isError -> CodeStand.Wrong
+                            else -> CodeStand.Typed
+                        },
+                        modifier = Modifier.fillMaxWidth().graphicsLayer { translationX = shake.value * density },
                     )
                 }
             },
         )
     }
 }
+
+/** The shake of a wrong code: how far to each side, one after the other, and how long each takes. */
+private val SHAKE = listOf(14f, -12f, 9f, -6f, 3f, 0f)
+private const val SHAKE_MS = 40
