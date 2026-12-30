@@ -55,8 +55,9 @@ internal fun movementText(prompt: VerificationPrompt): String = brandString(
 @Composable
 internal fun MovingFace(prompt: VerificationPrompt, size: Dp, modifier: Modifier = Modifier) {
     val done = movement(prompt)
+    val line = remember { Path() }
     Canvas(modifier.size(width = size * (WIDE / HIGH), height = size).clearAndSetSemantics {}) {
-        scale(this.size.height / HIGH, pivot = Offset.Zero) { face(prompt, done.value) }
+        scale(this.size.height / HIGH, pivot = Offset.Zero) { face(prompt, done.value, line) }
     }
 }
 
@@ -89,7 +90,8 @@ private fun movement(prompt: VerificationPrompt): State<Float> {
     return rememberInfiniteTransition(label = "movement").animateFloat(0f, 0f, infiniteRepeatable(frames), label = "movement")
 }
 
-private fun DrawScope.face(prompt: VerificationPrompt, done: Float) {
+/** Every line of it is drawn with the one [line]: a new one for each, sixty times a second, would be thrown away at once. */
+private fun DrawScope.face(prompt: VerificationPrompt, done: Float, line: Path) {
     val side = when (prompt) {
         VerificationPrompt.TurnRight -> 1f
         VerificationPrompt.TurnLeft -> -1f
@@ -99,10 +101,15 @@ private fun DrawScope.face(prompt: VerificationPrompt, done: Float) {
     val smile = if (prompt == VerificationPrompt.Smile) done else REST_SMILE
     val open = if (prompt == VerificationPrompt.Blink) 1f - done else 1f
     head()
-    for (eye in EYES) eye(turn + eye, open, happy = if (prompt == VerificationPrompt.Smile) done else 0f)
-    nose(turn)
-    mouth(turn, smile)
-    if (side != 0f) arrow(side, done)
+    for (eye in EYES) eye(turn + eye, open, happy = if (prompt == VerificationPrompt.Smile) done else 0f, line)
+    nose(turn, line)
+    mouth(turn, smile, line)
+    if (side != 0f) arrow(side, done, line)
+}
+
+private inline fun Path.anew(draw: Path.() -> Unit): Path = apply {
+    rewind()
+    draw()
 }
 
 private fun DrawScope.head() = drawOval(Color.White, Offset(CX - RX, CY - RY), Size(RX * 2, RY * 2), style = LINE)
@@ -110,7 +117,7 @@ private fun DrawScope.head() = drawOval(Color.White, Offset(CX - RX, CY - RY), S
 /** Where something at [angle] of the head is, seen from in front: the head is round, and it turns. */
 private fun across(angle: Float, out: Float = 1f): Float = CX + RX * out * sin(angle)
 
-private fun DrawScope.eye(angle: Float, open: Float, happy: Float) {
+private fun DrawScope.eye(angle: Float, open: Float, happy: Float, line: Path) {
     val near = cos(angle)
     if (near <= 0.12f) return
     val at = Offset(across(angle, EYE_DEPTH), CY + EYE_Y)
@@ -118,7 +125,7 @@ private fun DrawScope.eye(angle: Float, open: Float, happy: Float) {
     when {
         // Laughing eyes are bows.
         happy > 0.5f -> drawPath(
-            Path().apply {
+            line.anew {
                 moveTo(at.x - wide * 1.3f, at.y + 1f)
                 quadraticTo(at.x, at.y - 3.4f * happy, at.x + wide * 1.3f, at.y + 1f)
             },
@@ -126,7 +133,7 @@ private fun DrawScope.eye(angle: Float, open: Float, happy: Float) {
             style = LINE,
         )
         open < 0.3f -> drawPath(
-            Path().apply {
+            line.anew {
                 moveTo(at.x - wide * 1.3f, at.y - 0.4f)
                 quadraticTo(at.x, at.y + 2f, at.x + wide * 1.3f, at.y - 0.4f)
             },
@@ -137,11 +144,11 @@ private fun DrawScope.eye(angle: Float, open: Float, happy: Float) {
     }
 }
 
-private fun DrawScope.nose(turn: Float) {
+private fun DrawScope.nose(turn: Float, line: Path) {
     val bridge = across(turn, NOSE_DEPTH)
     val tip = across(turn, NOSE_TIP)
     drawPath(
-        Path().apply {
+        line.anew {
             moveTo(bridge, CY - 1f)
             quadraticTo(tip, CY + 4.5f, tip - (tip - CX) * 0.12f, CY + 5f)
         },
@@ -150,13 +157,13 @@ private fun DrawScope.nose(turn: Float) {
     )
 }
 
-private fun DrawScope.mouth(turn: Float, smile: Float) {
+private fun DrawScope.mouth(turn: Float, smile: Float, line: Path) {
     val wide = MOUTH + MOUTH_MORE * smile
     val from = across(turn - wide, MOUTH_DEPTH)
     val to = across(turn + wide, MOUTH_DEPTH)
     val y = CY + MOUTH_Y - 1.5f * smile
     drawPath(
-        Path().apply {
+        line.anew {
             moveTo(from, y)
             quadraticTo(across(turn, MOUTH_DEPTH), y + 9f * smile, to, y)
             if (smile > 0.8f) close()
@@ -167,17 +174,20 @@ private fun DrawScope.mouth(turn: Float, smile: Float) {
 }
 
 /** Beside the head, the way it goes: it runs ahead of the face and comes back with it. */
-private fun DrawScope.arrow(side: Float, done: Float) {
+private fun DrawScope.arrow(side: Float, done: Float, line: Path) {
     val tip = CX + side * (ARROW_AT + ARROW_RUN * done)
     val back = tip - side * ARROW_LONG
-    val line = Path().apply {
-        moveTo(back, CY)
-        lineTo(tip, CY)
-        moveTo(tip - side * ARROW_HEAD, CY - ARROW_HEAD)
-        lineTo(tip, CY)
-        lineTo(tip - side * ARROW_HEAD, CY + ARROW_HEAD)
-    }
-    drawPath(line, Color.White.copy(alpha = 0.55f + 0.45f * abs(done)), style = LINE)
+    drawPath(
+        line.anew {
+            moveTo(back, CY)
+            lineTo(tip, CY)
+            moveTo(tip - side * ARROW_HEAD, CY - ARROW_HEAD)
+            lineTo(tip, CY)
+            lineTo(tip - side * ARROW_HEAD, CY + ARROW_HEAD)
+        },
+        Color.White.copy(alpha = 0.55f + 0.45f * abs(done)),
+        style = LINE,
+    )
 }
 
 /** The face is drawn in a box of 76 by 48: the head as high as it goes, room for the arrow on both sides. */

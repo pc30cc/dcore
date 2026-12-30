@@ -66,11 +66,11 @@ class FaceCheckModelTest {
 
     /** What one run of the app holds; another one is the app after its process ended. */
     private inner class App(scope: CoroutineScope) {
-        val own = OwnFaceCheck(api, marks, clock)
+        val own = OwnFaceCheck(api, marks, clock) { configReads++ }
         private val clips = FaceClips(dir, scope, Diag.Silent, io = EmptyCoroutineContext)
         private val sender = FaceSender(api, storage, clock, Diag.Silent, io = EmptyCoroutineContext)
 
-        fun page(saved: SavedStateHandle = SavedStateHandle()) = FaceCheckModel(api, own, sender, clips, clock, saved) { configReads++ }
+        fun page(saved: SavedStateHandle = SavedStateHandle()) = FaceCheckModel(api, own, sender, clips, clock, saved)
     }
 
     private fun TestScope.app() = App(backgroundScope)
@@ -153,6 +153,90 @@ class FaceCheckModelTest {
     }
 
     @Test
+    fun goingBackAndComingAgainWhileTheMovementsAreOnTheirWayPaysOnce() = runTest(dispatcher) {
+        api.slowStart = CompletableDeferred()
+        val model = app().page()
+        settle()
+        model.toCamera()
+        model.ready()
+        settle()
+        assertEquals(FacePlace.Filming(Shot.Asking), model.place)
+        model.back()
+        model.toCamera()
+        model.ready()
+        settle()
+        assertEquals("the one on its way answers this tap too", 1, starts())
+        assertEquals(FacePlace.Filming(Shot.Asking), model.place)
+        api.slowStart?.complete(Unit)
+        settle()
+        assertEquals(FacePlace.Filming(Shot.Counting(3), take = 1), model.place)
+        assertEquals(1, starts())
+    }
+
+    @Test
+    fun aStartThatFailsAnswersEveryTapThatWaitedForIt() = runTest(dispatcher) {
+        api.slowStart = CompletableDeferred()
+        val model = app().page()
+        settle()
+        model.toCamera()
+        model.ready()
+        settle()
+        model.back()
+        model.toCamera()
+        model.ready()
+        settle()
+        api.slowStart?.completeExceptionally(offline())
+        settle()
+        assertEquals("the second tap starts nothing behind the error of the first", 1, starts())
+        assertEquals(FacePlace.Filming(Shot.Framing), model.place)
+        assertEquals(FaceTrouble.Offline, model.ui.value.trouble)
+        api.slowStart = null
+        model.ready()
+        settle()
+        assertEquals("another tap does", 2, starts())
+        assertEquals(FacePlace.Filming(Shot.Counting(3), take = 1), model.place)
+    }
+
+    @Test
+    fun movementsThatArriveAfterThePageWasLeftWaitForItsReturn() = runTest(dispatcher) {
+        api.slowStart = CompletableDeferred()
+        val app = app()
+        val model = app.page()
+        settle()
+        model.toCamera()
+        model.ready()
+        settle()
+        leave(model)
+        api.slowStart?.complete(Unit)
+        settle()
+        val again = app.page()
+        settle()
+        assertTrue(again.ui.value.underWay)
+        film(again)
+        assertEquals("the server counted that start", 1, starts())
+    }
+
+    @Test
+    fun whoLeftWhileTheMovementsWereOnTheirWaySaysAgainWhenToFilm() = runTest(dispatcher) {
+        api.slowStart = CompletableDeferred()
+        val model = app().page()
+        settle()
+        model.toCamera()
+        model.ready()
+        settle()
+        // Another app is in front now.
+        model.cut()
+        api.slowStart?.complete(Unit)
+        settle()
+        assertEquals("nobody stands there: no countdown begins by itself", Shot.Framing, (model.place as FacePlace.Filming).shot)
+        assertTrue(model.ui.value.underWay)
+        assertNull("nothing was cut off", model.ui.value.trouble)
+        film(model)
+        assertTrue(model.place is FacePlace.Looking)
+        assertEquals(1, starts())
+    }
+
+    @Test
     fun aStartThatIsRefusedSaysWhy() = runTest(dispatcher) {
         for ((error, trouble) in listOf(refusal(429, ProblemCodes.RATE_LIMITED) to FaceTrouble.TooFast, refusal(503, ProblemCodes.SERVICE_UNAVAILABLE) to FaceTrouble.Busy, refusal(500, "internal") to FaceTrouble.Busy)) {
             api.refuse("start", error)
@@ -183,6 +267,21 @@ class FaceCheckModelTest {
     }
 
     @Test
+    fun aRefusedPhotoIsReadAgainSoThePageSaysWhatIsTrueOfIt() = runTest(dispatcher) {
+        val model = app().page()
+        settle()
+        assertEquals(MainPhoto.Approved, model.ui.value.mainPhoto)
+        // Another photo came first meanwhile, on another phone, and the team has not seen it.
+        api.profile = FaceApi.ownProfile(PhotoStatus.Review)
+        api.refuse("start", refusal(422, ProblemCodes.MAIN_PHOTO_REQUIRED))
+        model.toCamera()
+        model.ready()
+        settle()
+        assertEquals(FacePlace.NoPhoto, model.place)
+        assertEquals("not «put one there»: it is there", MainPhoto.InReview, model.ui.value.mainPhoto)
+    }
+
+    @Test
     fun aPhotoThatIsKnownToBeMissingAsksForNoCamera() = runTest(dispatcher) {
         api.profile = FaceApi.ownProfile(PhotoStatus.Review)
         val waiting = app().page()
@@ -210,6 +309,19 @@ class FaceCheckModelTest {
         assertEquals(FacePage.TooMany(opens), model.page())
         clock.advance(3 * 3_600_000L + 1)
         assertEquals("it opens by itself", FacePage.Why(superLike = false), model.page())
+    }
+
+    @Test
+    fun aPhoneWhoseClockIsAheadIsToldToWaitInsteadOfComingBackToTheStart() = runTest(dispatcher) {
+        // By its clock the day is open again, by the server's it is not: without a word every «شروع» would lead back here.
+        api.refuse("start", refusal(429, ProblemCodes.QUOTA_EXCEEDED, "feature" to "face_check", "resetsAt" to clock.now().minusSeconds(60), "canBuy" to false))
+        val model = app().page()
+        settle()
+        model.toCamera()
+        model.ready()
+        settle()
+        assertEquals(FacePlace.Filming(), model.place)
+        assertEquals(FaceTrouble.TooFast, model.ui.value.trouble)
     }
 
     @Test
@@ -247,6 +359,34 @@ class FaceCheckModelTest {
     }
 
     @Test
+    fun switchedOffInTheMiddleWhatGoesOnStopsAndNothingBringsItBack() = runTest(dispatcher) {
+        val sending = filmed()
+        storage.gate = CompletableDeferred()
+        sending.send()
+        settle()
+        assertTrue(sending.place is FacePlace.Sending)
+        sending.close()
+        assertEquals(FacePlace.Closed, sending.place)
+        storage.gate?.completeExceptionally(offline())
+        settle()
+        assertEquals("the upload that broke off", FacePlace.Closed, sending.place)
+        assertEquals(emptyList<String>(), films())
+
+        api.stands = Verification(VerificationStatus.None)
+        val filming = app().page()
+        settle()
+        filming.toCamera()
+        filming.ready()
+        settle()
+        filming.film(FakeCamera(), seconds = 4)
+        advanceTimeBy(5_000)
+        filming.close()
+        settle()
+        assertEquals("the film that was being made", FacePlace.Closed, filming.place)
+        assertEquals(emptyList<String>(), films())
+    }
+
+    @Test
     fun aMovementThisBuildDoesNotKnowIsNotFilmed() = runTest(dispatcher) {
         api.prompts = listOf(VerificationPrompt.Smile, VerificationPrompt.Unknown)
         val model = app().page()
@@ -258,6 +398,20 @@ class FaceCheckModelTest {
     }
 
     // MARK: - Filming
+
+    @Test
+    fun whoIsAskedForTheCameraOnceMoreStillReadsWhyTheyFilmAgain() = runTest(dispatcher) {
+        val model = app().page()
+        settle()
+        film(model, FakeCamera(end = FilmEnd.TooHeavy))
+        assertEquals(FaceTrouble.TooHeavy, model.ui.value.trouble)
+        // The permission was for one time only, and the system asked again over the page.
+        model.toCamera()
+        assertEquals(FaceTrouble.TooHeavy, model.ui.value.trouble)
+        model.back()
+        model.toCamera()
+        assertNull("another visit begins without it", model.ui.value.trouble)
+    }
 
     @Test
     fun theMovementsComeInTheServersOrderEachForItsSeconds() = runTest(dispatcher) {
@@ -443,6 +597,11 @@ class FaceCheckModelTest {
         settle()
         assertEquals(FacePlace.NoPhoto, model.place)
         assertEquals(emptyList<String>(), films())
+        // With another one approved within the hour, the check is still there to be filmed.
+        model.look()
+        settle()
+        film(model)
+        assertEquals("a photo costs no start", 1, starts())
     }
 
     // MARK: - Every way out deletes the film

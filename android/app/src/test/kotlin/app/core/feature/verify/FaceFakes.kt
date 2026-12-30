@@ -33,6 +33,9 @@ internal class FaceApi(private val clock: Clock) : ServerApi by unsupportedApi()
 
     /** The account as this phone stored it. */
     var stored: OwnProfile? = null
+
+    /** Holds the answer to a start: the server has counted it, and the network is slow. */
+    var slowStart: CompletableDeferred<Unit>? = null
     private val refusals = mutableMapOf<String, ArrayDeque<ApiError>>()
     private var checks = 0
     private var links = 0
@@ -67,6 +70,7 @@ internal class FaceApi(private val clock: Clock) : ServerApi by unsupportedApi()
         val id = "c${++checks}"
         val until = clock.now().plusSeconds(3_600)
         stands = Verification(VerificationStatus.Started, checkId = id, expiresAt = until)
+        slowStart?.await()
         return VerificationTicket(id, prompts, until)
     }
 

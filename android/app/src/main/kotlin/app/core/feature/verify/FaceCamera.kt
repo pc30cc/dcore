@@ -96,15 +96,16 @@ interface FaceCamera {
 
 /**
  * The phone's front camera, open as long as this stays on a screen in
- * front. [bitRate] is the film's; another one opens it anew.
+ * front, from when it is [allowed] on. [bitRate] is the film's; another one
+ * opens it anew.
  */
 @Composable
-fun rememberFrontCamera(bitRate: Int): FaceCamera {
+fun rememberFrontCamera(bitRate: Int, allowed: Boolean): FaceCamera {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val diag = LocalAppGraph.current.diag
     val camera = remember(context, bitRate) { FrontCamera(context.applicationContext, bitRate, diag) }
-    LaunchedEffect(camera, owner) { camera.open(owner) }
+    LaunchedEffect(camera, owner, allowed) { if (allowed) camera.open(owner) }
     return camera
 }
 

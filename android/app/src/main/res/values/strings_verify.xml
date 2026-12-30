@@ -22,8 +22,8 @@
     <string name="verify_unseen_line">Sorry, we didn’t look at your video in time and it was deleted. This one doesn’t count.</string>
     <string name="verify_lapsed_title">Your main photo changed</string>
     <string name="verify_lapsed_line">To get the badge back, show it’s you once more.</string>
-    <string name="verify_many_title">That’s enough for today</string>
-    <string name="verify_many_line">You tried three times today. Take a break and come back when you have a moment.</string>
+    <string name="verify_many_title">That’s enough for now</string>
+    <string name="verify_many_line">You’ve tried three times. Take a break and come back when you have a moment.</string>
     <string name="verify_opens">You can try again %1$s</string>
     <string name="verify_opens_today">today at %1$s</string>
     <string name="verify_opens_tomorrow">tomorrow at %1$s</string>

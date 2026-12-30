@@ -1,5 +1,6 @@
 package app.core.feature.verify
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,7 @@ import app.core.LocalAppGraph
 import app.core.R
 import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.card.tinted
+import app.core.feature.paywall.growth
 import app.core.feature.profile.EditorLayout
 import app.core.feature.profile.OwnPhotoImage
 import app.core.feature.profile.orderedPhotos
@@ -95,6 +97,8 @@ internal fun FaceCard(ui: FaceCheckUi, now: Instant, onOpen: () -> Unit, modifie
             .fillMaxWidth()
             .then(if (words.leads) Modifier.pressable(onOpen) else Modifier.semantics(mergeDescendants = true) {})
             .tinted(words.tint, RoundedCornerShape(t.radii.xl))
+            // The server's answer may need a line more than what this phone knew.
+            .animateContentSize(growth())
             .padding(EditorLayout.pad),
         horizontalArrangement = Arrangement.spacedBy(EditorLayout.pad),
         verticalAlignment = Alignment.CenterVertically,

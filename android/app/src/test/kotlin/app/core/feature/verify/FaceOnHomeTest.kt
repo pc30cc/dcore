@@ -90,6 +90,11 @@ class FaceOnHomeTest {
 
     private fun there(@StringRes id: Int) = compose.onAllNodes(hasText(str(id)) or hasContentDescription(str(id))).fetchSemanticsNodes().isNotEmpty()
 
+    private fun top(@StringRes id: Int): Float = compose.onAllNodes(hasText(str(id)), useUnmergedTree = true).fetchSemanticsNodes().first().positionInRoot.y
+
+    /** Where the first thing under the strip begins. */
+    private fun below(): Float = top(R.string.home_likes)
+
     private fun press(@StringRes id: Int) {
         compose.onNode((hasText(str(id)) or hasContentDescription(str(id))) and hasClickAction()).performScrollTo().performClick()
         compose.waitForIdle()
@@ -113,6 +118,50 @@ class FaceOnHomeTest {
         press(R.string.verify_home_later)
         assertEquals(listOf("later"), calls)
         assertFalse(there(R.string.verify_title))
+    }
+
+    @Test
+    fun whileThePhonesOwnMarksAreReadTheStripKeepsItsPlace() {
+        me = me(completeness = 100)
+        face = FaceOffer.Soon
+        show()
+        assertFalse(there(R.string.verify_title))
+        val before = below()
+        face = FaceOffer.Try
+        compose.waitForIdle()
+        assertTrue(there(R.string.verify_title))
+        assertEquals("nothing under it moved", before, below())
+    }
+
+    @Test
+    fun aYesThatComesWhileThePageIsLookedAtUnfolds() {
+        me = me(completeness = 100, verified = true)
+        face = null
+        show()
+        val before = below()
+        compose.mainClock.autoAdvance = false
+        face = FaceOffer.Yes
+        val way = List(60) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            below() - before
+        }
+        val whole = way.last()
+        assertTrue("it takes its place, $whole", whole >= 68f)
+        assertTrue("and not at once: ${way.distinct()}", way.any { it > 1f && it < whole - 1f })
+    }
+
+    @Test
+    fun whatIsThereWithThePageJustStandsThere() {
+        me = me(completeness = 100, verified = true)
+        face = FaceOffer.Yes
+        // The parts rise into the page one after the other; how far they stand from each other is what counts.
+        val room = { below() - top(R.string.verify_home_yes) }
+        compose.mainClock.autoAdvance = false
+        show()
+        val first = room()
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals("whole from the first frame", room(), first)
     }
 
     @Test

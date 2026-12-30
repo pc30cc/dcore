@@ -7,6 +7,7 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
@@ -383,12 +384,16 @@ fun HomeScreen(
     ToTopOnTabAgain { scroll.animateScrollTo(0) }
     val season = LocalSeason.current
     val points = profile?.takeIf { it.completeness < 100 }?.let { nextStep(it, fields) }
-    val step = if (profile != null && face == FaceOffer.Try) nextStep(profile, fields, face = true) else points
+    val step = when {
+        profile == null || face == FaceOffer.Soon -> null
+        face == FaceOffer.Try -> nextStep(profile, fields, face = true)
+        else -> points
+    }
     val somebody = people != null && (people.status == LikesStatus.Loading || people.items.any { it.liker != null })
     val parts = rememberControl(AppControls.HomeParts).filter {
         when (it) {
             HomePart.Season -> season?.greeting != null
-            HomePart.NextStep -> step != null || face == FaceOffer.Yes || (profile == null && own.loading)
+            HomePart.NextStep -> step != null || face == FaceOffer.Yes || face == FaceOffer.Soon || (profile == null && own.loading)
             HomePart.Poem -> poem != null
             HomePart.Shelf -> somebody
             HomePart.Invite -> actions.onInvite != null
@@ -406,6 +411,9 @@ fun HomeScreen(
                 Greeting(profile?.name, preview.takeIf { profile != null }, entrance.part(0))
                 Column(Modifier.fillMaxWidth()) {
                     UnfoldingBanner(banner, entrance.part(0).then(inset).padding(top = Space.sm, bottom = Space.xs))
+                    // Whether the parts have stood here with the account on them: what turns up after that comes in softly.
+                    var stood by remember { mutableStateOf(false) }
+                    LaunchedEffect(profile != null) { stood = profile != null }
                     parts.forEachIndexed { index, part ->
                         key(part) {
                             val gap = HomeLayout.gap(parts.getOrNull(index - 1), part)
@@ -417,7 +425,7 @@ fun HomeScreen(
                                 HomePart.Poster -> Poster(own, poster, actions.onRetry, Modifier.onPlaced { overPoster = it.positionInParent().y - first }.then(place)) { current ->
                                     HomeHero(own.me, current, poster, { (scroll.value - overPoster).coerceAtLeast(0f) }, origin, entrance::ring, actions.onEdit, preview, onBadge = actions.onFace)
                                 }
-                                HomePart.NextStep -> NextUp(profile, step, face, alone = points == null, actions, Modifier.padding(top = gap).then(place))
+                                HomePart.NextStep -> NextUp(profile, step, face, alone = points == null, late = stood, actions, Modifier.padding(top = gap).then(place))
                                 HomePart.Interests -> Interests(likes, newLikes, views, actions, place)
                                 HomePart.Poem -> poem?.let { PoemCard(it, actions.onPoem, place) }
                                 HomePart.Shelf -> people?.let { Shelf(peopleTitle, it, actions, place) }
@@ -457,16 +465,21 @@ private fun Poster(own: OwnProfileUi, height: Dp, onRetry: () -> Unit, modifier:
 /**
  * The one thing to do next: a yes that came, the face check, or the
  * profile's own next step ([step]); its place until the account is read.
- * Sent away, the face check gives way to the step behind it, and folds up
- * where there is none ([alone]).
+ * One that turns up while the page is looked at ([late]) unfolds. Sent away,
+ * the face check gives way to the step behind it, and folds up where there
+ * is none ([alone]).
  */
 @Composable
-private fun NextUp(profile: OwnProfile?, step: NextStep?, face: FaceOffer?, alone: Boolean, actions: HomeActions, modifier: Modifier) {
+private fun NextUp(profile: OwnProfile?, step: NextStep?, face: FaceOffer?, alone: Boolean, late: Boolean, actions: HomeActions, modifier: Modifier) {
     val offer = face.takeIf { it == FaceOffer.Yes || step?.kind == NextStep.Kind.Face }
     val time = if (LocalReducedMotion.current) Motion.REDUCED_MS else Motion.SHORT_MS
-    val there = remember { MutableTransitionState(true) }
+    val there = remember { MutableTransitionState(!late).apply { targetState = true } }
     if (!there.targetState && there.isIdle) LaunchedEffect(Unit) { actions.onFaceLater() }
-    AnimatedVisibility(there, exit = fadeOut(tween(time)) + shrinkVertically(tween(time, easing = Motion.EmphasizedDecelerate))) {
+    AnimatedVisibility(
+        there,
+        enter = fadeIn(tween(time)) + expandVertically(tween(time, easing = Motion.EmphasizedDecelerate)),
+        exit = fadeOut(tween(time)) + shrinkVertically(tween(time, easing = Motion.EmphasizedDecelerate)),
+    ) {
         AnimatedContent(
             targetState = offer to step,
             contentKey = { (offer, step) -> offer ?: (step != null) },

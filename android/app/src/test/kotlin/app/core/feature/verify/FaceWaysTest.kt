@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -139,6 +140,30 @@ class FaceWaysTest {
         turn(VerificationStatus.Unknown) { copy(reasonText = "Something newer.") }
         compose.onNodeWithText("Something newer.", substring = true).assertExists()
         compose.onNode(hasText(str(R.string.verify_title)) and hasClickAction()).assertDoesNotExist()
+    }
+
+    @Test
+    fun whatStandsUnderTheCardMovesSoftlyWhenTheAnswerIsLonger() {
+        // What this phone knows, before the server said that a film was never looked at.
+        var ui by mutableStateOf(FaceCheckUi(said = Verification(VerificationStatus.None), mainPhoto = MainPhoto.Approved))
+        show {
+            Column(Modifier.width(320.dp)) {
+                FaceCard(ui, NOW, {})
+                Box(Modifier.testTag("under").size(8.dp))
+            }
+        }
+        val under = { compose.onNodeWithTag("under").getUnclippedBoundsInRoot().top }
+        val before = under()
+        compose.mainClock.autoAdvance = false
+        ui = ui.copy(said = Verification(VerificationStatus.None, expiredAt = NOW))
+        val way = List(60) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            under() - before
+        }
+        val whole = way.last()
+        assertTrue("it needs more room, $whole", whole > 10.dp)
+        assertTrue("and takes it bit by bit: ${way.distinct()}", way.any { it > 1.dp && it < whole - 1.dp })
     }
 
     @Test

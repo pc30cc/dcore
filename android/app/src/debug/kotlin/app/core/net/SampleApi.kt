@@ -200,6 +200,7 @@ import app.core.model.UploadTarget
 import app.core.model.VoicePromptTicket
 import app.core.model.VoicePromptUpload
 import app.core.model.Verification
+import app.core.model.VerificationConfig
 import app.core.model.VerificationTicket
 import app.core.model.ViewItem
 import app.core.model.ViewsPage
@@ -959,7 +960,17 @@ class SampleApi(
             gif = GifConfig(enabled = true, attribution = SampleGifs.ATTRIBUTION),
             legal = config.legal.copy(versions = legalVersions),
             calls = callSwitches ?: config.calls,
+            verification = VerificationConfig(enabled = faceCheckOn),
         )
+    }
+
+    /** The panel's switch of the face check. */
+    private var faceCheckOn = true
+
+    /** The panel switches the face check on or off: its routes answer by it. */
+    suspend fun setFaceCheck(on: Boolean) = route("sample.facecheck") {
+        faceCheckOn = on
+        configVersion++
     }
 
     /** The panel's published announcements, as the configuration carries them (none until a test sets some). */

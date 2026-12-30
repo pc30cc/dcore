@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -33,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -86,21 +86,11 @@ internal class StageTools(
 internal fun FaceStage(place: FacePlace, trouble: FaceTrouble?, tools: StageTools, actions: FaceActions, onFilm: (FaceCamera) -> Unit, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val plan = rememberStagePlan(constraints.maxWidth, constraints.maxHeight)
-        when (place) {
-            is FacePlace.Filming -> CameraStage(plan, place, trouble, tools.camera(), actions, onFilm)
-            is FacePlace.Looking -> FilmStage(plan, { tools.film(place.film, it) }, 1f, brandString(if (place.left) R.string.verify_left_title else R.string.verify_look_title)) {
-                Hint(brandString(if (place.left) R.string.verify_left_line else R.string.verify_look_line))
-                SendOr(brandString(R.string.verify_send), actions)
-            }
-            is FacePlace.Held -> FilmStage(plan, { tools.film(place.film, it) }, 0f, brandString(R.string.verify_left_title)) {
-                if (trouble != null) FacePill(sendingTrouble(trouble), icon = if (trouble == FaceTrouble.Offline) AppIcons.WifiOff else AppIcons.Clock, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                SendOr(brandString(R.string.verify_send_again), actions)
-            }
-            is FacePlace.Sending -> FilmStage(plan, { tools.film(place.film, it) }, place.share, brandString(R.string.verify_sending), sending = true) {
-                Hint(brandString(R.string.verify_sending_line))
-                Spacer(Modifier.height(StageRoom.buttons))
-            }
-            else -> Unit
+        val film = place.held
+        when {
+            place is FacePlace.Filming -> CameraStage(plan, place, trouble, tools.camera(), actions, onFilm)
+            // Drawn in one place from the first look to the last byte: the film plays on through all of it.
+            film != null -> FilmStage(plan, place, film, trouble, tools, actions)
         }
     }
 }
@@ -143,8 +133,7 @@ private fun CameraStage(plan: StagePlan, place: FacePlace.Filming, trouble: Face
     StageDock(plan) {
         when (shot) {
             Shot.Framing, Shot.Asking -> {
-                if (trouble != null) FacePill(troubleText(trouble), icon = if (trouble == FaceTrouble.Offline) AppIcons.WifiOff else AppIcons.Clock, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                else Hint(brandString(R.string.verify_tip))
+                if (trouble != null) Trouble(troubleText(trouble), trouble) else Hint(brandString(R.string.verify_tip))
                 LightButton(brandString(R.string.verify_ready), actions.onReady, enabled = camera.sight == FaceSight.Ready, loading = shot == Shot.Asking)
                 Spacer(Modifier.height(Space.minTouch))
             }
@@ -255,22 +244,48 @@ private fun InsideWords(icon: ImageVector?, text: String) {
 
 // MARK: - The film
 
-/** The film in the oval, the ring filled as far as [share]; while [sending], how much is up stands over it. */
+/** The [film] in the oval and its ring: whole while it is looked at, and on its way as full as it is up, with the number over it. */
 @Composable
-private fun FilmStage(plan: StagePlan, film: @Composable (Modifier) -> Unit, share: Float, title: String, sending: Boolean = false, dock: @Composable ColumnScope.() -> Unit) {
-    val up by animateFloatAsState(share, tween(Motion.MEDIUM_MS), label = "up")
-    film(Modifier.fillMaxSize())
+private fun FilmStage(plan: StagePlan, place: FacePlace, film: File, trouble: FaceTrouble?, tools: StageTools, actions: FaceActions) {
+    val sending = place as? FacePlace.Sending
+    tools.film(film, Modifier.fillMaxSize())
     Cover(plan.oval) { 1f }
-    OvalRing(plan.oval, if (sending) 1 else PARTS, { up })
-    if (sending) {
-        InOval(plan) {
-            Box(Modifier.fillMaxSize().clip(OVAL).background(SHADE.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
-                LargeNumber(percentAlone((up * 100).roundToInt()))
+    // Each time it is sent the ring begins anew, not from where the look at it left it.
+    key(sending != null) {
+        val up by animateFloatAsState(sending?.share ?: if (place is FacePlace.Looking) 1f else 0f, tween(Motion.MEDIUM_MS), label = "up")
+        OvalRing(plan.oval, if (sending != null) 1 else PARTS, { up })
+        if (sending != null) {
+            InOval(plan) {
+                Box(Modifier.fillMaxSize().clip(OVAL).background(SHADE.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
+                    LargeNumber(percentAlone((up * 100).roundToInt()))
+                }
             }
         }
     }
-    StageWordsAt(plan, StageWords(title, title) { if (sending) MovingFace(VerificationPrompt.Smile, it) else RestingFace(it) })
-    StageDock(plan, content = dock)
+    val title = brandString(
+        when {
+            sending != null -> R.string.verify_sending
+            place is FacePlace.Looking && !place.left -> R.string.verify_look_title
+            else -> R.string.verify_left_title
+        },
+    )
+    StageWordsAt(plan, StageWords(title, title) { if (sending != null) MovingFace(VerificationPrompt.Smile, it) else RestingFace(it) })
+    StageDock(plan) {
+        when (place) {
+            is FacePlace.Sending -> {
+                Hint(brandString(R.string.verify_sending_line))
+                Spacer(Modifier.height(StageRoom.buttons))
+            }
+            is FacePlace.Held -> {
+                if (trouble != null) Trouble(sendingTrouble(trouble), trouble)
+                SendOr(brandString(R.string.verify_send_again), actions)
+            }
+            else -> {
+                Hint(brandString(if ((place as? FacePlace.Looking)?.left == true) R.string.verify_left_line else R.string.verify_look_line))
+                SendOr(brandString(R.string.verify_send), actions)
+            }
+        }
+    }
 }
 
 /** A number over a face, read from an arm's length. */
@@ -305,6 +320,11 @@ private fun Cover(oval: Rect, open: () -> Float) =
 /** A face that does nothing yet. */
 @Composable
 private fun RestingFace(size: Dp) = MovingFace(VerificationPrompt.Unknown, size)
+
+/** [text] says what went wrong ([why]) over the button that tries again, and TalkBack says it by itself. */
+@Composable
+private fun Trouble(text: String, why: FaceTrouble) =
+    FacePill(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, icon = if (why == FaceTrouble.Offline) AppIcons.WifiOff else AppIcons.Clock)
 
 @Composable
 private fun Hint(text: String) =

@@ -19,11 +19,11 @@
     <string name="verify_half_line">از اول یه ویدیوی تازه بگیر.</string>
     <string name="verify_half_go">از اول</string>
     <string name="verify_unseen_title">نرسیدیم ببینیمش</string>
-    <string name="verify_unseen_line">ببخش، ویدیوت رو به‌موقع ندیدیم و پاک شد. این بار حساب نیست.</string>
+    <string name="verify_unseen_line">ببخش، ویدیوت رو به‌موقع ندیدیم و پاک شد. این بار رو حساب نکردیم.</string>
     <string name="verify_lapsed_title">عکس اصلیت عوض شد</string>
     <string name="verify_lapsed_line">برای برگشتن نشان، یه بار دیگه نشون بده خودتی.</string>
-    <string name="verify_many_title">برای امروز کافیه</string>
-    <string name="verify_many_line">امروز سه بار امتحان کردی. یه کم استراحت کن و با حوصله دوباره بیا.</string>
+    <string name="verify_many_title">فعلاً کافیه</string>
+    <string name="verify_many_line">سه بار امتحان کردی. یه کم استراحت کن و با حوصله دوباره بیا.</string>
     <string name="verify_opens">%1$s دوباره می‌تونی</string>
     <string name="verify_opens_today">امروز ساعت %1$s</string>
     <string name="verify_opens_tomorrow">فردا ساعت %1$s</string>
