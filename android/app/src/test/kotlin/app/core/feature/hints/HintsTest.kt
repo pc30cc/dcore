@@ -151,7 +151,7 @@ class HintsTest {
     fun bothHaveACat() {
         val catalog = ServerFiles.catalog(AppLanguage.FA)
         val fields = listOf(value(catalog, "interests", "سفر"), value(catalog, "pets", "گربه"))
-        assertEquals("هر دومون گربه داریم! اسم مال تو چیه؟", hints(source(card("a", fields), OwnProfile("me", fields = fields), catalog)).first().text)
+        assertEquals("هر دومون گربه داریم! مال تو اسمش چیه؟", hints(source(card("a", fields), OwnProfile("me", fields = fields), catalog)).first().text)
     }
 
     /** Who draws which is the pair's lot: one person does not get the same sentence from everybody. */
@@ -257,6 +257,25 @@ class HintsTest {
         for (nothing in listOf("", "   ", "🌿🌿", "و", "یه", "که از این و اون", "۱۲۳", "@negar", "به 0912345 زنگ بزن", "Sunset by the sea in Kish", "پیجم www.example.com", "روزی که مرگ رو فهمیدم", "بعد از طلاق خوشحال‌ترم")) assertNull(nothing, quote(nothing))
         // «جنگل», «فوتبال» and «قبرس» are not the words they begin with.
         assertEquals("جنگل‌های فوتبال قبرس", quote("جنگل‌های فوتبال قبرس"))
+    }
+
+    /** An answer with nothing in it is not brought back («نوشتی «نمی‌دونم»؛ برام تعریف می‌کنی؟»), nor one no first message should open with. */
+    @Test
+    fun nothingIsAskedAboutAnAnswerThatSaysNothing() {
+        for (nothing in listOf(
+            "نمی‌دونم", "نمیدونم والا", "هیچی", "هیچ نظری ندارم", "ندارم", "هیچ چیز خاصی نیست", "نه", "آره!", "خوب", "عالی 🌹", "بعداً می‌گم", "بعدا میگم",
+            "Nothing", "No idea", "Not sure", "I don't know", "I don’t know yet", "Bilmiyorum", "hiçbir şey", "yok",
+            "سکس", "Sex", "sexy time", "seks",
+        )) assertNull(nothing, quote(nothing))
+        val said = mapOf(
+            "بپرس تا بگم" to "بپرس تا بگم",
+            "خودت حدس بزن" to "خودت حدس بزن",
+            "هیچ‌وقت دیر نیست" to "هیچ‌وقت دیر نیست",
+            "یه خواب خوب" to "یه خواب خوب",
+            "Good food" to "Good food",
+            "Seksenler müziği" to "Seksenler müziği",
+        )
+        for ((answer, quote) in said) assertEquals(answer, quote, quote(answer))
     }
 
     @Test

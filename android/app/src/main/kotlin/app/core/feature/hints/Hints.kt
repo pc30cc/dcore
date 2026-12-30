@@ -210,8 +210,9 @@ internal fun tells(label: String): Boolean {
 /**
  * The first two or three words of [answer] as they stand in it («یه سفر
  * بی‌برنامه…»), whole where there are no more of them. Null where they would
- * say nothing without the rest, where a stranger had better not bring them
- * up, and where there is something to write or call elsewhere by.
+ * say nothing without the rest or say nothing at all («نمی‌دونم»), where a
+ * stranger had better not bring them up, and where there is something to
+ * write or call elsewhere by.
  */
 internal fun quote(answer: String): String? {
     if (UNSAID.containsMatchIn(searchFold(answer)) || ELSEWHERE.containsMatchIn(answer)) return null
@@ -221,7 +222,7 @@ internal fun quote(answer: String): String? {
     val words = wordsOf(sentence)
     fun cut(n: Int) = sentence.substring(words[0].range.first, words[n - 1].range.last + 1).trim(::isEdge)
     fun waits(word: MatchResult) = searchFold(word.value.trim(::isEdge)) in WAITING
-    if (words.all(::waits)) return null
+    if (words.all { waits(it) || nameKey(it.value.trim(::isEdge)) in NOTHING }) return null
     var n = minOf(words.size, QUOTED)
     while (n > 0 && (cut(n).length > QUOTE_MAX || (n < words.size && waits(words[n - 1])))) n--
     val whole = n == words.size
@@ -329,8 +330,15 @@ private val WAITING = setOf(
     "ve", "bir", "ile", "de", "da", "için", "ama", "çok", "en", "bu", "o", "ya", "gibi", "her", "ne", "benim", "hiç",
 ).mapTo(HashSet()) { searchFold(it) }
 
+/** What is written where somebody has nothing to say: an answer of these alone is none to ask about. */
+private val NOTHING = setOf(
+    "نمی‌دونم", "نمی‌دانم", "هیچی", "هیچ‌کدوم", "ندارم", "نداره", "نیست", "نظری", "ایده‌ای", "چیز", "چیزی", "خاص", "خاصی", "والا", "نه", "آره", "بله", "خوب", "خوبه", "عالی", "بعداً", "فعلاً", "می‌گم", "نمی‌گم",
+    "nothing", "none", "idea", "sure", "know", "don't", "don’t", "dont", "yet", "yes", "nope", "later", "idk",
+    "bilmiyorum", "hiçbir", "şey", "yok", "hayır", "evet", "sonra",
+).mapTo(HashSet(), ::nameKey)
+
 /** What an answer may tell and a first message does not open with. */
-private val UNSAID = Regex("(?<!\\p{L})(مرگ|فوت|مرحوم|طلاق|سرطان|بیماری|سوگ|زندان|خودکشی|افسرد\\p{L}*|death|died|funeral|divorc\\p{L}*|cancer|depress\\p{L}*|suicid\\p{L}*|olum|vefat|bosan\\p{L}*|kanser|intihar|depres\\p{L}*)(?!\\p{L})")
+private val UNSAID = Regex("(?<!\\p{L})(مرگ|فوت|مرحوم|طلاق|سرطان|بیماری|سوگ|زندان|خودکشی|افسرد\\p{L}*|سکس\\p{L}*|پورن\\p{L}*|sex\\p{L}*|seksi?|porn\\p{L}*|death|died|funeral|divorc\\p{L}*|cancer|depress\\p{L}*|suicid\\p{L}*|olum|vefat|bosan\\p{L}*|kanser|intihar|depres\\p{L}*)(?!\\p{L})")
 
 /** An address, a user name or a number in an answer is not carried on. */
 private val ELSEWHERE = Regex("@|https?:|www\\.|\\p{Nd}{4,}")
