@@ -12,7 +12,7 @@ import { detail, SARA } from './userFixtures';
  */
 
 const REVIEW = ['moderation/photos', 'moderation/videos', 'moderation/faces', 'moderation/texts', 'moderation/profiles', 'moderation/reports', 'moderation/appeals', 'moderation/terms', 'moderation/device-bans', 'moderation/holds'];
-const CONTROL = ['control', 'control/changes'];
+const CONTROL = ['control', 'control/brakes', 'control/changes'];
 const LOOK = ['content/pictures', 'content/i18n', 'app/appearance', 'app/brand'];
 const PROFILES = ['content/fields', 'content/prompts', 'content/explore', 'content/collections', 'growth/deck', 'growth/referrals', 'growth/social', 'app/config'];
 const SUPPORT = ['support', 'support/settings', 'content/help'];

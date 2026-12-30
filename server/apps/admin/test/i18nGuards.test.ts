@@ -654,7 +654,7 @@ describe('the pages', () => {
  */
 const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'action.preset.', 'appConfig.calls.confirm.title.', 'appConfig.calls.kind.', 'appealStatus.', 'auditAction.', 'auditTarget.', 'authority.',
-  'banKind.', 'campaign.hold.', 'campaignLink.', 'campaignStatus.', 'campaigns.filter.', 'changes.day.', 'changes.say.', 'changes.side.', 'changes.way.', 'chats.call.', 'chats.endedBy.', 'chats.state.',
+  'banKind.', 'brakes.about.', 'brakes.for.', 'campaign.hold.', 'campaignLink.', 'campaignStatus.', 'campaigns.filter.', 'changes.day.', 'changes.say.', 'changes.side.', 'changes.way.', 'chats.call.', 'chats.endedBy.', 'chats.state.',
   'consentKind.', 'control.', 'controls.filter.', 'controls.review.until.', 'dashboard.queue.', 'dashboard.stream.', 'deck.part.', 'deck.weight.', 'deckReason.', 'deviceBans.reason.', 'devices.', 'evidence.from.',
   'explore.kind.', 'facePrompt.', 'faceStatus.', 'fieldKind.', 'frame.health.', 'gender.', 'grantDialog.start.', 'grants.filter.', 'grants.state.', 'holdKind.', 'integrity.', 'intention.',
   'jobs.backups.drill.outcome.', 'jobs.backups.kvCopy.outcome.', 'jobs.backups.offsite.', 'jobs.backups.outcome.', 'jobs.backups.why.', 'jobs.dead.kind.', 'jobs.dead.reason.',

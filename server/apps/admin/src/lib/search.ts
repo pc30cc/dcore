@@ -1,4 +1,4 @@
-import { controlIds, controlOf, type AdminUserSearchResult, type ControlId } from '@app/shared';
+import { brakeIds, controlIds, controlOf, type AdminUserSearchResult, type ControlId } from '@app/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { controlHint, controlTitle, partName, screenName } from '@/components/control/words';
@@ -41,8 +41,8 @@ function controlWords(t: Translate, id: ControlId): string[] {
   return hasMessage(key) ? t(key).split(/[,،]/) : [];
 }
 
-/** Everything that can be found without asking the server. */
-export function entriesOf(places: readonly Place[], t: Translate, withControls: boolean): Entry[] {
+/** Everything that can be found without asking the server; the brakes are things to do for who may close them (`canClose`). */
+export function entriesOf(places: readonly Place[], t: Translate, withControls: boolean, canClose = false): Entry[] {
   const pages = places.flatMap((place) =>
     place.sections.map((section): Entry => {
       const name = t(section.label);
@@ -55,7 +55,7 @@ export function entriesOf(places: readonly Place[], t: Translate, withControls: 
     }),
   );
   if (!withControls) return pages;
-  const controls = controlIds.map((id): Entry => {
+  const controls = controlIds.filter((id) => !canClose || controlOf(id).screen !== 'brakes').map((id): Entry => {
     const { screen, ...control } = controlOf(id);
     const name = controlTitle(t, id);
     const parts = control.kind === 'order' ? control.parts : control.kind === 'choice' ? control.options : [];
@@ -65,7 +65,14 @@ export function entriesOf(places: readonly Place[], t: Translate, withControls: 
       words: [screenName(t, screen), ...controlWords(t, id), ...parts.map((part) => partName(t, id, part)), controlHint(t, id)],
     };
   });
-  return [...pages, ...controls];
+  if (!canClose) return [...pages, ...controls];
+  const under = screenName(t, 'brakes');
+  // «ثبت‌نام تازه را ببند» asks at once for how long; found by the name, and by whatever finds the page of the brakes.
+  const brakes = brakeIds.map((id): Entry => {
+    const name = t('search.brake.close', { name: controlTitle(t, id) });
+    return { found: { kind: 'control', key: `brake-${id}`, id, to: `/control/brakes?close=${id}`, name, under }, names: [controlTitle(t, id)], words: [name, under, ...controlWords(t, id), ...pageWords(t, 'control/brakes')] };
+  });
+  return [...pages, ...controls, ...brakes];
 }
 
 /** How well a query sits in a text: 3 it begins with it, 2 one of its words does, 1 it is somewhere in it, 0 not at all. */
@@ -78,16 +85,19 @@ function sits(text: string, wanted: string): number {
 
 /**
  * What a query finds, best first: a name that begins with it, a word of the
- * name, a word people use for it, and last something said about it. Each
- * keeps the menu's order among its equals. An empty query finds the pages.
+ * name, a word people use for it, something said about it, and last where
+ * each word of the query lies somewhere («ثبت‌نام را ببند»). Each keeps the
+ * menu's order among its equals. An empty query finds the pages.
  */
 export function find(entries: readonly Entry[], query: string): Found[] {
   const wanted = foldText(query);
   if (wanted === '') return entries.filter(({ found }) => found.kind === 'page').map(({ found }) => found);
+  const parts = wanted.split(' ').filter((part) => part.length > 1);
   const scored = entries.flatMap(({ found, names, words }, index) => {
     const name = Math.max(...names.map((it) => sits(it, wanted)));
     const word = Math.max(0, ...words.map((it) => sits(it, wanted)));
-    const score = name > 0 ? 3 + name : word;
+    const each = parts.length > 1 && parts.every((part) => [...names, ...words].some((it) => sits(it, part) > 0));
+    const score = name > 0 ? 3 + name : word > 0 ? word : each ? 0.5 : 0;
     return score > 0 ? [{ found, score, index }] : [];
   });
   return scored.sort((a, b) => b.score - a.score || a.index - b.index).map(({ found }) => found);

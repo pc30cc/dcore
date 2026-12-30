@@ -5,6 +5,7 @@ import { isPaletteKey } from '@/lib/palette';
 import { placesOf, whereIs } from '@/lib/sections';
 import { useSession } from '@/lib/useSession';
 import { useWaiting } from '@/lib/waiting';
+import { BrakeStrip } from './BrakeStrip';
 import { CommandPalette } from './CommandPalette';
 import { MoreSheet } from './MoreSheet';
 import { PhoneBar } from './PhoneBar';
@@ -18,7 +19,7 @@ import { TopBar } from './TopBar';
  * open. A wide screen has the menu at its reading start (left in English,
  * right in Persian, through logical properties only), a phone the bar of
  * glass at its foot, the pages of the open place under the top bar and the
- * rest behind «More».
+ * rest behind «More». What is closed in the app stands on every page.
  */
 export function AppShell() {
   const { me } = useSession();
@@ -66,6 +67,7 @@ export function AppShell() {
       <Sidebar places={places} here={here} waiting={waiting} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar here={here} deeper={deeper} onSearch={() => setPalette(true)} />
+        <BrakeStrip />
         {here && !deeper && here.place.sections.length > 1 && <PlaceTabs place={here.place} section={here.section} waiting={waiting} />}
         <main className="flex-1 px-4 pt-5 pb-[calc(var(--shell-foot)+1.75rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-10 lg:pt-8 lg:pb-14">
           <Outlet />
