@@ -634,6 +634,34 @@ class SignUpReturnTest {
     }
 
     @Test
+    fun `the last one switched off while it is in front finishes sign-up, and says so when that fails`() = signUp { phone ->
+        val lost = object : ServerApi by phone.api {
+            var lose = true
+            override suspend fun updateProfile(patch: ProfilePatch): OwnProfile {
+                if (lose && patch.onboardingStep == OnboardingCodes.DONE) throw ApiError.Network(IOException("lost"))
+                return phone.api.updateProfile(patch)
+            }
+        }
+        val model = open(phone, api = lost, guests = listOf(atTheEnd))
+        reachPhotos(model)
+        reachGuidelines(model)
+        model.acceptGuidelines()
+        runCurrent()
+        assertEquals(atTheEnd, model.now().step)
+        model.guestsAre(emptyList())
+        // Its page has nothing to draw any more: the frame itself shows that sign-up is being finished.
+        assertTrue(model.now().finishing)
+        assertNull(model.now().step)
+        runCurrent()
+        assertEquals("a page with a button to go on by", OnboardingStep.Guidelines, model.now().step)
+        assertEquals(StepError.Offline, model.now().error)
+        lost.lose = false
+        model.acceptGuidelines()
+        runCurrent()
+        assertEquals(AccountStatus.Active, model.now().done?.status)
+    }
+
+    @Test
     fun `one switched off while the app was closed is passed over`() = signUp { phone ->
         var model = open(phone, guests = listOf(aheadOfPhotos))
         reachPhotos(model)

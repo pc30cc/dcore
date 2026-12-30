@@ -432,7 +432,7 @@ class OnboardingViewModel(
         if (now == guests) return
         guests = now
         val front = _state.value.step ?: return
-        if (front is GuestStop && front !in now) goTo(OnboardingPlan.next(front, facts())) else placeProgress(front)
+        if (front is GuestStop && front !in now) leaveGuest(front) else placeProgress(front)
     }
 
     /** The guest in front has its answer, or was passed over: it does not ask again, and the way goes on. */
@@ -440,8 +440,12 @@ class OnboardingViewModel(
         val guest = _state.value.step as? GuestStop ?: return
         if (guest.id != id) return
         guestsPassed = guestsPassed + id
+        leaveGuest(guest)
+    }
+
+    /** On from [guest]. After the last step its page has nothing more to say: sign-up finishes behind the way itself. */
+    private fun leaveGuest(guest: GuestStop) {
         val next = OnboardingPlan.next(guest, facts())
-        // After the last step the guest's page has nothing more to say: sign-up finishes behind the way itself.
         if (next == null) _state.update { it.copy(step = null) }
         goTo(next)
     }
