@@ -47,8 +47,10 @@ import app.core.i18n.LocalAppName
 import app.core.model.Config as AppConfig
 import app.core.model.Controls
 import app.core.model.FieldEdit
+import app.core.model.ProfileEvent
 import app.core.model.ProfilePatch
 import app.core.model.PushData
+import app.core.model.RealtimeTypes
 import app.core.model.Verification
 import app.core.model.VerificationRefusal
 import app.core.model.VerificationStatus
@@ -57,6 +59,7 @@ import app.core.net.SampleApi
 import app.core.net.SampleData
 import app.core.push.OpenTarget
 import app.core.push.PushChannels
+import app.core.realtime.RealtimeHealth
 import app.core.screens.TourPhotos
 import app.core.ui.components.LocalVerifiedBadges
 import app.core.ui.nav.AppNavHost
@@ -253,6 +256,22 @@ class FaceCheckRouteTest {
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         waitFor(R.string.verify_yes_gift)
         until { "me.entitlements" in api.requestLog }
+    }
+
+    @Test
+    fun whoWaitsOnThePageSeesTheAnswerComeByItself() {
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+        open(before = { this@FaceCheckRouteTest.api.faceCheck.decideAfter = Duration.ZERO }) { FaceCheckRoute(onBack = {}, onPhotos = {}, camera = { _, _ -> FakeCamera() }) }
+        film()
+        press(R.string.verify_send)
+        waitFor(R.string.verify_sent_title)
+        val live = app.appGraph.realtime
+        live.setAccount(SampleData.ME)
+        live.setForeground(true)
+        until { live.health.value == RealtimeHealth.CONNECTED }
+        api.channel.publish(RealtimeTypes.PROFILE, "answer", ProfileEvent.serializer(), ProfileEvent(verification = VerificationStatus.Verified))
+        waitFor(R.string.verify_yes_line)
+        live.setForeground(false)
     }
 
     @Test
