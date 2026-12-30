@@ -1651,6 +1651,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'chats.pass.own.short': 'Biraz daha yazın: en az {count} karakter.',
   'chats.pass.go': 'Sohbetleri aç',
   'chats.pass.open': 'Saat {time} olana kadar size açık. Açtığınız kaydedildi.',
+  'chats.pass.ended': 'Süreniz doldu: sohbetler yeniden kapandı.',
   'chats.pass.nothing': 'Bu sohbetler şu anda açılamaz',
   'chats.pass.nothing.body': 'Yalnızca bu kişiyle ilgili bir şikâyet veya kendi destek talebi bunları açar.',
   'chats.reported': 'Şikâyet var',

@@ -11,6 +11,7 @@ import { askPassAgain, useChatPass } from '@/lib/chatPass';
 import { formatTime } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { useUser, useUserChatRequests, useUserChats } from '@/lib/queries';
+import { showToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { ChatGate } from './ChatGate';
 import { ChatList, RequestList } from './ChatList';
@@ -39,6 +40,13 @@ export function ChatsPage() {
   const missing = code === 'not_found' || code === 'validation_failed';
   const until = pass.data?.until ?? null;
   const reading = until !== null && params.get('c') !== null;
+  // The time ran out while the page was open: it says so, or the chats would just be gone.
+  const wasOpen = useRef(false);
+  const shut = pass.data?.until === null;
+  useEffect(() => {
+    if (shut && wasOpen.current) showToast((t) => t('chats.pass.ended'), 'info', 6_000);
+    wasOpen.current = until !== null;
+  }, [shut, until]);
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
       {/* On a phone an open conversation has the screen to itself; its own head leads back to the list. */}

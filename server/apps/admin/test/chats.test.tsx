@@ -262,6 +262,8 @@ describe('the private chats: the door', () => {
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(await screen.findByRole('heading', { name: 'Opening the chats is written down.' })).toBeTruthy();
     expect(screen.queryByText('Still there?')).toBeNull();
+    // And it says why they are gone from the screen.
+    expect(await screen.findByText('Your time is up: the chats are closed again.')).toBeTruthy();
     // Opened again, the list is read again: nothing stayed in the page's memory.
     const before = api.of(LIST).length;
     await user.click(screen.getByRole('button', { name: 'Open the chats' }));

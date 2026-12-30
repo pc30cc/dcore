@@ -1650,6 +1650,7 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'chats.pass.own.short': 'کمی بیشتر بنویسید؛ دست‌کم {count} حرف.',
   'chats.pass.go': 'باز کردن گفتگوها',
   'chats.pass.open': 'تا ساعت {time} برای شما باز است. باز کردنش ثبت شد.',
+  'chats.pass.ended': 'وقتتان تمام شد و گفتگوها دوباره بسته شدند.',
   'chats.pass.nothing': 'الان نمی‌شود این گفتگوها را باز کرد',
   'chats.pass.nothing.body': 'فقط از روی شکایتی از این شخص یا درخواست پشتیبانی خودش باز می‌شود.',
   'chats.reported': 'شکایت دارد',

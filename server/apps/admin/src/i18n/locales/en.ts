@@ -1654,6 +1654,7 @@ export const en = {
   'chats.pass.own.short': 'A little more, please: at least {count, plural, one {# character} other {# characters}}.',
   'chats.pass.go': 'Open the chats',
   'chats.pass.open': 'Open to you until {time}. It was written down.',
+  'chats.pass.ended': 'Your time is up: the chats are closed again.',
   'chats.pass.nothing': 'These chats cannot be opened now',
   'chats.pass.nothing.body': 'Only a complaint about this person or a support request of theirs opens them.',
   'chats.reported': 'Complaint',
