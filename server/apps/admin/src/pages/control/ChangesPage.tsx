@@ -13,7 +13,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useI18n } from '@/i18n/useI18n';
 import { useChanges } from '@/lib/changes';
 import { dayHeading } from '@/lib/moments';
+import { can } from '@/lib/session';
 import { motionBehavior } from '@/lib/useSelectedInView';
+import { useSession } from '@/lib/useSession';
 
 /**
  * `/control/changes`: every publish of the app's settings as one sentence,
@@ -28,6 +30,9 @@ export function ChangesPage() {
   const navigate = useNavigate();
   const query = useChanges();
   const takeBack = useTakeBack();
+  const { me } = useSession();
+  // Which part goes back is each part's own rule; who writes none of them is not asked to take one back.
+  const may = can(me, 'config.write') || can(me, 'content.write');
   const changes = useMemo(() => latestGoesBack(joined(query.data?.pages.flatMap((page) => page.items) ?? [])), [query.data]);
   // Read once an answer: "today" is the day the list was read on.
   const nowMs = query.dataUpdatedAt;
@@ -65,7 +70,7 @@ export function ChangesPage() {
 
   return (
     <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6">
-      <PageHeader title={t('changes.title')} description={t('changes.intro')} />
+      <PageHeader title={t('changes.title')} description={t(may ? 'changes.intro' : 'changes.intro.look')} />
       {query.isPending ? (
         <ChangesSkeleton />
       ) : !query.data ? (

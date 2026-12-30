@@ -197,6 +197,7 @@ export const en = {
   // What was changed, and the way back
   'changes.title': 'Changes',
   'changes.intro': 'What was changed in the app, when and by whom. If something was a mistake, take back just that.',
+  'changes.intro.look': 'What was changed in the app, when and by whom.',
   'changes.none': 'Nothing was changed yet',
   'changes.none.hint': 'Whatever is changed in the control centre comes here, and can be taken back.',
   'changes.older': 'Older ones',

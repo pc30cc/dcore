@@ -199,6 +199,7 @@ export const fa = {
   // What was changed, and the way back
   'changes.title': 'تغییرها',
   'changes.intro': 'هر چه در اپ عوض شده، با ساعت و اسم. اگر چیزی اشتباه بود، فقط همان را برگردانید.',
+  'changes.intro.look': 'هر چه در اپ عوض شده، با ساعت و اسم.',
   'changes.none': 'هنوز چیزی عوض نشده',
   'changes.none.hint': 'هر چه در مرکز کنترل عوض شود این‌جا می‌آید و می‌شود برش گرداند.',
   'changes.older': 'قدیمی‌ترها',

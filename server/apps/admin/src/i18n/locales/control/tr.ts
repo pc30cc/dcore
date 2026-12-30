@@ -199,6 +199,7 @@ export const tr = {
   // What was changed, and the way back
   'changes.title': 'Değişiklikler',
   'changes.intro': 'Uygulamada ne, ne zaman ve kim tarafından değişti. Bir şey yanlışsa yalnızca onu geri alın.',
+  'changes.intro.look': 'Uygulamada ne, ne zaman ve kim tarafından değişti.',
   'changes.none': 'Henüz bir şey değişmedi',
   'changes.none.hint': 'Kontrol merkezinde ne değişirse buraya gelir ve geri alınabilir.',
   'changes.older': 'Daha eskiler',

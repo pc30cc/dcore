@@ -257,12 +257,16 @@ describe('the history', () => {
     const view = renderPanel('/control/changes', historyApi(both));
     await there();
     expect(buttonsOf('10')).toEqual([]);
+    // Nor does the page ask a reader to take something back.
+    expect(screen.queryByText(/take back just that/)).toBeNull();
+    expect(screen.getByText('What was changed in the app, when and by whom.')).toBeTruthy();
     view.unmount();
     resetPanel();
     signInAs(adminWith(['config.read', 'content.write'], ['editor']));
     renderPanel('/control/changes', historyApi(both));
     await there();
     expect(buttonsOf('10')).toEqual([`Take back: ${controlTitle(en, 'poem.daily')}`]);
+    expect(screen.getByText(/take back just that/)).toBeTruthy();
   });
 
   it('knows across its pages what was changed last, and joins a line the end of a page cut in two', async () => {
