@@ -1403,7 +1403,8 @@ class ScreenTourTest {
         }
         waitFor(hasText(dialog.title) and hasAnyAncestor(isDialog()), timeoutMs = 20_000)
         capture("announce-dialog", compose.onNode(isDialog()))
-        compose.onNodeWithText(dialog.action!!).performClick()
+        // Home, behind the dialog, has a button of the same words.
+        compose.onNode(hasText(dialog.action!!) and hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(10_000) { app.graph.paywall.request.value == PaywallRequest.Plans(PaywallEntry.GENERAL, plan = "plus") }
         compose.runOnUiThread { app.graph.paywall.close() }
         compose.waitUntil(10_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
