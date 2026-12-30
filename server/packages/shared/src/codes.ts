@@ -889,6 +889,8 @@ export const referralRefuseReason = codes('referrals', 'refuse_reason', {
   inviter_inactive: [3, 'inviter not active'],
   cap_reached: [4, 'cap reached'],
   invitee_left: [5, 'invitee left'],
+  /** The invitee has hidden the inviter's number: the invitee is rewarded, the inviter is told nothing. */
+  inviter_hidden: [6, 'inviter hidden'],
 });
 export type ReferralRefuseReason = (typeof referralRefuseReason.names)[number];
 

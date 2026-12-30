@@ -11,7 +11,7 @@ import {
   runMigrations,
   saveSocialProfile,
   socialCandidates,
-  socialHomeCell,
+  socialHomeOf,
   socialMapCounts,
   socialProfileOf,
   socialViewer,
@@ -275,7 +275,7 @@ describe.skipIf(!hasDatabase)('social mode SQL', () => {
     expect((await near(testViewer)).map((r) => r.userId)).toEqual([tester]);
 
     expect(await socialViewer(pool, viewer)).toEqual({ cell: HOME.cell, test: false, on: true });
-    expect(await socialHomeCell(pool, viewer)).toBe(HOME.cell);
+    expect(await socialHomeOf(pool, viewer)).toEqual({ cell: HOME.cell, hiderCells: [] });
   });
 
   it('waves, refuses a second one, and opens the chat on a wave back (source 5), both rows gone', async () => {

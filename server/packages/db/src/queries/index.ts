@@ -18,6 +18,7 @@ export * from './define.js';
 export * from './deletion.js';
 export * from './devices.js';
 export * from './faceChecks.js';
+export * from './hiddenContacts.js';
 export * from './location.js';
 export * from './maint.js';
 export * from './me.js';

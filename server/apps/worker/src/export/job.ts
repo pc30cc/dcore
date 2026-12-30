@@ -76,7 +76,9 @@ import { buildZip, type ZipEntry } from './zip.js';
  * and bans with the reason shown and their times, and each appeal with its
  * text and outcome; never a shadowban), `blocks.json` (whom the person
  * blocked, by their display name now or as a deleted account, and when),
- * `reports.json` (the reports the person filed as their own list reads them,
+ * `hidden-numbers.json` (how many phone numbers the person hides from, and
+ * when each was added: a number itself is not kept, and its hash is never
+ * written), `reports.json` (the reports the person filed as their own list reads them,
  * with their own note; never whom they named, never the evidence),
  * `conversations.json` (when each began and whether it is still on; never
  * who the other person is), `messages.json` (the person's own messages, by
@@ -401,6 +403,12 @@ function faceChecksOf(data: Record<string, unknown>): Record<string, unknown>[] 
   }));
 }
 
+/** `hidden-numbers.json`: how many phone numbers the person hides from, and when each was added. */
+function hiddenNumbersOf(data: Record<string, unknown>): { count: number; addedAt: string[] } {
+  const addedAt = (data['hiddenContacts'] as string[] | undefined) ?? [];
+  return { count: addedAt.length, addedAt };
+}
+
 /** `profile.json`'s video: its state by name, and the archive's file while it waits or is approved. */
 function videoOf(data: Record<string, unknown>, file: string | null): Record<string, unknown> | null {
   const video = data['video'] as { status?: number; rejectReason?: number; durationMs?: number; uploadedAt?: string } | null | undefined;
@@ -470,6 +478,7 @@ async function build(
   archive.add({ name: 'social.json', data: json(socialOf(data, locale)) });
   archive.add({ name: 'moderation.json', data: json(moderationOf(data)) });
   archive.add({ name: 'blocks.json', data: json(blocksOf(data, locale)) });
+  archive.add({ name: 'hidden-numbers.json', data: json(hiddenNumbersOf(data)) });
   if (withReports) archive.add({ name: 'reports.json', data: json(reportsOf(data)) });
   archive.add({ name: 'conversations.json', data: json(data['conversations']) });
   if (messages) archive.add({ name: 'messages.json', data: json(messages.conversations) });

@@ -695,6 +695,8 @@ export const adminUserDetailsSchema = z.object({
     language: z.string(),
     /** Derived from the account's country (`signup.countries`): the server stores no unit of its own. */
     distanceUnit: z.enum(['km', 'mi'] as const satisfies readonly DistanceUnit[]),
+    /** How many phone numbers the person hides from: only the count, for every role (which numbers, or who hides from the person, is told to nobody). */
+    hiddenContacts: z.number().int().min(0),
   }),
 });
 export type AdminUserDetails = z.infer<typeof adminUserDetailsSchema>;

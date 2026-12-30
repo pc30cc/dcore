@@ -330,7 +330,7 @@ export interface NudgeFactsRow {
   hi: string;
   state: number;
   flags: number;
-  /** can_see() (context 1) both ways: blocks, bans, deletion, snooze and shadowbans. */
+  /** pair_visible() (context 1) both ways: blocks, bans, deletion, snooze and shadowbans; a hidden number changes nothing between two who talk. */
   visible: boolean;
   notifyFlags: number;
   /** Where the person's day is (as campaigns read it). */
@@ -366,7 +366,7 @@ export const nudgeFacts = defineQuery({ name: 'chat.nudgeFacts', statements: 1 }
   }>(
     db,
     sql`SELECT m.id::text AS match_id, x.u::text AS user_id, p.peer::text AS peer_id, m.user_lo::text AS lo, m.user_hi::text AS hi,
-               m.state, m.flags, (can_see(x.u, p.peer, 1) AND can_see(p.peer, x.u, 1)) AS visible,
+               m.state, m.flags, (pair_visible(x.u, p.peer, 1) AND pair_visible(p.peer, x.u, 1)) AS visible,
                u.notify_flags, l.home_city_id AS city_id, coalesce(u.country, l.country) AS country,
                pf.display_name AS peer_name,
                CASE WHEN x.w THEN ${lastOf(sql`m.id`)} END AS last

@@ -480,6 +480,7 @@ export const en = {
   'referrals.refused.inviter_inactive': 'Inviter not active',
   'referrals.refused.cap_reached': 'Cap reached',
   'referrals.refused.invitee_left': 'Invited account left',
+  'referrals.refused.inviter_hidden': 'Hides from the inviter',
   'referrals.top': 'Top inviters',
   'referrals.top.hint': 'Whose codes were claimed most in these days.',
   'referrals.top.empty': 'No code was claimed in these days.',

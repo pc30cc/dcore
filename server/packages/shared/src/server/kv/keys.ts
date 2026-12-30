@@ -146,7 +146,7 @@ export function createKeys(prefix: string) {
     showCounts: (day: string, bucket: number) => k('shw', day, bucket),
     /** An Explore tab's prepared list (kv-cache, at most a day): `{ b: built ms, e: [[id, ver, km|null, flags], …] }`. */
     exploreList: (uid: string | bigint, tab: string) => k('xpl', uid, tab),
-    /** Lists of `uid` built up to this time (ms) no longer fit: other preferences, another place, someone blocked (kv-cache). */
+    /** Lists of `uid` built up to this time (ms) no longer fit: other preferences, another place, someone blocked, their number hidden by someone (kv-cache). */
     exploreOutdated: (uid: string | bigint) => k('xplo', uid),
     /** When a person last used the app, to the minute (kv-cache, 1 h; at most one write per 5 minutes per process): Explore's online tab. */
     recentlyActive: (uid: string | bigint) => k('act', uid),
@@ -314,7 +314,12 @@ export function createKeys(prefix: string) {
     socialMapMeta: () => k('socmap', 'meta'),
     /** A person's social list (`soc:<uid>:<cell|near>.<purpose>`, kv-cache, 10 min): `{ b: built ms, e: [[id, ver, km|null, purposes, flags, line|null], …] }`. */
     socialList: (uid: string | bigint, key: string) => k('soc', uid, key),
-    /** The resolution-5 cell (hex) a person's social map opens at, or `-` (kv-cache, 10 min). */
+    /** Social lists of `uid` (people and plans) built up to this time (ms) no longer fit: their number was hidden by someone, or is another one now (kv-cache, 15 min). */
+    socialOutdated: (uid: string | bigint) => k('soco', uid),
+    /**
+     * The resolution-5 cell (hex) a person's social map opens at, or `-`; then, after a `|`, the resolution-7 cells of the
+     * people on the map who have hidden the person's number, with commas between: one less there (kv-cache, 10 min).
+     */
     socialHome: (uid: string | bigint) => k('socme', uid),
     /** People whose social line changed or was cleared lately (kv-core zset uid → ms, kept 15 min): lists built before drop it. */
     socialLineChanged: () => k('soc', 'lc'),

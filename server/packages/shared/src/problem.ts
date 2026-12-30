@@ -55,6 +55,8 @@ const catalogue = {
   country_not_supported: [403, 'Not available in this country'],
   /** The profile video is switched off (app_config `profile.video`): no new upload; deleting one stays open. */
   profile_video_off: [403, 'Profile video is off'],
+  /** Hiding from phone numbers is switched off (app_config `safety.hide`): numbers already hidden stay hidden. */
+  hidden_contacts_off: [403, 'Hiding from numbers is off'],
   // 404
   /** An invite code that names nobody (or invites are off). */
   referral_code_unknown: [404, 'Invite code not found'],
@@ -105,6 +107,8 @@ const catalogue = {
   not_appealable: [422, 'Not appealable'],
   /** The account's own invite code. */
   referral_self: [422, 'Own invite code'],
+  /** The number to hide from is the account's own. */
+  phone_own: [422, 'Own phone number'],
   /** A social text (the line, a plan's title or note, a join message) holding a banned term or contact details. */
   line_rejected: [422, 'Line refused'],
   /** A GIF id the server has not listed (or no longer remembers). */
@@ -242,7 +246,7 @@ export const problemExtensions = {
   upgrade_required: z.strictObject({ minVersionCode: z.number().int().positive() }),
   quota_exceeded: z.strictObject({ feature: z.string().min(1), resetsAt: time, canBuy: z.boolean() }),
   maintenance: z.strictObject({ message: z.string().optional() }),
-  /** `limit`: how many there may be (open support requests). */
+  /** `limit`: how many there may be (open support requests, hidden numbers). */
   limit_reached: z.strictObject({ limit: z.number().int().positive().optional() }),
   /** Why, as a word a client can branch on (the admin API's: `adminConflictReasons`). */
   conflict: z.strictObject({ reason: z.string().min(1).optional() }),

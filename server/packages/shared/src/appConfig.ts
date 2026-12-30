@@ -6,6 +6,7 @@ import { welcomeOverrideSchema } from './brand.js';
 import { supportCategory } from './codes.js';
 import { FACE_CHECK_DEFAULT, faceCheckSwitchSchema } from './faceCheck.js';
 import { DECK_BOUNDS, DECK_QUALITY_PRIOR_DEFAULT, REFERRAL_LIMITS, SOCIAL_LIMITS, referralItemWords, referralQualifyModes, socialTilesTemplateValid } from './growth.js';
+import { HIDDEN_CONTACTS_DEFAULT, hiddenContactsSwitchSchema } from './hiddenContacts.js';
 import { localeSchema } from './locale.js';
 import { POEMS_DEFAULT, poemsSettingSchema } from './poems.js';
 import { PROFILE_LINKS_DEFAULT } from './profileLinks.js';
@@ -440,6 +441,12 @@ export const appConfigSchemas = {
     reports_per_day: positiveInt,
   }),
   /**
+   * Hidden from people I know (`GET /v1/config` `hiddenContacts`): off hides
+   * it in the app and refuses its routes (whoever is hidden stays hidden);
+   * new numbers a person may hide from in a day, and numbers in all.
+   */
+  'safety.hide': hiddenContactsSwitchSchema.strict(),
+  /**
    * The profile links people may set and are shown (`GET /v1/config`
    * `profileLinks`): a kind turned off is refused on write and hidden on
    * every read; the stored values stay. Both on when no row is stored.
@@ -506,6 +513,7 @@ export const appConfigKeys = Object.keys(appConfigSchemas) as AppConfigKey[];
 
 /** The value a key takes when app_config holds no row for it (any other key missing is an error). */
 export const appConfigFallbacks: { readonly [K in AppConfigKey]?: AppConfigValue<K> } = {
+  'safety.hide': HIDDEN_CONTACTS_DEFAULT,
   'profile.links': PROFILE_LINKS_DEFAULT,
   'profile.video': PROFILE_VIDEO_DEFAULT,
   'profile.face_check': FACE_CHECK_DEFAULT,

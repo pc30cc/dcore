@@ -56,6 +56,7 @@ function details(overrides: Partial<AdminUserDetails> = {}): AdminUserDetails {
       notifications: { messages: true, matches: true, likes: false, calls: true, offers: false, previews: false },
       language: 'fa',
       distanceUnit: 'km',
+      hiddenContacts: 3,
     },
     ...overrides,
   };
@@ -251,8 +252,26 @@ describe('the details tab', () => {
     expect(within(filters).queryByText('None')).toBeNull();
   });
 
-  /** The value of the template row, found by its label. */
-  const templateRow = (label: string) => screen.getByText(label).closest('div')!.querySelector('dd')!.textContent;
+  /** The value of a settings row, found by its label. */
+  const rowOf = (label: string) => screen.getByText(label).closest('div')!.querySelector('dd')!.textContent;
+
+  it('says how many phone numbers the person hides from, in the panel’s digits', async () => {
+    const base = details();
+    const user = userEvent.setup();
+    for (const [locale, tab, label, count, shown] of [
+      ['en', 'Details', 'Hidden from people they know', 1, '1 number'],
+      ['fa', 'جزئیات', 'پنهان از آشناها', 3, '۳ شماره'],
+      ['tr', 'Ayrıntılar', 'Tanıdıklardan gizlenme', 0, '0 numara'],
+    ] as const) {
+      resetPanel();
+      signInAs(moderatorAdmin);
+      const view = renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}/details`]: () => details({ settings: { ...base.settings, hiddenContacts: count } }) }), { locale });
+      await user.click(await screen.findByRole('tab', { name: tab }));
+      await screen.findByText(label);
+      expect(rowOf(label), locale).toBe(shown);
+      view.unmount();
+    }
+  });
 
   it('names the template a person chose: the default, a template by its name, matching the phone’s dark mode', async () => {
     const base = details();
@@ -268,7 +287,7 @@ describe('the details tab', () => {
       const view = renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}/details`]: () => details({ settings: { ...base.settings, template } }) }));
       await user.click(await screen.findByRole('tab', { name: 'Details' }));
       await screen.findByText('App template');
-      expect(templateRow('App template'), template).toBe(shown);
+      expect(rowOf('App template'), template).toBe(shown);
       view.unmount();
     }
   });
@@ -285,7 +304,7 @@ describe('the details tab', () => {
       const view = renderPanel(`/users/${SARA}`, pageApi({ [`GET /v1/admin/users/${SARA}/details`]: () => details({ settings: { ...base.settings, template: 'system' } }) }), { locale });
       await user.click(await screen.findByRole('tab', { name: tab }));
       await screen.findByText(label);
-      expect(templateRow(label), locale).toBe(shown);
+      expect(rowOf(label), locale).toBe(shown);
       view.unmount();
     }
   });

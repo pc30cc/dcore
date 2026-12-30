@@ -575,6 +575,7 @@ export function buildSnapshot({ rows, version, brand, googleSignIn, log, gifAdap
         verification: { enabled: faceCheckOn({ app }) },
         // The same numbers for everyone: the app picks the phone's country.
         safety: app['safety.emergency'],
+        hiddenContacts: { enabled: app['safety.hide'].enabled, perDay: app['safety.hide'].per_day, max: app['safety.hide'].max },
         profileLinks: { instagram: app['profile.links'].instagram, spotify: app['profile.links'].spotify },
         profileVideo: { enabled: app['profile.video'].enabled, maxSeconds: app['profile.video'].maxSeconds },
         seasons: configSeasons(app['app.seasons'], locale, zonedDate(Date.now())),

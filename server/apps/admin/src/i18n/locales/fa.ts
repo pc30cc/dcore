@@ -761,6 +761,8 @@ export const fa: Readonly<Record<keyof typeof en, string>> = {
   'details.settings.showOnline': 'نمایش آنلاین بودن',
   'details.settings.showBirthday': 'اعلام روز تولد',
   'details.settings.acceptCalls': 'پذیرفتن تماس',
+  'details.settings.hiddenContacts': 'پنهان از آشناها',
+  'details.settings.hiddenNumbers': '{count} شماره',
   'details.settings.modeRomance': 'نمایش در کشف',
   'details.settings.template': 'قالب برنامه',
   'details.settings.templateDefault': 'پیش\u200cفرض',

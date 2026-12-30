@@ -24,6 +24,7 @@ export const CONFIG_PAGE_KEYS = [
   'profile.face_check',
   'profile.links',
   'limits.rates',
+  'safety.hide',
   'legal.versions',
   'safety.child_safety_contact',
   'safety.emergency',

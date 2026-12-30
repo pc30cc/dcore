@@ -242,8 +242,13 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
     if (verdict !== 'due') return { outcome: 'skipped', reason: verdict };
   }
 
-  const target = await pushTargetsOf(services.pg, data.userId);
+  const target = await pushTargetsOf(services.pg, data.userId, data.type === 'like');
   if (!target) return { outcome: 'skipped', reason: 'no_account' };
+  if (data.type === 'like' && target.hiders.length > 0) {
+    // People who have hidden this person's number are neither shown nor counted to them.
+    total = (await countPendingLikes(context.redis, services.keys, data.userId, Date.now(), target.hiders)).total;
+    if (total === 0) return { outcome: 'skipped', reason: 'nothing_pending' };
+  }
   const flag = data.type === 'nudge' ? NUDGE_FLAG[data.kind] : FLAG[data.type];
   if (flag !== null && (target.notifyFlags & flag) === 0) return { outcome: 'skipped', reason: 'switched_off' };
   if (target.devices.length === 0) return { outcome: 'skipped', reason: 'no_devices' };

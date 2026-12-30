@@ -270,10 +270,13 @@ describe.skipIf(!hasInfrastructure)('invites (API)', () => {
     const code = await codeOf(top);
     const a = await seedUser(h);
     const b = await seedUser(h);
+    const hider = await seedUser(h);
     expect((await claim(a, code)).statusCode).toBe(204);
     expect((await claim(b, code)).statusCode).toBe(204);
+    expect((await claim(hider, code)).statusCode).toBe(204);
     await h.db.sql.query(`UPDATE referrals SET status = 2, decided_at = now() WHERE invitee_id = $1`, [a.id]);
     await h.db.sql.query(`UPDATE referrals SET status = 3, refuse_reason = 4, decided_at = now() WHERE invitee_id = $1`, [b.id]);
+    await h.db.sql.query(`UPDATE referrals SET status = 3, refuse_reason = 6, decided_at = now() WHERE invitee_id = $1`, [hider.id]);
 
     const today = new Date().toISOString().slice(0, 10);
     const from = new Date(Date.now() - 6 * DAY).toISOString().slice(0, 10);
@@ -288,7 +291,8 @@ describe.skipIf(!hasInfrastructure)('invites (API)', () => {
     expect(stats.totals.rewarded).toBe(all.filter((r) => r.status === 2).length);
     expect(stats.totals.refused.cap_reached).toBe(1);
     expect(stats.totals.refused.same_device).toBe(all.filter((r) => r.refuse_reason === 2).length);
-    expect(stats.topInviters[0]).toMatchObject({ user: { id: top.publicUid, name: 'Cleo' }, invited: 2, rewarded: 1 });
+    expect(stats.totals.refused.inviter_hidden).toBe(1);
+    expect(stats.topInviters[0]).toMatchObject({ user: { id: top.publicUid, name: 'Cleo' }, invited: 3, rewarded: 1 });
     // No code in a list.
     expect(res.body).not.toContain(code);
 
@@ -310,6 +314,16 @@ describe.skipIf(!hasInfrastructure)('invites (API)', () => {
     expect(adminUserReferralSchema.parse(res.json())).toMatchObject({ code: null, invitedBy: { user: { id: inviter.publicUid, name: 'Dana' }, status: 'pending', refuseReason: null, decidedAt: null }, invited: 0 });
     const own = adminUserReferralSchema.parse((await as(chief, 'GET', `/v1/admin/users/${inviter.publicUid}/referral`)).json());
     expect(own).toEqual({ code, invitedBy: null, invited: 1, rewarded: 0 });
+
+    // Refused because the inviter's code was used up: the page says so. Because the invited hides from the inviter: it says no reason.
+    const decided = async (reason: number) => {
+      await h.db.sql.query(`UPDATE referrals SET status = 3, refuse_reason = $2, decided_at = now() WHERE invitee_id = $1`, [invitee.id, reason]);
+      return as(chief, 'GET', `/v1/admin/users/${invitee.publicUid}/referral`);
+    };
+    expect((await decided(4)).json()).toMatchObject({ invitedBy: { status: 'refused', refuseReason: 'cap_reached' } });
+    const hidden = await decided(6);
+    expect(hidden.json()).toMatchObject({ invitedBy: { status: 'refused', refuseReason: null } });
+    expect(hidden.body).not.toContain('hidden');
 
     // Growth without the people pages, and the people pages without growth, read nothing.
     expect((await as(marketing, 'GET', `/v1/admin/users/${inviter.publicUid}/referral`)).statusCode).toBe(403);

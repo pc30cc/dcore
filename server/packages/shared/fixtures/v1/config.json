@@ -306,6 +306,11 @@
       { "kind": "emergency", "number": "112" }
     ]
   },
+  "hiddenContacts": {
+    "enabled": true,
+    "perDay": 20,
+    "max": 300
+  },
   "profileLinks": {
     "instagram": true,
     "spotify": true

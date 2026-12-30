@@ -17,6 +17,7 @@ export * from './deletion.js';
 export * from './devices.js';
 export * from './explore.js';
 export * from './gif.js';
+export * from './hiddenContacts.js';
 export * from './me.js';
 export * from './origins.js';
 export * from './photos.js';

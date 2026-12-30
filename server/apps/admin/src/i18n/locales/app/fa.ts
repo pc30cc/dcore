@@ -174,6 +174,14 @@ export const fa = {
   'appConfig.limits.messagesPerMinute': 'پیام در دقیقه',
   'appConfig.limits.messagesPerConversation': 'پیام در یک گفتگو در ۱۰ ثانیه',
   'appConfig.limits.reportsPerDay': 'گزارش در روز',
+
+  // Hidden from people they know
+  'appConfig.hide.title': 'پنهان از آشناها',
+  'appConfig.hide.about':
+    'هرکس می‌تواند شماره‌ی یک آشنا را بنویسد؛ صاحب آن شماره، الان یا هر وقت که بیاید، او را هیچ‌جای برنامه نمی‌بیند. اگر خاموش شود، برنامه این صفحه را نشان نمی‌دهد و شماره‌ی تازه‌ای پذیرفته نمی‌شود؛ کسانی که تا حالا پنهان شده‌اند پنهان می‌مانند.',
+  'appConfig.hide.switch': 'پنهان شدن از شماره‌ی آشناها',
+  'appConfig.hide.perDay': 'شماره‌ی تازه در روز',
+  'appConfig.hide.max': 'شماره در مجموع',
   'appConfig.legal.title': 'حقوقی',
   'appConfig.legal.terms': 'شرایط استفاده',
   'appConfig.legal.privacy': 'سیاست حریم خصوصی',

@@ -1,4 +1,4 @@
-import { likeDetails, profileFor, visibleLikers, visibleViewers } from '@app/db';
+import { likeDetails, profileFor, visibleLikers, visibleViewers, type PeopleRead } from '@app/db';
 import {
   decodeCursor,
   encodeCursor,
@@ -25,6 +25,7 @@ import {
   SECOND_LOOK_TTL_SECONDS,
   textCautionOf,
   utcDay,
+  type CardSource,
   type PassedLiker,
   type PendingLikes,
 } from '@app/shared/server';
@@ -58,12 +59,19 @@ import { planFeature, sessionPlan } from './plans.js';
  * passed quickly in the deck, with the same visibility statement and the
  * same plan rule.
  *
+ * The same statement names everyone who has hidden the person's phone number
+ * (0083): they are in none of these lists, no placeholder stands for them, no
+ * total counts them and no page ends short or with a cursor of them.
+ *
  * The page cursor names the last liker by public id (raw ids never leave
  * the server, a cursor included).
  */
 
 /** Likes a free plan sees open each day, besides super likes. */
 export const DAILY_REVEALS = 1;
+
+/** Entries asked for past a page's end, to fill it from behind the people who have hidden the person's number. */
+const HIDERS_ROOM = 100;
 
 const cursorSchema = z.object({
   s: z.union([z.literal(0), z.literal(1)]),
@@ -89,6 +97,16 @@ interface Entry {
   superlike: boolean;
   /** Sent with `priority_likes`. */
   priority: boolean;
+}
+
+/** One page of a list kept in Valkey, as the person may see it. */
+interface ShownPage<T> {
+  /** Everyone in the list but the people who have hidden the person's number. */
+  total: number;
+  /** The page's entries, those the person may not see now included (they have no card). */
+  page: T[];
+  more: boolean;
+  cards: Map<string, CardSource | null>;
 }
 
 function budget(request: FastifyRequest, statements: number): void {
@@ -156,6 +174,42 @@ export class LikesService {
     return this.hasFeature('see_likes');
   }
 
+  /**
+   * The page at the head of `rest` (what of `all` is left after the cursor):
+   * one statement (`read`: whom of the page the account may see, with their
+   * cards, and who has hidden its number), none for an empty list. Those who
+   * hide are taken out of the whole list first, so they are in no count, no
+   * page and no cursor. With more than {@link HIDERS_ROOM} of them ahead of
+   * the page's end, the page is asked for once more.
+   */
+  private async shownPage<T extends { id: string }>(
+    all: readonly T[],
+    rest: readonly T[],
+    limit: number,
+    read: (ids: string[], limit: number) => Promise<PeopleRead>,
+  ): Promise<ShownPage<T>> {
+    if (all.length === 0) return { total: 0, page: [], more: false, cards: new Map() };
+    const asked = rest.slice(0, limit + HIDERS_ROOM).map((e) => e.id);
+    budget(this.request, 1);
+    const first = await read(asked, limit);
+    const hiding = new Set(first.hiders);
+    const shown = (e: T) => !hiding.has(e.id);
+    const left = rest.filter(shown);
+    const page = left.slice(0, limit);
+    let people = first.people;
+    const last = page.at(-1);
+    if (last && !asked.includes(last.id)) {
+      budget(this.request, 1);
+      people = (await read(page.map((e) => e.id), limit)).people;
+    }
+    return {
+      total: all.filter(shown).length,
+      page,
+      more: left.length > page.length,
+      cards: new Map(people.map((v) => [v.id, parseCardSource(v.card)])),
+    };
+  }
+
   /** Second Look: the likers passed, newest pass first; one statement, two with `second_look` (the liked items). */
   async secondLook(limit: number, cursor: string | undefined): Promise<LikesPage> {
     const { app } = this;
@@ -169,14 +223,10 @@ export class LikesService {
     }
     const all = orderedPassed(await readPassedLikers(app.redis, app.keys, me));
     const rest = from ? all.filter((e) => e.at < from.t || (e.at === from.t && BigInt(e.id) < BigInt(from.i))) : all;
-    const candidates = rest.slice(0, limit);
-    const more = rest.length > limit;
     const open = await this.hasFeature('second_look');
 
-    budget(this.request, 1);
-    const visible = await visibleLikers(app.pg, me, candidates.map((c) => c.id));
-    const cards = new Map(visible.map((v) => [v.id, parseCardSource(v.card)]));
-    const shown = candidates.filter((c) => cards.get(c.id));
+    const { total, page, more, cards } = await this.shownPage(all, rest, limit, (ids, n) => visibleLikers(app.pg, me, ids, n));
+    const shown = page.filter((c) => cards.get(c.id));
     const details = new Map<string, Awaited<ReturnType<typeof likeDetails>>[number]>();
     if (open && shown.length > 0) {
       budget(this.request, 1);
@@ -199,9 +249,9 @@ export class LikesService {
       if (detail?.comment) this.comment(item, detail.comment);
       items.push(item);
     }
-    const last = candidates.at(-1);
+    const last = page.at(-1);
     return {
-      total: all.length,
+      total,
       items,
       nextCursor: more && last ? encodeCursor({ t: last.at, i: app.publicIds.user.encode(last.id) }) : null,
     };
@@ -210,7 +260,7 @@ export class LikesService {
   /**
    * Second Look's quick passes: the people passed quickly in the deck, newest
    * pass first. One statement (the visibility rule and the cards, none for an
-   * empty page); with `second_look` the cards, else only placeholders.
+   * empty list); with `second_look` the cards, else only placeholders.
    */
   async quickPasses(limit: number, cursor: string | undefined): Promise<QuickPassesPage> {
     const { app } = this;
@@ -224,24 +274,20 @@ export class LikesService {
     }
     const all = orderedPassed(await readQuickPasses(app.redis, app.keys, me));
     const rest = from ? all.filter((e) => e.at < from.t || (e.at === from.t && BigInt(e.id) < BigInt(from.i))) : all;
-    const candidates = rest.slice(0, limit);
-    const more = rest.length > limit;
+    const { total, page, more, cards } = await this.shownPage(all, rest, limit, (ids, n) => visibleLikers(app.pg, me, ids, n));
     const items: QuickPassItem[] = [];
-    if (candidates.length > 0) {
+    if (page.length > 0) {
       const open = await this.hasFeature('second_look');
-      budget(this.request, 1);
-      const visible = await visibleLikers(app.pg, me, candidates.map((c) => c.id));
-      const cards = new Map(visible.map((v) => [v.id, parseCardSource(v.card)]));
-      for (const entry of candidates) {
+      for (const entry of page) {
         const card = cards.get(entry.id);
         if (!card) continue;
         const at = wireTime(entry.at);
         items.push(open ? { card: renderCard(this.cardDeps(), entry.id, card, {}, this.request.locale), at } : { blurhash: likePlaceholder(card.photos[0]?.bh), at });
       }
     }
-    const last = candidates.at(-1);
+    const last = page.at(-1);
     return {
-      total: all.length,
+      total,
       items,
       nextCursor: more && last ? encodeCursor({ t: last.at, i: app.publicIds.user.encode(last.id) }) : null,
     };
@@ -268,16 +314,12 @@ export class LikesService {
     ]);
     const all = orderedLikers(pending, priority);
     const rest = from ? all.filter((e) => after(e, from)) : all;
-    const candidates = rest.slice(0, limit);
-    const more = rest.length > limit;
     const seeLikes = await this.seesLikes();
 
-    budget(this.request, 1);
-    const visible = await visibleLikers(app.pg, me, candidates.map((c) => c.id));
-    const cards = new Map(visible.map((v) => [v.id, parseCardSource(v.card)]));
+    const { total, page, more, cards } = await this.shownPage(all, rest, limit, (ids, n) => visibleLikers(app.pg, me, ids, n));
 
     const details = new Map<string, Awaited<ReturnType<typeof likeDetails>>[number]>();
-    const shown = candidates.filter((c) => cards.get(c.id));
+    const shown = page.filter((c) => cards.get(c.id));
     if (seeLikes && shown.length > 0) {
       budget(this.request, 1);
       for (const d of await likeDetails(app.pg, me, shown.map((c) => c.id), this.cfg.app['likes.window_days'])) details.set(d.actorId, d);
@@ -303,9 +345,9 @@ export class LikesService {
       }
       items.push(item);
     }
-    const last = candidates.at(-1);
+    const last = page.at(-1);
     return {
-      total: pending.total,
+      total,
       ...(pending.capped ? { totalPlus: true as const } : {}),
       items,
       nextCursor: more && last ? encodeCursor({ s: last.superlike ? 1 : 0, p: last.priority ? 1 : 0, w: last.week, i: app.publicIds.user.encode(last.id) }) : null,
@@ -329,15 +371,13 @@ export class LikesService {
     }
     const all = await readViewers(app.redis, app.keys, me);
     const rest = from ? all.filter((e) => e.at < from.t || (e.at === from.t && BigInt(e.id) < BigInt(from.i))) : all;
-    const candidates = rest.slice(0, limit);
-    const more = rest.length > limit;
     const open = await this.hasFeature('profile_views');
 
-    budget(this.request, 1);
-    const visible = await visibleViewers(app.pg, me, candidates.map((c) => c.id), this.cfg.app['likes.window_days']);
-    const cards = new Map(visible.map((v) => [v.id, parseCardSource(v.card)]));
+    const { total, page, more, cards } = await this.shownPage(all, rest, limit, (ids, n) =>
+      visibleViewers(app.pg, me, ids, this.cfg.app['likes.window_days'], n),
+    );
     const items: ViewItem[] = [];
-    for (const entry of candidates) {
+    for (const entry of page) {
       const card = cards.get(entry.id);
       if (!card) continue;
       const at = wireTime(entry.at);
@@ -347,9 +387,9 @@ export class LikesService {
       }
       items.push({ viewer: renderCard(this.cardDeps(), entry.id, card, {}, this.request.locale), at });
     }
-    const last = candidates.at(-1);
+    const last = page.at(-1);
     return {
-      total: all.length,
+      total,
       items,
       nextCursor: more && last ? encodeCursor({ t: last.at, i: app.publicIds.user.encode(last.id) }) : null,
     };

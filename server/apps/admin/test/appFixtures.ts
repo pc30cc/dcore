@@ -24,6 +24,7 @@ export const STORED: { spam: StoredSpam } & Pick<
   | 'profile.video'
   | 'profile.face_check'
   | 'limits.rates'
+  | 'safety.hide'
   | 'legal.versions'
   | 'safety.child_safety_contact'
   | 'safety.emergency'
@@ -58,6 +59,7 @@ export const STORED: { spam: StoredSpam } & Pick<
     messages_per_conversation: 20,
     reports_per_day: 10,
   },
+  'safety.hide': { enabled: true, per_day: 20, max: 300 },
   'legal.versions': { terms: 2, privacy: 3, guidelines: 1 },
   'safety.child_safety_contact': {
     name: 'Safety Team',

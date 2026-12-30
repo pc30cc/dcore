@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ANNOUNCEMENT_LIMITS, announcementPlanFilters } from '../growth.js';
+import { HIDDEN_CONTACTS_DEFAULT } from '../hiddenContacts.js';
 import { localeSchema } from '../locale.js';
 import { POEMS_DEFAULT } from '../poems.js';
 import { profileLinksSwitchSchema } from '../profileLinks.js';
@@ -230,6 +231,14 @@ export const configSchema = z.object({
   verification: z.object({ enabled: z.boolean() }).default({ enabled: false }),
   /** The safety page's emergency numbers (app_config `safety.emergency`), the same for everyone. */
   safety: safetyConfigSchema,
+  /**
+   * Hidden from people I know (app_config `safety.hide`, `/v1/me/hidden-contacts`):
+   * new numbers a person may hide from in a day, and numbers in all. Off
+   * when the document predates it.
+   */
+  hiddenContacts: z
+    .object({ enabled: z.boolean(), perDay: z.number().int().positive(), max: z.number().int().positive() })
+    .default({ enabled: false, perDay: HIDDEN_CONTACTS_DEFAULT.per_day, max: HIDDEN_CONTACTS_DEFAULT.max }),
   /** Which profile links people may set and see (app_config `profile.links`); a kind turned off is hidden everywhere. */
   profileLinks: profileLinksSwitchSchema,
   /** The profile's short video (app_config `profile.video`); off when the document predates it. */
