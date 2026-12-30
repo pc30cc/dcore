@@ -120,7 +120,7 @@ export function PurchaseActionDialog({
               <Segmented label={t('purchase.refund.mode')} value={mode} options={modes} text={(option) => t(`purchase.refund.${option}`)} onChange={setMode} />
             </div>
           )}
-          <Field id={`${id}-note`} label={t('purchase.note')} optional={t('form.optional')}>
+          <Field id={`${id}-note`} label={t('purchase.note')} optional={t('form.optional')} hint={t('purchase.note.who')}>
             {(control) => <Textarea {...control} dir="auto" rows={2} maxLength={REVENUE_NOTE_MAX} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} />}
           </Field>
           {notice && (

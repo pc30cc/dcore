@@ -398,7 +398,7 @@ describe('when the money is wanted back', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText(/^Whatever is unused of/)).toBeTruthy();
     expect(dialog.queryByText(/turns off/)).toBeNull();
-    await user.type(dialog.getByRole('textbox', { name: /Note for colleagues/ }), '  Bought by mistake  ');
+    await user.type(dialog.getByRole('textbox', { name: /^Note/ }), '  Bought by mistake  ');
     await user.click(dialog.getByRole('button', { name: 'Yes, take it back' }));
     await waitFor(() => expect(fake.of(`POST ${PATH}/revoke`)[0]!.body).toEqual({ from: 'consumed', note: 'Bought by mistake' }));
   });
@@ -431,7 +431,7 @@ describe('when the money is wanted back', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText(/gives the money back to/)).toBeTruthy();
     await user.click(dialog.getByRole('radio', { name: 'For the days left' }));
-    await user.type(dialog.getByRole('textbox', { name: /Note for colleagues/ }), 'Charged twice');
+    await user.type(dialog.getByRole('textbox', { name: /^Note/ }), 'Charged twice');
     await user.click(dialog.getByRole('button', { name: 'Give the money back' }));
     expect(await screen.findByText('Done.')).toBeTruthy();
     expect(fake.of(`POST ${PATH}/refund`)[0]!.body).toEqual({ from: 'active', prorated: true, note: 'Charged twice' });
