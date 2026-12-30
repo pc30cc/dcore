@@ -2,6 +2,7 @@ package app.core.push
 
 import app.core.common.Diag
 import app.core.common.FakeClock
+import app.core.model.NewsMode
 import app.core.net.ApiError
 import app.core.storage.MemorySecretStore
 import app.core.testing.ChatApi
@@ -31,15 +32,18 @@ class PushRegistrarTest {
     private var enabled = true
     private var locale = "fa"
     private var retries = 0
+    private var news = NewsMode.None
+    private val state = StoredPushState(MemorySecretStore())
     private val registrar = PushRegistrar(
         api = api,
         transport = transport,
-        state = StoredPushState(MemorySecretStore()),
+        state = state,
         notificationsEnabled = { enabled },
         appVersion = "1.0.0",
         locale = { locale },
         clock = clock,
         diag = Diag.Silent,
+        news = { news },
         scheduleRetry = { retries++ },
     )
 
@@ -111,5 +115,74 @@ class PushRegistrarTest {
         registrar.bind("aaaaaaaaaaaaa", "signed in")
         assertEquals(PushResult.REGISTERED, registrar.bind("bbbbbbbbbbbbb", "signed in"))
         assertEquals(2, api.devices.size)
+    }
+
+    /** How the phone asks for its news is part of the registration: the server puts pushes by only for a phone that said so. */
+    @Test
+    fun howThePhoneAsksForItsNewsIsSentWhenItChanges() = runTest {
+        registrar.bind("aaaaaaaaaaaaa", "signed in")
+        assertEquals(NewsMode.None, api.devices.last().news)
+        news = NewsMode.Checks
+        assertEquals(PushResult.REGISTERED, registrar.sync("news"))
+        assertEquals(NewsMode.Checks, api.devices.last().news)
+        assertEquals("tok-1", api.devices.last().pushToken)
+        news = NewsMode.Live
+        assertEquals(PushResult.REGISTERED, registrar.sync("news"))
+        assertEquals(PushResult.UNCHANGED, registrar.sync("news"))
+        registrar.beforeSignOut()
+        assertEquals(NewsMode.None, api.devices.last().news)
+        assertEquals(4, api.devices.size)
+    }
+
+    /** Google's services are there and give no token (its servers are out of reach): the phone's own asking must not wait for them. */
+    @Test
+    fun aPhoneGoogleGivesNoTokenRegistersWithoutOneWhenItAsksForItsNews() = runTest {
+        transport.fail = true
+        news = NewsMode.Checks
+        assertEquals("the token is still wanted", PushResult.RETRY_LATER, registrar.bind("aaaaaaaaaaaaa", "signed in"))
+        assertNull(api.devices.single().pushToken)
+        assertEquals(NewsMode.Checks, api.devices.single().news)
+        assertEquals(clock.millis, state.tokenlessSince())
+
+        clock.advance(60_000)
+        assertEquals(PushResult.RETRY_LATER, registrar.sync("retry"))
+        assertEquals("said once", 1, api.devices.size)
+        assertEquals("since the first time", clock.millis - 60_000, state.tokenlessSince())
+        assertEquals("each try leaves the next to the scheduler", 2, retries)
+
+        transport.fail = false
+        assertEquals(PushResult.REGISTERED, registrar.sync("retry"))
+        assertEquals("tok-1", api.devices.last().pushToken)
+        assertNull(state.tokenlessSince())
+    }
+
+    /** A token the server knows is not taken from it because Google does not answer today. */
+    @Test
+    fun aTokenTheServerHasStaysWhileGoogleDoesNotAnswer() = runTest {
+        news = NewsMode.Checks
+        registrar.bind("aaaaaaaaaaaaa", "signed in")
+        transport.fail = true
+        locale = "en"
+        assertEquals(PushResult.RETRY_LATER, registrar.sync("language"))
+        assertEquals(1, api.devices.size)
+        // Another way to ask is worth more: the server has to know it, or the connection stays silent.
+        news = NewsMode.Live
+        assertEquals(PushResult.RETRY_LATER, registrar.sync("news"))
+        assertEquals(NewsMode.Live, api.devices.last().news)
+        assertNull(api.devices.last().pushToken)
+        // A week without one: the registration is kept fresh with what there is.
+        clock.advance(PushRegistrar.REFRESH_MS + 1)
+        registrar.sync("foreground")
+        assertEquals(3, api.devices.size)
+    }
+
+    /** What an earlier version kept is still read. */
+    @Test
+    fun aRegistrationKeptByAnEarlierVersionStands() = runTest {
+        val store = MemorySecretStore()
+        store.write("push.lastRegistration", "abc@17")
+        assertEquals(LastRegistration("abc", 17), StoredPushState(store).lastRegistration())
+        StoredPushState(store).setLastRegistration(LastRegistration("def", 18, NewsMode.Live))
+        assertEquals(LastRegistration("def", 18, NewsMode.Live), StoredPushState(store).lastRegistration())
     }
 }

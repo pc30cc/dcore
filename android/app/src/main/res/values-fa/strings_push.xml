@@ -53,4 +53,14 @@
     <string name="push_nudge_turn_body">نوبت توئه که جواب بدی.</string>
     <string name="push_nudge_match_title">یه سلام کافیه</string>
     <string name="push_nudge_match_body">مچ تازه‌ات منتظر اولین پیامه.</string>
+
+    <!-- A push of a kind this version does not know, on a locked screen. -->
+    <string name="push_news_title">یه خبر تازه داری</string>
+
+    <!-- «همیشه خبرم کن»: the small notification while the app stays connected, and its channel. -->
+    <string name="push_channel_connection">اتصال همیشگی</string>
+    <string name="push_channel_connection_about">نشون می‌ده که اپ برای پیام و تماس وصل مونده.</string>
+    <string name="push_live_title">گوش‌به‌زنگ خبرهای تو</string>
+    <string name="push_live_body">پیام و تماس همون لحظه می‌رسه.</string>
+    <string name="push_live_off">خاموش کن</string>
 </resources>

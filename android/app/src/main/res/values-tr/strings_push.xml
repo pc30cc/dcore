@@ -53,4 +53,14 @@
     <string name="push_nudge_turn_body">Cevap verme sırası sende.</string>
     <string name="push_nudge_match_title">Bir merhaba yeter</string>
     <string name="push_nudge_match_body">Yeni eşleşmen ilk mesajı bekliyor.</string>
+
+    <!-- A push of a kind this version does not know, on a locked screen. -->
+    <string name="push_news_title">Yeni bir haberin var</string>
+
+    <!-- «همیشه خبرم کن»: the small notification while the app stays connected, and its channel. -->
+    <string name="push_channel_connection">Sürekli bağlantı</string>
+    <string name="push_channel_connection_about">Uygulamanın mesajlar ve aramalar için bağlı kaldığını gösterir.</string>
+    <string name="push_live_title">Haberlerin için dinliyoruz</string>
+    <string name="push_live_body">Mesajlar ve aramalar anında gelir.</string>
+    <string name="push_live_off">Kapat</string>
 </resources>

@@ -58,4 +58,14 @@
     <string name="push_nudge_turn_body">It’s your turn to reply.</string>
     <string name="push_nudge_match_title">Say hello</string>
     <string name="push_nudge_match_body">Your new match is waiting for a first message.</string>
+
+    <!-- A push of a kind this version does not know, on a locked screen. -->
+    <string name="push_news_title">You have news</string>
+
+    <!-- «همیشه خبرم کن»: the small notification while the app stays connected, and its channel. -->
+    <string name="push_channel_connection">Staying connected</string>
+    <string name="push_channel_connection_about">Shows that the app is staying connected for messages and calls.</string>
+    <string name="push_live_title">Listening for your news</string>
+    <string name="push_live_body">Messages and calls arrive right away.</string>
+    <string name="push_live_off">Turn off</string>
 </resources>

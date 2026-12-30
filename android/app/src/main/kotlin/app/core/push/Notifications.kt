@@ -29,10 +29,10 @@ import app.core.model.ReportState
  * renamed channel id would orphan the person's settings for it. Their names
  * follow the app's language, renamed at each start.
  *
- * Background notifications are drawn by the system from the server's text
- * (FCM notification messages, with the channel and tag the server sets). The
- * app draws the same ones itself when it is in front, under the same tag and
- * id 0, so the two replace each other and opening the conversation removes
+ * A notification is drawn from the server's text: by the app, or by the
+ * system when Google's push is a notification of its own and the app is in the
+ * background (with the channel and tag the server sets). Both use the same tag
+ * and id 0, so the two replace each other and opening the conversation removes
  * either. Every one of them is private on the lock screen: the public version
  * says only that something arrived, never who or what.
  */
@@ -52,7 +52,13 @@ object PushChannels {
     /** A date's check-in (feature/safety), drawn by the app itself: high importance. */
     const val SAFETY = "safety"
 
+    /** The quiet connection's own notification (push/news): silent, never on a locked screen. Made with the first connection, by a build that keeps one. */
+    const val CONNECTION = "connection"
+
     val ALL = listOf(MESSAGES, MATCHES, LIKES, CALLS, CALLS_ONGOING, ACCOUNT, OFFERS, SAFETY)
+
+    /** The channels the server may name for a push. */
+    val NEWS = setOf(MESSAGES, MATCHES, LIKES, ACCOUNT, OFFERS)
 
     /**
      * Creates the channels (Android 8+), or renames them into the app's
@@ -97,6 +103,9 @@ object PushChannels {
 /** What the push router asks of the notification shade; a fake in tests. */
 interface NotificationSink {
     fun show(push: PushData, title: String?, body: String?)
+
+    /** A push of a type this build does not know: what the server wrote, under the tag and on the channel it named. A tap opens the app. */
+    fun showAsWritten(push: PushDrawn)
 
     /** The conversation is on screen: its message and match notifications go. */
     fun clearConversation(conversationId: String)
@@ -144,19 +153,49 @@ class Notifications(private val context: Context) : NotificationSink {
 
     override fun show(push: PushData, title: String?, body: String?) {
         val tag = NotificationTags.of(push) ?: return
-        if (!allowed() || !manager.areNotificationsEnabled()) return
         val fallback = fallbackText(push)
-        val shownTitle = title?.takeIf { it.isNotBlank() } ?: fallback.first
-        val shownBody = body?.takeIf { it.isNotBlank() } ?: fallback.second
-        val open = openIntent(push, tag)
-        val public = builder(push, open)
+        post(
+            tag = tag,
+            channel = NotificationTags.channel(push),
+            title = title?.takeIf { it.isNotBlank() } ?: fallback.first,
+            body = body?.takeIf { it.isNotBlank() } ?: fallback.second,
+            onLockScreen = fallback.first,
+            extras = OpenTargets.extras(push),
+            category = categoryOf(push),
+            priority = if (push is PushData.NewMessage) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT,
+        )
+    }
+
+    override fun showAsWritten(push: PushDrawn) = post(
+        tag = push.tag,
+        channel = push.channel,
+        title = push.title,
+        body = push.body,
+        // Locked, it says no more than any other: something arrived.
+        onLockScreen = context.brandString(R.string.push_news_title),
+        extras = mapOf("type" to push.type),
+        category = NotificationCompat.CATEGORY_SOCIAL,
+        priority = NotificationCompat.PRIORITY_DEFAULT,
+    )
+
+    private fun post(tag: String, channel: String, title: String, body: String, onLockScreen: String, extras: Map<String, String>, category: String, priority: Int) {
+        if (!allowed() || !manager.areNotificationsEnabled()) return
+        val open = openIntent(tag, extras)
+        fun builder() = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_stat_notify)
+            .setColor(ContextCompat.getColor(context, R.color.brand_primary))
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .setCategory(category)
+            .setPriority(priority)
+        val public = builder()
             .setContentTitle(runtimeAppName())
-            .setContentText(fallback.first)
+            .setContentText(onLockScreen)
             .build()
-        val notification = builder(push, open)
-            .setContentTitle(shownTitle)
-            .setContentText(shownBody)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(shownBody))
+        val notification = builder()
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
             .build()
@@ -167,24 +206,15 @@ class Notifications(private val context: Context) : NotificationSink {
         }
     }
 
-    private fun builder(push: PushData, open: PendingIntent): NotificationCompat.Builder =
-        NotificationCompat.Builder(context, NotificationTags.channel(push))
-            .setSmallIcon(R.drawable.ic_stat_notify)
-            .setColor(ContextCompat.getColor(context, R.color.brand_primary))
-            .setAutoCancel(true)
-            .setContentIntent(open)
-            .setCategory(
-                when (push) {
-                    is PushData.NewMessage, is PushData.NewRequest -> NotificationCompat.CATEGORY_MESSAGE
-                    is PushData.CallMissed -> NotificationCompat.CATEGORY_MISSED_CALL
-                    is PushData.Nudge -> NotificationCompat.CATEGORY_REMINDER
-                    is PushData.Offer -> NotificationCompat.CATEGORY_PROMO
-                    is PushData.AccountNotice, PushData.VerificationResult, is PushData.SupportReply, is PushData.ReportOutcome ->
-                        NotificationCompat.CATEGORY_STATUS
-                    else -> NotificationCompat.CATEGORY_SOCIAL
-                },
-            )
-            .setPriority(if (push is PushData.NewMessage) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+    private fun categoryOf(push: PushData): String = when (push) {
+        is PushData.NewMessage, is PushData.NewRequest -> NotificationCompat.CATEGORY_MESSAGE
+        is PushData.CallMissed -> NotificationCompat.CATEGORY_MISSED_CALL
+        is PushData.Nudge -> NotificationCompat.CATEGORY_REMINDER
+        is PushData.Offer -> NotificationCompat.CATEGORY_PROMO
+        is PushData.AccountNotice, PushData.VerificationResult, is PushData.SupportReply, is PushData.ReportOutcome ->
+            NotificationCompat.CATEGORY_STATUS
+        else -> NotificationCompat.CATEGORY_SOCIAL
+    }
 
     /** The generic text, in the app's language: the public version, and what is shown if the server sent none. */
     private fun fallbackText(push: PushData): Pair<String, String> {
@@ -213,12 +243,12 @@ class Notifications(private val context: Context) : NotificationSink {
         return context.brandString(title) to context.brandString(body)
     }
 
-    /** Opens the app on what the notification is about, with the same extras FCM puts on its own. */
-    private fun openIntent(push: PushData, tag: String): PendingIntent {
+    /** Opens the app on what the notification is about, with the same [extras] FCM puts on its own. */
+    private fun openIntent(tag: String, extras: Map<String, String>): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
             .setAction(OpenTargets.ACTION_OPEN)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        OpenTargets.extras(push).forEach { (key, value) -> intent.putExtra(key, value) }
+        extras.forEach { (key, value) -> intent.putExtra(key, value) }
         return PendingIntent.getActivity(
             context,
             tag.hashCode(),

@@ -3,6 +3,7 @@ package app.core.push
 import app.core.common.Clock
 import app.core.common.Diag
 import app.core.model.DeviceUpdate
+import app.core.model.NewsMode
 import app.core.model.PublicUid
 import app.core.net.ApiError
 import app.core.net.ServerApi
@@ -12,11 +13,20 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
 
+/**
+ * The last registration the server accepted: a digest of it, when it was
+ * sent, and, when it named a token, how it said this phone asks for its news.
+ */
+data class LastRegistration(val fingerprint: String, val at: Long, val asksBesideToken: NewsMode? = null)
+
 /** What the registrar keeps between launches: plain values, never the token itself. */
 interface PushState {
-    /** A digest of the last registration the server accepted, and when. */
-    suspend fun lastRegistration(): Pair<String, Long>?
-    suspend fun setLastRegistration(fingerprint: String?, at: Long)
+    suspend fun lastRegistration(): LastRegistration?
+    suspend fun setLastRegistration(last: LastRegistration?)
+
+    /** Since when Google has given this phone no token, though its services are there; null while it gives one. */
+    suspend fun tokenlessSince(): Long?
+    suspend fun setTokenlessSince(at: Long?)
 
     /** Who the phone is registered for, so a background token rotation can register again without the UI. */
     suspend fun account(): PublicUid?
@@ -25,15 +35,22 @@ interface PushState {
 
 /** [PushState] in the app's key-value store, under fixed neutral names. */
 class StoredPushState(private val store: SecretStore) : PushState {
-    override suspend fun lastRegistration(): Pair<String, Long>? {
-        val raw = store.read(LAST) ?: return null
-        val fingerprint = raw.substringBefore('@').takeIf { it.isNotEmpty() } ?: return null
-        val at = raw.substringAfter('@', "").toLongOrNull() ?: return null
-        return fingerprint to at
+    override suspend fun lastRegistration(): LastRegistration? {
+        val kept = store.read(LAST)?.split('@') ?: return null
+        val fingerprint = kept[0].takeIf { it.isNotEmpty() } ?: return null
+        val at = kept.getOrNull(1)?.toLongOrNull() ?: return null
+        return LastRegistration(fingerprint, at, kept.getOrNull(2)?.let { asks -> NewsMode.entries.firstOrNull { it.wire == asks } })
     }
 
-    override suspend fun setLastRegistration(fingerprint: String?, at: Long) {
-        if (fingerprint == null) store.remove(LAST) else store.write(LAST, "$fingerprint@$at")
+    override suspend fun setLastRegistration(last: LastRegistration?) {
+        if (last == null) return store.remove(LAST)
+        store.write(LAST, listOfNotNull(last.fingerprint, last.at.toString(), last.asksBesideToken?.wire).joinToString("@"))
+    }
+
+    override suspend fun tokenlessSince(): Long? = store.read(TOKENLESS)?.toLongOrNull()
+
+    override suspend fun setTokenlessSince(at: Long?) {
+        if (at == null) store.remove(TOKENLESS) else store.write(TOKENLESS, at.toString())
     }
 
     override suspend fun account(): PublicUid? = store.read(ACCOUNT)?.takeIf { it.isNotBlank() }
@@ -44,6 +61,7 @@ class StoredPushState(private val store: SecretStore) : PushState {
 
     private companion object {
         const val LAST = "push.lastRegistration"
+        const val TOKENLESS = "push.tokenlessSince"
         const val ACCOUNT = "push.account"
     }
 }
@@ -57,11 +75,17 @@ enum class PushResult { REGISTERED, UNCHANGED, SIGNED_OUT, RETRY_LATER }
  *
  * The registration is the token (null on a phone without Google Play
  * services: the server then knows not to try), whether the person allows
- * notifications, the app version and the language the server writes push
- * texts in. Its SHA-256 fingerprint, with the account, is what "changed" is
- * measured against: the same registration is sent again only after
- * [REFRESH_MS] (weekly), which keeps the server's row fresh and costs nothing
- * in between. Calling [sync] on every return to the front is therefore free.
+ * notifications, the app version, the language the server writes push texts
+ * in, and how the phone asks for its news itself (push/news). Its SHA-256
+ * fingerprint, with the account, is what "changed" is measured against: the
+ * same registration is sent again only after [REFRESH_MS] (weekly), which
+ * keeps the server's row fresh and costs nothing in between. Calling [sync]
+ * on every return to the front is therefore free.
+ *
+ * Play services being there does not mean that Google gives a token: where
+ * its servers are out of reach none ever comes. A phone that asks for its
+ * news registers without one then, or the server would put nothing by for
+ * it; the token is still asked for, and registered when it comes.
  *
  * Sign-out clears the token on the server while the session still exists,
  * then deletes it here, so one person's notifications cannot reach the next
@@ -76,6 +100,8 @@ class PushRegistrar(
     private val locale: () -> String,
     private val clock: Clock = Clock.System,
     private val diag: Diag = Diag.Android,
+    /** How this phone asks for its news itself, beside Google's pushes. */
+    private val news: () -> NewsMode = { NewsMode.None },
     /** Hands a failed registration to WorkManager, to try again once there is a network. */
     private val scheduleRetry: () -> Unit = {},
 ) {
@@ -85,7 +111,7 @@ class PushRegistrar(
     suspend fun bind(account: PublicUid?, reason: String): PushResult {
         if (state.account() != account) {
             state.setAccount(account)
-            state.setLastRegistration(null, clock.nowMillis())
+            state.setLastRegistration(null)
         }
         return sync(reason)
     }
@@ -97,15 +123,22 @@ class PushRegistrar(
     suspend fun sync(reason: String): PushResult = lock.withLock {
         val account = state.account() ?: return@withLock PushResult.SIGNED_OUT
         val availability = transport.availability()
+        val asks = news()
+        val last = state.lastRegistration()?.takeIf { clock.nowMillis() - it.at < REFRESH_MS }
+        var tokenless = false
         val token = if (availability == PushAvailability.AVAILABLE) {
             try {
-                transport.token()
+                transport.token().also { if (state.tokenlessSince() != null) state.setTokenlessSince(null) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 diag.warn(AREA, "no push token yet: ${e.javaClass.simpleName}")
+                if (state.tokenlessSince() == null) state.setTokenlessSince(clock.nowMillis())
                 scheduleRetry()
-                return@withLock PushResult.RETRY_LATER
+                // Google was the only way, or the server knows this phone by an earlier token and by how it asks: that stands.
+                if (asks == NewsMode.None || last?.asksBesideToken == asks) return@withLock PushResult.RETRY_LATER
+                tokenless = true
+                null
             }
         } else {
             null
@@ -115,19 +148,17 @@ class PushRegistrar(
             notificationsEnabled = notificationsEnabled(),
             appVersion = appVersion,
             locale = locale(),
+            news = asks,
         )
         val fingerprint = fingerprint(account, update)
-        val last = state.lastRegistration()
-        if (last != null && last.first == fingerprint && clock.nowMillis() - last.second < REFRESH_MS) {
-            return@withLock PushResult.UNCHANGED
-        }
+        if (last?.fingerprint == fingerprint) return@withLock if (tokenless) PushResult.RETRY_LATER else PushResult.UNCHANGED
         try {
             api.updateDevice(update)
-            state.setLastRegistration(fingerprint, clock.nowMillis())
+            state.setLastRegistration(LastRegistration(fingerprint, clock.nowMillis(), asks.takeIf { token != null }))
             // The token is never logged; its digest's first characters tell
             // two registrations apart in a field report.
-            diag.info(AREA, "registered ($reason, ${availability.name.lowercase()}), #${fingerprint.take(6)}")
-            PushResult.REGISTERED
+            diag.info(AREA, "registered ($reason, ${availability.name.lowercase()}, news ${asks.wire}), #${fingerprint.take(6)}")
+            if (tokenless) PushResult.RETRY_LATER else PushResult.REGISTERED
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiError.Unauthorized) {
@@ -151,7 +182,7 @@ class PushRegistrar(
         lock.withLock {
             if (state.account() == null) return@withLock
             val cleared = try {
-                api.updateDevice(DeviceUpdate(pushToken = null, notificationsEnabled = false, appVersion = appVersion, locale = locale()))
+                api.updateDevice(DeviceUpdate(pushToken = null, notificationsEnabled = false, appVersion = appVersion, locale = locale(), news = NewsMode.None))
                 true
             } catch (e: CancellationException) {
                 throw e
@@ -160,7 +191,7 @@ class PushRegistrar(
             }
             // Forgotten now, not only after: if the sign-out then fails, the
             // person is still signed in and the next sync must register again.
-            state.setLastRegistration(null, clock.nowMillis())
+            state.setLastRegistration(null)
             diag.info(AREA, "sign-out: token ${if (cleared) "cleared on the server" else "not cleared on the server"}")
         }
     }
@@ -169,7 +200,7 @@ class PushRegistrar(
     suspend fun afterSignOut() {
         lock.withLock {
             state.setAccount(null)
-            state.setLastRegistration(null, clock.nowMillis())
+            state.setLastRegistration(null)
         }
         try {
             transport.deleteToken()
@@ -181,7 +212,7 @@ class PushRegistrar(
     }
 
     private fun fingerprint(account: PublicUid, update: DeviceUpdate): String {
-        val text = listOf(account, update.pushToken ?: "-", update.notificationsEnabled.toString(), update.appVersion, update.locale)
+        val text = listOf(account, update.pushToken ?: "-", update.notificationsEnabled.toString(), update.appVersion, update.locale, update.news?.wire.orEmpty())
             .joinToString("|")
         return MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
     }

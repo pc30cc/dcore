@@ -3,6 +3,7 @@ package app.core.push
 import android.content.Context
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import app.core.BuildConfig
@@ -17,6 +18,7 @@ import app.core.model.Id
 import app.core.model.PublicUid
 import app.core.model.RequestBox
 import app.core.net.ServerApi
+import app.core.push.news.NewsMemory
 import app.core.realtime.RealtimeHealth
 import app.core.storage.SecretStore
 import app.core.sync.ChatSync
@@ -48,6 +50,8 @@ class PushGraph(
 ) {
     val links = AppLinks()
     val notifications = Notifications(context)
+
+    private val newsMemory by lazy { NewsMemory.of(context) }
 
     val registrar = PushRegistrar(
         api = api,
@@ -81,6 +85,8 @@ class PushGraph(
             }
         },
         diag = diag,
+        firstTime = { newsMemory.firstTime(it) },
+        inFront = { ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) },
     )
 
     private val _availability = MutableStateFlow(PushAvailability.AVAILABLE)
@@ -123,6 +129,7 @@ class PushGraph(
                 // Free unless something changed (the permission, the token,
                 // the language, the version), or a week went by.
                 override fun onStart(owner: LifecycleOwner) {
+                    scope.launch { router.backInFront() }
                     scope.launch {
                         _availability.value = transport.availability()
                         registrar.sync("foreground")
@@ -135,6 +142,8 @@ class PushGraph(
             after = {
                 registrar.afterSignOut()
                 PushRegistrationWorker.cancel(context)
+                newsMemory.signedOut()
+                router.forget()
                 notifications.clearAll()
             },
         )
