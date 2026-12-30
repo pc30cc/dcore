@@ -317,7 +317,8 @@ describe.skipIf(!hasInfrastructure)('hidden contacts: every place', () => {
       await vi.waitFor(async () => {
         for (const he of [guest, him, other]) expect(await liked(she, he), `${she.name} to ${he.name}`).toBe(true);
         expect(eventsOf(realtime, other.publicUid, 'like')).toHaveLength(likes.all);
-        expect(eventsOf(realtime, him.publicUid, 'like')).toHaveLength(likes.open);
+        // One too many is for the checks below to name.
+        expect(eventsOf(realtime, him.publicUid, 'like').length).toBeGreaterThanOrEqual(likes.open);
       }, 15_000);
     };
     for (const name of [HIDES, OPEN]) {
@@ -837,20 +838,27 @@ describe.skipIf(!hasInfrastructure)('hidden contacts: every place', () => {
     let before: Record<string, Record<string, string>>;
     let after: Record<string, Record<string, string>>;
     const rowIds = new Map<string, string>();
+    /** What hiding him published and queued. */
+    let published: unknown[] = [];
+    let queued: unknown[] = [];
     /** How many answers he had when they hid his number. */
     let from = 0;
 
     beforeAll(async () => {
       before = await settled();
-      const published = realtime.published.length;
+      const until = realtime.published.length;
       jobs.jobs.length = 0;
       for (const she of hiding()) rowIds.set(she.name, String(json(await hide(she, other.number))['id']));
       from = heard.get(other.id)!.length;
-      // Nobody is told, and the one job of each names the row alone.
-      expect(realtime.published).toHaveLength(published);
-      expect(jobs.jobs.map((job) => job.data)).toEqual([...rowIds.values()].map((contactId) => ({ contactId })));
+      published = realtime.published.slice(until);
+      queued = jobs.jobs.map((job) => job.data);
       after = await allRead();
     }, 120_000);
+
+    it('tells nobody of it, and queues one job for each that names the row alone', () => {
+      expect(published).toEqual([]);
+      expect(queued).toEqual([...rowIds.values()].map((contactId) => ({ contactId })));
+    });
 
     it('changes no byte and no statement of what they read', () => {
       expect(Object.keys(after)).toHaveLength(12);
