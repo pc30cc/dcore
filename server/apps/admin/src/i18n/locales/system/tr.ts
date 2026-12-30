@@ -463,4 +463,20 @@ export const tr = {
   'jobs.alerts.test.body': 'Ayarlı her kanala kısa bir test iletisi gider (yönetici başına saatte en çok {count}).',
   'jobs.alerts.test.sent': 'Test iletisi gönderildi',
   'jobs.alerts.test.failed': 'Ulaşmadı: {channels}',
+
+  // How the phones get their pushes, on `/system/jobs`
+  'jobs.news.title': 'Bildirimlerin telefonlara ulaşması',
+  'jobs.news.about': 'Bildirimleri açık, oturumu olan telefonlar ve bugün her yoldan giden bildirimler. İki yolu olan telefon ikisinde de sayılır ve her bildirimi bir kez gösterir.',
+  'jobs.news.counted': 'Sayım {time}',
+  'jobs.news.google': 'Google üzerinden',
+  'jobs.news.checks': '{minutes} dakikada bir sorar',
+  'jobs.news.live': 'Sürekli bağlantı',
+  'jobs.news.neither': 'Yalnızca uygulama açıkken',
+  'jobs.news.phones': '{count} telefon',
+  'jobs.news.pushes': 'Bugün {count} bildirim',
+  'jobs.news.both': '{count} telefonun hem Google’ı hem kendi yolu var.',
+  'jobs.news.wayOff': 'Kapalı',
+  'jobs.news.off': 'Google’sız haber kapalı: Google’ın ulaşamadığı telefon, uygulama açılana kadar bir şey duymaz.',
+  'jobs.news.unknown': 'Sayı alınamadı',
+  'jobs.news.pushesUnknown': 'Bugünün sayısı alınamadı',
 } satisfies Record<keyof typeof en, string>;

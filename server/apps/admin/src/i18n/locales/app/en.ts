@@ -800,4 +800,20 @@ export const en = {
   'jobs.summary.storage-ctl.tick.removedTargets': 'Targets dropped',
   'jobs.summary.storage-ctl.tick.shreddedTargets': 'Targets closed by destroying a key',
   'jobs.summary.storage-ctl.tick.unlinked': 'Deletes unlinked from people',
+
+  // News without Google, crash reports
+  'appConfig.news.title': 'News without Google',
+  'appConfig.news.about': 'Phones without Google services, and everybody’s while the international internet is cut, get no push. With this on, the app asks the server for its news itself; the texts, the quiet hours and the limits are the pushes’ own.',
+  'appConfig.news.switch': 'News from the server itself',
+  'appConfig.news.minutes': 'Minutes between two askings',
+  'appConfig.news.minutesHint': 'How often each phone asks. If the server gets busy, raise it and every phone asks less often.',
+  'appConfig.news.live': 'Allow a quiet connection',
+  'appConfig.news.liveHint': 'Somebody who turns on “always tell me” in the app hears of messages and calls at once. While this is off, their phone asks every few minutes like the others.',
+  'appConfig.crash.title': 'App crash reports',
+  'appConfig.crash.about': 'When the app crashes or stops answering, the phone sends the build, the phone’s model, the screen and the path in the code; no name, no id and nothing anybody wrote. The reports are under Crashes.',
+  'appConfig.crash.switch': 'Take crash reports',
+  'appConfig.crash.perDay': 'Reports from one phone a day',
+  'appConfig.crash.perDayHint': 'More are refused.',
+  'appConfig.crash.keepDays': 'Kept for (days)',
+  'appConfig.crash.keepDaysHint': 'From a crash’s last report.',
 } as const;

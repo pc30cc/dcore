@@ -102,6 +102,36 @@ export const adminSystemHealthSchema = z.object({
 });
 export type AdminSystemHealth = z.infer<typeof adminSystemHealthSchema>;
 
+// ─── How the phones get their pushes ────────────────────────────────────────
+
+/** A count of the phones is kept this long: it reads every one of them. */
+export const NEWS_PHONES_KEEP_SECONDS = 600;
+
+export const adminNewsPhonesSchema = z.object({
+  /** When they were counted. */
+  at: timeSchema,
+  /** With an FCM token. */
+  token: int,
+  /** That ask for their news now and then, and that keep a quiet connection. */
+  checks: int,
+  live: int,
+  /** With a token and a way of their own. */
+  both: int,
+  /** With neither: only the open app tells them. */
+  neither: int,
+});
+
+export const adminSystemNewsSchema = z.object({
+  at: timeSchema,
+  /** `news.settings` as the answering process has it. */
+  settings: z.object({ enabled: z.boolean(), checkMinutes: int, live: z.boolean() }),
+  /** The phones signed in with notifications on (a phone with two ways is counted under each). Null: they could not be counted. */
+  phones: adminNewsPhonesSchema.nullable(),
+  /** The pushes of the UTC day `day` (`YYYY-MM-DD`): the ones FCM took, and the ones phones took by asking, by how they ask. Null: unreadable. */
+  pushes: z.object({ day: z.string().regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/), fcm: int, checks: int, live: int }).nullable(),
+});
+export type AdminSystemNews = z.infer<typeof adminSystemNewsSchema>;
+
 // ─── Queues and scheduled tasks ─────────────────────────────────────────────
 
 export const adminRunSchema = z.object({

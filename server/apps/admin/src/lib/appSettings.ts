@@ -33,6 +33,9 @@ export const CONFIG_PAGE_KEYS = [
   'retention.report_evidence_days',
   'retention.unmatched_messages_days',
   'retention.support_closed_days',
+  // system
+  'crash.reports',
+  'news.settings',
 ] as const satisfies readonly AdminConfigKey[];
 
 export const ROUTING_KEY = 'auth.sms_routing' satisfies AdminConfigKey;

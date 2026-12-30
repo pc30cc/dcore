@@ -461,6 +461,72 @@ describe('/app/config', () => {
     expect(fake.of('PUT /v1/admin/config/deck.quick_pass_ms')[0]!.body).toEqual({ value: 1200, baseVersion: v('deck.quick_pass_ms') });
   });
 
+  it('saves how news goes without Google: the switch, the minutes between two askings and the quiet connection', async () => {
+    const puts: Call[] = [];
+    const list = configList();
+    const fake = api({
+      // No stored row: the card starts from what the server goes by without one.
+      'GET /v1/admin/config': (call: Call) => ({ items: list(call).items.map((entry) => (entry.key === 'news.settings' ? { ...entry, value: null } : entry)) }),
+      'PUT /v1/admin/config/news.settings': configSaved(puts),
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const news = await card('News without Google');
+    expect(fake.of('GET /v1/admin/config')[0]!.query['keys']!.split(',')).toContain('news.settings');
+    const minutes = news.getByRole<HTMLInputElement>('textbox', { name: 'Minutes between two askings' });
+    expect(minutes.value).toBe('15');
+    expect(news.getByRole('switch', { name: 'News from the server itself' }).getAttribute('aria-checked')).toBe('true');
+    expect(news.getByRole('switch', { name: 'Allow a quiet connection' }).getAttribute('aria-checked')).toBe('true');
+    await user.clear(minutes);
+    await user.type(minutes, '4');
+    await user.click(news.getByRole('button', { name: 'Save' }));
+    expect(news.getByText('Use a number from 15 to 720.')).toBeTruthy();
+    expect(puts).toHaveLength(0);
+    await user.clear(minutes);
+    await user.type(minutes, '۳۰');
+    await user.click(news.getByRole('switch', { name: 'Allow a quiet connection' }));
+    await user.click(news.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.body).toEqual({ value: { enabled: true, check_minutes: 30, live: false }, baseVersion: v('news.settings') });
+  });
+
+  it('saves the crash reports: the switch, a phone’s reports a day and the days they stay, with the API’s refusal at its field', async () => {
+    const puts: Call[] = [];
+    let refuse = false;
+    const saved = configSaved(puts);
+    const fake = api({
+      'PUT /v1/admin/config/crash.reports': (call: Call) =>
+        refuse ? problem(422, 'field_invalid', { errors: [{ in: 'body', pointer: '/value/keep_days', code: 'out_of_range', message: 'x' }] }) : saved(call),
+    });
+    const user = userEvent.setup();
+    renderPanel('/app/config', fake);
+    const crash = await card('App crash reports');
+    expect(fake.of('GET /v1/admin/config')[0]!.query['keys']!.split(',')).toContain('crash.reports');
+    const perDay = crash.getByRole<HTMLInputElement>('textbox', { name: 'Reports from one phone a day' });
+    const keepDays = crash.getByRole<HTMLInputElement>('textbox', { name: 'Kept for (days)' });
+    expect([perDay.value, keepDays.value]).toEqual(['5', '90']);
+    await user.clear(perDay);
+    await user.type(perDay, '0');
+    await user.clear(keepDays);
+    await user.type(keepDays, '6');
+    await user.click(crash.getByRole('button', { name: 'Save' }));
+    expect(crash.getByText('Use a number from 1 to 50.')).toBeTruthy();
+    expect(crash.getByText('Use a number from 7 to 365.')).toBeTruthy();
+    expect(puts).toHaveLength(0);
+    await user.clear(perDay);
+    await user.type(perDay, '3');
+    await user.clear(keepDays);
+    await user.type(keepDays, '30');
+    refuse = true;
+    await user.click(crash.getByRole('button', { name: 'Save' }));
+    expect(await crash.findByText('Use a number from 7 to 365.')).toBeTruthy();
+    refuse = false;
+    await user.click(crash.getByRole('switch', { name: 'Take crash reports' }));
+    await user.click(crash.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.body).toEqual({ value: { enabled: false, per_day: 3, keep_days: 30 }, baseVersion: v('crash.reports') });
+  });
+
   it('saves the automatic spam reports: the like burst (its share in percent), copied messages and the shadowban switch', async () => {
     const puts: Call[] = [];
     const fake = api({ 'PUT /v1/admin/config/spam': configSaved(puts) });

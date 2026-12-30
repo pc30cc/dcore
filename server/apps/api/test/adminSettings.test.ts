@@ -314,6 +314,32 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
     await save('chat.nudge', stored.value);
   });
 
+  it('saves how news goes without FCM and how crash reports are taken, within their bounds, and the app config carries both', async () => {
+    const config = async () => configSchema.parse((await call(h, '/v1/config?store=bazaar&locale=en')).json());
+    const news = await item('news.settings');
+    expect(news).toMatchObject({ value: { enabled: true, check_minutes: 15, live: true }, write: 'config.write' });
+    for (const minutes of [14, 721]) {
+      expect(fieldOf(await put(superadmin, 'news.settings', { enabled: true, check_minutes: minutes, live: true }, news.version)), String(minutes)).toMatchObject({ pointer: '/value/check_minutes', code: 'out_of_range' });
+    }
+    expect((await put(support, 'news.settings', { enabled: false, check_minutes: 15, live: true }, news.version)).statusCode).toBe(403);
+    const slower = { enabled: true, check_minutes: 60, live: false };
+    expect((await put(adminRole, 'news.settings', slower, news.version)).statusCode).toBe(200);
+    expect((await lastAudit(db, { action: 'config.update', targetType: 6 }))?.detail).toMatchObject({ key: 'news.settings', after: slower });
+    await save('news.settings', { ...slower, check_minutes: 30 });
+    expect((await config()).news).toEqual({ enabled: true, checkMinutes: 30, live: false });
+    await save('news.settings', news.value);
+
+    const crash = await item('crash.reports');
+    expect(crash).toMatchObject({ value: { enabled: true, per_day: 5, keep_days: 90 }, write: 'config.write' });
+    expect(fieldOf(await put(superadmin, 'crash.reports', { enabled: true, per_day: 51, keep_days: 90 }, crash.version))).toMatchObject({ pointer: '/value/per_day', code: 'out_of_range' });
+    expect(fieldOf(await put(superadmin, 'crash.reports', { enabled: true, per_day: 5, keep_days: 6 }, crash.version))).toMatchObject({ pointer: '/value/keep_days', code: 'out_of_range' });
+    expect((await put(support, 'crash.reports', { enabled: false, per_day: 5, keep_days: 90 }, crash.version)).statusCode).toBe(403);
+    await save('crash.reports', { enabled: false, per_day: 3, keep_days: 30 });
+    // How long they are kept is the server's own business.
+    expect((await config()).crashReports).toEqual({ enabled: false, perDay: 3 });
+    await save('crash.reports', crash.value);
+  });
+
   it('saves the quick-pass threshold from 0 (off) to 5000 ms, absent until then (1500 served), and the app config carries it', async () => {
     const stored = await item('deck.quick_pass_ms');
     expect(stored.value).toBeNull();

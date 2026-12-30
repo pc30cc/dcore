@@ -1,4 +1,4 @@
-import { alertKinds, expandGrants, type AdminDeadLetter, type AdminQueue, type AdminSystemAlerts, type AdminSystemBackups, type AdminSystemHealth, type AdminSystemPartitions, type AdminSystemQueues, type AdminSystemStreams, type AdminTask } from '@app/shared';
+import { alertKinds, expandGrants, type AdminDeadLetter, type AdminQueue, type AdminSystemAlerts, type AdminSystemBackups, type AdminSystemHealth, type AdminSystemNews, type AdminSystemPartitions, type AdminSystemQueues, type AdminSystemStreams, type AdminTask } from '@app/shared';
 import type { AdminRole } from '../src/lib/queries';
 
 /** The jobs page's and the roles page's answers, as the API sends them (the time the tests read them: 2026-11-28 10:00 UTC). */
@@ -124,6 +124,17 @@ export function backups(overrides: Partial<AdminSystemBackups> = {}): AdminSyste
     ],
     drill: { startedAt: '2026-11-02T04:17:00.000Z', finishedAt: '2026-11-02T04:21:05.000Z', outcome: 'done', state: 'ok', backupAt: '2026-11-02T03:13:00.000Z', sizeBytes: 3 * GB / 2, restoreMs: 245_000 },
     kvCopy: { at: '2026-11-28T03:41:20.000Z', outcome: 'done', state: 'ok', sizeBytes: 64 * 1024 * 1024 },
+    ...overrides,
+  };
+}
+
+/** How the phones get their pushes: most through FCM, some that ask, a few over a quiet connection, the rest by nothing but the open app. */
+export function news(overrides: Partial<AdminSystemNews> = {}): AdminSystemNews {
+  return {
+    at: NOW,
+    settings: { enabled: true, checkMinutes: 15, live: true },
+    phones: { at: '2026-11-28T09:54:00.000Z', token: 12_400, checks: 3_100, live: 240, both: 1, neither: 860 },
+    pushes: { day: '2026-11-28', fcm: 48_200, checks: 9_300, live: 1 },
     ...overrides,
   };
 }

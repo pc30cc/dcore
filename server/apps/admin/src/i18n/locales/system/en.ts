@@ -461,4 +461,20 @@ export const en = {
   'jobs.alerts.test.body': 'A short test message goes to every channel that is set up (at most {count} an hour per admin).',
   'jobs.alerts.test.sent': 'Test message sent',
   'jobs.alerts.test.failed': 'Not taken by {channels}',
+
+  // How the phones get their pushes, on `/system/jobs`
+  'jobs.news.title': 'How pushes reach the phones',
+  'jobs.news.about': 'The phones signed in with notifications on, and the pushes that went each way today. A phone with two ways is counted under both and shows each push once.',
+  'jobs.news.counted': 'Counted at {time}',
+  'jobs.news.google': 'Through Google',
+  'jobs.news.checks': 'Asks every {minutes, plural, one {# minute} other {# minutes}}',
+  'jobs.news.live': 'Quiet connection',
+  'jobs.news.neither': 'Only while the app is open',
+  'jobs.news.phones': '{count, plural, one {# phone} other {# phones}}',
+  'jobs.news.pushes': '{count, plural, one {# push} other {# pushes}} today',
+  'jobs.news.both': '{count, plural, one {# phone has} other {# phones have}} both Google and a way of their own.',
+  'jobs.news.wayOff': 'Off',
+  'jobs.news.off': 'News without Google is off: a phone Google does not reach hears nothing until the app is opened.',
+  'jobs.news.unknown': 'The count is not available',
+  'jobs.news.pushesUnknown': 'Today’s count is not available',
 } as const;

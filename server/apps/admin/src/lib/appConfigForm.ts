@@ -712,6 +712,52 @@ export function raisedTexts(before: AppConfig['legal.versions'], after: AppConfi
   return legalTexts.filter((text) => after[text] > before[text]);
 }
 
+// ─── News without Google, crash reports ───────────────────────────────────
+
+/** `news.settings` as typed: the switch, the minutes between two askings, and whether a phone may keep a quiet connection. */
+export interface NewsForm {
+  enabled: boolean;
+  checkMinutes: string;
+  live: boolean;
+}
+
+/** The minutes' field name in the card's problems (and the API's pointer under `/value`). */
+export const NEWS_MINUTES_FIELD = 'check_minutes';
+
+export function newsFormOf(value: AppConfig['news.settings'], plain: (n: number) => string): NewsForm {
+  return { enabled: value.enabled, checkMinutes: plain(value.check_minutes), live: value.live };
+}
+
+export function newsCheck(form: NewsForm): { value: AppConfig['news.settings'] | null; problems: Problems } {
+  const problems: Record<string, Problem> = {};
+  const { min, max } = ADMIN_CONFIG_BOUNDS.news.checkMinutes;
+  const minutes = inRange(problems, NEWS_MINUTES_FIELD, form.checkMinutes, min, max);
+  return minutes === null ? { value: null, problems } : { value: { enabled: form.enabled, check_minutes: minutes, live: form.live }, problems };
+}
+
+/** `crash.reports` as typed: the switch, a phone's reports a day and the days a fault is kept. */
+export interface CrashReportsForm {
+  enabled: boolean;
+  perDay: string;
+  keepDays: string;
+}
+
+/** The numbers' field names in the card's problems (and the API's pointers under `/value`). */
+export const CRASH_PER_DAY_FIELD = 'per_day';
+export const CRASH_KEEP_DAYS_FIELD = 'keep_days';
+
+export function crashReportsFormOf(value: AppConfig['crash.reports'], plain: (n: number) => string): CrashReportsForm {
+  return { enabled: value.enabled, perDay: plain(value.per_day), keepDays: plain(value.keep_days) };
+}
+
+export function crashReportsCheck(form: CrashReportsForm): { value: AppConfig['crash.reports'] | null; problems: Problems } {
+  const problems: Record<string, Problem> = {};
+  const bounds = ADMIN_CONFIG_BOUNDS.crashReports;
+  const perDay = inRange(problems, CRASH_PER_DAY_FIELD, form.perDay, bounds.perDay.min, bounds.perDay.max);
+  const keepDays = inRange(problems, CRASH_KEEP_DAYS_FIELD, form.keepDays, bounds.keepDays.min, bounds.keepDays.max);
+  return perDay === null || keepDays === null ? { value: null, problems } : { value: { enabled: form.enabled, per_day: perDay, keep_days: keepDays }, problems };
+}
+
 // ─── Refusals ─────────────────────────────────────────────────────────────
 
 /**

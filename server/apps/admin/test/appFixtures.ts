@@ -32,6 +32,8 @@ export const STORED: { spam: StoredSpam } & Pick<
   | 'retention.report_evidence_days'
   | 'retention.unmatched_messages_days'
   | 'auth.sms_routing'
+  | 'crash.reports'
+  | 'news.settings'
 > = {
   'app.min_version': {
     cafe_bazaar: { required: 41, recommended: 44 },
@@ -82,6 +84,8 @@ export const STORED: { spam: StoredSpam } & Pick<
     routes: [{ prefix: '+98', providers: ['kavenegar', 'smsir'] }],
     default: ['telnyx'],
   },
+  'crash.reports': { enabled: true, per_day: 5, keep_days: 90 },
+  'news.settings': { enabled: true, check_minutes: 15, live: true },
 };
 
 export function item<K extends keyof typeof STORED>(key: K, value: (typeof STORED)[K] = STORED[key], version = v(key)): AdminConfigItem {

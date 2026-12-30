@@ -28,6 +28,7 @@ import {
   ViewOnceCard,
   type CardNotice,
 } from './ConfigCards';
+import { CrashReportsCard, NewsSettingsCard } from './SystemCards';
 
 type CardId =
   | 'versions'
@@ -44,12 +45,15 @@ type CardId =
   | 'legal'
   | 'emergency'
   | 'spam'
-  | 'retention';
+  | 'retention'
+  // system
+  | 'news'
+  | 'crashReports';
 
 /**
  * `/app/config`: the app's settings, one card each (versions, maintenance,
  * sign-up, the review numbers (their own permission), calls, GIFs, view-once photos, quiet-chat reminders, quick passes, profile links, countries, limits, legal, emergency numbers, automatic spam
- * reports, retention). A key the API does
+ * reports, retention, news without Google, crash reports). A key the API does
  * not answer is not drawn. Each card is keyed by its settings' versions, so
  * it starts again from what is stored after a save or a newer read; its
  * last refusal lives here, so it outlives that.
@@ -99,6 +103,9 @@ export function AppConfigPage() {
         {items['safety.emergency'] && <EmergencyCard key={versionOf('safety.emergency')} item={items['safety.emergency']} {...notice('emergency')} />}
         {items.spam && <SpamCard key={versionOf('spam')} item={items.spam} {...notice('spam')} />}
         {retention.length > 0 && <RetentionCard key={retention.map((item) => item.version).join(':')} items={items} {...notice('retention')} />}
+        {/* system */}
+        {items['news.settings'] && <NewsSettingsCard key={versionOf('news.settings')} item={items['news.settings']} {...notice('news')} />}
+        {items['crash.reports'] && <CrashReportsCard key={versionOf('crash.reports')} item={items['crash.reports']} {...notice('crashReports')} />}
       </div>
     </div>
   );

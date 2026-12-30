@@ -426,6 +426,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
 
   // system
   ['GET', '/v1/admin/system/health', '200', true],
+  ['GET', '/v1/admin/system/news', '200', true],
   ['GET', '/v1/admin/system/queues', '200', true],
   ['GET', '/v1/admin/system/streams', '200', true],
   ['GET', '/v1/admin/system/streams/{stream}/dead-letters', '200', true],

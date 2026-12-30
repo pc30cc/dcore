@@ -463,4 +463,20 @@ export const fa = {
   'jobs.alerts.test.body': 'یک پیام آزمایشی کوتاه به هر کانالی که تنظیم شده فرستاده می\u200cشود (هر مدیر حداکثر {count} بار در ساعت).',
   'jobs.alerts.test.sent': 'پیام آزمایشی فرستاده شد',
   'jobs.alerts.test.failed': 'نرسید به: {channels}',
+
+  // How the phones get their pushes, on `/system/jobs`
+  'jobs.news.title': 'رسیدن اعلان‌ها به گوشی‌ها',
+  'jobs.news.about': 'گوشی‌هایی که وارد شده‌اند و اعلانشان روشن است، و اعلان‌هایی که امروز از هر راه رفته. گوشی‌ای که دو راه دارد در هر دو شمرده می‌شود و هر اعلان را یک بار نشان می‌دهد.',
+  'jobs.news.counted': 'شمارش {time}',
+  'jobs.news.google': 'اعلان گوگل',
+  'jobs.news.checks': 'پرسیدن هر {minutes} دقیقه',
+  'jobs.news.live': 'اتصال همیشگی',
+  'jobs.news.neither': 'فقط وقتی اپ باز است',
+  'jobs.news.phones': '{count} گوشی',
+  'jobs.news.pushes': 'امروز {count} اعلان',
+  'jobs.news.both': '{count} گوشی هم اعلان گوگل دارد و هم راه خودش را.',
+  'jobs.news.wayOff': 'خاموش',
+  'jobs.news.off': 'خبررسانی بدون گوگل خاموش است: گوشی‌ای که اعلان گوگل ندارد تا باز شدن اپ خبری نمی‌گیرد.',
+  'jobs.news.unknown': 'شمار در دسترس نیست',
+  'jobs.news.pushesUnknown': 'شمار امروز در دسترس نیست',
 } satisfies Record<keyof typeof en, string>;
