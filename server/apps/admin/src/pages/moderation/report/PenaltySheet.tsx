@@ -1,9 +1,9 @@
 import type { AdminPenaltyKind, AdminReportDetail } from '@app/shared';
-import { ChevronRight } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { DayField } from '@/components/form/DayField';
 import { Field } from '@/components/form/Field';
 import { MessageField, NOTE_MAX, ReasonField } from '@/components/moderation/ActionDialog';
+import { Fold } from '@/components/moderation/Fold';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
@@ -139,13 +139,9 @@ export function PenaltySheet({ report, kind, onSend, onClose }: { report: AdminR
               </span>
             </label>
           )}
-          <details className="group -my-2">
-            <summary className="flex min-h-10 w-fit cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-medium text-secondary-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
-              <ChevronRight className="size-4 transition-transform duration-160 ease-standard group-open:rotate-90 rtl:-scale-x-100 rtl:group-open:-rotate-90" aria-hidden="true" />
-              {t('report.note')}
-            </summary>
-            <Textarea id={`${id}-note`} dir="auto" rows={2} maxLength={NOTE_MAX} value={form.note} onChange={(event) => change({ note: event.target.value })} aria-label={t('report.note')} className="mt-1" />
-          </details>
+          <Fold label={t('report.note')}>
+            <Textarea id={`${id}-note`} dir="auto" rows={2} maxLength={NOTE_MAX} value={form.note} onChange={(event) => change({ note: event.target.value })} aria-label={t('report.note')} />
+          </Fold>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               {t('common.cancel')}

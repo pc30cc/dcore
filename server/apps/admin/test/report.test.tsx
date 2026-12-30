@@ -834,7 +834,7 @@ describe('a complaint: what is seldom needed', () => {
     expect(sheet.queryByLabelText('Whose account?')).toBeNull();
     await user.click(sheet.getByRole('button', { name: 'Keep everything' }));
     expect(sheet.getByText('Required.')).toBeTruthy();
-    await user.click(sheet.getByRole('radio', { name: 'Authority request' }));
+    await user.click(sheet.getByRole('radio', { name: 'The police or a court asked for it' }));
     await user.click(sheet.getByRole('button', { name: 'Keep everything' }));
     await waitFor(() => expect(posts(api)).toEqual([['/v1/admin/holds', { kind: 'authority', user: reportDetail(ID).reported.id, conversationId: '5001', reportId: ID }]]));
   });
