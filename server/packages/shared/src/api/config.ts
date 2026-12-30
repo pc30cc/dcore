@@ -42,7 +42,7 @@ export const fieldDefSchema = z.object({
   id: z.number().int().positive(),
   key: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/),
   label: z.string(),
-  kind: z.enum(['single', 'multi', 'text', 'number', 'country']),
+  kind: z.enum(['single', 'multi', 'text', 'number', 'country', 'place']),
   /** The offered options, in order (turned-off ones are left out; answers that hold one keep it). */
   options: z.array(z.object({ id: z.number().int().min(1).max(255), label: z.string() })).optional(),
   /** A number field's range (both or neither). */

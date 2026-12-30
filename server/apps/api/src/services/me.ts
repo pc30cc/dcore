@@ -34,7 +34,7 @@ import {
   type Preferences,
   type Settings,
 } from '@app/shared';
-import { flagApplies } from '@app/shared/server';
+import { flagApplies, placeNameOf } from '@app/shared/server';
 import type { ConfigSnapshot } from './cfg.js';
 import type { CityIndex } from './cities.js';
 import { label, photoRejectLabels, textRejectLabels, videoRejectLabels } from './labels.js';
@@ -269,13 +269,17 @@ export function ownProfileOf(view: AccountView, ctx: MeContext): OwnProfile {
       status: textState.name(pp.status),
       ...(pp.status === textState.code('rejected') ? { rejectReason: textRejectText(ctx.cfg, pp.rejectReason, ctx.locale) } : {}),
     })),
-    fields: view.fields.map((f) => ({
-      fieldId: f.fieldId,
-      ...(f.option !== undefined ? { option: f.option } : {}),
-      ...(f.options !== undefined ? { options: f.options } : {}),
-      ...(f.number !== undefined ? { number: f.number } : {}),
-      ...(f.text !== undefined ? { text: f.text } : {}),
-    })),
+    fields: view.fields.map((f) => {
+      const place = f.text !== undefined && ctx.cfg.fieldsById.get(f.fieldId)?.kind === 'place' ? placeNameOf(f.text, ctx.locale) : null;
+      return {
+        fieldId: f.fieldId,
+        ...(f.option !== undefined ? { option: f.option } : {}),
+        ...(f.options !== undefined ? { options: f.options } : {}),
+        ...(f.number !== undefined ? { number: f.number } : {}),
+        ...(f.text !== undefined ? { text: f.text } : {}),
+        ...(place !== null ? { place } : {}),
+      };
+    }),
     completeness: completenessOf(view, ctx.cfg),
     settings: settingsOf(view),
     ...(links ? { links } : {}),

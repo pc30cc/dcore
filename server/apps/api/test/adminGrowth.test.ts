@@ -184,8 +184,8 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     const c = res.json<{ campaign: Named }>().campaign;
     expect(c.audience.cities).toEqual([TEHRAN, TABRIZ]);
     expect(c.cities).toEqual([
-      { id: TEHRAN, name: 'Tehran', country: 'IR' },
-      { id: TABRIZ, name: 'Tabriz', country: 'IR' },
+      { id: TEHRAN, name: 'Tehran', country: 'IR', region: 'Tehran' },
+      { id: TABRIZ, name: 'Tabriz', country: 'IR', region: 'East Azerbaijan' },
     ]);
     expect((await row<{ segment: Record<string, unknown> }>(db, 'SELECT segment FROM push_campaigns WHERE id = $1', [c.id])).segment['cities']).toEqual([TEHRAN, TABRIZ]);
 
@@ -245,7 +245,7 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
     const persian = await admin(h, '/v1/admin/cities?q=tabr', undefined, { token: searcher.accessToken, language: 'fa' });
     expect(persian.statusCode, persian.body).toBe(200);
     expect(statements(persian)).toBe(0);
-    expect(persian.json<{ items: unknown[] }>().items[0]).toEqual({ id: TABRIZ, name: 'تبریز', country: 'IR' });
+    expect(persian.json<{ items: unknown[] }>().items[0]).toEqual({ id: TABRIZ, name: 'تبریز', country: 'IR', region: 'آذربایجان شرقی' });
     const wide = await as(searcher, 'GET', '/v1/admin/cities?q=a');
     expect(wide.json<{ items: unknown[] }>().items).toHaveLength(20);
     expect(wide.json<{ items: unknown[] }>().items).toEqual(h.app.cities.search('a', 'en'));
@@ -270,7 +270,7 @@ describe.skipIf(!hasInfrastructure)('admin growth: campaigns, flags, deck', () =
       return cities
         .within(city, 30)
         .filter((near) => near.city.id !== id && near.city.country === city.country)
-        .map((near) => ({ id: near.city.id, name: cities.nameOf(near.city, locale), country: city.country, km: Math.round(near.km) }));
+        .map((near) => ({ ...cities.hitOf(near.city, locale), km: Math.round(near.km) }));
     };
 
     const persian = await admin(h, `/v1/admin/cities/${TEHRAN}/nearby`, undefined, { token: reader.accessToken, language: 'fa' });

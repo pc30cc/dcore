@@ -1,5 +1,5 @@
 import { endTravel, writeTravel } from '@app/db';
-import { signupAllowed, TRAVEL_DEFAULT_DAYS, travelResultSchema, travelUpdateSchema } from '@app/shared';
+import { brandServes, signupAllowed, TRAVEL_DEFAULT_DAYS, travelResultSchema, travelUpdateSchema } from '@app/shared';
 import { cellCentre, dropPrepared, homeCell } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -53,7 +53,7 @@ export const travelRoutes: FastifyPluginAsyncZod = async (app) => {
       const city = app.cities.get(request.body.cityId);
       if (!city) throw new HttpProblem('field_invalid', { detail: 'Unknown city.', errors: [{ in: 'body', pointer: '/cityId', code: 'unknown', message: 'Unknown city.' }] });
       // A country closed to sign-up is closed to visitors too: nobody there is meant to be met.
-      if (!signupAllowed(cfg.app['signup.countries'], city.country)) {
+      if (!brandServes(app.brand, city.country) || !signupAllowed(cfg.app['signup.countries'], city.country)) {
         throw new HttpProblem('country_not_supported', { detail: 'This country is not served.' });
       }
       await spendChange(app, request, session.userId);

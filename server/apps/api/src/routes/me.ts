@@ -55,7 +55,7 @@ import {
   voicePromptTicketSchema,
   voicePromptUploadSchema,
 } from '@app/shared';
-import { dropMatchState, dropPrepared, holdsContactDetails, jobTitleProblem, profileVideoUrls, utcDay, voicePromptKey } from '@app/shared/server';
+import { dropMatchState, dropPrepared, holdsContactDetails, jobTitleProblem, placeNameOf, profileVideoUrls, utcDay, voicePromptKey } from '@app/shared/server';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { refuseUnderAge } from '../auth/underAge.js';
@@ -235,6 +235,11 @@ function fieldValue(def: FieldDefinition, edit: FieldEdit, index: number, consen
     case 'country': {
       const code = edit.text?.trim().toUpperCase();
       if (!code || !/^[A-Z]{2}$/.test(code)) throw fieldInvalid('This field takes a country code.', `${pointer}/text`);
+      return { fieldId: def.id, num: null, opt: null, opts: null, txt: code };
+    }
+    case 'place': {
+      const code = edit.text?.trim();
+      if (!code || placeNameOf(code, 'en') === null) throw fieldInvalid('This field takes a province or a city.', `${pointer}/text`);
       return { fieldId: def.id, num: null, opt: null, opts: null, txt: code };
     }
     case 'text': {

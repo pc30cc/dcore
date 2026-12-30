@@ -53,6 +53,8 @@ export * from './media/profileVideos.js';
 export * from './media/voicePrompts.js';
 export * from './net/clientIp.js';
 export * from './origins/index.js';
+export * from './places/iran.js';
+export * from './places/names.js';
 export * from './play/index.js';
 export * from './queues.js';
 export * from './safety/effects.js';

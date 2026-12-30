@@ -155,6 +155,7 @@ describe.skipIf(!hasInfrastructure)('admin: profile fields and prompts', () => {
     await refused({ kind: 'number', min: 100, max: 250, heightFilter: true, sensitive: true }, 'height_sensitive', '/heightFilter');
     await refused({ kind: 'single', options: [{ labels: { en: 'A' } }], required: true, sensitive: true }, 'required_rule', '/required');
     await refused({ kind: 'country', required: true }, 'required_rule', '/required');
+    await refused({ kind: 'place', required: true }, 'required_rule', '/required');
     await refused({ kind: 'text', public: true }, 'text_must_be_private', '/public');
     await refused({ kind: 'number', min: 1, max: 9, filterable: true }, 'filter_kind', '/filterable');
     await refused({ kind: 'single', options: [{ labels: { en: 'A' } }], filterable: true, public: false }, 'filter_needs_public', '/filterable');
@@ -335,6 +336,21 @@ describe.skipIf(!hasInfrastructure)('admin: profile fields and prompts', () => {
     const shown = renderCard({ ...deps, catalogue }, '123', card, {}, 'en');
     expect(shown.fields.map((f) => f.fieldId)).toEqual([10]);
     expect(shown.prompts.map((p) => p.promptId)).toEqual([1]);
+  });
+
+  it('writes a place answer’s name for the reader of the card, and leaves out one the tables no longer hold', () => {
+    const card = { v: 1, name: 'Sam', gender: 1, verified: false, photos: [], prompts: [], fields: [{ f: 20, t: 'c:112931' }, { f: 21, t: 'p:4' }, { f: 22, t: 'c:745044' }, { f: 23, t: 'IR' }] };
+    const catalogue = {
+      fieldsById: new Map(([[20, 'place'], [21, 'place'], [22, 'place'], [23, 'country']] as const).map(([id, kind]) => [id, { active: true, public: true, kind }])),
+      promptsById: new Map(),
+    };
+    const fieldsIn = (locale: 'fa' | 'tr') => renderCard({ publicIds: h.app.publicIds, cities: h.app.cities, media: null, catalogue }, '123', card, {}, locale).fields;
+    expect(fieldsIn('fa')).toEqual([
+      { fieldId: 20, text: 'c:112931', place: 'تهران' },
+      { fieldId: 21, text: 'p:4', place: 'اصفهان' },
+      { fieldId: 23, text: 'IR' },
+    ]);
+    expect(fieldsIn('tr').map((f) => f.place)).toEqual(['Tehran', 'İsfahan', undefined]);
   });
 
   it('counts what turning off, private or sensitive costs, exactly on a small table', async () => {

@@ -362,6 +362,23 @@ describe.skipIf(!hasInfrastructure)('the own account', () => {
       expect(meSchema.parse((await call(h, '/v1/me', { token: user.token })).json()).profile?.fields).toEqual([]);
     });
 
+    it('takes a province or a city of the tables for a place field, says its name back in the reader’s language, and nothing else', async () => {
+      const { id: origin } = await row<{ id: number }>(db, `INSERT INTO profile_field_defs (type, key, i18n) VALUES (6, 'origin', '{"en": "From"}') RETURNING id`);
+      await setAppConfig(h, 'deck.pass_return_days', 30);
+      const user = await seed({ name: 'Nur' });
+      const edit = (fields: unknown[]) => call(h, '/v1/me/profile', { method: 'PATCH', token: user.token, body: { fields }, headers: { 'accept-language': 'fa' } });
+      const province = await edit([{ fieldId: origin, text: 'p:4' }]);
+      expect(province.statusCode, province.body).toBe(200);
+      expect(strict(ownProfileSchema, province.json()).fields).toEqual([{ fieldId: origin, text: 'p:4', place: 'اصفهان' }]);
+      expect(strict(ownProfileSchema, (await edit([{ fieldId: origin, text: ' c:112931 ' }])).json()).fields).toEqual([{ fieldId: origin, text: 'c:112931', place: 'تهران' }]);
+      expect(meSchema.parse((await call(h, '/v1/me', { token: user.token })).json()).profile?.fields).toEqual([{ fieldId: origin, text: 'c:112931', place: 'Tehran' }]);
+      // Only the code is kept.
+      expect(await rows(db, 'SELECT txt FROM profile_field_values WHERE user_id = $1 AND field_id = $2', [user.id, origin])).toEqual([{ txt: 'c:112931' }]);
+      for (const text of ['IR', 'تهران', 'p:0', 'p:32', 'c:745044', 'c:1']) expect((await edit([{ fieldId: origin, text }])).json(), text).toMatchObject({ code: 'field_invalid' });
+      expect((await edit([{ fieldId: origin, number: 4 }])).json()).toMatchObject({ code: 'field_invalid' });
+      expect(strict(ownProfileSchema, (await edit([{ fieldId: origin, text: null }])).json()).fields).toEqual([]);
+    });
+
     it('stores no answer to a field the table marks sensitive without the consent, even when this process has not loaded the change yet', async () => {
       const { id: creed } = await row<{ id: number }>(
         db,

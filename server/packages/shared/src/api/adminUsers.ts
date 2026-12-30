@@ -695,6 +695,8 @@ export const adminUserDetailsSchema = z.object({
         text: z.string().optional(),
         /** A country answer's code. */
         country: z.string().optional(),
+        /** A place answer's province or city; absent for one the city table no longer holds. */
+        place: labelsSchema.optional(),
       }),
     ),
     hidden: z.number().int().min(0),

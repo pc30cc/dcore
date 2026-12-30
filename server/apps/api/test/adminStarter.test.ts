@@ -252,7 +252,7 @@ describe.skipIf(!hasInfrastructure)('admin: the starter fields and prompts', () 
   it('brings a catalogue filled by an earlier list to today’s: the press adds the three new fields, and the three that left it are switched off', async () => {
     await reset();
     // As a server filled before holds it: the list without what is new in it, with the fields that have left it.
-    const NEW = ['origin_province', 'marital_status', 'migration_plan'];
+    const NEW = ['origin', 'marital_status', 'migration_plan'];
     const LEFT = ['drinking', 'smoking', 'cannabis'];
     for (const starter of STARTER_FIELDS.filter((f) => !NEW.includes(f.key))) await create(starter);
     const left: AdminField[] = [];
@@ -289,7 +289,7 @@ describe.skipIf(!hasInfrastructure)('admin: the starter fields and prompts', () 
       [FIELDS_MAX - 6],
     );
     const { result } = await pressed();
-    const added = ['education', 'birth_country', 'origin_province', 'languages', 'religion'];
+    const added = ['education', 'origin', 'languages', 'religion', 'marital_status'];
     expect(result.fields.map((f) => f.key)).toEqual(added);
     expect(result.skipped.fields).toEqual(STARTER_KEYS.filter((key) => !added.includes(key)));
     expect(result.prompts).toHaveLength(STARTER_PROMPTS.length);
@@ -318,7 +318,7 @@ describe.skipIf(!hasInfrastructure)('admin: the starter fields and prompts', () 
     );
     const { result } = await pressed();
     // The first four starter fields that are not choice filters, in the list's order.
-    const added = ['birth_country', 'origin_province', 'height', 'personality'];
+    const added = ['origin', 'height', 'personality', 'style'];
     expect(result.fields.map((f) => f.key)).toEqual(added);
     expect(result.skipped.fields).toEqual(STARTER_KEYS.filter((key) => !added.includes(key)));
     expect((await row<{ n: number }>(db, 'SELECT count(id)::int AS n FROM profile_field_defs')).n).toBe(FIELDS_MAX);

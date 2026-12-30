@@ -126,6 +126,8 @@ export const citySchema = z.object({
   id: z.number().int().positive(),
   name: z.string().min(1),
   country: countrySchema.optional(),
+  /** Its province, in the reader's language, where the city table knows one. */
+  region: z.string().min(1).optional(),
 });
 export type City = z.infer<typeof citySchema>;
 
@@ -165,7 +167,10 @@ export const profileFieldValueSchema = z.object({
   option: z.number().int().min(1).max(255).optional(),
   options: z.array(z.number().int().min(1).max(255)).optional(),
   number: z.number().int().optional(),
+  /** A text field's words, a country field's code, a place field's code (`p:4`, `c:112931`). */
   text: z.string().optional(),
+  /** What a place field's code is called, in the reader's language. */
+  place: z.string().optional(),
 });
 
 /**

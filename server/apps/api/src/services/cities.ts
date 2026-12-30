@@ -1,15 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import type { Locale } from '@app/shared';
-import { haversineKm, type LatLng } from '@app/shared/server';
+import { provinceOf, type Locale } from '@app/shared';
+import { haversineKm, IRAN_CITIES, type LatLng } from '@app/shared/server';
 import { z } from 'zod';
 
 /**
- * The bundled city table (GeoNames ids, CC BY 4.0; `data/cities.json.gz`,
- * built by `src/scripts/build-cities.ts`), held in memory: city search for
- * the location step, city names in the requested language, the city and
- * country of a cell centre, and the cities near a point. Never read from
- * PostgreSQL.
+ * The city table, held in memory: city search for the location step, city
+ * names in the requested language, the city and country of a cell centre, and
+ * the cities near a point. Iran's cities are `@app/shared`'s own table, with
+ * their provinces; the other countries' are bundled here (GeoNames ids, CC BY
+ * 4.0; `data/cities.json.gz`, built by `src/scripts/build-cities.ts`). Never
+ * read from PostgreSQL.
  */
 
 export interface CityRecord {
@@ -23,12 +24,18 @@ export interface CityRecord {
   fa: string;
   tr: string;
   en: string;
+  /** The province it is in (`provinces`' ids), for a city of Iran. */
+  province?: number | undefined;
+  /** What a search also finds it by. */
+  also?: readonly string[] | undefined;
 }
 
 export interface CityHit {
   id: number;
   name: string;
   country: string;
+  /** Its province, where the table knows one. */
+  region?: string;
 }
 
 export interface NearestCity {
@@ -65,8 +72,26 @@ const documentSchema = z.object({
 
 export const CITIES_FILE = new URL('../../data/cities.json.gz', import.meta.url);
 
+/** Iran's cities as records of this table. */
+export const iranCities = (): CityRecord[] =>
+  IRAN_CITIES.map(([id, province, fa, en, lat, lng, population, also]) => ({
+    id,
+    lat,
+    lng,
+    country: 'IR',
+    population,
+    name: en,
+    fa,
+    tr: '',
+    en,
+    province,
+    also: also?.split('|'),
+  }));
+
 /** A city is named for a cell only within this distance of the cell's centre. */
 export const CITY_RADIUS_KM = 40;
+/** How far a city reaches from its centre: kilometres per square root of its people (about 10,000 of them to a square kilometre). */
+const REACH_KM = 0.0056;
 /** The country of a cell is that of the nearest city within this distance; beyond it the place is not served. */
 export const COUNTRY_RADIUS_KM = 400;
 
@@ -126,7 +151,7 @@ export class CityIndex {
     this.size = this.cities.length;
     this.folded = this.cities.map((city) => {
       const names = new Set<string>();
-      for (const name of [city.name, city.fa, city.tr, city.en]) if (name) names.add(foldName(name));
+      for (const name of [city.name, city.fa, city.tr, city.en, ...(city.also ?? [])]) if (name) names.add(foldName(name));
       names.delete('');
       return [...names];
     });
@@ -156,9 +181,10 @@ export class CityIndex {
 
   static fromFile(file: URL | string = CITIES_FILE): CityIndex {
     const parsed = documentSchema.parse(JSON.parse(gunzipSync(readFileSync(file)).toString('utf8')));
-    return new CityIndex(
-      parsed.rows.map(([id, lat, lng, country, population, name, fa, tr, en]) => ({ id, lat, lng, country, population, name, fa, tr, en })),
-    );
+    return new CityIndex([
+      ...parsed.rows.map(([id, lat, lng, country, population, name, fa, tr, en]) => ({ id, lat, lng, country, population, name, fa, tr, en })),
+      ...iranCities(),
+    ]);
   }
 
   get(id: number): CityRecord | undefined {
@@ -170,19 +196,30 @@ export class CityIndex {
     return (locale === 'fa' ? city.fa : locale === 'tr' ? city.tr : city.en) || city.en || city.name;
   }
 
+  /** The name of its province in `locale`, for a city whose province is known. */
+  regionOf(city: CityRecord, locale: Locale): string | undefined {
+    return city.province === undefined ? undefined : provinceOf(city.province)?.[locale];
+  }
+
+  /** A city as a list draws it, in `locale`. */
+  hitOf(city: CityRecord, locale: Locale): CityHit {
+    const region = this.regionOf(city, locale);
+    return { id: city.id, name: this.nameOf(city, locale), country: city.country, ...(region === undefined ? {} : { region }) };
+  }
+
   /**
    * Cities whose name (in any of the kept languages) starts with the query,
    * or has a word that does: exact names first, then whole-name prefixes,
-   * then word prefixes, each by population.
+   * then word prefixes, each by population. `countries` keeps to those.
    */
-  search(query: string, locale: Locale, country?: string, limit = SEARCH_LIMIT): CityHit[] {
+  search(query: string, locale: Locale, countries?: readonly string[], limit = SEARCH_LIMIT): CityHit[] {
     const q = foldName(query);
     if (!q) return [];
     const candidates = this.byInitial.get(q.slice(0, 1)) ?? [];
     const ranked: { index: number; rank: number }[] = [];
     for (const index of candidates) {
       const city = this.cities[index];
-      if (!city || (country !== undefined && city.country !== country)) continue;
+      if (!city || (countries !== undefined && !countries.includes(city.country))) continue;
       let rank = 3;
       for (const name of this.folded[index] ?? []) {
         if (name === q) rank = Math.min(rank, 0);
@@ -193,10 +230,26 @@ export class CityIndex {
     }
     // Candidates are already in population order; a stable sort by rank keeps it within a rank.
     ranked.sort((a, b) => a.rank - b.rank);
-    return ranked.slice(0, limit).map(({ index }) => {
-      const city = this.cities[index]!;
-      return { id: city.id, name: this.nameOf(city, locale), country: city.country };
-    });
+    return ranked.slice(0, limit).map(({ index }) => this.hitOf(this.cities[index]!, locale));
+  }
+
+  /**
+   * The city whose people would call a point theirs, within
+   * {@link CITY_RADIUS_KM}: the one whose edge is nearest, a big city
+   * reaching further than a small one, so that the south of a capital is the
+   * capital and not the small town behind it. Inside several, the one whose
+   * middle is nearest for its size.
+   */
+  cityAt(point: LatLng, countries?: readonly string[]): CityRecord | undefined {
+    let best: { city: CityRecord; outside: number; depth: number } | undefined;
+    for (const { city, km } of this.within(point, CITY_RADIUS_KM)) {
+      if (countries !== undefined && !countries.includes(city.country)) continue;
+      const reach = Math.max(0.05, REACH_KM * Math.sqrt(city.population));
+      const outside = Math.max(0, km - reach);
+      const depth = km / reach;
+      if (best === undefined || outside < best.outside || (outside === best.outside && depth < best.depth)) best = { city, outside, depth };
+    }
+    return best?.city;
   }
 
   /** The nearest city to a point, if one lies within `maxKm`. */

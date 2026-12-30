@@ -1,5 +1,6 @@
 import type { AdminUserDetailsRow } from '@app/db';
-import { distanceUnitOf, locationSource, wireTime, type AdminUserDetails } from '@app/shared';
+import { distanceUnitOf, locales, locationSource, wireTime, type AdminUserDetails } from '@app/shared';
+import { placeNameOf } from '@app/shared/server';
 import type { ConfigSnapshot, FieldDefinition } from '../services/cfg.js';
 import type { CityIndex } from '../services/cities.js';
 import { notificationsOf, preferencesOf, settingsOf } from '../services/me.js';
@@ -49,6 +50,12 @@ function cityOf(cities: CityIndex, cityId: number | undefined): Labels | null {
   if (city.en || city.name) out.en = city.en || city.name;
   if (city.tr) out.tr = city.tr;
   return out;
+}
+
+/** A place answer's province or city in the panel's languages; null for none, and for one the table no longer holds. */
+function placeOf(code: string | undefined): Labels | null {
+  if (code === undefined || placeNameOf(code, 'en') === null) return null;
+  return Object.fromEntries(locales.map((locale) => [locale, placeNameOf(code, locale)!]));
 }
 
 type Filters = NonNullable<AdminUserDetails['preferences']>['filters'];
@@ -106,6 +113,11 @@ function fieldsOf(rows: AdminUserDetailsRow['fields'], ctx: UserDetailsContext):
       case 'country':
         items.push({ ...base, ...(row.text !== undefined ? { country: row.text } : {}) });
         break;
+      case 'place': {
+        const place = placeOf(row.text);
+        items.push({ ...base, ...(place ? { place } : {}) });
+        break;
+      }
       case 'text':
         items.push({ ...base, ...(row.text !== undefined ? { text: row.text } : {}) });
         break;
