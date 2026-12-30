@@ -214,11 +214,15 @@ class HiddenPeople(
     fun hide(phone: String, name: String?): Int {
         val about = ++asked
         val person = HiddenPerson(key = "new.$about", id = null, since = clock.now(), name = called(name), tail = phone.takeLast(TAIL))
+        val pause = _list.value.pause?.takeIf { it.until.isAfter(person.since) }
+        if (pause != null) {
+            // The server said when to come back, and until then it is not asked, whichever way a number came past the button that waits.
+            _list.update { it.copy(words = it.words + HideWord.Refused(about, pause.why, person.name, phone), last = about) }
+            return about
+        }
         _list.update { it.copy(coming = listOf(person) + it.coming, last = about) }
         write {
-            remember()
-            runCatchingUnlessCancelled { unhurried { patiently { api.hideContact(phone) } } }
-                .fold({ added(about, person, it) }, { refused(about, phone, person, it) })
+            unhurried { patiently { api.hideContact(phone) } }.fold({ added(about, person, it) }, { refused(about, phone, person, it) })
         }
         return about
     }
@@ -276,6 +280,7 @@ class HiddenPeople(
     }
 
     private suspend fun added(about: Int, person: HiddenPerson, row: HiddenContact): Boolean {
+        remember()
         _list.update { list ->
             val people = list.people.orEmpty()
             val there = people.any { it.id == row.id }
@@ -337,16 +342,21 @@ class HiddenPeople(
         return about
     }
 
-    /** The server's list, with what this phone knows its rows by; or why there is none. */
+    /**
+     * The server's list, with what this phone knows its rows by; or why there
+     * is none. A row that is not on it was taken off after all: that it stayed
+     * is not said any more.
+     */
     private suspend fun took(answer: Result<List<HiddenContact>>) {
         answer.onSuccess { rows ->
+            remember()
             readAt = clock.nowMillis()
             _list.update { list ->
                 val known = list.people.orEmpty().associateBy { it.id }
                 list.copy(
                     people = rows.map { row -> known[row.id]?.copy(since = row.createdAt) ?: HiddenPerson(row.id, row.id, row.createdAt) },
                     unread = null,
-                    words = list.words.map { it.onceOn() },
+                    words = list.words.filterNot { it is HideWord.Stayed && rows.none { row -> it.id == null || row.id == it.id } }.map { it.onceOn() },
                 )
             }
             keep()
@@ -365,10 +375,15 @@ class HiddenPeople(
         onSwitchedOff()
     }
 
-    /** The list as this phone wrote it down, for as long as the server was not heard. */
+    /**
+     * The list as this phone wrote it down, for as long as the server was not
+     * heard. A page that does not open now is tried once more before it is
+     * written over: the names stand nowhere else.
+     */
     private suspend fun remember() {
         if (_list.value.people != null) return
-        val page = account()?.let { notes.of(it) } ?: return
+        val whose = account() ?: return
+        val page = runCatchingUnlessCancelled { notes.of(whose) }.getOrNull() ?: return
         _list.update { list ->
             if (list.people != null) return@update list
             list.copy(
@@ -402,14 +417,14 @@ class HiddenPeople(
         return ask()
     }
 
-    /** A quick answer waits a moment, so that a row does not flicker, and no number is quicker than another. */
-    private suspend fun <T> unhurried(ask: suspend () -> T): T = coroutineScope {
+    /** A quick answer waits a moment, so that a row does not flicker, and no number is quicker than another; a refusal waits like a yes. */
+    private suspend fun <T> unhurried(ask: suspend () -> T): Result<T> = coroutineScope {
         val least = launch { delay(LEAST_MS) }
-        ask().also { least.join() }
+        runCatchingUnlessCancelled { ask() }.also { least.join() }
     }
 
-    /** A name as it is kept; none where it only repeats the number. */
-    private fun called(name: String?): String? = name?.trim()?.take(NAME_MOST)?.takeIf { it.isNotEmpty() && !HideNumbers.isNumber(it) }
+    /** A name as it is kept: never with a number in it, and none where it is nothing else. */
+    private fun called(name: String?): String? = name?.let(HideNumbers::nameIn)?.take(NAME_MOST)
 
     companion object {
         /** A name's length, as long as any contact is called. */

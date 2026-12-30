@@ -439,6 +439,21 @@ class HiddenScreenTest {
     }
 
     @Test
+    fun aSheetWhoseButtonWaitsSaysUntilWhenForEveryNumberWrittenInIt() {
+        val full = "${str(R.string.hide_day_title)}. ${str(R.string.hide_day_body)}"
+        list = HiddenList(people = two, pause = HidePause(now.plus(Duration.ofDays(2)), HideRefusal.Day))
+        // The next number after the one that was refused: the refusal went with it, the full day did not.
+        form = HideForm(iran, open = true, number = "09123456768")
+        show()
+        compose.onNode(hasText(str(R.string.hide_sheet_action)) and hasClickAction() and dialog).assertIsNotEnabled()
+        compose.onAllNodes(hasText(full) and dialog).assertCountEquals(1)
+        // What is wrong with the number itself is said beside it, not in its place.
+        change { form = form.copy(number = "02188000000") }
+        compose.onAllNodes(hasText("That isn’t a mobile number", substring = true) and dialog).assertCountEquals(1)
+        compose.onAllNodes(hasText(full) and dialog).assertCountEquals(1)
+    }
+
+    @Test
     fun theWindowIsThePersonsAloneWhileThePageIsOpen() {
         fun secure() = compose.activity.window.attributes.flags and FLAG_SECURE != 0
         show()

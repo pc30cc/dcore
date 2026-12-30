@@ -60,8 +60,34 @@ internal object HideNumbers {
         return if (oneCountry && abroad && read(coded, country, oneCountry = true) is HideNumber.Whole) PhoneNumbers.atHome(country, coded) else kept
     }
 
-    /** Whether [text] is a number and no name: a contact nobody named is called by its number, and no number is ever kept. */
-    fun isNumber(text: String): Boolean = plain(text)?.count(Char::isDigit)?.let { it >= NUMBER_FROM } ?: false
+    /**
+     * The name in what a contact is called, or what somebody typed as one;
+     * null where there is none. Many a contact is called by its number, or has
+     * it behind the name, and no number is ever kept.
+     */
+    fun nameIn(text: String): String? {
+        val name = StringBuilder(text.length)
+        val run = StringBuilder()
+        var cut = false
+        fun close() {
+            if (run.count { PhoneNumbers.asciiDigit(it) != null } < NUMBER_IN_NAME) name.append(run) else name.append(' ').also { cut = true }
+            run.clear()
+        }
+        for (c in text) {
+            if (PhoneNumbers.asciiDigit(c) != null || c.isAroundNumbers()) {
+                run.append(c)
+            } else {
+                close()
+                name.append(c)
+            }
+        }
+        close()
+        // What stood around the number goes with it.
+        val left = name.trim { it.isWhitespace() || (cut && it.isAroundNumbers()) }.toString()
+        return left.takeUnless { it.isEmpty() || isNumber(it) }
+    }
+
+    private fun isNumber(text: String): Boolean = plain(text)?.count(Char::isDigit)?.let { it >= NUMBER_FROM } ?: false
 
     /** The digits and the leading `+` of [text]; null where it holds anything a number is not written with. */
     private fun plain(text: String): String? {
@@ -79,6 +105,8 @@ internal object HideNumbers {
 
     private fun Char.isBetweenDigits(): Boolean = isWhitespace() || category in UNSEEN || this in BETWEEN
 
+    private fun Char.isAroundNumbers(): Boolean = this == '+' || isBetweenDigits() || this in AROUND
+
     /** «۹۸۹۱۲…»: the country's code written without its `+`, known by the number being longer than any at home. */
     private fun coded(number: String, country: DialCountry): String =
         if (number.length > country.nationalLengths.last && number.startsWith(country.dialCode)) "+$number" else number
@@ -87,9 +115,15 @@ internal object HideNumbers {
     private val UNSEEN = setOf(CharCategory.FORMAT, CharCategory.DASH_PUNCTUATION)
     private const val BETWEEN = "().·/\u2212\u0640"
 
+    /** What a number that stands beside a name is set apart with. */
+    private const val AROUND = ":,،;؛|_[]"
+
     /** Room for any number with its code, and for a slip or two in it. */
     private const val MOST = 20
 
     /** Digits from which a contact's "name" is taken for its number: «عمو ۲» is a name, and so is «۱۱۸». */
     private const val NUMBER_FROM = 5
+
+    /** And from which they are taken for one beside a name: fewer may belong to it. */
+    private const val NUMBER_IN_NAME = 7
 }

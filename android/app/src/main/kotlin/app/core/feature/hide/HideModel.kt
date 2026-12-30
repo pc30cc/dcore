@@ -138,7 +138,7 @@ class HideModel(
                     home,
                     open = true,
                     number = HideNumbers.field(picked?.number.orEmpty(), home, oneCountry),
-                    name = picked?.name.orEmpty().takeUnless(HideNumbers::isNumber).orEmpty(),
+                    name = picked?.name?.let(HideNumbers::nameIn).orEmpty(),
                     refusal = HideRefusal.Number.takeIf { picked != null },
                     instead = picked == null,
                 )

@@ -7,6 +7,7 @@ import app.core.feature.hide.HideApi.Companion.refusal
 import app.core.model.Id
 import app.core.model.ProblemCodes
 import app.core.storage.MemorySecretStore
+import app.core.storage.SecretStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -21,6 +22,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 
@@ -39,7 +41,7 @@ class HiddenPeopleTest {
     private var switchedOff = 0
 
     /** The app after a start: only what it wrote down is still there. */
-    private fun TestScope.started() =
+    private fun TestScope.started(store: SecretStore = this@HiddenPeopleTest.store) =
         HiddenPeople(api, HiddenNotes(store), clock, CoroutineScope(UnconfinedTestDispatcher(testScheduler)), account = { account }, onSwitchedOff = { switchedOff++ })
 
     private val HiddenPeople.now: HiddenList get() = list.value
@@ -74,6 +76,20 @@ class HiddenPeopleTest {
         assertEquals(emptyList<HideWord>(), people.now.words)
         advanceTimeBy(2)
         runCurrent()
+        assertEquals(1, people.now.words.size)
+    }
+
+    @Test
+    fun aQuickRefusalWaitsTheSameMoment() = runTest {
+        val people = started().also { it.open() }
+        api.refuse("hide", refusal(422, ProblemCodes.PHONE_OWN))
+        people.hide(NEGAR, null)
+        advanceTimeBy(HiddenPeople.LEAST_MS - 1)
+        runCurrent()
+        assertEquals("a row that has just come does not go at once", 1, people.now.coming.size)
+        advanceTimeBy(2)
+        runCurrent()
+        assertEquals(emptyList<HiddenPerson>(), people.now.coming)
         assertEquals(1, people.now.words.size)
     }
 
@@ -114,6 +130,22 @@ class HiddenPeopleTest {
         advanceUntilIdle()
         assertNull(people.now.rows.single().name)
         assertFalse("no number in what this phone keeps", store.storedSecrets.values.any { "345" in it || "۳۴۵" in it })
+    }
+
+    @Test
+    fun aNumberWrittenIntoANameIsNotKeptWithIt() = runTest {
+        val people = started().also { it.open() }
+        people.hide(NEGAR, "نگار 0912 345 6767")
+        advanceUntilIdle()
+        assertEquals(listOf("نگار"), people.names)
+        people.call(people.now.people!!.single().id!!, "نگار خونه (۰۹۱۲۳۴۵۶۷۶۷)")
+        advanceUntilIdle()
+        assertEquals("nor when the person writes it there", listOf("نگار خونه"), people.names)
+        assertFalse(store.storedSecrets.values.any { "345" in it || "۳۴۵" in it })
+        api.refuse("hide", offline())
+        people.hide(BOSS, "رئیس 09351112233")
+        advanceUntilIdle()
+        assertEquals("nor said over the page", "رئیس", people.now.words.filterIsInstance<HideWord.Refused>().single().name)
     }
 
     @Test
@@ -230,6 +262,36 @@ class HiddenPeopleTest {
     }
 
     @Test
+    fun aPageThatOpensOnlyTheSecondTimeLosesNoName() = runTest {
+        started().also { it.open() }.hide(NEGAR, "نگار")
+        advanceUntilIdle()
+        var closed = 1
+        val people = started(object : SecretStore by store {
+            override suspend fun readSecret(name: String): String? = if (closed-- > 0) null else store.readSecret(name)
+        })
+        people.open()
+        advanceUntilIdle()
+        assertEquals(listOf("نگار"), people.names)
+        assertTrue("and it is not written over without them", "نگار" in store.storedSecrets.values.single())
+    }
+
+    @Test
+    fun onAPhoneThatWritesNothingMoreTheListStillWorks() = runTest {
+        started().also { it.open() }.hide(NEGAR, "نگار")
+        advanceUntilIdle()
+        api.lost(NEGAR)
+        account = "me00000000001"
+        val people = started(object : SecretStore by store {
+            override suspend fun writeSecret(name: String, value: String?) = throw IOException("no space left")
+        })
+        people.open()
+        people.hide(BOSS, "رئیس")
+        advanceUntilIdle()
+        assertEquals("the last account's page stays shut, and holds nothing up", listOf("رئیس"), people.names)
+        assertTrue(people.now.words.single() is HideWord.Done)
+    }
+
+    @Test
     fun nothingOfItSaysItself() = runTest {
         val people = started().also { it.open() }
         people.hide(NEGAR, "نگار")
@@ -272,15 +334,18 @@ class HiddenPeopleTest {
 
     @Test
     fun aFullDayPausesUntilTheServersDayTurns() = runTest {
-        val people = started().also { it.open() }
-        val until = Instant.parse("2025-11-07T00:00:00Z")
-        api.refuse("hide", refusal(429, ProblemCodes.QUOTA_EXCEEDED, "resetsAt" to until.toString()), refusal(429, ProblemCodes.QUOTA_EXCEEDED))
-        people.hide(NEGAR, null)
-        advanceUntilIdle()
-        assertEquals(HidePause(until, HideRefusal.Day), people.now.pause)
-        people.hide(BOSS, null)
-        advanceUntilIdle()
-        assertEquals("the same day's end where the answer names none", clock.now().nextUtcDay(), people.now.pause?.until)
+        val until = Instant.parse("2025-11-07T00:30:00Z")
+        for ((answer, end) in listOf(
+            refusal(429, ProblemCodes.QUOTA_EXCEEDED, "resetsAt" to until.toString()) to until,
+            // The end of its day where the answer names none.
+            refusal(429, ProblemCodes.QUOTA_EXCEEDED) to Instant.parse("2025-11-07T00:00:00Z"),
+        )) {
+            val people = started().also { it.open() }
+            api.refuse("hide", answer)
+            people.hide(NEGAR, null)
+            advanceUntilIdle()
+            assertEquals(HidePause(end, HideRefusal.Day), people.now.pause)
+        }
     }
 
     @Test
@@ -290,6 +355,30 @@ class HiddenPeopleTest {
         people.hide(NEGAR, null)
         advanceUntilIdle()
         assertEquals(HidePause(clock.now().plusSeconds(90), HideRefusal.Often), people.now.pause)
+    }
+
+    @Test
+    fun whileNothingNewIsTakenNothingIsAskedFor() = runTest {
+        val people = started().also { it.open() }
+        api.refuse("hide", offline(), refusal(429, ProblemCodes.RATE_LIMITED, "retryAfterSeconds" to 90))
+        people.hide(NEGAR, "نگار")
+        people.hide(BOSS, "رئیس")
+        advanceUntilIdle()
+        val (negar, boss) = people.now.words.map { it as HideWord.Refused }
+        people.told(boss)
+        // Once more from a word that is older than the pause, and a contact that was being chosen when it began.
+        val again = people.again(negar)
+        val cousin = people.hide(COUSIN, "پسرعمو")
+        advanceUntilIdle()
+        assertEquals("the server said when to come back", 2, api.count("hide"))
+        assertEquals(listOf(again to "نگار", cousin to "پسرعمو"), people.now.words.map { it.about to (it as HideWord.Refused).name })
+        assertTrue(people.now.words.all { (it as HideWord.Refused).why == HideRefusal.Often })
+        assertEquals("neither is on its way", emptyList<HiddenPerson>(), people.now.rows)
+
+        clock.advance(90_000)
+        people.hide(COUSIN, "پسرعمو")
+        advanceUntilIdle()
+        assertEquals("and then it is asked again", listOf("پسرعمو"), people.names)
     }
 
     @Test
@@ -463,6 +552,33 @@ class HiddenPeopleTest {
         assertEquals(emptyList<HiddenPerson>(), people.now.people)
         assertEquals(2, api.count("clear"))
         assertFalse(store.storedSecrets.values.any { "نگار" in it })
+    }
+
+    @Test
+    fun aRowThatWasTakenOffIsNotSaidToBeStillThere() = runTest {
+        val people = started().also { it.open() }
+        people.hide(NEGAR, "نگار")
+        people.hide(BOSS, "رئیس")
+        advanceUntilIdle()
+        people.now.words.forEach(people::told)
+        val id = people.now.people!!.first { it.name == "نگار" }.id!!
+        // It arrived; the answer did not.
+        api.lost(NEGAR)
+        api.refuse("show", offline())
+        people.unhide(id)
+        advanceUntilIdle()
+        assertEquals(listOf("رئیس"), people.names)
+        assertEquals("nobody is to believe they are still hidden from her", emptyList<HideWord>(), people.now.words)
+
+        api.refuse("clear", offline())
+        people.unhideAll()
+        advanceUntilIdle()
+        assertNull("one is still there", (people.now.words.single() as HideWord.Stayed).id)
+        api.lost(BOSS)
+        people.read()
+        advanceUntilIdle()
+        assertEquals(emptyList<HiddenPerson>(), people.now.people)
+        assertEquals(emptyList<HideWord>(), people.now.words)
     }
 
     // MARK: - Reading

@@ -3,6 +3,7 @@ package app.core.feature.hide
 import app.core.feature.auth.PhoneNumbers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -105,8 +106,25 @@ class HideNumbersTest {
 
     @Test
     fun aContactNobodyNamedIsNotCalledByItsNumber() {
-        for (number in listOf("0912 345 6789", "+98 912 345 6789", "۰۹۱۲۳۴۵۶۷۸۹")) assertTrue(number, HideNumbers.isNumber(number))
-        for (name in listOf("مامان", "عمو ۲", "118", "Ali 0912", "")) assertFalse(name, HideNumbers.isNumber(name))
+        for (number in listOf("0912 345 6789", "+98 912 345 6789", "۰۹۱۲۳۴۵۶۷۸۹", "22334", "  ", "")) assertNull(number, HideNumbers.nameIn(number))
+        for (name in listOf("مامان", "عمو ۲", "118", "Ali 0912", "(مامان)", "می\u200cنا", "کلاس ۱۴۰۴")) assertEquals(name, HideNumbers.nameIn(name))
+        assertEquals("مامان", HideNumbers.nameIn(" مامان "))
+    }
+
+    @Test
+    fun aNumberBesideANameIsNoPartOfIt() {
+        for (written in listOf(
+            "داداش 0912 345 6789",
+            "داداش: ۰۹۱۲-۳۴۵-۶۷۸۹",
+            "داداش (+98 912 345 6789)",
+            "داداش [09123456789]",
+            "09123456789، داداش",
+            "+98 912 345 6789 (داداش)",
+            "داداش \u202a+98 912 345 6789\u202c",
+            "داداش 0912345",
+        )) assertEquals(shown(written), "داداش", HideNumbers.nameIn(written))
+        assertEquals("داداش خونه", HideNumbers.nameIn("داداش 0912 345 6789 خونه"))
+        assertNull("two of them and nothing else", HideNumbers.nameIn("0912 345 6789 / 021 8800 0000"))
     }
 
     @Test

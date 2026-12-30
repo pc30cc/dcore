@@ -81,10 +81,8 @@ internal fun WriteSheet(form: HideForm, pause: HidePause?, now: Instant, steps: 
 
         val read = HideNumbers.read(form.number, form.country, oneCountry)
         val wrong = read is HideNumber.Wrong && PhoneNumbers.national(form.number).length >= WRONG_FROM
-        val why = refusal ?: HideRefusal.Number.takeIf { wrong }
-        val said = why?.let { saidOf(it, pause, now, Digits.localize(form.country.example, language)).line }
-        // What holds for every number is no mistake of this one's, and is not said as one.
-        val calm = why?.forAll == true
+        // What holds for every number is no mistake of this one's: it stands under the fields for as long as the button waits for it.
+        val why = refusal?.takeUnless { it.forAll } ?: HideRefusal.Number.takeIf { wrong }
         SheetBody(
             title = brandString(R.string.hide_sheet_title),
             action = brandString(R.string.hide_sheet_action),
@@ -102,7 +100,7 @@ internal fun WriteSheet(form: HideForm, pause: HidePause?, now: Instant, steps: 
                     placeholder = if (oneCountry) Digits.localize(home.example, language) else null,
                     contentDescription = brandString(R.string.auth_phone_label),
                     helper = brandString(if (form.instead) R.string.hide_error_contact else R.string.hide_sheet_number_line),
-                    error = said.takeUnless { calm },
+                    error = why?.let { saidOf(it, pause, now, Digits.localize(form.country.example, language)).line },
                     // A number that is right is not framed for a connection that is gone.
                     errorFrame = why?.ofNumber == true,
                     visualTransformation = PhoneVisualTransformation(form.country, language),
@@ -119,7 +117,7 @@ internal fun WriteSheet(form: HideForm, pause: HidePause?, now: Instant, steps: 
                     keyboardActions = KeyboardActions(onDone = { steps.send() }),
                     modifier = Modifier.focusRequester(name).testTag(HIDE_NAME_TAG),
                 )
-                if (said != null && calm) PageNote(said, AppIcons.Clock, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                if (pause != null) PageNote(saidOf(pause, now).line, AppIcons.Clock, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
         }
         if (picking) {

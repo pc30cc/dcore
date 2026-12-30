@@ -132,6 +132,22 @@ class HideModelTest {
     }
 
     @Test
+    fun whileNothingNewIsTakenTheKeyboardSendsNothingEither() = run {
+        write("09123456767")
+        api.refuse("hide", refusal(429, ProblemCodes.QUOTA_EXCEEDED))
+        model.send()
+        advanceUntilIdle()
+        // The button is off; «Done» on the keyboard is not.
+        model.numberChanged("09123456768")
+        model.send()
+        advanceUntilIdle()
+        assertEquals(1, api.count("hide"))
+        assertEquals(HideRefusal.Day, form.refusal)
+        assertNull("it is not on its way", form.sent)
+        assertEquals("said here, and nowhere else", emptyList<HideWord>(), list.words)
+    }
+
+    @Test
     fun aFullListTakesTheSheetAwayAndKeepsTheNumberForTheRoomThatIsMade() = run {
         write("09123456767", "نگار")
         api.refuse("hide", refusal(422, ProblemCodes.LIMIT_REACHED, "limit" to 300))
@@ -175,14 +191,16 @@ class HideModelTest {
 
     @Test
     fun aContactsPhoneAtHomeIsPutBeforeThePerson() = run {
-        contact = PickedNumber("021 8800 0000", "عمو")
-        model.picked(Uri.EMPTY)
-        advanceUntilIdle()
-        assertEquals(0, api.count("hide"))
-        assertTrue(form.open)
-        assertEquals("02188000000", form.number)
-        assertEquals("عمو", form.name)
-        assertEquals(HideRefusal.Number, form.refusal)
+        for (called in listOf("عمو", "عمو 021 8800 0000")) {
+            contact = PickedNumber("021 8800 0000", called)
+            model.picked(Uri.EMPTY)
+            advanceUntilIdle()
+            assertEquals(0, api.count("hide"))
+            assertTrue(form.open)
+            assertEquals("02188000000", form.number)
+            assertEquals("the number has a field of its own", "عمو", form.name)
+            assertEquals(HideRefusal.Number, form.refusal)
+        }
     }
 
     @Test
