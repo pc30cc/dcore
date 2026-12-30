@@ -33,7 +33,7 @@ const settingsFields = {
 export const adminReferralSettingsSchema = z.object({
   version: settingsVersionSchema,
   ...settingsFields,
-  /** Whether `qualify: verified` may be chosen (the server has face verification). */
+  /** Whether `qualify: verified` may be chosen (the face check is on). */
   verificationAvailable: z.boolean(),
 });
 export type AdminReferralSettings = z.infer<typeof adminReferralSettingsSchema>;

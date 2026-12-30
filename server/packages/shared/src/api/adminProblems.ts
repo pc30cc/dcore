@@ -387,7 +387,7 @@ export const adminFieldCodes = [
   'steps_order',
   /** Quiet hours that start and end at the same minute. */
   'quiet_empty',
-  /** Invites qualify on face verification, which the server does not have. */
+  /** Invites qualify on face verification while the face check is off. */
   'verification_unavailable',
 
   // app
