@@ -1,5 +1,10 @@
 package app.core.feature.poem
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -11,12 +16,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,7 +36,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import app.core.LocalAppGraph
 import app.core.R
 import app.core.i18n.Numerals
 import app.core.i18n.brandString
@@ -42,6 +46,7 @@ import app.core.ui.components.pressScale
 import app.core.ui.icons.AppIcons
 import app.core.ui.season.LocalSeason
 import app.core.ui.theme.AppTheme
+import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
 
 /** Today's ghazal on Home: an invitation to make a wish, and once it is open its first couplet on the page of the book. */
@@ -111,12 +116,18 @@ private fun OpenedPoem(ghazal: Ghazal, modifier: Modifier) {
     }
 }
 
-/** «بیت شما دوتا»: the couplet the two of a match have in common, the same on both phones; nothing until it is read. */
+/**
+ * «بیت شما دوتا»: the couplet the two of a match have in common, the same on
+ * both phones ([PoemBook.shared]). Null: none, or not read yet; one read a
+ * moment after its place was drawn opens it without a jump.
+ */
 @Composable
-fun SharedCoupletCard(conversationId: String, modifier: Modifier = Modifier) {
-    val graph = LocalAppGraph.current
-    val shared by produceState<PoetCouplet?>(null, conversationId) { value = graph.poems.shared(conversationId) }
-    shared?.let { SharedCouplet(it, modifier) }
+fun SharedCoupletCard(shared: PoetCouplet?, modifier: Modifier = Modifier) {
+    AnimatedVisibility(
+        shared != null,
+        enter = fadeIn(tween(Motion.MEDIUM_MS)) + expandVertically(tween(Motion.MEDIUM_MS, easing = Motion.EmphasizedDecelerate), clip = false),
+        exit = ExitTransition.None,
+    ) { shared?.let { SharedCouplet(it, modifier.widthIn(max = SHARED_WIDEST)) } }
 }
 
 @Composable
@@ -137,4 +148,5 @@ internal const val CARD_TAG = "poem.card"
 private const val CARD_TURN_MS = 60_000
 private const val CARD_NASTALIQ = 22
 private val CARD_HEIGHT = 148.dp
+private val SHARED_WIDEST = 360.dp
 private val CARD_SUN_ROOM = 148.dp

@@ -93,6 +93,8 @@ import app.core.ui.theme.Motion
 import app.core.ui.theme.Space
 import java.io.File
 import java.time.Instant
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -205,6 +207,7 @@ fun ChatRoute(conversationId: Id, onBack: () -> Unit, onOpenSafety: () -> Unit =
             presence = graph.api::conversationPresence,
             knownCards = KnownCards.shared,
             drafts = Drafts.shared,
+            couplet = graph.config.config.map { it?.poems?.couplet != false }.distinctUntilChanged().map { on -> if (on) graph.poems.shared(conversationId) else null },
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()

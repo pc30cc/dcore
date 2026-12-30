@@ -6,6 +6,8 @@ import app.core.cache.CacheDatabaseHolder
 import app.core.cache.ChatStore
 import app.core.common.Clock
 import app.core.common.Diag
+import app.core.feature.poem.Couplet
+import app.core.feature.poem.PoetCouplet
 import app.core.model.Entitlements
 import app.core.model.MessageKind
 import app.core.model.MessageRequestsPage
@@ -24,6 +26,7 @@ import app.core.testing.ChatApi
 import app.core.testing.ChatApi.Companion.ME
 import app.core.testing.unsupportedApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -145,6 +148,29 @@ class ChatOwnProfileTest {
         assertEquals(4, reads)
         assertEquals(LikedQuote.Answer(12, "Long breakfasts"), vm.state.value.quote())
         vm.visible(false)
+    }
+
+    @Test
+    fun theCoupletComesAndGoesWithThePanelsSwitch() = runTest(dispatcher) {
+        val theirs = PoetCouplet("Hafez", Couplet("One", "Two"))
+        val couplet = MutableStateFlow<PoetCouplet?>(null)
+        val vm = ChatViewModel(
+            conversationId = c,
+            sync = sync(),
+            entitlements = EntitlementRepository(fetch = { Fetched(Entitlements(), changed = true) }),
+            profiles = { error("the peer's card is not read for a couplet") },
+            clock = Clock { testScheduler.currentTime },
+            diag = Diag.Silent,
+            couplet = couplet,
+        )
+        runCurrent()
+        assertNull(vm.state.value.couplet)
+        couplet.value = theirs
+        runCurrent()
+        assertEquals(theirs, vm.state.value.couplet)
+        couplet.value = null
+        runCurrent()
+        assertNull(vm.state.value.couplet)
     }
 
     @Test

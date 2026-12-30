@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.core.R
+import app.core.feature.poem.SharedCoupletCard
 import app.core.i18n.brandString
 import app.core.media.VoicePlayback
 import app.core.model.Catalog
@@ -172,7 +173,11 @@ internal fun Transcript(
                     }
                     is ChatItem.Day -> DayCapsule(dayHeader(clock, item.date, today), ink, threadLine().then(day.line(item.key)))
                     is ChatItem.NewFrom -> UnreadLine(item.count, clock, ink, threadLine())
-                    is ChatItem.Intro -> DayCapsule(introWords(item, clock, now), ink, threadLine())
+                    is ChatItem.Intro -> Column(threadLine().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        DayCapsule(introWords(item, clock, now), ink)
+                        // The two of them have one couplet, from the match to the end.
+                        SharedCoupletCard(state.couplet, Modifier.padding(start = Space.lg, end = Space.lg, bottom = Space.md))
+                    }
                 }
             }
             if (state.first != null && !state.loading) item(key = "first") { FirstStart(state, actions::openProfile, threadLine()) }

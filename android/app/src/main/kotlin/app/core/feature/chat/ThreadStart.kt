@@ -34,6 +34,7 @@ import app.core.feature.card.intentionLabel
 import app.core.feature.match.MatchPhoto
 import app.core.feature.match.matchOpeners
 import app.core.feature.match.ownMatchPhoto
+import app.core.feature.poem.SharedCoupletCard
 import app.core.i18n.brandString
 import app.core.media.PhotoImage
 import app.core.model.Catalog
@@ -53,8 +54,9 @@ import java.time.Instant
 
 /**
  * A thread nobody has written in yet: the two of them, when they matched and
- * one true thing they share, as far as this phone knows the other's profile;
- * where it does not, the way to it. The first message takes its place.
+ * one true thing they share, as far as this phone knows the other's profile
+ * (where it does not, the way to it), and the couplet that is theirs. The
+ * first message takes its place; the couplet stays at the head of the thread.
  */
 @Composable
 internal fun ThreadStart(intro: ChatItem.Intro, state: ChatUiState, catalog: Catalog, room: ThreadRoom, onProfile: () -> Unit, now: Instant = rememberMinuteNow()) {
@@ -75,6 +77,7 @@ internal fun ThreadStart(intro: ChatItem.Intro, state: ChatUiState, catalog: Cat
                 Text(sharedWords(shared, catalog), style = t.type.body, color = t.colors.text2, textAlign = TextAlign.Center, modifier = Modifier.padding(top = Space.xs))
             }
             if (card == null && !state.ended) TextAction(brandString(R.string.chat_start_profile), onProfile, enabled = !state.profileLoading)
+            SharedCoupletCard(state.couplet, Modifier.padding(top = Space.xl))
         }
     }
 }

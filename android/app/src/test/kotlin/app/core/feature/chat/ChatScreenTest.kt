@@ -52,6 +52,8 @@ import app.core.feature.chat.ChatTestData.conversation
 import app.core.feature.chat.ChatTestData.minutesAgo
 import app.core.feature.chat.ChatTestData.peer
 import app.core.feature.chat.ChatTestData.row
+import app.core.feature.poem.Couplet
+import app.core.feature.poem.PoetCouplet
 import app.core.media.LocalRemoteImages
 import app.core.media.VoicePlayback
 import app.core.model.CallKind
@@ -302,6 +304,35 @@ class ChatScreenTest {
         compose.onNodeWithText("Yesterday").assertIsDisplayed()
         compose.onNodeWithText("Today").assertIsDisplayed()
         compose.onNodeWithText("Good morning").assertIsDisplayed()
+    }
+
+    private val couplet = PoetCouplet("Hafez", Couplet("The first half", "The second half"))
+
+    /** It greets the two in an empty thread, stays over their first line, and is neither where it was not read nor in a thread with somebody not matched. */
+    @Test
+    fun theCoupletOfTheTwoIsAtTheHeadOfTheirThread() {
+        var state by mutableStateOf(thread(emptyList()).copy(couplet = couplet))
+        compose.setContent {
+            AppTheme(template = Templates.of(Templates.WHITE)) {
+                CompositionLocalProvider(LocalRemoteImages provides false) {
+                    ChatScreen(state, actions, messageMax = 2_000, catalog = ScreenTestData.catalog)
+                }
+            }
+        }
+        val title = "A couplet for you two"
+        compose.onNodeWithText("You matched 3 days ago").assertIsDisplayed()
+        compose.onNodeWithText(title).assertIsDisplayed()
+        compose.onNodeWithText("Hafez").assertIsDisplayed()
+
+        state = thread(listOf(row(2, mine = true, body = "Hi Negar", at = minutesAgo(5)))).copy(couplet = couplet)
+        compose.waitForIdle()
+        val head = compose.onNodeWithText(title).assertIsDisplayed().getBoundsInRoot()
+        assertTrue("under the day they matched", head.top > compose.onNodeWithText("You matched 3 days ago").getBoundsInRoot().bottom)
+        assertTrue("over the first line", head.bottom < compose.onNodeWithText("Hi Negar").getBoundsInRoot().top)
+
+        state = state.copy(couplet = null)
+        compose.waitForIdle()
+        compose.onNodeWithText(title).assertDoesNotExist()
     }
 
     @Test

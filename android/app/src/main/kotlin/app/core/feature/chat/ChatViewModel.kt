@@ -7,6 +7,7 @@ import app.core.cache.SendState
 import app.core.common.Clock
 import app.core.common.Diag
 import app.core.common.runCatchingUnlessCancelled
+import app.core.feature.poem.PoetCouplet
 import app.core.media.PickedPhoto
 import app.core.media.VoiceCapture
 import app.core.media.VoiceEngine
@@ -202,6 +203,8 @@ data class ChatUiState(
     val peerCard: ProfileCard? = null,
     /** The account's own profile as last stored on the phone: what the peer's like notes quote. */
     val own: OwnProfile? = null,
+    /** The couplet the two of a match share, at the head of their thread; null until it is read and while the panel keeps it off. */
+    val couplet: PoetCouplet? = null,
     val busy: Boolean = false,
     /** The conversation was left (unmatched, blocked): the screen closes. */
     val left: Boolean = false,
@@ -234,6 +237,8 @@ class ChatViewModel(
     private val knownCards: KnownCards = KnownCards(),
     /** Where half a message waits for the next visit. */
     private val drafts: Drafts = Drafts(),
+    /** The couplet of these two ([ChatUiState.couplet]). */
+    private val couplet: Flow<PoetCouplet?> = flowOf(null),
 ) : ViewModel() {
 
     private val window = MutableStateFlow(WINDOW)
@@ -328,6 +333,7 @@ class ChatViewModel(
             }
         }
         readOwn()
+        viewModelScope.launch { couplet.collect { theirs -> ui.update { it.copy(couplet = theirs) } } }
         // Failed unsends and reactions are not left lying around: the target
         // shows as it was, and the person is told once.
         viewModelScope.launch {
