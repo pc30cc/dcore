@@ -1,4 +1,4 @@
-import { expandGrants } from '@app/shared';
+import { expandGrants, type AdminFlagRules } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -172,7 +172,7 @@ describe('a market of one language, one store and one country', () => {
   });
 
   it('says nothing of a rule that names the country itself', () => {
-    const chips = (countries: string[]) => flagRuleChips({ countries, stores: ['bazaar'] }, (key, values) => translate('fa', key, values), 'fa', (plan) => plan);
+    const chips = (countries: AdminFlagRules['countries']) => flagRuleChips({ countries, stores: ['bazaar'] }, (key, values) => translate('fa', key, values), 'fa', (plan) => plan);
     expect(chips(['IR'])).toEqual(['کافه‌بازار']);
     // Another country leaves everybody out: that is said.
     expect(chips(['TR'])).toHaveLength(2);

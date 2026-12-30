@@ -97,8 +97,8 @@ function RoutingEditor({ item, providers }: { item: AdminConfigItem; providers: 
     setNotice(null);
   }
   // The one list a brand of one country asks for: its own route, else what every number gets. Numbers told apart within it need the whole table.
-  const home =
-    homePrefix === null || form.routes.some((route) => route.prefix !== homePrefix && route.prefix.startsWith(homePrefix)) ? null : form.routes.findIndex((route) => route.prefix === homePrefix);
+  const ours = homePrefix;
+  const home = ours === null || form.routes.some((route) => route.prefix !== ours && route.prefix.startsWith(ours)) ? null : form.routes.findIndex((route) => route.prefix === ours);
   const setRoute = (index: number, patch: Partial<RouteRow>) =>
     update({
       ...form,

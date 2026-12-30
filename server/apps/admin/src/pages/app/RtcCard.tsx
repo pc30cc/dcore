@@ -87,6 +87,7 @@ function RtcEditor({ view }: { view: RtcSettingsView }) {
   const { t, locale, dir } = useI18n();
   const { me } = useSession();
   const id = useId();
+  const home = onlyCountry;
   const plain = (n: number) => formatPlain(n, locale);
   const Onward = dir === 'rtl' ? ArrowLeft : ArrowRight;
   const [initial, setInitial] = useState<RtcForm>(() => ({
@@ -237,7 +238,7 @@ function RtcEditor({ view }: { view: RtcSettingsView }) {
             />
           )}
         </Field>
-        {onlyCountry !== null ? (
+        {home !== null ? (
           <div className="grid content-start gap-2">
             <span className="text-sm leading-none font-medium" aria-hidden="true">
               {t('providers.rtc.relayed')}
@@ -247,7 +248,7 @@ function RtcEditor({ view }: { view: RtcSettingsView }) {
               value={relayedOf(codes(form.countries))}
               options={['all', 'home']}
               text={(option) => t(option === 'all' ? 'providers.rtc.relayed.all' : 'providers.rtc.relayed.home')}
-              onChange={(relayed) => update({ ...form, countries: relayed === 'all' ? '*' : onlyCountry })}
+              onChange={(relayed) => update({ ...form, countries: relayed === 'all' ? '*' : home })}
             />
           </div>
         ) : (
@@ -340,7 +341,7 @@ function RtcEditor({ view }: { view: RtcSettingsView }) {
         description={
           everyone || served.length === 0
             ? t('providers.rtc.secret.confirm.all')
-            : onlyCountry !== null
+            : home !== null
               ? t('providers.rtc.secret.confirm.home')
               : t('providers.rtc.secret.confirm', { countries: listOf(served.map((code) => regionName(code, locale)), locale) })
         }

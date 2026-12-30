@@ -168,7 +168,7 @@ export function flagServerProblems(issues: readonly FieldIssue[]): { problems: F
 export function flagRuleChips(rules: AdminFlagRules, t: Translate, locale: Locale, planName: (key: string) => string): string[] {
   const chips: string[] = [];
   // In an app for one country a rule that names it leaves nobody out.
-  if (rules.countries?.length && !(onlyCountry !== null && rules.countries.includes(onlyCountry))) chips.push(t('flags.rule.countries', { count: rules.countries.length }));
+  if (rules.countries?.length && !rules.countries.some((code) => code === onlyCountry)) chips.push(t('flags.rule.countries', { count: rules.countries.length }));
   for (const store of rules.stores ?? []) chips.push(t(`store.${store}`));
   const min = rules.minVersion;
   const max = rules.maxVersion;
