@@ -370,7 +370,7 @@ export const tr: Readonly<Record<keyof typeof en, string>> = {
   'product.offered.aboutPack': 'Paketler arasında önceden bu seçilidir.',
   'product.price': 'Fiyat',
   'product.price.about': 'Alınan para {store} panelinde yazdığınızdır; fiyatı orada da değiştirin.',
-  'product.price.wrong': 'Fiyat 1 ile 100 milyon toman arasında olmalı.',
+  'product.price.wrong': 'Fiyat 1 toman ile 100 milyon toman arasında olmalı.',
   'product.price.needed': 'Açık olanın fiyatı olmalı.',
   'product.price.foreign': 'Şu an {price}.',
   'product.price.rials': 'Bu, {was} fiyatından çok fazla. Riyal yazdıysanız bir sıfır silin.',

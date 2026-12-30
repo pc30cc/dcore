@@ -373,7 +373,7 @@ export const en = {
   'product.offered.aboutPack': 'Among the packs, this one is chosen already.',
   'product.price': 'Price',
   'product.price.about': 'What is charged is what you wrote in the console of {store}: change the price there too.',
-  'product.price.wrong': 'A price is from 1 to 100 million toman.',
+  'product.price.wrong': 'A price is from 1 toman to 100 million toman.',
   'product.price.needed': 'What is on needs a price.',
   'product.price.foreign': 'It is {price} now.',
   'product.price.rials': 'This is far more than {was}. If you wrote it in rials, take one zero away.',

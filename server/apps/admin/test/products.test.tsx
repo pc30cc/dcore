@@ -283,7 +283,7 @@ describe('a price', () => {
     expect(dialog.getByText('What is on needs a price.')).toBeTruthy();
     expect(save.disabled).toBe(true);
     await user.type(price, '500000000');
-    expect(dialog.getByText('A price is from 1 to 100 million toman.')).toBeTruthy();
+    expect(dialog.getByText('A price is from 1 toman to 100 million toman.')).toBeTruthy();
     expect(save.disabled).toBe(true);
   });
 
