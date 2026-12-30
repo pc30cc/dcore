@@ -181,13 +181,24 @@ async function markCancelled(context: JobContext, id: string): Promise<void> {
 }
 
 /**
+ * Whether a brake on campaigns is closed. What this process holds may be
+ * seconds old, so a closed one is looked up once more: a campaign that
+ * somebody let go on right after opening the brake is not stopped again by
+ * what was before.
+ */
+async function brakeClosed({ redis, services, log }: JobContext): Promise<boolean> {
+  const source = deckSettingsOf(services, redis, log);
+  return isBraked(await source.get(), ...campaignBrakes) && isBraked(await source.get({ fresh: true }), ...campaignBrakes);
+}
+
+/**
  * Whether a brake holds the campaign: one that is closed now, or one that was
  * closed since it began. The second reads the mark the first left, which goes
  * only when somebody lets the campaign go on.
  */
 async function heldByBrake(context: JobContext, id: string): Promise<boolean> {
-  const { redis, services, log } = context;
-  if (!isBraked(await deckSettingsOf(services, redis, log).get(), ...campaignBrakes)) return (await redis.hget(services.keys.campaignHold(), id)) === 'paused';
+  const { redis, services } = context;
+  if (!(await brakeClosed(context))) return (await redis.hget(services.keys.campaignHold(), id)) === 'paused';
   await pauseCampaigns(redis, services.keys, [id]);
   return true;
 }
@@ -233,9 +244,8 @@ export async function campaignTick(context: JobContext, nowMs: number = Date.now
   out.leased = true;
   const due = await redis.zrangebyscore(k.campaignDue(), '-inf', nowMs, 'LIMIT', 0, 20);
   if (due.length === 0) return out;
-  const now = await deckSettingsOf(services, redis, context.log).get();
-  const settings = now.campaigns;
-  const braked = isBraked(now, ...campaignBrakes);
+  const braked = await brakeClosed(context);
+  const settings = (await deckSettingsOf(services, redis, context.log).get()).campaigns;
   for (const id of due) {
     const r = await redis
       .multi()

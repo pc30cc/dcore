@@ -626,6 +626,27 @@ describe.skipIf(!hasDatabase || !hasRedis)('campaigns (PostgreSQL as app_rw, Val
     expect(pushesOf(id)).toHaveLength(0);
   });
 
+  it('is not stopped again by a process that has not heard yet that the brake is open', async () => {
+    await fresh();
+    await person({ country: 'EE' });
+    const id = await campaign({ store: 2, countries: ['EE'] });
+    await tick();
+    await campaignPrepare(context, { campaignId: id, n: 0 });
+    /** Closed, then opened and let go on within a second: this process still holds what was before. */
+    const inOneBreath = async (brake: 'open.campaigns' | 'open.pushes') => {
+      await writeRows(db, context, closedRows(brake, null));
+      expect(await campaignSend(context, { campaignId: id })).toMatchObject({ popped: 0 });
+      await db.admin.query('DELETE FROM public.app_config WHERE key = ANY($1)', [Object.keys(openRows(brake))]);
+      await redis.incr(keys.configVersion());
+      await resumeCampaign(redis, keys, id, true, Date.now());
+    };
+    await inOneBreath('open.pushes');
+    expect(await lookNow(id)).toMatchObject({ sends: 1, held: 0 });
+    await inOneBreath('open.campaigns');
+    expect(await campaignSend(context, { campaignId: id })).toMatchObject({ popped: 1, sent: 1 });
+    expect(await redis.hget(keys.campaignHold(), id)).toBeNull();
+  });
+
   it('stops a walk where it is, which goes on from there; and one with nobody left to reach ends', async () => {
     await fresh();
     await person({ country: 'PL' });
