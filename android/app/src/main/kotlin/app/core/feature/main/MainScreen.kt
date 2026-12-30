@@ -219,6 +219,10 @@ fun MainRoute(
             override fun met(their: ProfileCard) {
                 graph.chat.sync.account.value?.let { me -> KnownCards.shared.keep(me, their) }
             }
+
+            override fun offered(conversationId: Id, words: List<String>) {
+                graph.appScope.launch { graph.quietMatches.keep(conversationId, words) }
+            }
         }
     }
 

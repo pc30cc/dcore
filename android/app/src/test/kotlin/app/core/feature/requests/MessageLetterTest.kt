@@ -12,9 +12,12 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -36,13 +39,7 @@ import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallLauncher
 import app.core.feature.paywall.PaywallRequest
 import app.core.media.LocalRemoteImages
-import app.core.model.Catalog
-import app.core.model.FieldDef
-import app.core.model.FieldOption
 import app.core.model.PeerSummary
-import app.core.model.ProfileFieldValue
-import app.core.model.ProfilePrompt
-import app.core.model.PromptDef
 import app.core.model.SentRequest
 import app.core.model.WalletItem
 import app.core.sync.RequestSendResult
@@ -92,6 +89,7 @@ class MessageLetterTest {
         overPhoto: Boolean = false,
         reduced: Boolean = false,
         maxLength: Int = 500,
+        name: String = "Negar",
         answer: suspend () -> RequestSendResult = { good },
     ) {
         compose.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
@@ -106,7 +104,7 @@ class MessageLetterTest {
                     val page = rememberGlassBackdrop()
                     if (overPhoto) Box(Modifier.fillMaxSize().glassSource(page))
                     MessageLetter(
-                        ScreenTestData.negar,
+                        ScreenTestData.negar.copy(name = name),
                         backdrop = page.takeIf { overPhoto },
                         onClosed = { closes++ },
                         onSent = { starts++ },
@@ -268,10 +266,13 @@ class MessageLetterTest {
 
     @Test
     fun anOpenerFillsTheCapsuleAndOnlyTheSendSendsIt() {
-        show(LetterFacts(openers = listOf("Hi Negar! Damavand?", "Hi Negar! Tea or coffee?"), fact = "You’re both in Tehran"))
+        show(LetterFacts(openers = listOf("Damavand?", "Tea or coffee?"), fact = "You’re both in Tehran"))
         compose.onNodeWithText("You’re both in Tehran").assertIsDisplayed()
-        compose.onNode(hasText("Hi Negar! Damavand?") and hasClickAction() and !hasSetTextAction()).assertHeightIsAtLeast(48.dp).performClick()
+        val opener = compose.onNode(hasText("Damavand?") and hasClickAction() and !hasSetTextAction())
+        opener.assertHeightIsAtLeast(48.dp).performClick()
         compose.waitForIdle()
+        // They have not answered yet: they are greeted, and by name.
+        opener.assertIsSelected()
         compose.onNode(hasSetTextAction() and hasText("Hi Negar! Damavand?")).assertExists()
         assertTrue("a tap on an opener sends nothing", sent.isEmpty())
         send().performClick()
@@ -282,8 +283,8 @@ class MessageLetterTest {
     /** An opener is a start: what is written next comes after it, not before. */
     @Test
     fun anOpenerIsWrittenOnFromItsEnd() {
-        show(LetterFacts(openers = listOf("Hi Negar! Damavand?")))
-        compose.onNode(hasText("Hi Negar! Damavand?") and hasClickAction() and !hasSetTextAction()).performClick()
+        show(LetterFacts(openers = listOf("Damavand?")))
+        compose.onNode(hasText("Damavand?") and hasClickAction() and !hasSetTextAction()).performClick()
         compose.waitForIdle()
         type(" In winter?")
         send().performClick()
@@ -304,25 +305,34 @@ class MessageLetterTest {
         assertEquals(listOf("abcXYdefgh"), sent)
     }
 
+    /** A name of several words and half spaces goes into the greeting as it is written, without the marks that keep it whole in the app's own sentences. */
     @Test
-    fun theOpenersGreetByNameAndAskAboutThem() {
-        val catalog = Catalog(
-            prompts = listOf(PromptDef(1, "The best trip I took…")),
-            fields = listOf(FieldDef(7, "interests", "Interests", "multi", options = listOf(FieldOption(71, "Climbing"), FieldOption(72, "Cinema")))),
-        )
-        val negar = ScreenTestData.negar.copy(prompts = listOf(ProfilePrompt(1, "Damavand, last summer.")), fields = listOf(ProfileFieldValue(7, options = listOf(72, 71))))
-        val quiet = ScreenTestData.negar.copy(prompts = emptyList(), fields = emptyList())
-        var about = emptyList<String>()
-        var plain = emptyList<String>()
-        compose.setContent {
-            AppTheme(template = Templates.of(Templates.WHITE)) {
-                about = letterOpeners(negar, catalog)
-                plain = letterOpeners(quiet, catalog)
-            }
-        }
+    @Config(qualifiers = "fa-w411dp-h891dp")
+    fun theGreetingHoldsTheNameAsItIsWritten() {
+        show(LetterFacts(openers = listOf("بارون یا آفتاب؟")), name = " سیده فاطمه‌زهرا ")
+        compose.onNode(hasText("بارون یا آفتاب؟") and hasClickAction() and !hasSetTextAction()).performClick()
         compose.waitForIdle()
-        assertEquals(listOf("Hi Negar! Damavand, last summer?", "Hi Negar! How did you get into Climbing?", "Hi Negar! Tea or coffee?"), about)
-        assertEquals(listOf("Hi Negar! Tea or coffee?", "Hi Negar! How’s your weekend looking?"), plain)
+        compose.onNodeWithContentDescription("بفرست").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("سلام سیده فاطمه‌زهرا! بارون یا آفتاب؟"), sent)
+    }
+
+    /** What they ask stands over the field, for one of the app's own words; a tap leads to its answer and writes nothing. */
+    @Test
+    fun theirQuestionStandsOverTheField() {
+        show(LetterFacts(openers = listOf("Damavand?", "Tea or coffee?", "Rain or sunshine?"), question = "Where was the best tea of your life?"))
+        val asked = compose.onNodeWithText("\u2068Negar\u2069 asks: Where was the best tea of your life?")
+        val first = compose.onNodeWithText("Damavand?")
+        assertTrue(asked.getBoundsInRoot().bottom <= first.getBoundsInRoot().top)
+        assertTrue(first.getBoundsInRoot().bottom <= compose.onNode(hasSetTextAction()).getBoundsInRoot().top)
+        compose.onNodeWithText("Rain or sunshine?").assertDoesNotExist()
+        asked.assertHeightIsAtLeast(48.dp).performClick()
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction() and isFocused()).assertExists()
+        type("By the sea")
+        send().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("By the sea"), sent)
     }
 
     @Test
@@ -339,9 +349,10 @@ class MessageLetterTest {
 
     @Test
     fun withoutMessagesLeftThereIsTheWayToMoreInsteadOfAField() {
-        show(LetterFacts(openers = listOf("Hi Negar! Damavand?"), left = 0))
+        show(LetterFacts(openers = listOf("Damavand?"), question = "Tea?", left = 0))
         assertTrue(compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithText("Hi Negar! Damavand?").assertDoesNotExist()
+        compose.onNodeWithText("Damavand?").assertDoesNotExist()
+        compose.onNodeWithText("Tea?", substring = true).assertDoesNotExist()
         compose.onNodeWithText("No messages left").assertIsDisplayed()
         compose.onNodeWithText("Buy messages").performClick()
         assertEquals(listOf(PaywallRequest.Packs(WalletItem.Dm, PaywallEntry.MESSAGES)), opened)
@@ -382,7 +393,7 @@ class MessageLetterTest {
 
     // MARK: - The keyboard and long texts
 
-    private val facts = LetterFacts(openers = listOf("Hi Negar! Damavand?"), fact = "You’re both in Tehran", left = 3)
+    private val facts = LetterFacts(openers = listOf("Damavand?"), fact = "You’re both in Tehran", left = 3)
 
     private fun overTheKeyboard(keyboardDp: Int) {
         show(facts, overPhoto = true)
@@ -414,7 +425,7 @@ class MessageLetterTest {
     fun onATallPhoneTheOpenersStayOverTheKeyboard() {
         show(facts, overPhoto = true)
         keyboard(335)
-        compose.onNodeWithText("Hi Negar! Damavand?").assertIsDisplayed()
+        compose.onNodeWithText("Damavand?").assertIsDisplayed()
         compose.onNodeWithText("3 messages left").assertIsDisplayed()
     }
 
@@ -423,10 +434,10 @@ class MessageLetterTest {
     fun onAShortPhoneTheOpenersGiveTheirRoomToThePhoto() {
         show(facts, overPhoto = true)
         keyboard(300)
-        compose.onNodeWithText("Hi Negar! Damavand?").assertDoesNotExist()
+        compose.onNodeWithText("Damavand?").assertDoesNotExist()
         compose.onNodeWithText("3 messages left").assertDoesNotExist()
         keyboard(0)
-        compose.onNodeWithText("Hi Negar! Damavand?").assertIsDisplayed()
+        compose.onNodeWithText("Damavand?").assertIsDisplayed()
         compose.onNodeWithText("3 messages left").assertIsDisplayed()
     }
 

@@ -99,7 +99,7 @@ function numberOf(values: ControlValues, id: ControlId): number {
   return typeof value === 'number' ? value : 0;
 }
 
-function Scene({ screen, values, look, amount }: { screen: ControlScreen; values: ControlValues; look: LookName; amount: (id: 'chat.view_once_days' | 'chat.nudge_hours') => string }) {
+function Scene({ screen, values, look, amount }: { screen: ControlScreen; values: ControlValues; look: LookName; amount: (id: 'chat.view_once_days' | 'chat.nudge_hours' | 'chat.hints_again_hours') => string }) {
   switch (screen) {
     case 'home':
       return <HomeScene values={values} look={look} />;

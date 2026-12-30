@@ -60,6 +60,8 @@ export const app = {
   chat_view_once: 'عکس یک‌بار دیدنی',
   chat_view_once_tap: 'برای دیدن بزن',
   chat_matched_today: 'امروز مچ شدین',
+  chat_matched_yesterday: 'دیروز مچ شدین',
+  hint_plain: ['چای یا قهوه؟', 'کوه یا دریا؟', 'آخر هفته چی‌کاره‌ای؟'],
   profile_goal_label: 'دنبال چیه؟',
   profile_view_about: 'درباره‌ی من',
   profile_links: 'لینک‌ها',
@@ -133,6 +135,8 @@ export const said = {
   chat_matches: 'مچ‌های تازه',
   settings_version: (version: string) => `نسخه‌ی ${version}`,
   rating_prompt: (store: string) => `یه امتیاز تو ${store} بهمون می‌دی؟`,
+  chat_matched_days: (n: number) => `${digits(n)} روز پیش مچ شدین`,
+  chat_shared_into: (what: string) => `هر دوتون اهل ${what} هستین`,
 } as const;
 
 export const sample = {
@@ -154,6 +158,11 @@ export const sample = {
   hello: 'سلام! عکس‌های کوهت عالی بود',
   answer: 'مرسی، توچال بود. اهل کوهی؟',
   thursday: 'پنج‌شنبه صبح بریم؟',
+  firstWords: [
+    { known: 'نوشتی «چای تازه»', asks: 'برام تعریف می‌کنی؟' },
+    { known: 'گفتی دانشجویی', asks: 'چی می‌خونی؟' },
+    { known: 'هر دومون سفر دوست داریم', asks: 'آخرین بار کجا رفتی؟' },
+  ],
   couplet: ['الا یا ایها الساقی ادر کأسا و ناولها', 'که عشق آسان نمود اول ولی افتاد مشکل‌ها'],
   nudgeTitle: 'مهسا منتظر جوابته',
   nudgeBody: 'نوبت توئه که جواب بدی.',

@@ -26,6 +26,7 @@ import app.core.feature.call.CallHost
 import app.core.feature.call.ProvideCallsToChat
 import app.core.feature.card.LocalDistanceUnit
 import app.core.feature.card.LocalOwnProfile
+import app.core.feature.hints.LocalOpeningQuestions
 import app.core.i18n.AppLocales
 import app.core.i18n.LocalAppName
 import app.core.i18n.LocalTextOverrides
@@ -124,6 +125,7 @@ class MainActivity : ComponentActivity() {
                     LocalVideoPlayers provides graph.videoPlayers,
                     LocalOwnProfile provides ownProfile,
                     LocalVerifiedBadges provides (config?.verification?.enabled == true),
+                    LocalOpeningQuestions provides graph.openingQuestions,
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         Surface(Modifier.fillMaxSize()) {

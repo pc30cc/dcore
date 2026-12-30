@@ -52,7 +52,6 @@ import app.core.feature.card.rememberTimeOfDay
 import app.core.feature.card.superlikeSpoken
 import app.core.feature.chat.ReportSheet
 import app.core.feature.match.MatchMomentDialog
-import app.core.feature.match.matchOpeners
 import app.core.feature.requests.MessageLetter
 import app.core.i18n.brandString
 import app.core.media.LocalPhotoCache
@@ -564,7 +563,7 @@ fun DeckScreen(
             },
             onDismiss = actions::dismissMatch,
             conversationId = match.conversationId,
-            openers = matchOpeners(match.card, catalog),
+            catalog = catalog,
         )
     }
 }

@@ -182,6 +182,13 @@ export const controls = {
   'chat.nudge_hours': { kind: 'number', screen: 'chats', takes: 'now', own: 24, min: 6, max: 72, under: 'chat.nudge', setting: { key: 'chat.nudge', at: 'afterHours' } },
   /** The couplet the two of a match share. */
   'poem.couplet': { kind: 'switch', screen: 'chats', takes: 'now', own: true, setting: { key: 'app.poems', at: 'couplet' } },
+  /** First words the phone makes from two profiles: at a match, in the letter and in a chat nobody has written in yet. */
+  'chat.hints': { kind: 'switch', screen: 'chats', takes: 'now', own: true },
+  'chat.hints_count': { kind: 'number', screen: 'chats', takes: 'now', own: 3, min: 1, max: 3, under: 'chat.hints' },
+  /** A match nobody has written in for this long is offered the two best of them once more. */
+  'chat.hints_again_hours': { kind: 'number', screen: 'chats', takes: 'now', own: 24, min: 6, max: 72, under: 'chat.hints' },
+  /** What two people with nothing in common are offered; other ones every day. */
+  'chat.hint_sentences': { kind: 'sentences', screen: 'chats', takes: 'now', min: 3, max: 12, length: 80, content: true, under: 'chat.hints' },
 
   // ─── The profile ─────────────────────────────────────────────────────────
   'profile.instagram': { kind: 'switch', screen: 'profile', takes: 'now', own: true, setting: { key: 'profile.links', at: 'instagram' } },

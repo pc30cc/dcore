@@ -44,14 +44,13 @@ import app.core.CoreApp
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.brand.AppBrand
+import app.core.feature.hints.rememberHints
 import app.core.feature.match.LocalMatchMessages
 import app.core.feature.match.MatchMessages
 import app.core.feature.match.MatchMoment
 import app.core.feature.match.MatchPhoto
-import app.core.feature.match.matchOpeners
 import app.core.feature.requests.LetterFacts
 import app.core.feature.requests.MessageLetter
-import app.core.feature.requests.letterOpeners
 import app.core.i18n.LocalAppName
 import app.core.media.LocalRemoteImages
 import app.core.media.PhotoImage
@@ -190,7 +189,7 @@ class MatchTourTest {
         start(aliases, reduced, blur) { catalog ->
             CompositionLocalProvider(LocalMatchMessages provides MatchMessages { _, _ -> }) {
                 MatchMoment(
-                    card, photo, onSendMessage = {}, onDismiss = {}, conversationId = "777", openers = matchOpeners(card, catalog),
+                    card, photo, onSendMessage = {}, onDismiss = {}, conversationId = "777", openers = rememberHints(card, catalog),
                     shared = app.resources.getString(R.string.match_shared_city, card.city?.name.orEmpty()),
                 )
             }
@@ -297,7 +296,7 @@ class MatchTourTest {
                 onClosed = {},
                 maxLength = 500,
                 bars = if (onDeck) BarIcons(lightStatus = true, lightNavigation = true, ownNavigationGround = true) else null,
-                facts = facts ?: LetterFacts(letterOpeners(card, catalog), app.resources.getString(R.string.match_shared_city, card.city?.name.orEmpty()), left = 3),
+                facts = facts ?: LetterFacts(rememberHints(card, catalog), fact = app.resources.getString(R.string.match_shared_city, card.city?.name.orEmpty()), left = 3),
                 send = { _, _ -> answer },
             )
         }

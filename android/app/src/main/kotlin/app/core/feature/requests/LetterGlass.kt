@@ -5,7 +5,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -55,7 +54,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -65,8 +63,6 @@ import app.core.i18n.brandString
 import app.core.media.blurHashBitmap
 import app.core.model.ProfileCard
 import app.core.ui.components.GlassBackdrop
-import app.core.ui.components.GlassBox
-import app.core.ui.components.GlassStyle
 import app.core.ui.components.LiquidStyle
 import app.core.ui.components.glassSource
 import app.core.ui.components.liquid
@@ -276,29 +272,6 @@ internal fun GlassGrabber(onClose: () -> Unit, modifier: Modifier = Modifier) {
     ) { Box(Modifier.size(SheetLayout.grab, SheetLayout.grabLine).background(Color.White.copy(alpha = 0.5f), CircleShape)) }
 }
 
-/** One opener on the glass: a clear chip, 44 dp to see in a 48 dp target; white with violet words while it is what the capsule holds. */
-@Composable
-internal fun GlassOpener(text: String, chosen: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val t = AppTheme.template
-    val shape = RoundedCornerShape(t.radii.chip)
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        Modifier
-            .heightIn(min = SheetLayout.target)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        GlassBox(shape, if (chosen) LetterGlassTones.chosenChip else LetterGlassTones.chip) {
-            Box(
-                Modifier.clip(shape).indication(interaction, ripple(color = Color.White)).heightIn(min = SheetLayout.chip).padding(horizontal = SheetLayout.chipPadding),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(text, style = t.type.labelSm.copy(textDirection = TextDirection.Content), color = if (chosen) paperInk().primary else t.colors.onPhoto, maxLines = 1)
-            }
-        }
-    }
-}
-
 /** The one white pill on the glass where there is nothing more to write: close, or open the chat. */
 @Composable
 internal fun PaperButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -310,7 +283,7 @@ internal fun PaperButton(text: String, onClick: () -> Unit, modifier: Modifier =
             .clip(CircleShape)
             .background(Color.White)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = ripple(color = paperInk().primary), role = Role.Button, onClick = onClick)
-            .padding(horizontal = SheetLayout.pad, vertical = SheetLayout.chipPadding / 2),
+            .padding(horizontal = SheetLayout.pad, vertical = SheetLayout.pad / 2),
         contentAlignment = Alignment.Center,
     ) { Text(text, style = t.type.label, color = paperInk().text, textAlign = TextAlign.Center) }
 }
@@ -349,8 +322,6 @@ internal object LetterGlassTones {
         saturation = 1.7f,
         shadow = listOf(ShadowLayer(0.dp, 18.dp, 44.dp, (-14).dp, Color(0x8C08040F))),
     )
-    val chip = Color.White.copy(alpha = 0.16f).let { GlassStyle(fill = it, fallback = it, blur = 0.dp, stroke = Color.White.copy(alpha = 0.32f)) }
-    val chosenChip = GlassStyle(fill = Color.White, fallback = Color.White, blur = 0.dp)
 }
 
 internal object SheetLayout {
@@ -368,7 +339,4 @@ internal object SheetLayout {
     val grabLine = 4.dp
     val grabTop = 10.dp
     val grabFoot = 8.dp
-    val target = 48.dp
-    val chip = 44.dp
-    val chipPadding = 16.dp
 }

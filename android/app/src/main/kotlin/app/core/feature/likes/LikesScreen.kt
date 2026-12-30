@@ -93,7 +93,6 @@ import app.core.feature.chat.shownCaution
 import app.core.feature.deck.ItemLikeSheet
 import app.core.feature.deck.QuotaSheet
 import app.core.feature.match.MatchMomentDialog
-import app.core.feature.match.matchOpeners
 import app.core.feature.paywall.LocalPaywall
 import app.core.feature.paywall.PaywallEntry
 import app.core.feature.paywall.PaywallRequest
@@ -750,7 +749,7 @@ internal fun PeopleOverlays(state: LikesUiState, catalog: Catalog, commentMax: I
             },
             onDismiss = actions::dismissMatch,
             conversationId = match.conversationId,
-            openers = matchOpeners(match.card, catalog),
+            catalog = catalog,
         )
     }
 }
