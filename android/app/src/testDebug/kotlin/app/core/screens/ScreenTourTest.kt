@@ -1827,6 +1827,17 @@ class ScreenTourTest {
             node.config.getOrElseNullable(SemanticsActions.CustomActions) { null }?.any { action -> action.label == details } == true
         }
         waitFor(card, timeoutMs = 20_000)
+        // From the card itself the sheet comes over the deck: no profile opens under it, so the photo stays put.
+        compose.onNode(hasLabel(str(R.string.request_write_to)) and hasClickAction()).performClick()
+        waitFor(hasText(str(R.string.request_send_hint)), timeoutMs = 10_000)
+        compose.onAllNodes(isDialog()).assertCountEquals(0)
+        compose.onAllNodes(hasText(str(R.string.tab_chats))).assertCountEquals(0)
+        compose.waitForIdle()
+        capture("write-over-card")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor(card, timeoutMs = 10_000)
+        compose.onAllNodes(hasText(str(R.string.request_send_hint))).assertCountEquals(0)
+
         compose.onAllNodes(card)[0].performCustomAccessibilityActionWithLabel(details)
         waitFor(isDialog())
         // "Write to them" is between pass and like on the profile.
