@@ -37,6 +37,7 @@ import app.core.model.CallKind
 import app.core.model.Photo
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -242,6 +243,30 @@ class CallScreenTest {
         compose.onNodeWithContentDescription("Microphone").performClick()
         compose.onNodeWithContentDescription("Speaker").performClick()
         assertEquals(listOf("mute", "speaker"), actions.calls)
+    }
+
+    @Test
+    fun theRingsMoveForSomebodyWhoSeesThemOnly() {
+        var asked = 0
+        var dark = false
+        val voice = MutableStateFlow(0f)
+        lateinit var beat: CallBeat
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            beat = rememberCallBeat(Rings.Ringing, voice, dark = { asked++; dark })
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertTrue("they go out while it rings: ${beat.time}", beat.time > 0.5f)
+        assertTrue("the display was asked $asked times in a second", asked in 1..4)
+        // At the ear, the screen off.
+        dark = true
+        compose.mainClock.advanceTimeBy(1_000)
+        val stood = beat.time
+        compose.mainClock.advanceTimeBy(3_000)
+        assertEquals(stood, beat.time)
+        dark = false
+        compose.mainClock.advanceTimeBy(1_000)
+        assertTrue("and on again: ${beat.time} after $stood", beat.time > stood)
     }
 
     @Test
