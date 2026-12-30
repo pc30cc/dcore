@@ -25,6 +25,7 @@ import app.core.feature.call.CallHost
 import app.core.feature.call.ProvideCallsToChat
 import app.core.feature.card.LocalDistanceUnit
 import app.core.feature.card.LocalOwnProfile
+import app.core.feature.hints.LocalOpeningQuestions
 import app.core.i18n.AppLocales
 import app.core.i18n.LocalAppName
 import app.core.i18n.LocalTextOverrides
@@ -117,6 +118,7 @@ class MainActivity : ComponentActivity() {
                     LocalProfileVoice provides graph.profileVoice,
                     LocalVideoPlayers provides graph.videoPlayers,
                     LocalOwnProfile provides ownProfile,
+                    LocalOpeningQuestions provides graph.openingQuestions,
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         Surface(Modifier.fillMaxSize()) {
