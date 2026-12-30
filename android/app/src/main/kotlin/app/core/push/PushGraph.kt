@@ -219,6 +219,8 @@ class PushGraph(
                 val account = if (registers) runCatchingUnlessCancelled { api.sessionUser()?.id }.getOrNull() else null
                 news.accountIs(may = account != null)
                 if (account != null) registrar.bind(account, "signed in") else if (root == Root.SignIn) notifications.clearAll()
+                // From the registration on the server puts this phone's news by.
+                scope.launch { news.catchUp() }
                 lookAtGoogle()
             }
         }
@@ -252,6 +254,17 @@ class PushGraph(
                 notifications.clearAll()
             },
         )
+    }
+
+    /**
+     * The person has just let the app's notifications through, on the phone's
+     * own question. That one lies over the app, which stays in front under it:
+     * unlike a visit to the phone's settings it is not noticed on the way
+     * back, so whoever asked says it here, and it counts from this moment on.
+     */
+    suspend fun allowed() {
+        news.allowedNow()
+        registrar.sync("allowed")
     }
 
     private companion object {

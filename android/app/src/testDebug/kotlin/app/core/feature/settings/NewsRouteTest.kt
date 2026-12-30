@@ -1,12 +1,18 @@
 package app.core.feature.settings
 
+import android.Manifest
 import android.app.LocaleManager
+import android.app.NotificationManager
 import android.net.Uri
 import android.os.LocaleList
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
@@ -17,10 +23,12 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.core.CoreApp
@@ -30,6 +38,8 @@ import app.core.i18n.LocalAppName
 import app.core.model.NewsConfig
 import app.core.model.NewsMode
 import app.core.net.Backend
+import app.core.net.SampleApi
+import app.core.net.SampleData
 import app.core.push.news.LiveNews
 import app.core.ui.LocalIoDispatcher
 import app.core.ui.theme.AppTheme
@@ -50,7 +60,8 @@ import org.robolectric.annotation.Config
  * «Always tell me» on the app's own graph, from Settings to the end of it:
  * what it means is said first, then the phone is asked to leave the app out
  * of its battery saver, and each sheet comes back to the switches. Google
- * Play's build has nothing of it.
+ * Play's build has nothing of it. And what the phone answers when it is asked
+ * from here whether the app may notify.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "en-w411dp-h891dp")
@@ -63,31 +74,58 @@ class NewsRouteTest {
     private val always get() = compose.onNode(isToggleable() and hasText("Always tell me"))
     private fun button(words: String) = compose.onNode(hasText(words) and hasClickAction())
 
+    /** The phone's own question over the app, which stands there until the test answers it. */
+    private class Question : ActivityResultRegistry(), ActivityResultRegistryOwner {
+        override val activityResultRegistry: ActivityResultRegistry get() = this
+        val asked = mutableListOf<Any?>()
+        private var code = 0
+
+        override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+            asked += input
+            code = requestCode
+        }
+
+        fun answer(given: Boolean) = dispatchResult(code, given)
+    }
+
+    private val question = Question()
+
     @After
     fun tearDown() {
         System.clearProperty(Backend.SAMPLE_PROPERTY)
     }
 
-    /** Settings with somebody signed in and the panel letting the phone ask for its news, on its notifications sheet. */
-    private fun open() {
+    /** The app's own work goes over the main thread, which the test stands on: it is let on until [holds]. */
+    private fun until(holds: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 20_000
+        while (!holds()) {
+            check(System.currentTimeMillis() < deadline) { "no answer in 20 s" }
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+    }
+
+    /** Settings with somebody signed in and the panel letting the phone ask for its news, on its notifications sheet, which begins with [truth]. */
+    private fun open(truth: String = "Notifications are on") {
         System.setProperty(Backend.SAMPLE_PROPERTY, "true")
         app.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags("en")
         val graph = app.graph
         var ready = false
         graph.appScope.launch {
+            graph.push.registrar.bind(SampleData.ME, "signed in")
             news.accountIs(may = true)
             news.configured(NewsConfig(enabled = true, live = true))
             ready = true
         }
-        val deadline = System.currentTimeMillis() + 20_000
-        while (!ready) {
-            check(System.currentTimeMillis() < deadline) { "no answer in 20 s" }
-            shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(5)
-        }
+        until { ready }
         compose.setContent {
             AppTheme(template = Templates.White) {
-                CompositionLocalProvider(LocalAppGraph provides graph, LocalAppName provides AppBrand.appName, LocalIoDispatcher provides Dispatchers.Main) {
+                CompositionLocalProvider(
+                    LocalAppGraph provides graph,
+                    LocalAppName provides AppBrand.appName,
+                    LocalIoDispatcher provides Dispatchers.Main,
+                    LocalActivityResultRegistryOwner provides question,
+                ) {
                     Surface(Modifier.fillMaxSize()) { SettingsRoute(SettingsLinks(onDelete = {})) }
                 }
             }
@@ -95,7 +133,7 @@ class NewsRouteTest {
         compose.waitForIdle()
         compose.onNode(hasText("Notifications") and hasClickAction()).performScrollTo().performClick()
         compose.waitForIdle()
-        compose.onNode(hasText("Notifications are on")).assertExists()
+        compose.onNode(hasText(truth)).assertExists()
     }
 
     /** Google Play's build keeps no connection: there is nothing to choose. */
@@ -149,6 +187,29 @@ class NewsRouteTest {
         compose.waitForIdle()
         always.performScrollTo().assertIsOn()
         compose.onAllNodes(hasText("One step left")).assertCountEquals(0)
+    }
+
+    /** Allowed on the phone's own question, which leaves the app in front under it: from that moment on the server sends, and the phone asks. */
+    @Test
+    fun letThroughFromHereTheNewsComesFromThenOn() {
+        val phone = shadowOf(app.getSystemService(NotificationManager::class.java))
+        phone.setNotificationsEnabled(false)
+        open(truth = "Notifications are off on your phone")
+        val api = app.graph.api as SampleApi
+        assertEquals(NewsMode.None, news.state.value.mode)
+        assertEquals(false, api.device?.notificationsEnabled)
+
+        val offers = isToggleable() and hasText("Offers")
+        compose.waitUntil(20_000) { compose.onAllNodes(offers and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(offers).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf<Any?>(Manifest.permission.POST_NOTIFICATIONS), question.asked)
+
+        phone.setNotificationsEnabled(true)
+        compose.runOnUiThread { question.answer(given = true) }
+        until { api.device?.notificationsEnabled == true }
+        assertEquals(NewsMode.Checks, api.device?.news)
+        assertEquals(NewsMode.Checks, news.state.value.mode)
     }
 
     @Test

@@ -133,6 +133,7 @@ class NewsWatchTest {
     fun nothingRunsWhileThePhoneKeepsNotificationsAway() = runTest {
         signedInWith(on, always = true)
         allowed = false
+        inFront = true
         watch.cameToFront()
         assertEquals(NewsMode.None, watch.mode())
         assertNull(runners.every)
@@ -228,6 +229,64 @@ class NewsWatchTest {
         online = false
         watch.leftFront()
         assertNull(memory.awayMillis(uptime))
+    }
+
+    /** The phone's own question lies over the app, which stays in front: nothing else tells that it was answered. */
+    @Test
+    fun letThroughWhileTheAppIsOpenItCountsFromThenOn() = runTest {
+        allowed = false
+        inFront = true
+        signedInWith(on)
+        watch.cameToFront()
+        assertEquals(NewsMode.None, watch.state.value.mode)
+        allowed = true
+        watch.allowedNow()
+        assertEquals(NewsMode.Checks, watch.state.value.mode)
+        assertEquals(900L, runners.every)
+        assertEquals("the server hears of it", listOf(NewsMode.Checks), told)
+        assertEquals(1, asked)
+    }
+
+    /** What somebody sees in the app from their sign-in on must not be told again a quarter of an hour after they have left it. */
+    @Test
+    fun theNewsThatBeginsWhileTheAppIsOpenIsCaughtUpWithOnce() = runTest {
+        inFront = true
+        watch.cameToFront()
+        watch.configured(on)
+        watch.catchUp()
+        assertEquals("there is nobody to ask for", 0, asked)
+        watch.accountIs(may = true)
+        watch.catchUp()
+        assertEquals(1, asked)
+        // From the sign-up into the app, and the panel's configuration once more: it has everything already.
+        watch.accountIs(may = true)
+        watch.catchUp()
+        watch.configured(on.copy(checkMinutes = 30))
+        assertEquals(1, asked)
+        watch.leftFront()
+        assertNotNull(memory.awayMillis(uptime))
+
+        // Turned on by the panel while somebody looks at the app.
+        watch.configured(NewsConfig())
+        watch.cameToFront()
+        assertEquals(1, asked)
+        watch.configured(on)
+        assertEquals(2, asked)
+
+        // The next person's app has heard nothing yet.
+        watch.signedOut()
+        watch.accountIs(may = true)
+        watch.catchUp()
+        assertEquals(3, asked)
+    }
+
+    @Test
+    fun nobodyIsAskedForWhileNobodyLooksAtTheApp() = runTest {
+        signedInWith(on)
+        watch.configured(on.copy(checkMinutes = 30))
+        watch.allowedNow()
+        watch.catchUp()
+        assertEquals("the background job's turn comes", 0, asked)
     }
 
     @Test

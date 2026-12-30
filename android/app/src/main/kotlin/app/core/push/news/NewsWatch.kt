@@ -44,8 +44,8 @@ data class NewsState(
  *
  * This decides which of the two it is now ([mode]) and keeps what runs in
  * step with it. While somebody looks at the app nothing of it runs: the app
- * hears everything over its own connection. It asks once when the app is
- * opened, only so that what waited is not shown afterwards.
+ * hears everything over its own connection. It asks once ([catchUp]), only so
+ * that what waited is not shown afterwards.
  */
 class NewsWatch(
     private val memory: NewsMemory,
@@ -74,6 +74,7 @@ class NewsWatch(
 
     /** The app, in front since it was last opened, has had an answer: it has everything that was sent until then. */
     @Volatile private var upToDate = false
+    private val catchingUp = Mutex()
 
     /** How this phone gets its news, from what is known now. */
     fun mode(): NewsMode {
@@ -88,7 +89,8 @@ class NewsWatch(
     /**
      * Whose app this is now: somebody signed in who may be told things
      * ([may]), or nobody, or an account that is held or being deleted. The
-     * choice stays with the person until they sign out ([signedOut]).
+     * choice stays with the person until they sign out ([signedOut]). Once the
+     * server knows whose phone this is, [catchUp].
      */
     suspend fun accountIs(may: Boolean) {
         memory.signedIn = may
@@ -98,6 +100,7 @@ class NewsWatch(
 
     suspend fun signedOut() {
         memory.signedOut()
+        upToDate = false
         settle("signed out")
     }
 
@@ -105,6 +108,7 @@ class NewsWatch(
     suspend fun configured(config: NewsConfig) {
         if (config != memory.config) memory.config = config
         settle("configured")
+        catchUp()
     }
 
     /** «همیشه خبرم کن» was turned on or off. */
@@ -119,7 +123,28 @@ class NewsWatch(
         upToDate = false
         // The person may come from the phone's own page, where the notifications were turned on or off.
         settle("in front")
-        if (mode() != NewsMode.None) upToDate = ask() is NewsAnswer.Asked
+        catchUp()
+    }
+
+    /** The phone lets the app's notifications through from now on, and the app has been in front all the while. */
+    suspend fun allowedNow() {
+        settle("allowed")
+        catchUp()
+    }
+
+    /**
+     * One question while somebody looks at the app: when it is opened, and
+     * where the news begins only then (they signed in, let the notifications
+     * through, the panel turned it on). What they see in the app from there on
+     * is no news once they have left it. Free when it was asked already.
+     */
+    suspend fun catchUp() {
+        if (upToDate || !inFront() || mode() == NewsMode.None || !catchingUp.tryLock()) return
+        try {
+            upToDate = ask() is NewsAnswer.Asked
+        } finally {
+            catchingUp.unlock()
+        }
     }
 
     suspend fun leftFront() {

@@ -185,6 +185,19 @@ class LiveNewsTest {
         assertEquals(connection, stoppedService)
     }
 
+    /** The one that was told to go may still stand for a moment; the choice made in that moment gets one that stays. */
+    @Test
+    fun turnedOffAndOnAgainAtOnceAnotherOneStarts() {
+        given()
+        started()
+        val news = app.graph.push.news
+        runBlocking { news.choose(always = false) }
+        assertEquals(connection, stoppedService)
+        assertNull(startedService)
+        runBlocking { news.choose(always = true) }
+        assertEquals(connection, startedService)
+    }
+
     @Test
     fun thePanelsSwitchEndsItAndTheChoiceWaits() {
         given()

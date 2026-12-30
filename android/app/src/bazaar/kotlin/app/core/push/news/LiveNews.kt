@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 object LiveNews {
     const val OFFERED = true
 
-    /** The service stands in this process. */
+    /** The service stands in this process, and has not been told to go. */
     @Volatile internal var running = false
 
     /**
@@ -64,7 +64,10 @@ object LiveNews {
     }
 
     fun stop(context: Context) {
-        if (running) runCatching { context.stopService(Intent(context, NewsConnectionService::class.java)) }
+        if (!running) return
+        // It goes a moment later: asked for again until then, it is another one that starts.
+        running = false
+        runCatching { context.stopService(Intent(context, NewsConnectionService::class.java)) }
     }
 
     /** Whether the phone's battery saver may end the connection while nobody looks at the app. */

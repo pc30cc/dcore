@@ -346,8 +346,10 @@ private fun SettingsPage(links: SettingsLinks, snackbar: SnackbarHostState) {
     val updateFailed = brandString(R.string.update_check_failed)
     // Play reports the update flow's result here; the next check shows the state.
     val updateLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {}
-    // Notifications switched on while the phone does not allow them (Android 13+): ask it too.
-    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    // Notifications switched on while the phone does not allow them (Android 13+): ask it too. What it answers outlives Settings.
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) graph.appScope.launch { graph.push.allowed() }
+    }
     val close = { sheet = null }
     // The phone's position for «موقعیتم رو پیدا کن»: undispatched, so the row shows the wait on this very tap; leaving
     // the screen ends the request.
