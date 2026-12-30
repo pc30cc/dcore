@@ -3,6 +3,7 @@ package app.core.feature.verify
 import android.Manifest
 import android.app.ActivityManager
 import android.app.LocaleManager
+import android.app.NotificationManager
 import android.os.LocaleList
 import android.os.Looper
 import android.os.SystemClock
@@ -31,21 +32,30 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.core.AppGraph
 import app.core.CoreApp
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.appGraph
 import app.core.brand.AppBrand
+import app.core.controls.ControlsHere
+import app.core.controls.LocalControls
 import app.core.i18n.LocalAppName
 import app.core.model.Config as AppConfig
+import app.core.model.Controls
+import app.core.model.PushData
 import app.core.net.Backend
 import app.core.net.SampleApi
 import app.core.push.OpenTarget
+import app.core.push.PushChannels
 import app.core.screens.TourPhotos
 import app.core.ui.components.LocalVerifiedBadges
 import app.core.ui.nav.AppNavHost
 import app.core.ui.theme.AppTheme
 import app.core.ui.theme.Templates
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -97,11 +107,13 @@ class FaceCheckRouteTest {
         System.clearProperty(Backend.SAMPLE_PROPERTY)
     }
 
-    private fun open(content: @Composable (AppConfig) -> Unit) {
+    /** [before]: what is on the phone already. */
+    private fun open(before: AppGraph.() -> Unit = {}, content: @Composable (AppConfig) -> Unit) {
         System.setProperty(Backend.SAMPLE_PROPERTY, "true")
         shadowOf(app.getSystemService(ActivityManager::class.java)).setMemoryInfo(ActivityManager.MemoryInfo().apply { totalMem = 8L shl 30 })
         app.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags("fa")
         val graph = app.appGraph
+        graph.before()
         graph.config.start()
         TourPhotos.install(app)
         compose.setContent {
@@ -219,6 +231,82 @@ class FaceCheckRouteTest {
         waitFor(R.string.verify_other_line)
         compose.waitUntil(5_000) { !there(R.string.verify_send) }
         assertEquals("nobody would look at the film", emptyList<String>(), File(app.cacheDir, FaceClips.FOLDER).list().orEmpty().toList())
+    }
+
+    @Test
+    fun switchedOffInThePanelNothingOfItIsLeft() {
+        open { AppNavHost(it) }
+        val links = app.appGraph.push.links
+        compose.waitUntil(30_000) { there(R.string.tab_home) }
+        compose.runOnUiThread { links.open(OpenTarget.Profile) }
+        waitFor(R.string.verify_badge_get)
+        runBlocking {
+            api.setFaceCheck(false)
+            app.appGraph.config.refresh()
+        }
+        compose.waitUntil(10_000) { !there(R.string.verify_badge_get) }
+        val asked = api.requestLog.count { it.startsWith("me.verification") }
+
+        // An answer's notification from before, tapped only now: the own profile, as if there had never been one.
+        compose.runOnUiThread { links.open(OpenTarget.FaceCheck) }
+        compose.waitUntil(10_000) { links.pending.value == null }
+        compose.waitForIdle()
+        assertTrue(there(R.string.tab_home))
+        assertFalse(there(R.string.verify_title))
+        assertEquals("and nothing is asked", asked, api.requestLog.count { it.startsWith("me.verification") })
+    }
+
+    /** What the control center says. */
+    private fun said(vararg values: Pair<String, JsonPrimitive>) = ControlsHere(Controls(JsonObject(values.toMap())))
+
+    @Test
+    fun theControlCenterSaysHowLongAMovementTakes() {
+        val camera = FakeCamera()
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+        open {
+            CompositionLocalProvider(LocalControls provides said("verify.seconds" to JsonPrimitive(5))) {
+                FaceCheckRoute(onBack = {}, onPhotos = {}, camera = { _, _ -> camera })
+            }
+        }
+        waitFor(R.string.verify_start)
+        press(R.string.verify_start)
+        press(R.string.verify_ready)
+        watch(R.string.verify_look_title)
+        assertEquals("two movements and the end", listOf(10_000 + FaceCheckModel.TAIL_MS), camera.films)
+    }
+
+    @Test
+    fun theControlCenterSaysWhetherHomeOffersItAndHowSoonAgain() {
+        var here by mutableStateOf(said("verify.home_days" to JsonPrimitive(7)))
+        var offer: FaceOffer? = FaceOffer.Soon
+        val threeDaysAgo: AppGraph.() -> Unit = { runBlocking { FaceMarks(secureStore).setLaterAt(clock.nowMillis() - Duration.ofDays(3).toMillis()) } }
+        open(before = threeDaysAgo) {
+            CompositionLocalProvider(LocalControls provides here) { offer = rememberFaceOffer(FaceApi.ownProfile()) }
+        }
+        compose.waitUntil(5_000) { app.appGraph.faceCheck.kept.value != null }
+        compose.waitForIdle()
+        assertNull("sent away three days ago, and back after seven", offer)
+        here = said("verify.home_days" to JsonPrimitive(2))
+        compose.waitForIdle()
+        assertEquals("back after two", FaceOffer.Try, offer)
+        here = said("verify.home_days" to JsonPrimitive(2), "verify.home" to JsonPrimitive(false))
+        compose.waitForIdle()
+        assertNull("not on Home at all", offer)
+    }
+
+    @Test
+    fun theNotificationOfAnAnswerGoesOnceItsPageIsOpen() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        PushChannels.ensure(app)
+        val posted = shadowOf(app.getSystemService(NotificationManager::class.java))
+        open(
+            before = {
+                push.notifications.show(PushData.VerificationResult, "Your review is ready", "Open it.")
+                assertEquals(1, posted.activeNotifications.size)
+            },
+        ) { FaceCheckRoute(onBack = {}, onPhotos = {}) }
+        waitFor(R.string.verify_start)
+        assertEquals(0, posted.activeNotifications.size)
     }
 
     @Test
