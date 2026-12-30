@@ -96,6 +96,12 @@ object AppControls {
     val FaceHome = SwitchControl("verify.home", own = true)
     val FaceHomeDays = NumberControl("verify.home_days", own = 7, range = 1..60)
 
+    /** The sentences that can go along with an invitation ticket; none: the app's own three. */
+    val InviteWords = SentencesControl("invite.words")
+
+    /** The quiet line that leads to the invitation where Discover has nobody left; never while invites are off. */
+    val InviteDeckLine = SwitchControl("invite.deck_line", own = true)
+
     val all: List<Control<*>> = listOf(
         TabsOrder, TabsFirst, LookEffects, RatingAsk, BrandLinks,
         DiscoverButtons, DiscoverBigMiddle, DiscoverRewind, DiscoverBoost, CardLine, CardFacts, CardChips,
@@ -104,5 +110,6 @@ object AppControls {
         PaidBenefits,
         WelcomePages, AnswersSkip, AnswersReady,
         HomeParts, FaceSeconds, FaceHome, FaceHomeDays,
+        InviteWords, InviteDeckLine,
     )
 }

@@ -7,7 +7,7 @@ import fourth from '@/assets/preview/person-4.webp';
 import { middleOf } from '../buttons';
 import type { GlyphName } from '../glyphs';
 import type { LookName } from '../look';
-import { LookedContext, type Looked } from '../looked';
+import { deckOver, LookedContext, type Looked } from '../looked';
 import { Flow, Glyph, Shot, Spot, Verified, Words } from '../pieces';
 import { TabBar } from '../TabBar';
 import { app, digits, said, sample } from '../words';
@@ -32,6 +32,7 @@ export function DiscoverScene({ values, look }: { values: ControlValues; look: L
   const words = order<PhotoWords>(values, 'discover.card_facts');
   const chips = Number(values['discover.card_chips'] ?? ownValue('discover.card_chips'));
   const at = photoOf(looked, words);
+  if (deckOver(looked)) return <DeckEnd values={values} look={look} />;
   return (
     <>
       <div key={at} className="absolute inset-0 animate-in duration-240 fade-in-0">
@@ -68,8 +69,80 @@ function photoOf(looked: Looked | null, words: readonly PhotoWords[]): number {
   return Math.max(0, words.indexOf(part as PhotoWords));
 }
 
-/** The way back and the boost, the switch to Explore, the people and the filters, each group on one piece of glass. */
-function Header({ rewind, boost }: { rewind: boolean; boost: boolean }) {
+/**
+ * Everybody near has been seen: what else there is to do, and under it, while
+ * the panel wants it, the quiet line that leads to the invitation.
+ */
+function DeckEnd({ values, look }: { values: ControlValues; look: LookName }) {
+  return (
+    <>
+      <Shot src={first} at="50% 20%" className="absolute inset-0 opacity-55" />
+      <span aria-hidden="true" className="absolute inset-0" style={{ background: 'linear-gradient(color-mix(in srgb, var(--l-bg) 70%, transparent), transparent 24%, transparent 34%, var(--l-bg) 68%)' }} />
+      <Header rewind={values['discover.rewind'] !== false} boost={values['discover.boost'] !== false} plain />
+      <div className="absolute inset-x-5 bottom-[106px] grid justify-items-center gap-1 text-center">
+        <span className="mb-4 grid size-20 place-items-center overflow-hidden rounded-full" style={{ boxShadow: '0 0 0 3px var(--l-primary), 0 0 0 18px color-mix(in srgb, var(--l-primary) 14%, transparent)' }}>
+          <Shot src={second} at="50% 16%" />
+        </span>
+        <Words role="h2">{app.deck_exhausted_title}</Words>
+        <Words role="bodysm" ink="text2">
+          {app.deck_exhausted_body}
+        </Words>
+        <span className="mt-4 grid h-12 place-items-center rounded-full px-6" style={{ background: 'var(--l-primaryfill)', color: 'var(--l-onprimary)' }}>
+          <Words role="label" ink="inherit">
+            {app.deck_widen_active}
+          </Words>
+        </span>
+        <span className="mt-3 flex gap-2">
+          {[app.deck_check_again, app.deck_explore].map((it) => (
+            <span key={it} className="grid h-10 place-items-center rounded-full px-4" style={{ background: 'var(--l-actfill)', color: 'var(--l-primary)', boxShadow: 'inset 0 0 0 1px var(--l-actline)' }}>
+              <Words role="labelsm" ink="inherit">
+                {it}
+              </Words>
+            </span>
+          ))}
+        </span>
+        <Flow className="relative mt-1 min-h-12">
+          {values['invite.deck_line'] !== false && (
+            <div data-flow="invite">
+              <Spot id="invite.deck_line" round={24} reach={1} className="flex h-12 items-center gap-2 px-3">
+                <Glyph name="ticket" size={20} style={{ color: 'var(--l-primary)' }} />
+                <Words role="bodysm" ink="text2">
+                  {app.invite_early}
+                </Words>
+              </Spot>
+            </div>
+          )}
+        </Flow>
+      </div>
+      <TabBar values={values} look={look} at="discover" />
+    </>
+  );
+}
+
+/** The way back and the boost, the switch to Explore, the people and the filters, each group on one piece of glass; on a `plain` page without any. */
+function Header({ rewind, boost, plain = false }: { rewind: boolean; boost: boolean; plain?: boolean }) {
+  if (plain) {
+    return (
+      <div className="absolute inset-x-3.5 top-13 grid grid-cols-[1fr_auto_1fr] items-center" style={{ color: 'var(--l-text)' }}>
+        <Flow className="relative flex h-10 w-max items-center">
+          {rewind && <Way id="discover.rewind" glyph="rewind" />}
+          {boost && <Way id="discover.boost" glyph="bolt" />}
+        </Flow>
+        <span className="flex h-10 items-center rounded-full p-1" style={{ background: 'var(--l-surface2)' }}>
+          <span className="grid h-full place-items-center rounded-full px-3 text-[13px] font-bold" style={{ background: 'var(--l-surface1)' }}>
+            {app.discover_for_you}
+          </span>
+          <span className="px-3 text-[13px] font-bold" style={{ color: 'var(--l-text2)' }}>
+            {app.tab_explore}
+          </span>
+        </span>
+        <span className="flex h-10 items-center gap-5.5 justify-self-end px-3.5">
+          <Glyph name="people" size={21} />
+          <Glyph name="tune" size={21} />
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="absolute inset-x-3.5 top-13 grid grid-cols-[1fr_auto_1fr] items-center text-white">
       {rewind || boost ? (

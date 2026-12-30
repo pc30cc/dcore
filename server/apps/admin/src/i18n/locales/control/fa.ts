@@ -312,4 +312,10 @@ export const fa = {
   'control.verify.home_days.hint': 'کسی که کارت نشان را کنار گذاشته، بعد از این مدت دوباره می‌بیندش.',
   'control.verify.home_days.words': 'بررسی چهره، بعداً، کارت، روز',
   'control.verify.home_days.value': '{n} روز',
+  'control.invite.words.title': 'جمله‌ی همراه بلیت دعوت',
+  'control.invite.words.hint': 'هر کس بلیتش را برای دوستی می‌فرستد، یکی از این جمله‌ها از زبان خودش همراهش می‌رود. پس ننویسید که او عضو است.',
+  'control.invite.words.words': 'دعوت، معرفی به دوستان، بلیت، کد دعوت، متن دعوت',
+  'control.invite.deck_line.title': 'دعوت دوستان در پایان کشف',
+  'control.invite.deck_line.hint': 'وقتی دیگر کسی برای دیدن نیست، یک خط آرام به بلیت دعوت می‌رسد. تا دعوت از دوستان خاموش است، این هم نیست.',
+  'control.invite.deck_line.words': 'دعوت، شهر کوچک، کسی نیست، پایان کارت‌ها، معرفی',
 } satisfies Record<keyof typeof en, string>;

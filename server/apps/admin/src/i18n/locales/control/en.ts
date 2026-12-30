@@ -310,4 +310,10 @@ export const en = {
   'control.verify.home_days.hint': 'This long after somebody sent the badge’s card away.',
   'control.verify.home_days.words': 'face check, later, card, days',
   'control.verify.home_days.value': '{n, plural, one {# day} other {# days}}',
+  'control.invite.words.title': 'The sentence that goes with an invitation',
+  'control.invite.words.hint': 'Whoever sends their ticket to a friend sends one of these along, as their own words. So never say that they are a member.',
+  'control.invite.words.words': 'invite, referral, friends, ticket, code, share text',
+  'control.invite.deck_line.title': 'Inviting friends where Discover ends',
+  'control.invite.deck_line.hint': 'When there is nobody left to see, one quiet line leads to the ticket. While invites are off it is not there either.',
+  'control.invite.deck_line.words': 'invite, referral, small city, nobody left, end of the cards',
 } as const;

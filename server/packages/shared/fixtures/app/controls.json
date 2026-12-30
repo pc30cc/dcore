@@ -228,5 +228,14 @@
     "own": 7,
     "min": 1,
     "max": 60
+  },
+  "invite.words": {
+    "kind": "sentences",
+    "takes": "now"
+  },
+  "invite.deck_line": {
+    "kind": "switch",
+    "takes": "now",
+    "own": true
   }
 }

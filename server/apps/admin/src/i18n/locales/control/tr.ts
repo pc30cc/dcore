@@ -312,4 +312,10 @@ export const tr = {
   'control.verify.home_days.hint': 'Rozet kartını kapatan kişi onu bu kadar sonra yeniden görür.',
   'control.verify.home_days.words': 'yüz kontrolü, sonra, kart, gün',
   'control.verify.home_days.value': '{n} gün',
+  'control.invite.words.title': 'Davetiyeyle giden cümle',
+  'control.invite.words.hint': 'Biletini bir arkadaşına gönderen kişi, bunlardan birini kendi sözü gibi ekler. Bu yüzden üye olduğunu yazmayın.',
+  'control.invite.words.words': 'davet, arkadaş, bilet, davet kodu, paylaşım metni',
+  'control.invite.deck_line.title': 'Keşfet bittiğinde arkadaş daveti',
+  'control.invite.deck_line.hint': 'Görülecek kimse kalmadığında sakin bir satır davetiyeye götürür. Davetler kapalıyken bu da görünmez.',
+  'control.invite.deck_line.words': 'davet, küçük şehir, kimse yok, kartların sonu',
 } satisfies Record<keyof typeof en, string>;
