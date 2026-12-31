@@ -102,11 +102,13 @@ export function createKeys(prefix: string) {
     playVoidedMark: () => k('iap', 'vd', 'wm'),
     /** Calls made to a store's API in one period (kv-core): `d<yyyymmdd>` per UTC day, `m<minute>` per minute since the epoch. */
     iapStoreCalls: (store: number, period: string) => k('iap', 'n', store, period),
-    // Boosts (kv-core): what runs (`<end ms>` for a boost, `<end ms>:s` for a spotlight) and the start lock; the
-    // per-cell zsets are `boosted` and `spotlighted`
     /** The bought plan that ended in the last days: {@link EndedPlan} (kv-core). */
     planEnded: (uid: string | bigint) => k('ended', uid),
+    // Boosts (kv-core): what runs (`<end ms>` for a boost, `<end ms>:s` for a spotlight) and the start lock; the
+    // per-cell zsets are `boosted` and `spotlighted`
     boostActive: (uid: string | bigint) => k('boost', uid),
+    /** When a boost or a spotlight last started in an r3 cell or beside it (epoch ms, while it runs): decks built before it are refilled. */
+    boostNews: (cellR3: string) => k('bstnew', cellR3),
     boostLock: (uid: string | bigint) => k('boost', 'lock', uid),
     /** The week's data export (kv-core, set by the API: the export's id). */
     exportRequest: (uid: string | bigint) => k('exp', uid),

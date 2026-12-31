@@ -1,5 +1,6 @@
 import { deckPageSchema, profileCardSchema } from '@app/shared';
 import {
+  parentCell,
   CdnUrlSigner,
   DeckFlag,
   FakeObjectStorage,
@@ -325,6 +326,27 @@ describe.skipIf(!hasInfrastructure)('GET /v1/deck', () => {
     } finally {
       await setAppConfig(h, 'deck.refill', { queue_size: 200, refill_below: 30, fetch_limit: 600, max_idle_days: 45, idle_steps: [3, 14] });
     }
+  });
+
+  it('asks for a new pile when somebody near started a boost after it was made, and not again right after', async () => {
+    const me = await viewer();
+    const people = await Promise.all([0, 1, 2].map((i) => person({ name: `Near ${i}` })));
+    const entries = Array.from({ length: 60 }, (_, i) => ({ userId: i < 3 ? people[i]!.id : String(9_000_000 + i), version: 1, km: 3, flags: 0 }));
+    const area = parentCell(CELL, 3);
+    const write = (builtAt: number) => writeDeck(h.app.cache, h.app.keys, me.id, { kept: [], front: [], back: entries, builtAt, cursor: null, exhaustedAt: null, area });
+    await write(Date.now() - 10 * 60_000);
+    jobs.jobs.length = 0;
+    await call(h, '/v1/deck?limit=2', { token: me.token });
+    expect(jobs.jobs).toEqual([]);
+    await h.redis.set(h.app.keys.boostNews(area), String(Date.now() - 1_000), 'PX', 60_000);
+    await call(h, '/v1/deck?limit=2', { token: me.token });
+    expect(jobs.jobs.map((j) => j.name)).toEqual(['refill']);
+    jobs.jobs.length = 0;
+    await h.app.cache.del(h.app.keys.deckQueue(me.id), h.app.keys.deckMeta(me.id));
+    await write(Date.now() - 60_000);
+    await call(h, '/v1/deck?limit=2', { token: me.token });
+    expect(jobs.jobs).toEqual([]);
+    await h.redis.del(h.app.keys.boostNews(area));
   });
 
   it('answers when the refill cannot be queued, and refuses limits out of range', async () => {

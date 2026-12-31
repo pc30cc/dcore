@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import type { BoostKind } from '../../api/common.js';
+import { cellDisk, parentCell } from '../geo/h3.js';
 import type { KeyBuilder } from '../kv/keys.js';
 import { luaScript, runScript } from '../kv/scripts.js';
 import { boostPeriod, boostStamp, parseBoostStamp, type RunningBoost } from './entitlements.js';
@@ -51,7 +52,9 @@ export async function giveBackBoostAllowance(redis: Redis, keys: KeyBuilder, use
 /**
  * Starts a boost or a spotlight: its stamp on the person and, when the
  * person's r5 cell is known, the person in that cell's zset of its kind
- * (`bst:` or `spt:`), trimmed of ended entries in the same MULTI.
+ * (`bst:` or `spt:`), trimmed of ended entries in the same MULTI. The r3 cells
+ * around are told ({@link KeyBuilder.boostNews}), so the decks people are
+ * swiping there already meet the person too.
  */
 export async function startBoost(
   redis: Redis,
@@ -67,6 +70,7 @@ export async function startBoost(
   if (cellR5 !== null) {
     const cell = kind === 'spotlight' ? keys.spotlighted(cellR5) : keys.boosted(cellR5);
     multi.zadd(cell, endMs, userId).zremrangebyscore(cell, '-inf', now).pexpire(cell, ttl + 60_000, 'GT').pexpire(cell, ttl + 60_000, 'NX');
+    for (const around of cellDisk(parentCell(cellR5, 3), 1)) multi.set(keys.boostNews(around), String(now), 'PX', ttl);
   }
   const replies = await multi.exec();
   const failed = replies?.find(([error]) => error !== null);

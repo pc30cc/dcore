@@ -15,9 +15,9 @@ import { queueShows } from './shows.js';
  *   empty when the viewer searches the whole country, {@link DeckFlag} bits,
  *   and the person's `vis:chg` stamp the version was checked against when
  *   the reader rebuilt that card; without it, the queue's build time), plus
- *   three fields of the queue itself: `@at` (when the queue was last built,
+ *   four fields of the queue itself: `@at` (when the queue was last built,
  *   ms: people in `vis:out` since then are skipped), `@x` (when a refill
- *   last found nobody new, ms) and `@c` (the candidate cursor the next
+ *   last found nobody new, ms), `@r` (the r3 cell it was searched from) and `@c` (the candidate cursor the next
  *   refill continues from).
  * - `deck:lock:<uid>`: the refill guard (NX, 30 s).
  *
@@ -81,6 +81,8 @@ export interface DeckHead {
   exhaustedAt: number | null;
   /** The candidate cursor for the next refill. */
   cursor: string | null;
+  /** The r3 cell the queue was searched from, null when it was built before this field. */
+  area: string | null;
   /** The head, best first; ids whose metadata is missing or damaged are left out. */
   entries: DeckEntry[];
   /** Head ids without usable metadata (dropped from the queue by the reader). */
@@ -98,10 +100,10 @@ function msOrNull(value: unknown): number | null {
 /** The first `count` entries of a person's deck and the queue's own fields, in one round trip. */
 export async function readDeckHead(cache: Redis, keys: KeyBuilder, userId: string, count: number): Promise<DeckHead> {
   const reply = await runScript(cache, headScript, [keys.deckQueue(userId), keys.deckMeta(userId)], [Math.max(1, count)]);
-  if (!Array.isArray(reply) || reply.length < 4) throw new TypeError('deck-head returned an unexpected reply');
+  if (!Array.isArray(reply) || reply.length < 5) throw new TypeError('deck-head returned an unexpected reply');
   const entries: DeckEntry[] = [];
   const broken: string[] = [];
-  for (let i = 4; i + 1 < reply.length; i += 2) {
+  for (let i = 5; i + 1 < reply.length; i += 2) {
     const id = String(reply[i]);
     const entry = decodeDeckMeta(id, String(reply[i + 1]));
     if (entry) entries.push(entry);
@@ -112,6 +114,7 @@ export async function readDeckHead(cache: Redis, keys: KeyBuilder, userId: strin
     builtAt: msOrNull(reply[1]),
     exhaustedAt: msOrNull(reply[2]),
     cursor: typeof reply[3] === 'string' && reply[3] !== '' ? reply[3] : null,
+    area: typeof reply[4] === 'string' && reply[4] !== '' ? reply[4] : null,
     entries,
     broken,
   };
@@ -133,8 +136,12 @@ export async function readDeck(cache: Redis, keys: KeyBuilder, userId: string): 
 export interface DeckWrite {
   /** Entries still queued that stay (their metadata is rewritten as given). */
   kept: readonly DeckEntry[];
-  /** New entries for the front (super likes), in order. */
+  /** Entries for the front (super likes, boosts), in order. */
   front: readonly DeckEntry[];
+  /** Ids of `front` that were queued already: moved, and only while they are still queued (a person swiped meanwhile stays out). */
+  moved?: ReadonlySet<string> | undefined;
+  /** The r3 cell of the search ({@link DeckHead.area}). */
+  area?: string | undefined;
   /** New entries for the end, in order. */
   back: readonly DeckEntry[];
   /** Queued ids that no longer qualify: taken out. */
@@ -145,6 +152,12 @@ export interface DeckWrite {
   /** Set when this refill found nobody new. */
   exhaustedAt: number | null;
 }
+
+/** Puts ids on top, one after the other; an id marked `1` only when it was still queued, taken from its place. */
+const FRONT = `for i = 1, #ARGV, 2 do
+  if ARGV[i + 1] == '0' or redis.call('LREM', KEYS[1], 0, ARGV[i]) > 0 then redis.call('LPUSH', KEYS[1], ARGV[i]) end
+end
+return 0`;
 
 /**
  * Writes a refill in one transaction: the metadata hash is rebuilt (kept and
@@ -157,13 +170,17 @@ export async function writeDeck(cache: Redis, keys: KeyBuilder, userId: string, 
   const metaKey = keys.deckMeta(userId);
   const fields: Record<string, string> = { '@at': String(write.builtAt) };
   if (write.cursor !== null) fields['@c'] = write.cursor;
+  if (write.area !== undefined) fields['@r'] = write.area;
   if (write.exhaustedAt !== null) fields['@x'] = String(write.exhaustedAt);
   for (const entry of [...write.kept, ...write.front, ...write.back]) fields[entry.userId] = encodeDeckMeta(entry);
   const tx = cache.multi().del(metaKey).hset(metaKey, fields);
   for (const id of new Set(write.drop ?? [])) tx.lrem(queue, 0, id);
   if (write.back.length > 0) tx.rpush(queue, ...write.back.map((e) => e.userId));
   // LPUSH reverses: push the last first so the first ends up on top.
-  if (write.front.length > 0) tx.lpush(queue, ...[...write.front].reverse().map((e) => e.userId));
+  if (write.moved !== undefined && write.moved.size > 0) {
+    const moved = write.moved;
+    tx.eval(FRONT, 1, queue, ...[...write.front].reverse().flatMap((e) => [e.userId, moved.has(e.userId) ? '1' : '0']));
+  } else if (write.front.length > 0) tx.lpush(queue, ...[...write.front].reverse().map((e) => e.userId));
   tx.expire(queue, DECK_TTL_SECONDS).expire(metaKey, DECK_TTL_SECONDS);
   const replies = await tx.exec();
   const failed = replies?.find(([error]) => error !== null)?.[0];

@@ -14,6 +14,8 @@ import {
   likeWeek,
   parentCell,
   readDeck,
+  readDeckHead,
+  writeDeck,
   showBucket,
   takeDeckLock,
   utcDay,
@@ -25,7 +27,7 @@ import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeQueues } from '../src/deck/enqueue.js';
 import { lkRebuildJob } from '../src/deck/likeBuckets.js';
-import { SPOTLIGHT_FIRST, SPOTLIGHT_READ, likersSooner, refillDeck, type RefillResult } from '../src/deck/refill.js';
+import { BOOSTED_FIRST, SPOTLIGHT_FIRST, SPOTLIGHT_READ, likersSooner, refillDeck, type RefillResult } from '../src/deck/refill.js';
 import { deckSeed } from '../src/deck/search.js';
 import { DEFAULT_WEIGHTS } from '../src/deck/settings.js';
 import { loadConfig, type JobContext } from '../src/index.js';
@@ -554,6 +556,37 @@ describe.skipIf(!hasDatabase || !hasRedis)(`the deck refill on ${PEOPLE} generat
     }
   });
 
+  it('moves somebody already in the pile to the front once they boost, once and only while they are still queued', async () => {
+    const viewer = await person({ cell: ISTANBUL, gender: 2, interestedIn: 2, radiusKm: 30 });
+    const near = homeCell({ lat: 41.02, lng: 28.99 });
+    const later = await person({ cell: near, interestedIn: 4, activeDaysAgo: 0 });
+    const ctx = freshContext();
+    await refill(viewer, ctx);
+    const before = await queueOf(viewer);
+    expect(before.ids).toContain(later);
+    // At the very end of the pile, then boosted.
+    await redis.multi().lrem(keys.deckQueue(viewer), 0, later).rpush(keys.deckQueue(viewer), later).exec();
+    const bst = keys.boosted(parentCell(near, 5));
+    await redis.zadd(bst, Date.now() + 3_600_000, later);
+    try {
+      const again = await refill(viewer, ctx);
+      const after = await queueOf(viewer);
+      expect(after.ids.indexOf(later)).toBeLessThan(BOOSTED_FIRST + SPOTLIGHT_FIRST);
+      expect(after.ids.filter((id) => id === later)).toHaveLength(1);
+      expect(after.meta.get(later)!.flags & DeckFlag.boosted).toBe(DeckFlag.boosted);
+      expect(new Set(after.ids).size).toBe(after.ids.length);
+      expect(again.kept).toBe(before.ids.length);
+      expect((await readDeckHead(redis, keys, viewer, 1)).area).toBe(parentCell(ISTANBUL, 3));
+      // Swiped between the read and the write: not brought back.
+      const entry = after.meta.get(later)!;
+      await redis.lrem(keys.deckQueue(viewer), 0, later);
+      await writeDeck(redis, keys, viewer, { kept: [], front: [entry], moved: new Set([later]), back: [], builtAt: Date.now(), cursor: null, exhaustedAt: null });
+      expect((await queueOf(viewer)).ids).not.toContain(later);
+    } finally {
+      await redis.zrem(bst, later);
+    }
+  });
+
   it(`puts at most ${SPOTLIGHT_FIRST} spotlighted people first, nearest first and before any injection, keeps the filters, reads spt: with bst: in one pipeline and adds no statement`, async () => {
     const viewer = await person({ cell: ISTANBUL, gender: 2, interestedIn: 2, radiusKm: 30 });
     const cells = new Map<string, string>();
@@ -606,12 +639,14 @@ describe.skipIf(!hasDatabase || !hasRedis)(`the deck refill on ${PEOPLE} generat
       for (const id of [wrongGender, blocked, swiped, ended, viewer]) expect(first.ids, id).not.toContain(id);
       expect(await cardViolations(db.admin, viewer, first.ids)).toEqual([]);
 
-      // The next refill: the three are queued already, so the fourth goes first.
+      // The next refill: the three are queued already, so the fourth goes first; the super liker stays before the boosted.
       await refill(viewer, ctx);
       const next = await queueOf(viewer);
       expect(next.ids[0]).toBe(s4);
       expect(next.meta.get(s4)!.flags & DeckFlag.boosted).toBe(DeckFlag.boosted);
-      expect(next.ids.slice(1, 5)).toEqual([s1, s2, s3, superLiker]);
+      expect(next.ids.slice(1, 4)).toEqual([s1, s2, superLiker]);
+      expect(next.ids.indexOf(boostedOne)).toBeLessThan(4 + BOOSTED_FIRST);
+      expect(next.ids.indexOf(boostedOne)).toBeLessThan(next.ids.indexOf(s3));
 
       // Measured from a fresh queue: spt: is read in the pipeline that reads bst:, and no statement is added
       // (the viewer, one per pool page, the missing cards).

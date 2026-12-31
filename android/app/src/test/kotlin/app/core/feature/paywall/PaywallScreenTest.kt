@@ -810,7 +810,7 @@ class PaywallScreenTest {
         compose.onNodeWithText("پیشنهاد ما").assertExists()
         compose.onNodeWithText("۱۷٪ کمتر").assertExists()
         compose.onNodeWithText("ادامه با ۴۵۰٬۰۰۰ تومان").assertExists()
-        compose.onNodeWithText("هر ۳ ماه خودکار تمدید می‌شه؛ از $storeName لغوش کن.").assertExists()
+        compose.onNodeWithText("هر ۳ ماه خودکار از کیف پول $storeName تمدید می‌شه؛ از همون‌جا لغوش کن.").assertExists()
         compose.onNodeWithText("۵ سوپرلایک در هفته").assertExists()
         for (link in listOf("بازیابی خرید", "قوانین", "حریم خصوصی")) compose.onNodeWithText(link).assertExists()
         assertTrue("never a Latin comma in a Persian price", compose.onAllNodesWithText(",", substring = true).fetchSemanticsNodes().isEmpty())

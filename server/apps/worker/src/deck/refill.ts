@@ -15,6 +15,7 @@ import {
   utcDay,
   writeDeck,
   type DeckEntry,
+  parentCell,
 } from '@app/shared/server';
 import type { JobContext } from '../queues/types.js';
 import { addJob } from './enqueue.js';
@@ -219,6 +220,8 @@ export const INJECT_BOOSTED = 300;
 export const SPOTLIGHT_READ = 20;
 /** Spotlighted people put first in a refill's new entries, nearest first. */
 export const SPOTLIGHT_FIRST = 3;
+/** Boosted people put in front per refill, nearest first, behind the super and priority likers. */
+export const BOOSTED_FIRST = 10;
 const NEWCOMER_MS = 7 * 86_400_000;
 /** `discovery.flags` bit of a person who hides their distance. */
 const DISCOVERY_HIDE_DISTANCE = 4;
@@ -261,6 +264,25 @@ function nearestFirst(a: DeckCandidate, b: DeckCandidate): number {
   const p = BigInt(a.tie);
   const q = BigInt(b.tie);
   return p !== q ? (p < q ? -1 : 1) : a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0;
+}
+
+/** Which of these people have a boost or a spotlight running (one pipeline by their r5 cells). */
+async function runningNow(redis: JobContext['redis'], keys: JobContext['services']['keys'], rows: readonly DeckCandidate[], now: number): Promise<{ boosted: string[]; spotlit: string[] }> {
+  const out = { boosted: [] as string[], spotlit: [] as string[] };
+  if (rows.length === 0) return out;
+  const cells = new Map<string, string[]>();
+  for (const row of rows) cells.set(row.cellR5, [...(cells.get(row.cellR5) ?? []), row.userId]);
+  const groups = [...cells];
+  const lookups = redis.pipeline();
+  for (const [cell, ids] of groups) lookups.zmscore(keys.boosted(cell), ...ids).zmscore(keys.spotlighted(cell), ...ids);
+  ((await lookups.exec()) ?? []).forEach(([error, scores], i) => {
+    if (error) return;
+    const ids = groups[i >> 1]![1];
+    (scores as (string | null)[]).forEach((score, j) => {
+      if (score !== null && Number(score) > now) (i % 2 === 0 ? out.boosted : out.spotlit).push(ids[j]!);
+    });
+  });
+  return out;
 }
 
 const GOLDEN_GAMMA = 0x9e3779b97f4a7c15n;
@@ -496,9 +518,16 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
       }
       passed.push(row);
     }
-    // The spotlighted people who passed every filter: the nearest go first. The others stay only where
+    // Who is queued already and pays to be met now is moved to the front with the others: in a small town
+    // everybody is in every pile, and a boost would change nothing there.
+    const running = await runningNow(redis, keys, kept, now);
+    for (const id of running.boosted) boostedIds.add(id);
+    for (const id of running.spotlit) spotlightedIds.add(id);
+    // The spotlighted people who passed every filter: the nearest go first,
+    // those not in the pile yet before those who had their turn. The others stay only where
     // the page has them anyway (the pool or another injection), so the rest of the page is as without them.
-    const spotlightFirst = passed.filter((row) => spotlightedIds.has(row.userId)).sort(nearestFirst).slice(0, SPOTLIGHT_FIRST);
+    const newFirst = (fresh: readonly DeckCandidate[], runs: ReadonlySet<string>) => [fresh, kept].flatMap((rows) => rows.filter((row) => runs.has(row.userId)).sort(nearestFirst));
+    const spotlightFirst = newFirst(passed, spotlightedIds).slice(0, SPOTLIGHT_FIRST);
     const firstIds = new Set(spotlightFirst.map((row) => row.userId));
     const inPool = new Set(pool.map((row) => row.userId));
     const fresh = passed.filter((row) => firstIds.has(row.userId) || !spotlightedIds.has(row.userId) || injectedIds.has(row.userId) || inPool.has(row.userId));
@@ -635,23 +664,33 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
       return { row, input, score: scoreOf(input, ctx) + chosen.weights.shuffle * shuffleOf(row.tie) };
     });
     const rowOf = new Map(candidates.map((row) => [row.userId, row]));
+    const likersFirst = (id: string) => superLikers.has(id) || priorityLikers.has(id);
+    const boostedFirst = newFirst(candidates, boosted)
+      .filter((row) => !firstIds.has(row.userId) && !likersFirst(row.userId))
+      .slice(0, BOOSTED_FIRST);
+    const boostedFront = new Set(boostedFirst.map((row) => row.userId));
     const byScore = (a: { score: number }, b: { score: number }) => b.score - a.score;
-    // The spotlight before any injection, then super likers, then priority likers.
+    // The spotlight before any injection, then super likers, then priority likers, then the boosted.
     const front = [
       ...spotlightFirst,
       ...[
         ...scored.filter((s) => superLikers.has(s.row.userId) && !firstIds.has(s.row.userId)).sort(byScore),
         ...scored.filter((s) => priorityLikers.has(s.row.userId) && !firstIds.has(s.row.userId)).sort(byScore),
       ].map((s) => s.row),
+      // Those who wait in the pile already keep their place before the boosted.
+      ...(boostedFirst.length > 0 ? kept.filter((row) => likersFirst(row.userId) && !firstIds.has(row.userId)) : []),
+      ...boostedFirst,
     ];
-    const inFront = (id: string) => firstIds.has(id) || superLikers.has(id) || priorityLikers.has(id);
-    const room = Math.max(0, settings.refill.queue_size - kept.length - front.length);
+    const inFront = (id: string) => firstIds.has(id) || likersFirst(id) || boostedFront.has(id);
+    const moved = new Set(front.filter((row) => keptSet.has(row.userId)).map((row) => row.userId));
+    const stay = kept.filter((row) => !moved.has(row.userId));
+    const room = Math.max(0, settings.refill.queue_size - stay.length - front.length);
     const ordered = diversify(scored.filter((s) => !inFront(s.row.userId)).map((s) => ({ input: s.input, score: s.score })));
     // Likers sooner: each place after the front may take the best remaining liker (`liker_chance`, seeded per place).
     const back = likersSooner(ordered, (input) => likers.has(input.userId), room, settings.refill.liker_chance, seed).map((input) => rowOf.get(input.userId)!);
 
     // Cards for everyone queued (kept ones are usually cached).
-    const queuedRows = [...front, ...kept, ...back];
+    const queuedRows = [...front, ...stay, ...back];
     const loaded = await loadCards(
       cache,
       keys,
@@ -672,16 +711,18 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
       return { userId: row.userId, version: card.v, km: row.distanceM === null ? null : row.distanceM / 1_000, flags };
     };
     const entries = (rows: readonly DeckCandidate[]) => rows.map(entryOf).filter((e): e is DeckEntry => e !== null);
-    const keptEntries = entries(kept);
+    const keptEntries = entries(stay);
     const frontEntries = entries(front);
     const backEntries = entries(back);
-    const keptIdsAfter = new Set(keptEntries.map((e) => e.userId));
+    const keptIdsAfter = new Set([...keptEntries, ...frontEntries].map((e) => e.userId));
     const dropped = existing.ids.filter((id) => !keptIdsAfter.has(id));
-    const added = frontEntries.length + backEntries.length;
+    const added = frontEntries.filter((e) => !moved.has(e.userId)).length + backEntries.length;
 
     await writeDeck(cache, keys, userId, {
       kept: keptEntries,
       front: frontEntries,
+      moved,
+      area: parentCell(v.cell!, 3),
       back: backEntries,
       drop: dropped,
       builtAt: now,
@@ -694,7 +735,7 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
     );
     return {
       outcome: 'refilled',
-      kept: keptEntries.length,
+      kept: keptEntries.length + moved.size,
       dropped: dropped.length,
       added,
       front: frontEntries.length,
@@ -705,7 +746,7 @@ export async function refillDeck(context: JobContext, data: RefillData, options:
       capped,
       cardsBuilt: loaded.built,
       pages,
-      exhausted: added === 0 && keptEntries.length === 0,
+      exhausted: added === 0 && keptEntries.length + moved.size === 0,
       lkReady,
     };
   } finally {
