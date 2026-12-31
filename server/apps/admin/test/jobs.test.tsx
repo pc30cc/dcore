@@ -1,4 +1,4 @@
-import { alertKinds, expandGrants, type AdminBackupRun, type AdminSystemAlerts, type AdminSystemBackups, type AdminSystemHealth } from '@app/shared';
+import { alertKinds, backupOnlyHere, expandGrants, type AdminBackupRun, type AdminSystemAlerts, type AdminSystemBackups, type AdminSystemHealth } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -824,6 +824,20 @@ describe('the backups card', () => {
     expect(box.parentElement!.className.split(' ')).toContain('min-w-0');
     expect(table.querySelector('thead')!.className.split(' ')).toEqual(expect.arrayContaining(['sticky', 'top-0']));
     expect(box.closest('section')!.className.split(' ')).toContain('min-w-0');
+  });
+
+  it('says in amber that every copy lies on this server while none went outside in two days, and not once one did', async () => {
+    const only = (runs: AdminBackupRun[], stores: AdminSystemBackups['stores'] = []) => backups({ runs, stores });
+    const fine = [runAt(28, 'done', 'none', GB), runAt(27, 'done', 'uploaded', GB)];
+    expect(backupOnlyHere(only(fine))).toBe(false);
+    expect(backupOnlyHere(only([runAt(28, 'done', 'none', GB), runAt(25, 'done', 'uploaded', GB)]))).toBe(true);
+    const store = { memberId: 1, name: 'B', on: true, newestAt: '2026-11-28T03:10:00.000Z', sizeBytes: GB, copies: 1, state: 'ok' as const, code: null, triedAt: null };
+    expect(backupOnlyHere(only([runAt(28, 'done', 'none', GB)], [store]))).toBe(false);
+    expect(backupOnlyHere(only([runAt(28, 'done', 'none', GB)], [{ ...store, newestAt: '2026-11-25T03:10:00.000Z' }]))).toBe(true);
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => only([runAt(28, 'done', 'none', GB)]) }));
+    const b = await card('Backups');
+    expect(line(b).textContent).toBe('Backed up, but only on this server');
+    expect(line(b).className).toContain('text-warning');
   });
 
   it('says they are late in amber, naming when the last one was made', async () => {

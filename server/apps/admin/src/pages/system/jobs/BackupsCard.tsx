@@ -1,4 +1,5 @@
 import {
+  backupOnlyHere,
   BACKUP_LATE_MS,
   RESTORE_DRILL_LATE_MS,
   type AdminBackupRun,
@@ -53,8 +54,8 @@ const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 
 /** The state's tone: a failing run that still wrote and uploaded its copy (old copies left) is amber, any other failure red. */
-function stateTone(data: AdminSystemBackups): Tone {
-  if (data.state === 'ok') return 'green';
+function stateTone(data: AdminSystemBackups, onlyHere: boolean): Tone {
+  if (data.state === 'ok') return onlyHere ? 'amber' : 'green';
   if (data.state === 'failing') return OUTCOME_BADGE[data.runs[0]?.outcome ?? 'not_written'] === 'warning' ? 'amber' : 'red';
   return 'amber';
 }
@@ -111,7 +112,8 @@ export function BackupsCard({ query }: { query: UseQueryResult<AdminSystemBackup
 
 function Summary({ data }: { data: AdminSystemBackups }) {
   const { t, locale } = useI18n();
-  const tone = stateTone(data);
+  const onlyHere = backupOnlyHere(data);
+  const tone = stateTone(data, onlyHere);
   const newest = data.runs[0];
   const kept = formatPeriodLength(data.keepDays, 'day', locale);
   // The last good run's size and off-site copy, when it is among the runs listed (the newest 30).
@@ -123,7 +125,7 @@ function Summary({ data }: { data: AdminSystemBackups }) {
         ? t('jobs.backups.state.failing', { why: t(`jobs.backups.why.${newest.outcome}`) })
         : data.state === 'never'
           ? t('jobs.backups.state.never')
-          : t('jobs.backups.state.ok');
+          : t(onlyHere ? 'jobs.backups.state.onlyHere' : 'jobs.backups.state.ok');
   return (
     <CardBody className="grid gap-4">
       <div className="flex items-start gap-2.5">
@@ -132,6 +134,7 @@ function Summary({ data }: { data: AdminSystemBackups }) {
           <p data-state={data.state} className={cn('text-sm font-semibold', TONE_TEXT[tone])}>
             {line}
           </p>
+          {onlyHere && <p className="text-xs text-muted-foreground">{t('jobs.backups.onlyHere.hint')}</p>}
           {data.state === 'never' && (
             <p className="text-xs text-muted-foreground">
               <Worded text={(say) => say('jobs.backups.never.hint', { task: TASK })} />

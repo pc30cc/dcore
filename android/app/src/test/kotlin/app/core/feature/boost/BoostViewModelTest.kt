@@ -148,6 +148,16 @@ class BoostViewModelTest {
         vm.ask()
         advanceUntilIdle()
         assertEquals(BoostNews.None(BoostKind.Boost), vm.state.value.news)
+        vm.newsShown()
+        answer = { throw ApiError.Http(409, Problem.of(409, "not_shown")) }
+        vm.ask()
+        advanceUntilIdle()
+        assertEquals(BoostNews.NotShown, vm.state.value.news)
+        vm.newsShown()
+        answer = { throw ApiError.Http(503, Problem.of(503, "service_unavailable")) }
+        vm.ask()
+        advanceUntilIdle()
+        assertEquals("given back, so never 'none left'", BoostNews.Failed, vm.state.value.news)
         assertEquals(emptyList<PaywallRequest>(), opened)
     }
 }

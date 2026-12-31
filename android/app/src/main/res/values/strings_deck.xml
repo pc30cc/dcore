@@ -41,6 +41,7 @@
     <string name="deck_explore">Look around in Explore</string>
     <string name="deck_boost_started">You’re boosted until %1$s.</string>
     <string name="deck_boost_none">No boosts left.</string>
+    <string name="deck_boost_not_shown">Nobody is shown your profile right now, so a boost would not help. Nothing was taken.</string>
     <string name="deck_boost_choice_title">Boost or spotlight?</string>
     <string name="deck_boost_choice_boost">Boost</string>
     <string name="deck_boost_choice_boost_line">More people nearby see you for half an hour.</string>

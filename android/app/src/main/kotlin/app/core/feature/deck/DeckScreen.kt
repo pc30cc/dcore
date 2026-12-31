@@ -714,6 +714,8 @@ private fun noticeText(message: DeckMessage, time: (Instant) -> String): String 
     DeckNotice.RewindNothing -> brandString(R.string.deck_rewind_nothing)
     DeckNotice.Offline -> brandString(R.string.error_offline)
     DeckNotice.BoostStarted -> brandString(R.string.deck_boost_started, message.at?.let(time) ?: "")
+    DeckNotice.BoostNotShown -> brandString(R.string.deck_boost_not_shown)
+    DeckNotice.BoostFailed -> brandString(R.string.error_generic)
     DeckNotice.BoostNone -> brandString(R.string.deck_boost_none)
     DeckNotice.SpotlightStarted -> brandString(R.string.deck_spotlight_started, message.at?.let(time) ?: "")
     DeckNotice.SpotlightNone -> brandString(R.string.deck_spotlight_none)

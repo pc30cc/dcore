@@ -65,6 +65,12 @@ sealed interface BoostNews {
     data class Started(val at: Instant, val kind: BoostKind) : BoostNews
     data class None(val kind: BoostKind) : BoostNews
     data object Offline : BoostNews
+
+    /** Nobody is shown this account now: nothing started, nothing taken. */
+    data object NotShown : BoostNews
+
+    /** Not started for a reason of the server's; what it took is given back. */
+    data object Failed : BoostNews
 }
 
 data class BoostUiState(
@@ -152,7 +158,9 @@ class BoostViewModel(
                     null
                 }
                 e is ApiError.Network -> BoostNews.Offline
-                else -> BoostNews.None(kind)
+                e is ApiError.Http && e.code == ProblemCodes.NOT_SHOWN -> BoostNews.NotShown
+                spent -> BoostNews.None(kind)
+                else -> BoostNews.Failed
             }
         }
         if (news != null) _state.update { it.copy(news = news, launched = news is BoostNews.Started) }
@@ -180,6 +188,8 @@ fun BoostHost(modifier: Modifier = Modifier, content: @Composable BoxScope.(Boos
     val news = state.news
     val text = when (news) {
         is BoostNews.None -> brandString(if (news.kind == BoostKind.Spotlight) R.string.deck_spotlight_none else R.string.deck_boost_none)
+        BoostNews.NotShown -> brandString(R.string.deck_boost_not_shown)
+        BoostNews.Failed -> brandString(R.string.error_generic)
         BoostNews.Offline -> brandString(R.string.error_offline)
         // The sheet says it.
         is BoostNews.Started, null -> null

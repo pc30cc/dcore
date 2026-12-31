@@ -370,6 +370,24 @@ export function backupState(newest: { outcome: BackupOutcome; finishedAtMs: numb
   return nowMs - newest.finishedAtMs > BACKUP_LATE_MS ? 'late' : 'ok';
 }
 
+/** An outside copy older than this no longer counts as one. */
+export const BACKUP_OUTSIDE_MS = 48 * 3_600_000;
+
+/**
+ * Whether every good copy of the database lies on the server itself: no run
+ * of the 48 h up to the newest one went to the outside address and no store of the pool
+ * holds a current copy. Asked only of backups that are otherwise fine (a
+ * failed or late run says more).
+ */
+export function backupOnlyHere(data: AdminSystemBackups): boolean {
+  const newest = data.runs[0];
+  if (data.state !== 'ok' || newest === undefined) return false;
+  const since = Date.parse(newest.finishedAt) - BACKUP_OUTSIDE_MS;
+  if (data.runs.some((run) => run.offsite === 'uploaded' && Date.parse(run.finishedAt) >= since)) return false;
+  if (data.stores !== undefined) return !data.stores.some((store) => store.newestAt !== null && Date.parse(store.newestAt) >= since);
+  return !(data.storesSummary !== undefined && data.storesSummary.count > 0 && data.storesSummary.worst === 'ok');
+}
+
 /**
  * The restore drills' state from the newest drill: `failing` when it did not
  * end done, `late` when it did but finished more than 35 days before `nowMs`

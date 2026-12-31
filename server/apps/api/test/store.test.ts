@@ -392,7 +392,7 @@ describe.skipIf(!hasInfrastructure)('store: products, purchases, restore, entitl
     expect(statements(on)).toBeLessThanOrEqual(3);
   });
 
-  it('boosts: the allowance costs no statement, the wallet one; a running boost spends nothing; the cell zset is written in the same MULTI', async () => {
+  it('boosts: one read of where they are shown, and one statement more from the wallet; a running boost spends nothing; the cell zset is written in the same MULTI', async () => {
     const u = await user(1);
     const r7 = homeCell({ lat: 41.01, lng: 28.97 });
     await h.redis.set(h.app.keys.location(u.id), `${r7}:1::TR`);
@@ -408,7 +408,7 @@ describe.skipIf(!hasInfrastructure)('store: products, purchases, restore, entitl
     await entitlements(u, 1);
     const first = await call(h, '/v1/boosts', { method: 'POST', token: u.token, client: 'play/120', body: { kind: 'boost' } });
     expect(first.statusCode).toBe(201);
-    expect(statements(first)).toBeLessThanOrEqual(1);
+    expect(statements(first)).toBeLessThanOrEqual(2);
     const started = boostStartedSchema.parse(first.json());
     expect(started.kind).toBe('boost');
     const ends = Date.parse(started.endsAt);
@@ -428,20 +428,36 @@ describe.skipIf(!hasInfrastructure)('store: products, purchases, restore, entitl
       quotas: { boosts: { limit: 1, used: 1 } },
     });
 
-    // The month's boost is used: the next comes from the wallet (one statement), after the running one ends.
+    // The month's boost is used: the next comes from the wallet (one statement more), after the running one ends.
     await h.redis.del(h.app.keys.boostActive(u.id));
     const pack = `play-boost-pack-${u.id}`;
     play.put(pack, { kind: 'consumable', productId: 'cons.boost.1', accountRef: billingRef(u) });
     expect((await buyPlay(u, pack, 'cons.boost.1', 'consumable')).statusCode).toBe(200);
     const paid = await call(h, '/v1/boosts', { method: 'POST', token: u.token, client: 'play/120', body: { kind: 'boost' } });
     expect(paid.statusCode).toBe(201);
-    expect(statements(paid)).toBe(1);
+    expect(statements(paid)).toBe(2);
     expect(entitlementsSchema.parse((await entitlements(u, 1)).json()).wallet.boost).toBe(0);
     // A spotlight comes from the wallet only.
     await h.redis.del(h.app.keys.boostActive(u.id));
     const spot = await call(h, '/v1/boosts', { method: 'POST', token: u.token, client: 'play/120', body: { kind: 'spotlight' } });
     expect(spot.statusCode).toBe(429);
     expect(problemSchemaFor('quota_exceeded').parse(spot.json())).toMatchObject({ feature: 'spotlight', canBuy: true });
+  });
+
+  it('a boost while nobody is shown the person is refused and takes nothing; once they are shown it starts', async () => {
+    const u = await user(1);
+    const pack = `play-boost-unseen-${u.id}`;
+    play.put(pack, { kind: 'consumable', productId: 'cons.boost.1', accountRef: billingRef(u) });
+    expect((await buyPlay(u, pack, 'cons.boost.1', 'consumable')).statusCode).toBe(200);
+    const start = () => call(h, '/v1/boosts', { method: 'POST', token: u.token, client: 'play/120', body: { kind: 'boost' } });
+    await db.sql.query(`UPDATE profiles SET incognito = true WHERE user_id = $1`, [u.id]);
+    const refused = await start();
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ code: 'not_shown' });
+    expect(await h.redis.get(h.app.keys.boostActive(u.id))).toBeNull();
+    expect(entitlementsSchema.parse((await entitlements(u, 1)).json()).wallet.boost).toBe(1);
+    await db.sql.query(`UPDATE profiles SET incognito = false WHERE user_id = $1`, [u.id]);
+    expect((await start()).statusCode).toBe(201);
   });
 
   it('spotlights: from the wallet into spt:<r5> with the `:s` stamp, never bst:; one running at a time, either kind; a bare stamp is a boost', async () => {
@@ -463,7 +479,7 @@ describe.skipIf(!hasInfrastructure)('store: products, purchases, restore, entitl
     // The wallet use, as before: one statement, nothing added.
     const spot = await start('spotlight');
     expect(spot.statusCode).toBe(201);
-    expect(statements(spot)).toBe(1);
+    expect(statements(spot)).toBe(2);
     const started = boostStartedSchema.parse(spot.json());
     expect(started.kind).toBe('spotlight');
     const ends = Date.parse(started.endsAt);
@@ -495,7 +511,7 @@ describe.skipIf(!hasInfrastructure)('store: products, purchases, restore, entitl
     await h.redis.del(h.app.keys.boostActive(u.id));
     const boost = await start('boost');
     expect(boost.statusCode).toBe(201);
-    expect(statements(boost)).toBe(1);
+    expect(statements(boost)).toBe(2);
     const boosted = boostStartedSchema.parse(boost.json());
     expect(boosted.kind).toBe('boost');
     expect(Number(await h.redis.zscore(h.app.keys.boosted(r5), u.id))).toBe(Date.parse(boosted.endsAt));
@@ -523,7 +539,7 @@ describe.skipIf(!hasInfrastructure)('store: products, purchases, restore, entitl
     expect(none.boostEndsAt).toBeUndefined();
     expect(none.boostKind).toBeUndefined();
     const second = await start('spotlight');
-    expect(statements(second)).toBe(1);
+    expect(statements(second)).toBe(2);
     expect(boostStartedSchema.parse(second.json()).kind).toBe('spotlight');
     expect(await balance(3)).toBe(0);
   });

@@ -86,8 +86,9 @@ export function useSystemPartitions() {
   });
 }
 
-export function useSystemBackups() {
+export function useSystemBackups(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: systemKeys.backups,
     queryFn: ({ signal }) => apiRequest<AdminSystemBackups>('/v1/admin/system/backups', { signal }),
     ...polled(BACKUPS_POLL_MS),

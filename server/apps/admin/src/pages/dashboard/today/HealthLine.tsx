@@ -1,4 +1,4 @@
-import type { AdminStatsLive } from '@app/shared';
+import { backupOnlyHere, type AdminStatsLive } from '@app/shared';
 import { Activity, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router';
 import type { MessageKey } from '@/i18n/messages';
@@ -7,6 +7,7 @@ import { healthOf, PROVIDER_ALERT, type Health } from '@/lib/health';
 import { can } from '@/lib/session';
 import { ratio } from '@/lib/stats';
 import { useSession } from '@/lib/useSession';
+import { useSystemBackups } from '@/lib/system';
 import { cn } from '@/lib/utils';
 
 const CHIP: Readonly<Record<Health, string>> = {
@@ -20,7 +21,11 @@ const CHIP: Readonly<Record<Health, string>> = {
 export function HealthLine({ data }: { data: AdminStatsLive }) {
   const { t } = useI18n();
   const { me } = useSession();
-  const health = healthOf(data);
+  const backups = useSystemBackups(can(me, 'system.read'));
+  const onlyHere = backups.data !== undefined && backupOnlyHere(backups.data);
+  const live = healthOf(data);
+  // All works, and one lost disk would still take every account.
+  const health = live === 'ok' && onlyHere ? 'slow' : live;
   const parts = [
     { key: 'worker', name: t('today.health.worker'), state: data.worker.alive ? ('ok' as const) : ('bad' as const) },
     ...data.providers.map(({ name, ok, failed }) => {
@@ -44,6 +49,7 @@ export function HealthLine({ data }: { data: AdminStatsLive }) {
             </span>
           ))}
         </span>
+        {onlyHere && <span className="text-[0.8125rem] leading-5 font-semibold text-warning">{t('jobs.backups.onlyHere.short')}</span>}
       </span>
     </>
   );

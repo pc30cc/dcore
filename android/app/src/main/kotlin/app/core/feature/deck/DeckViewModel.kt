@@ -86,7 +86,7 @@ data class MatchUi(val card: ProfileCard, val conversationId: Id?, val myPhoto: 
 
 /** A one-line message under the deck. */
 enum class DeckNotice {
-    LikeOffline, LikeFailed, RateLimited, RewindNothing, Offline, BoostStarted, BoostNone, SpotlightStarted, SpotlightNone,
+    LikeOffline, LikeFailed, RateLimited, RewindNothing, Offline, BoostStarted, BoostNone, BoostNotShown, BoostFailed, SpotlightStarted, SpotlightNone,
     FiltersFailed, FiltersLimit, SnoozeFailed,
     Reported, Blocked, SafetyFailed,
     Moved,
@@ -392,7 +392,10 @@ class DeckViewModel(
                     e is ApiError.Http && e.code == ProblemCodes.QUOTA_EXCEEDED && e.problem.canBuy == true ->
                         paywall.packs(if (spotlight) WalletItem.Spotlight else WalletItem.Boost, PaywallEntry.BOOSTS)
                     e is ApiError.Network -> notice(DeckNotice.Offline)
-                    else -> notice(if (spotlight) DeckNotice.SpotlightNone else DeckNotice.BoostNone)
+                    e is ApiError.Http && e.code == ProblemCodes.NOT_SHOWN -> notice(DeckNotice.BoostNotShown)
+                    e is ApiError.Http && e.code == ProblemCodes.QUOTA_EXCEEDED -> notice(if (spotlight) DeckNotice.SpotlightNone else DeckNotice.BoostNone)
+                    // Not started for a reason of the server's: what it took is given back, so nothing says "none left".
+                    else -> notice(DeckNotice.BoostFailed)
                 }
             }
         }

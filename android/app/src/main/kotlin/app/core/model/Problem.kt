@@ -286,6 +286,9 @@ object ProblemCodes {
 
     /** Deleting a photo would leave fewer than the minimum (the last one included). */
     const val PHOTO_MIN = "photo_min"
+
+    /** A boost while nobody is shown the account; nothing was taken. */
+    const val NOT_SHOWN = "not_shown"
     const val UPLOAD_MISSING = "upload_missing"
     const val PURCHASE_INVALID = "purchase_invalid"
     const val LIMIT_REACHED = "limit_reached"

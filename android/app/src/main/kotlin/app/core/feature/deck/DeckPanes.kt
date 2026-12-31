@@ -164,7 +164,7 @@ private fun OutOfCards(state: DeckUiState, asking: Boolean, number: (Int) -> Str
             if (fix != OutOfCardsFix.CheckAgain) {
                 Way(AppIcons.Rotate, brandString(R.string.deck_check_again), { checking = true; actions.retry() }, enabled = !busy, asking = checking)
             }
-            if (DeckSuggestion.Boost in state.deck.suggestions && fix != OutOfCardsFix.Boost) Way(AppIcons.Bolt, running ?: brandString(R.string.deck_boost_choice_boost), actions::boost)
+            if (state.photoWait == null && DeckSuggestion.Boost in state.deck.suggestions && fix != OutOfCardsFix.Boost) Way(AppIcons.Bolt, running ?: brandString(R.string.deck_boost_choice_boost), actions::boost)
             Way(AppIcons.Compass, brandString(R.string.deck_explore), actions::openExplore)
         }
         InviteLine(onInvite)
@@ -342,7 +342,8 @@ fun outOfCardsFix(state: DeckUiState): OutOfCardsFix {
             DeckSuggestion.WidenActive -> Unit
             DeckSuggestion.WidenDistance -> if (prefs?.wholeCountry != true) return OutOfCardsFix.Distance
             DeckSuggestion.WidenAge -> if (prefs == null || !Widening.ageIsWidest(prefs)) return OutOfCardsFix.Age
-            DeckSuggestion.Boost -> return OutOfCardsFix.Boost
+            // Nobody would meet somebody whose photos are not approved yet.
+            DeckSuggestion.Boost -> if (state.photoWait == null) return OutOfCardsFix.Boost
             DeckSuggestion.Unknown -> Unit
         }
     }
