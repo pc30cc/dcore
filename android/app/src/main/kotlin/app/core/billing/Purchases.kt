@@ -779,6 +779,25 @@ class Purchases(
         return outcome
     }
 
+    private var leftForStore = false
+
+    /**
+     * The store's own page of subscriptions is opened: what is done there
+     * (the renewal switched off) reaches the app by no signal, so the next
+     * [cameBack] sends the subscriptions again and the server asks the store.
+     */
+    fun leavingForSubscriptions() {
+        leftForStore = true
+    }
+
+    /** In front again: true once the subscriptions were read anew after [leavingForSubscriptions]. */
+    suspend fun cameBack(): Boolean {
+        if (!leftForStore) return false
+        leftForStore = false
+        resyncSubscriptions()
+        return true
+    }
+
     /** Which owned purchases a restore sends, and how many batches of [MAX_RESTORE]. */
     private enum class RestoreMode(val resendKnown: Boolean, val packs: Boolean, val batches: Int) {
         /** At launch and on resume: only what the server has not settled. */

@@ -120,15 +120,17 @@ export class PurchaseService {
   /**
    * Whether a known token of the caller is asked at the store again instead
    * of being answered from what the server recorded: a subscription that
-   * grants nothing but can recover, or whose expiry passed, once per token
+   * grants nothing but can recover, or whose expiry passed, or a running one of Bazaar's, once per token
    * every 15 minutes (kv-core unreadable: no).
    */
-  private async reverify(session: AppSession, known: { owner: string | null; state: number; productRef: number; expiresAtMs: number | null }, hash: string): Promise<boolean> {
+  private async reverify(session: AppSession, known: { owner: string | null; state: number; productRef: number; expiresAtMs: number | null }, hash: string, restoring = false): Promise<boolean> {
     const { app } = this;
     if (known.owner !== session.userId) return false;
     if (app.store.catalog().product(known.productRef)?.kind !== 1) return false;
     const stale = RECOVERABLE_STATES.has(known.state) || (GRANTING_STATES.has(known.state) && known.expiresAtMs !== null && known.expiresAtMs <= Date.now());
-    if (!stale) return false;
+    // Bazaar tells nobody when a renewal is switched off or on: a running one a restore sends again (back from Bazaar's page, the restore button) is asked for too.
+    const renewalMoved = restoring && session.storeCode === storeCodes.code('bazaar') && GRANTING_STATES.has(known.state);
+    if (!stale && !renewalMoved) return false;
     const taken = await app.redis.set(app.keys.iapReverify(hash), '1', 'EX', REVERIFY_EVERY_SECONDS, 'NX').catch(() => null);
     return taken === 'OK';
   }
@@ -287,7 +289,7 @@ export class PurchaseService {
     let again = false;
     if (record) {
       known = answer(record.u, record.s);
-      if (known) again = await this.reverify(session, { owner: record.u, state: record.s, productRef: record.r, expiresAtMs: record.x }, hash);
+      if (known) again = await this.reverify(session, { owner: record.u, state: record.s, productRef: record.r, expiresAtMs: record.x }, hash, true);
     } else {
       budget(request, 1);
       const row = await purchaseByToken(app.pg, code, hash);
@@ -295,7 +297,7 @@ export class PurchaseService {
         known = answer(row.userId, row.state);
         if (known) {
           await writeTokenRecord(app.cache, app.keys, code, hash, { p: row.id, u: row.userId, s: row.state, r: row.productRef, x: row.expiresAtMs }).catch(() => undefined);
-          again = await this.reverify(session, { owner: row.userId, state: row.state, productRef: row.productRef, expiresAtMs: row.expiresAtMs }, hash);
+          again = await this.reverify(session, { owner: row.userId, state: row.state, productRef: row.productRef, expiresAtMs: row.expiresAtMs }, hash, true);
         }
       }
     }

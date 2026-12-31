@@ -54,7 +54,7 @@ const ONE_TIME_PER_DAY = 700;
 const REFUND_RATE = 0.01;
 const FAILURE_RATE = 0.01;
 const CAMPAIGN = { day: 3, startUtcHour: 16, size: 3_000, minutes: 15 };
-const DAILY_LIMIT = 10_000;
+const DAILY_LIMIT = 15_000;
 const REF = 'billingrefsim01';
 
 /** How much buying happens in each local hour (UTC+3:30). */
@@ -380,14 +380,14 @@ describe('Bazaar calls for 100,000 monthly subscribers (simulation)', () => {
     );
   }, 600_000);
 
-  it('stays under 10,000 calls every day (the quota is 50,000)', () => {
+  it('stays under 15,000 calls every day, the check a day before each end included (the quota is 50,000)', () => {
     expect(r.daily.size).toBe(DAYS);
     for (const [day, calls] of r.daily) expect(calls, `calls on ${day}`).toBeLessThan(DAILY_LIMIT);
-    // Steady state, after the first refund checks: about 3,300 renewals, 333 new subscriptions and their refund checks, 3 calls per one-time product.
+    // Steady state, after the first refund checks: about 3,300 renewals and as many checks a day before them, 333 new subscriptions and their refund checks, 3 calls per one-time product.
     const steady = [...r.daily.entries()].filter(([day]) => day >= utcDay(T0 + 10 * DAY)).map(([, calls]) => calls);
     const mean = steady.reduce((a, b) => a + b, 0) / steady.length;
     expect(mean).toBeGreaterThan(5_500);
-    expect(mean).toBeLessThan(7_000);
+    expect(mean).toBeLessThan(10_000);
   });
 
   it('never bursts: background calls stay under the per-minute pace, and the campaign is spread over two hours a month later', () => {

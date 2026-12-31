@@ -14,13 +14,12 @@ import {
   PlayStoreVerifier,
   PubSubOidcVerifier,
   RedisBazaarCallMeter,
-  bazaarCheckSpread,
+  bazaarNextCheckAt,
   createKeys,
   iapJobIds,
   signBazaarPurchase,
   subscriptionNotificationType,
   tokenHash,
-  BAZAAR_RECHECK_DELAY_MS,
   BAZAAR_RENEWAL_GRACE_MS,
 } from '@app/shared/server';
 import { PlayJobs, billingSettingsOf, iapQueue, loadConfig as loadWorkerConfig, type JobContext } from '@app/worker';
@@ -434,9 +433,9 @@ describe.skipIf(!hasInfrastructure)('W5 across the tracks: the API and the worke
     );
     expect(event).toEqual({ amount_micros: String(150_000_000 * 10_000), amount_estimated: true, currency: 'IRR' });
 
-    // Bazaar charges the next period; the worker's re-check at validUntil + 1 h (+ the token's spread) extends it: one
+    // Bazaar charges the next period; the worker's re-check extends it: one
     // write (the purchase core's statement) after one read of the stored purchase, and the next check queued in BullMQ.
-    const recheck = queued('recheck', iapJobIds.recheck(purchase.id, validUntil + BAZAAR_RECHECK_DELAY_MS + bazaarCheckSpread(token)));
+    const recheck = queued('recheck', iapJobIds.recheck(purchase.id, bazaarNextCheckAt(validUntil, token, Date.now())));
     queued('refund-check', iapJobIds.refundCheck(purchase.id));
     const renewedUntil = validUntil + 30 * DAY;
     pardakht.renew(token, renewedUntil);
@@ -455,8 +454,8 @@ describe.skipIf(!hasInfrastructure)('W5 across the tracks: the API and the worke
     expect(renewal.texts.filter((t) => t.includes('store_purchase_apply'))).toHaveLength(1);
     // The purchase, the try Bazaar failed, the re-check: one call each.
     expect(pardakht.count()).toBe(calls + 3);
-    const next = await followUp(iapJobIds.recheck(purchase.id, renewedUntil + BAZAAR_RECHECK_DELAY_MS + bazaarCheckSpread(token)));
-    expect(next.delay).toBeGreaterThan(29 * DAY);
+    const next = await followUp(iapJobIds.recheck(purchase.id, bazaarNextCheckAt(renewedUntil, token, Date.now())));
+    expect(next.delay).toBeGreaterThan(28 * DAY);
     expect(entitlementEvents(u).length).toBe(events + 1);
     // The worker's event links the brand's Bazaar page, as the API's read does.
     expect(entitlementEvents(u).at(-1)!.d).toMatchObject({ store: 'bazaar', plan: 'plus', manageUrl: BAZAAR_SUBSCRIPTIONS, productId: 'sub.plus.1m' });
@@ -632,9 +631,12 @@ describe.skipIf(!hasInfrastructure)('W5 across the tracks: the API and the worke
     expect(pardakht.count()).toBe(calls + 1);
     const bzView = await entitlementsOf(banned, 2);
     expect(bzView.body).toMatchObject({ plan: 'plus', source: 'bazaar', manageUrl: BAZAAR_SUBSCRIPTIONS });
+    // The first repeat asks Bazaar whether it still renews; the next one within 15 minutes asks nobody.
+    await call(h, '/v1/store/restore', { method: 'POST', token: banned, client: 'bazaar/120', body: { purchases: [bazaarBody(b, bzToken, 'sub.plus.1m', 'subscription')] } });
+    expect(pardakht.count()).toBe(calls + 2);
     const again = await call(h, '/v1/store/restore', { method: 'POST', token: banned, client: 'bazaar/120', body: { purchases: [bazaarBody(b, bzToken, 'sub.plus.1m', 'subscription')] } });
     expect(statements(again)).toBe(0);
-    expect(pardakht.count()).toBe(calls + 1);
+    expect(pardakht.count()).toBe(calls + 2);
     const bzPreflight = await call(h, '/v1/me/deletion/preflight', { token: banned, client: 'bazaar/120' });
     expect(deletionPreflightSchema.parse(bzPreflight.json())).toEqual({ subscription: { store: 'bazaar', active: true, manageUrl: BAZAAR_SUBSCRIPTIONS } });
     const social = await call(h, '/v1/boosts', { method: 'POST', token: banned, client: 'bazaar/120', body: { kind: 'boost' } });

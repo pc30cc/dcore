@@ -7,6 +7,7 @@ import {
   BAZAAR_BACKGROUND_DAILY_CAP,
   BAZAAR_CHECK_SPREAD_MS,
   BAZAAR_DAILY_QUOTA,
+  BAZAAR_EARLY_CHECK_MS,
   BAZAAR_RECHECK_DELAY_MS,
   BAZAAR_REFUND_CHECK_DELAY_MS,
   BAZAAR_REFUND_WINDOW_MS,
@@ -324,23 +325,26 @@ describe('the Bazaar verifier', () => {
       autoRenew: true,
       accountRef: REF,
       expiresAtMs: validUntil + BAZAAR_RENEWAL_GRACE_MS,
-      nextCheckAtMs: validUntil + BAZAAR_RECHECK_DELAY_MS + spread,
+      nextCheckAtMs: validUntil - BAZAAR_EARLY_CHECK_MS - spread,
       refundCheckAtMs: NOW - 60_000 + BAZAAR_REFUND_WINDOW_MS + BAZAAR_REFUND_CHECK_DELAY_MS + spread,
       linkedPurchaseToken: null,
       needsConsume: false,
     });
-    // The re-check comes before access ends, whatever the spread.
-    expect(v.nextCheckAtMs!).toBeLessThan(v.expiresAtMs! - HOUR);
-    // Renewed: extended to the next period, asked again then.
+    // A day before the end: still renewing, so the next check is the one after it; it comes before access ends, whatever the spread.
     now = v.nextCheckAtMs!;
+    const early = await verifier.recheck(ref('sub-v-1', 'sub.plus.1m', 'subscription', { expiresAtMs: v.expiresAtMs }));
+    expect(early).toMatchObject({ state: 'active', expiresAtMs: v.expiresAtMs, nextCheckAtMs: validUntil + BAZAAR_RECHECK_DELAY_MS + spread });
+    expect(early.nextCheckAtMs!).toBeLessThan(v.expiresAtMs! - HOUR);
+    // Renewed: extended to the next period, asked again before its end.
+    now = early.nextCheckAtMs!;
     fake.renew('sub-v-1', validUntil + 30 * DAY);
     const renewed = await verifier.recheck(ref('sub-v-1', 'sub.plus.1m', 'subscription', { expiresAtMs: v.expiresAtMs }));
-    expect(renewed).toMatchObject({ state: 'active', expiresAtMs: validUntil + 30 * DAY + BAZAAR_RENEWAL_GRACE_MS, nextCheckAtMs: validUntil + 30 * DAY + BAZAAR_RECHECK_DELAY_MS + spread, refundCheckAtMs: null });
+    expect(renewed).toMatchObject({ state: 'active', expiresAtMs: validUntil + 30 * DAY + BAZAAR_RENEWAL_GRACE_MS, nextCheckAtMs: validUntil + 30 * DAY - BAZAAR_EARLY_CHECK_MS - spread, refundCheckAtMs: null });
     // Not renewed at the next end: expired at once, no further check.
-    now = renewed.nextCheckAtMs!;
+    now = validUntil + 30 * DAY + BAZAAR_RECHECK_DELAY_MS + spread;
     const ended = await verifier.recheck(ref('sub-v-1', 'sub.plus.1m', 'subscription', { expiresAtMs: renewed.expiresAtMs }));
     expect(ended).toMatchObject({ state: 'expired', expiresAtMs: validUntil + 30 * DAY, autoRenew: false, nextCheckAtMs: null });
-    expect(fake.requests.map((r) => r.operation)).toEqual(['subscription', 'subscription', 'subscription']);
+    expect(fake.requests.map((r) => r.operation)).toEqual(['subscription', 'subscription', 'subscription', 'subscription']);
   });
 
   it('a cancelled renewal ends at validUntil exactly; a refunded subscription has ended at the refund check', async () => {

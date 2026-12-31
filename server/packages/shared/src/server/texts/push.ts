@@ -64,7 +64,7 @@ export const pushTemplates = {
   },
   // A bought plan that should have renewed ended: the store could not take its price.
   'push.renewal.title': { en: 'Your plan was not renewed', fa: 'اشتراکت تمدید نشد', tr: 'Aboneliğin yenilenmedi' },
-  'push.renewal.body': { en: 'Check your balance in the store, then take it again here.', fa: 'موجودی کیف پول بازارت رو ببین و دوباره بگیرش.', tr: 'Mağazadaki bakiyene bak, sonra buradan yeniden al.' },
+  'push.renewal.body': { en: 'If you did not cancel it, check your balance in the store and take it again here.', fa: 'اگه خودت لغوش نکردی، موجودی کیف پول بازارت رو ببین و دوباره بگیرش.', tr: 'İptal etmediysen mağazadaki bakiyene bak ve buradan yeniden al.' },
   // The app's words for a wave received (push_social_wave_*): they name nobody.
   'push.social.wave.title': { en: 'Someone waved at you', fa: 'یه نفر برات دست تکون داد', tr: 'Biri sana el salladı' },
   'push.social.wave.body': { en: 'Wave back to start chatting.', fa: 'تو هم دست تکون بده تا گپ بزنین.', tr: 'Sohbet için sen de el salla.' },

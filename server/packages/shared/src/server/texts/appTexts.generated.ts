@@ -447,6 +447,7 @@ export const appTexts: Readonly<Record<string, AppTextEntry>> = {
   deck_boost_choice_spotlight_line: {"g":"deck","main":{"en":"Shown first to people nearby for half an hour. You have %1$s.","fa":"نیم ساعت، اول از همه به آدم‌های نزدیکت نشون داده می‌شی. %1$s تا داری.","tr":"Yarım saat boyunca yakınındakilere ilk sen gösterilirsin. %1$s tane var."}},
   deck_boost_choice_title: {"g":"deck","main":{"en":"Boost or spotlight?","fa":"بوست یا نمایش ویژه؟","tr":"Boost mu, öne çıkma mı?"}},
   deck_boost_none: {"g":"deck","main":{"en":"No boosts left.","fa":"بوستی برات نمونده.","tr":"Boost hakkın kalmadı."}},
+  deck_boost_not_shown: {"g":"deck","main":{"en":"Nobody is shown your profile right now, so a boost would not help. Nothing was taken.","fa":"الان کسی نمی‌بینتت، پس بوست فایده‌ای نداره. چیزی ازت کم نشد.","tr":"Profilin şu an kimseye gösterilmiyor, boost işe yaramaz. Hiçbir şey harcanmadı."}},
   deck_boost_started: {"g":"deck","main":{"en":"You’re boosted until %1$s.","fa":"بوستت تا %1$s روشنه.","tr":"Boost açık, bitiş: %1$s."}},
   deck_check_again: {"g":"deck","main":{"en":"Check again","fa":"دوباره بگرد","tr":"Yeniden bak"}},
   deck_city_distance: {"g":"deck","main":{"en":"%1$s, %2$s","fa":"%1$s، %2$s","tr":"%1$s, %2$s"}},
