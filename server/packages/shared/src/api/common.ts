@@ -553,6 +553,13 @@ export const entitlementsSchema = z.object({
   boostEndsAt: timeSchema.optional(),
   /** What runs until `boostEndsAt`; both absent when nothing runs. */
   boostKind: boostKindSchema.optional(),
+  /**
+   * A plan bought in a store that ended in the last days, while the account
+   * is on the free plan: which one and when, and whether it was still set to
+   * renew (the store could not take the price, or it was stopped there at the
+   * last moment). Never after a refund, a grant's end or a new purchase.
+   */
+  ended: z.object({ plan: planKeySchema, at: timeSchema, renewing: z.boolean() }).optional(),
 });
 export type Entitlements = z.infer<typeof entitlementsSchema>;
 

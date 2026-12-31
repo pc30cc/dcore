@@ -68,9 +68,9 @@ describe.skipIf(!hasDatabase)('judging a person once', () => {
       [userId, status, hoursAgo],
     );
 
-  const waiting = (options: { after?: { at: string; id: string } | null; limit?: number } = {}) => reviewPeople(pool, { after: options.after ?? null, limit: options.limit ?? 10, cap: CAP });
+  const waiting = (options: { after?: { at: string; id: string; unseen?: boolean } | null; limit?: number } = {}) => reviewPeople(pool, { after: options.after ?? null, limit: options.limit ?? 10, cap: CAP });
 
-  it('counts a person once, since the first of what waits, the longest waiting first, across pages', async () => {
+  it('counts a person once, since the first of what waits: who is shown to nobody yet first, then the longest waiting, across pages', async () => {
     const [a, b, c] = [await person(), await person(), await person()];
     await photo(a, 2, 0);
     await photo(a, 2, 1);
@@ -88,18 +88,18 @@ describe.skipIf(!hasDatabase)('judging a person once', () => {
     await client.query(`UPDATE users SET status = 7, deleted_at = now() WHERE id = $1`, [gone]);
 
     const all = await waiting();
-    expect(all.people.map((p) => p.userId)).toEqual([b, a, c]);
+    expect(all.people.map((p) => p.userId)).toEqual([a, c, b]);
     expect(all.waiting).toBe(3);
-    expect(all.oldestAtMs).toBe(all.people[0]!.sinceMs);
-    expect(Math.round((Date.now() - all.people[1]!.sinceMs) / 3_600_000)).toBe(3);
+    expect(all.oldestAtMs).toBe(all.people[2]!.sinceMs);
+    expect(Math.round((Date.now() - all.people[0]!.sinceMs) / 3_600_000)).toBe(3);
 
     const first = await waiting({ limit: 2 });
-    expect(first.people.map((p) => p.userId)).toEqual([b, a]);
+    expect(first.people.map((p) => p.userId)).toEqual([a, c]);
     expect(first.waiting).toBe(3);
     const last = first.people[1]!;
-    const second = await waiting({ limit: 2, after: { at: last.at, id: last.userId } });
-    expect(second.people.map((p) => p.userId)).toEqual([c]);
-    expect((await waiting({ after: { at: second.people[0]!.at, id: c } })).people).toEqual([]);
+    const second = await waiting({ limit: 2, after: { at: last.at, id: last.userId, unseen: last.unseen } });
+    expect(second.people.map((p) => p.userId)).toEqual([b]);
+    expect((await waiting({ after: { at: second.people[0]!.at, id: b } })).people).toEqual([]);
     expect(await reviewPeople(pool, { after: null, limit: 10, cap: CAP })).toEqual(all);
   });
 

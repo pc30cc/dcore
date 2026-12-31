@@ -44,6 +44,7 @@ import {
   type CardSource,
   type EntitlementBase,
   type PeerRenderContext,
+  holdRequest,
 } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -371,10 +372,12 @@ export class RequestService {
     const { app } = this;
     // The newest text names the event and its push: each one is news.
     const newest = sent.texts.at(-1)?.id ?? sent.id;
+    let held = false;
     if (app.realtime) {
       try {
         budget(this.request, 1);
         const sender = await requestSender(app.pg, userId, targetId, app.cfg.get().app['likes.window_days']);
+        held = sender.held;
         const card = told && sender.visible ? parseCardSource(sender.card) : null;
         if (card) {
           const caution = requestCautionOf(sent.flags, sent.body);
@@ -399,6 +402,11 @@ export class RequestService {
       }
     }
     if (!told) return;
+    if (held) {
+      // Nobody is shown the sender yet: told when their photos are approved.
+      await holdRequest(app.redis, app.keys, userId, sent.id).catch((error: unknown) => this.log.warn({ err: error }, 'request: not kept for telling'));
+      return;
+    }
     void app.jobs
       .add('push', 'send', jobId('send', 'request', newest), { type: 'request', userId: targetId, requestId: sent.id }, { attempts: 3, backoffMs: 5_000 })
       .catch((error: unknown) => this.log.warn({ err: error }, 'request: push not queued'));

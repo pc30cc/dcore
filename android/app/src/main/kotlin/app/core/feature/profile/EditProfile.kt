@@ -44,6 +44,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.feature.call.callDuration
+import app.core.feature.card.DetailsNotice
 import app.core.feature.card.DetailsSource
 import app.core.feature.card.ProfileDetailsDialog
 import app.core.feature.card.ProfileIcons
@@ -269,6 +270,7 @@ fun EditProfileRoute(onBack: () -> Unit) {
                 onSuperlike = null,
                 onLikeItem = {},
                 middle = rememberMiddle(ownsMessages = false),
+                notice = profile.photos.photoWait()?.let { DetailsNotice(0, brandString(it.line())) },
             )
         }
     }

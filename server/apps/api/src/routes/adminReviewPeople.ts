@@ -63,7 +63,7 @@ import { decideVideo, videoReasonRefused, videoUrlsOf } from './adminVideos.js';
 
 const userParams = z.object({ id: publicUidSchema });
 /** The place of the last person shown: since when they wait, and their public id, never the raw one. */
-const cursorSchema = z.object({ at: exactTimeKeySchema, u: publicUidSchema });
+const cursorSchema = z.object({ at: exactTimeKeySchema, u: publicUidSchema, n: z.literal(1).optional() });
 
 /** The rows read of one queue at most; more than this many waiting is a list nobody gets to the end of. */
 const QUEUE_CAP = 5_000;
@@ -322,15 +322,15 @@ export const adminReviewPeopleRoutes: FastifyPluginAsyncZod = async (app) => {
       preHandler: app.requirePermission('moderation.read'),
       // Who waits, and the cards of the page.
       config: { pgBudget: 2 },
-      schema: { tags, summary: 'People with anything waiting for a human, the longest waiting first', querystring: adminReviewPeopleQuerySchema, response: { 200: adminReviewPeopleSchema } },
+      schema: { tags, summary: 'People with anything waiting for a human: first those nobody is shown yet, then the longest waiting', querystring: adminReviewPeopleQuerySchema, response: { 200: adminReviewPeopleSchema } },
     },
     async (request, reply) => {
       const { limit, cursor } = request.query;
       const key = readCursorKey(cursorSchema, cursor);
       const afterId = key ? app.publicIds.user.decodeId(key.u) : null;
       if (key && afterId === null) throw badCursor();
-      const { people, waiting, oldestAtMs } = await reviewPeople(app.pg, { after: key && afterId !== null ? { at: key.at, id: afterId } : null, limit: limit + 1, cap: QUEUE_CAP });
-      const page = pageOf(people, limit, (person) => person.userId, (person) => ({ at: person.at, u: app.publicIds.user.encode(person.userId) }));
+      const { people, waiting, oldestAtMs } = await reviewPeople(app.pg, { after: key && afterId !== null ? { at: key.at, id: afterId, unseen: key.n === 1 } : null, limit: limit + 1, cap: QUEUE_CAP });
+      const page = pageOf(people, limit, (person) => person.userId, (person) => ({ at: person.at, u: app.publicIds.user.encode(person.userId), ...(person.unseen ? { n: 1 as const } : {}) }));
       const cards = page.items.length > 0 ? await reviewPeopleCards(app.pg, page.items) : new Map<string, ReviewPersonRow>();
       const cfg = app.cfg.get();
       reply.header('cache-control', 'no-store');

@@ -104,6 +104,8 @@ export function createKeys(prefix: string) {
     iapStoreCalls: (store: number, period: string) => k('iap', 'n', store, period),
     // Boosts (kv-core): what runs (`<end ms>` for a boost, `<end ms>:s` for a spotlight) and the start lock; the
     // per-cell zsets are `boosted` and `spotlighted`
+    /** The bought plan that ended in the last days: {@link EndedPlan} (kv-core). */
+    planEnded: (uid: string | bigint) => k('ended', uid),
     boostActive: (uid: string | bigint) => k('boost', uid),
     boostLock: (uid: string | bigint) => k('boost', 'lock', uid),
     /** The week's data export (kv-core, set by the API: the export's id). */
@@ -163,6 +165,10 @@ export function createKeys(prefix: string) {
     // Likes received (kv-core): weekly buckets of pending likers ({@link likeWeek}), the cap marker, the rebuilt flag
     likesIn: (uid: string | bigint, week: number) => k('lkin', uid, week),
     likesInFull: (uid: string | bigint, week: number) => k('lkin', uid, week, 'full'),
+    /** The likers of a person who are counted and named to them only once the likers' photos are approved. */
+    likesHeld: (uid: string | bigint) => k('lkheld', uid),
+    /** What a person sent while nobody was shown them: `l:<target>` a like, `r:<request>` a letter; told once their photos are approved. */
+    heldNews: (uid: string | bigint) => k('held', uid),
     likesReady: () => k('lk', 'ready'),
     /** The super likers among a bucket's likers (small: super likes are rationed). */
     likesInSuper: (uid: string | bigint, week: number) => k('lkin', uid, week, 's'),

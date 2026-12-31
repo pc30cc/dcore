@@ -297,7 +297,7 @@ describe.skipIf(!hasInfrastructure)('message request details (PostgreSQL, Valkey
       expect(eventsOf(realtime, to.publicUid, 'request').some((e) => e.id === sent.request.id)).toBe(false);
       expect((await inbox(to)).items.some((i) => i.peer.id === from.publicUid)).toBe(false);
       // The read itself, for the pair as it is now: nothing of the sender.
-      expect(await requestSender(h.app.pg, from.id, to.id, 30)).toEqual({ visible: false, card: null, distanceM: null, superliked: false });
+      expect(await requestSender(h.app.pg, from.id, to.id, 30)).toEqual({ visible: false, held: false, card: null, distanceM: null, superliked: false });
     });
   }
 

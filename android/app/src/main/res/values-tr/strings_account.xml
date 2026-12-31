@@ -268,4 +268,11 @@
         <item quantity="one">%1$s gün kaldı</item>
         <item quantity="other">%1$s gün kaldı</item>
     </plurals>
+
+    <!-- Until two photos are approved nobody is shown the person -->
+    <string name="photos_wait_title">Fotoğraflarına bakıyoruz</string>
+    <string name="photos_wait_body">Sonra seni insanlara gösterip haber vereceğiz</string>
+    <string name="photos_need_body">İki onaylı fotoğrafla insanlar seni görür</string>
+    <string name="photos_wait_line">Fotoğraflarına bakıyoruz. Sonra insanlar seni görür.</string>
+    <string name="photos_need_line">İnsanların seni görmesi için bir fotoğraf daha ekle.</string>
 </resources>

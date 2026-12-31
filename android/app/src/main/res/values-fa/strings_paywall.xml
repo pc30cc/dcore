@@ -53,10 +53,10 @@
     <string name="paywall_total">جمعاً</string>
     <string name="paywall_pick">پیشنهاد ما</string>
     <string name="paywall_cta">ادامه با %1$s</string>
-    <string name="paywall_renew_week">هر هفته خودکار تمدید می‌شه؛ از %1$s لغوش کن.</string>
-    <string name="paywall_renew_month">ماهی یه بار خودکار تمدید می‌شه؛ از %1$s لغوش کن.</string>
-    <string name="paywall_renew_months">هر %1$s ماه خودکار تمدید می‌شه؛ از %2$s لغوش کن.</string>
-    <string name="paywall_renew_year">سالی یه بار خودکار تمدید می‌شه؛ از %1$s لغوش کن.</string>
+    <string name="paywall_renew_week">هر هفته خودکار از کیف پول %1$s تمدید می‌شه؛ از همون‌جا لغوش کن.</string>
+    <string name="paywall_renew_month">ماهی یه بار خودکار از کیف پول %1$s تمدید می‌شه؛ از همون‌جا لغوش کن.</string>
+    <string name="paywall_renew_months">هر %1$s ماه خودکار از کیف پول %2$s تمدید می‌شه؛ از همون‌جا لغوش کن.</string>
+    <string name="paywall_renew_year">سالی یه بار خودکار از کیف پول %1$s تمدید می‌شه؛ از همون‌جا لغوش کن.</string>
     <string name="paywall_restore">بازیابی خرید</string>
     <string name="paywall_terms">قوانین</string>
     <string name="paywall_privacy">حریم خصوصی</string>

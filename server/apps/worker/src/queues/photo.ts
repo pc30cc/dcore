@@ -28,6 +28,7 @@ import { wakeDeletes } from '../storage/deletes.js';
 import { queueJob } from '../social/jobs.js';
 import { copyJobsFor } from '../storage/fanout.js';
 import { referralCheckJobOf } from './referral.js';
+import { shownJobOf } from './shown.js';
 import type { JobContext, QueueDefinition } from './types.js';
 import { voicePromptSweepJob, type VoicePromptSweepResult } from './voicePrompts.js';
 
@@ -291,6 +292,10 @@ export async function processPhotoJob(job: Job<ProcessJobData>, context: JobCont
     await queueJob(context.redis, config.queuePrefix, referralCheckJobOf(finished.userId, Date.now())).catch((error: unknown) =>
       log.warn({ err: error }, 'photo: the invite check was not queued; the daily sweep makes it'),
     );
+  }
+  if (finished.status !== photoStatus.code('review')) {
+    const decided = { userId: finished.userId, photoId, approved: finished.status === photoStatus.code('approved') };
+    await queueJob(context.redis, config.queuePrefix, shownJobOf(decided)).catch((error: unknown) => log.warn({ err: error }, 'photo: the person was not told where they stand'));
   }
   const status = photoStatus.name(finished.status);
   log.info({ status, modFlags: finished.modFlags }, 'photo: processed');

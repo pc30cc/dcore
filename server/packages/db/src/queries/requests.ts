@@ -289,7 +289,7 @@ export const requestBox = defineQuery(
                    ORDER BY r.id DESC
                    LIMIT ${limit + 1}::integer
                 ), seen AS (
-                  SELECT v.id FROM visible_subset(${userId}::bigint, ARRAY(SELECT peer FROM page), 1) AS v(id)
+                  SELECT v.id FROM visible_subset(${userId}::bigint, ARRAY(SELECT peer FROM page), 1) AS v(id) WHERE NOT waits_unseen(v.id)
                 ), here AS (
                   SELECT ${effectiveGeo('ml')} AS geo FROM user_locations ml WHERE ml.user_id = ${userId}::bigint
                 )
@@ -343,6 +343,8 @@ export const requestBox = defineQuery(
 export interface RequestSenderView {
   /** The recipient may see the sender now (`can_see`, context 1); when not, nothing else is read and the rest is empty. */
   visible: boolean;
+  /** The recipient may see them, but the sender's photos are not approved yet (`waits_unseen`): not visible, and told once they are. */
+  held: boolean;
   /** The sender's `profile_card()`; null when they have none, or are not visible. */
   card: unknown;
   /** Metres between the two effective cell centres; null when a cell is unknown, or the sender is not visible. */
@@ -363,9 +365,9 @@ export interface RequestSenderView {
 export const requestSender = defineQuery(
   { name: 'requests.sender', statements: 1 },
   async (db, fromId: string, toId: string, likesWindowDays: number): Promise<RequestSenderView> => {
-    const row = await one<{ visible: boolean; card: unknown; distance_m: number | null; superliked: boolean | null }>(
+    const row = await one<{ visible: boolean; held: boolean; card: unknown; distance_m: number | null; superliked: boolean | null }>(
       db,
-      sql`SELECT v.visible,
+      sql`SELECT v.visible, v.held,
                  CASE WHEN v.visible THEN profile_card(${fromId}::bigint) END AS card,
                  CASE WHEN v.visible THEN
                    (SELECT ST_Distance(${effectiveGeo('tl')}, ${effectiveGeo('fl')}, false)::integer
@@ -373,10 +375,11 @@ export const requestSender = defineQuery(
                      WHERE tl.user_id = ${toId}::bigint AND fl.user_id = ${fromId}::bigint)
                  END AS distance_m,
                  CASE WHEN v.visible THEN ${pendingSuperLike(sql`${toId}::bigint`, sql`${fromId}::bigint`, likesWindowDays)} ELSE false END AS superliked
-            FROM (SELECT can_see(${toId}::bigint, ${fromId}::bigint, 1) AS visible) v`,
+            FROM (SELECT s.sees AND NOT s.waits AS visible, s.sees AND s.waits AS held
+                    FROM (SELECT can_see(${toId}::bigint, ${fromId}::bigint, 1) AS sees, waits_unseen(${fromId}::bigint) AS waits) s) v`,
     );
-    if (row.visible !== true) return { visible: false, card: null, distanceM: null, superliked: false };
-    return { visible: true, card: row.card ?? null, distanceM: row.distance_m === null ? null : Number(row.distance_m), superliked: row.superliked === true };
+    if (row.visible !== true) return { visible: false, held: row.held === true, card: null, distanceM: null, superliked: false };
+    return { visible: true, held: false, card: row.card ?? null, distanceM: row.distance_m === null ? null : Number(row.distance_m), superliked: row.superliked === true };
   },
 );
 
@@ -417,3 +420,17 @@ export const deleteDecidedRequests = defineQuery(
                          ORDER BY r.decided_at LIMIT ${chunk}::integer)`,
     ),
 );
+
+/**
+ * Of a person's letters kept while their photos were not approved, those
+ * still waiting that the recipient may see now. One statement.
+ */
+export const heldRequestsDue = defineQuery({ name: 'requests.heldDue', statements: 1 }, async (db, fromId: string, ids: readonly string[]): Promise<{ id: string; toId: string }[]> => {
+  const rows = await many<{ id: string; to_id: string }>(
+    db,
+    sql`SELECT r.id::text AS id, r.to_id::text AS to_id FROM message_requests r
+         WHERE r.id = ANY (${ids}::bigint[]) AND r.from_id = ${fromId}::bigint AND r.status = 1 AND can_see(r.to_id, r.from_id, 1)
+         ORDER BY r.id`,
+  );
+  return rows.map((r) => ({ id: r.id, toId: r.to_id }));
+});

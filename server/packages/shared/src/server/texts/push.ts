@@ -53,6 +53,18 @@ export const pushTemplates = {
   // A decided face check: neither what was looked at nor how it went (the app's screen tells).
   'push.verification.title': { en: 'Your review is ready', fa: 'نتیجه‌ی بررسیت آماده‌ست', tr: 'İncelemenin sonucu hazır' },
   'push.verification.body': { en: 'Open the app to see it.', fa: 'برای دیدنش بزن.', tr: 'Görmek için dokun.' },
+  // The team looked at the photos: the person is shown from now on, or a refused photo keeps them from it.
+  'push.photos.shown.title': { en: 'Your photos are approved', fa: 'عکس‌هات تأیید شد', tr: 'Fotoğrafların onaylandı' },
+  'push.photos.shown.body': { en: 'From now on people see you.', fa: 'از الان بقیه می‌بیننت.', tr: 'Artık insanlar seni görüyor.' },
+  'push.photos.unseen.title': { en: 'Add another photo', fa: 'یه عکس دیگه بذار', tr: 'Bir fotoğraf daha ekle' },
+  'push.photos.unseen.body': {
+    en: 'One of your photos was not approved. With two approved photos people see you.',
+    fa: 'یکی از عکس‌هات تأیید نشد. با دو تا عکس تأییدشده بقیه می‌بیننت.',
+    tr: 'Fotoğraflarından biri onaylanmadı. İki onaylı fotoğrafla insanlar seni görür.',
+  },
+  // A bought plan that should have renewed ended: the store could not take its price.
+  'push.renewal.title': { en: 'Your plan was not renewed', fa: 'اشتراکت تمدید نشد', tr: 'Aboneliğin yenilenmedi' },
+  'push.renewal.body': { en: 'Check your balance in the store, then take it again here.', fa: 'موجودی کیف پول بازارت رو ببین و دوباره بگیرش.', tr: 'Mağazadaki bakiyene bak, sonra buradan yeniden al.' },
   // The app's words for a wave received (push_social_wave_*): they name nobody.
   'push.social.wave.title': { en: 'Someone waved at you', fa: 'یه نفر برات دست تکون داد', tr: 'Biri sana el salladı' },
   'push.social.wave.body': { en: 'Wave back to start chatting.', fa: 'تو هم دست تکون بده تا گپ بزنین.', tr: 'Sohbet için sen de el salla.' },

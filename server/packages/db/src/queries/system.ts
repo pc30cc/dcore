@@ -305,7 +305,7 @@ export const alertReads = defineQuery({ name: 'system.alertReads', statements: 1
                            AND s.store = 1 AND s.acknowledged_at IS NULL AND s.user_id IS NOT NULL
                            AND ((s.kind = 1 AND s.state IN (2, 3, 4)) OR (s.kind = 2 AND s.state = 12))
                          LIMIT ${ALERT_PLAY_UNACKED_CAP}) u) AS play_unacked,
-               (SELECT jsonb_build_object('reports', count(*) FILTER (WHERE w.report), 'letters', count(*) FILTER (WHERE NOT w.report),
+               (SELECT jsonb_build_object('reports', count(w.id) FILTER (WHERE w.report), 'letters', count(w.id) FILTER (WHERE NOT w.report),
                                           'newest_ms', ${msOf(sql`id_time(max(w.id))`)})
                   FROM ((SELECT r.id, true AS report FROM reports r
                           WHERE r.status IN (1, 2) AND r.status = 1 AND r.assigned_to IS NULL AND r.reason IN (6, 8)

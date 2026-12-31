@@ -211,6 +211,16 @@ export const adminDecidePhoto = defineQuery({ name: 'adminModeration.decidePhoto
   return photoDecisionSchema.parse(row.out);
 });
 
+/** How many of an account's photos are approved, and how many still wait or are being prepared. One statement. */
+export const photoStanding = defineQuery({ name: 'adminModeration.photoStanding', statements: 1 }, async (db, userId: string): Promise<{ approved: number; waiting: number }> => {
+  const row = await one<{ approved: number; waiting: number }>(
+    db,
+    sql`SELECT count(ph.id) FILTER (WHERE ph.status = 3)::integer AS approved, count(ph.id) FILTER (WHERE ph.status IN (1, 2))::integer AS waiting
+          FROM photos ph WHERE ph.user_id = ${userId}::bigint`,
+  );
+  return { approved: Number(row.approved), waiting: Number(row.waiting) };
+});
+
 // ─── The text queue ───────────────────────────────────────────────────────
 
 /** The text queue's statement (exported for the plan checks of the tests). */

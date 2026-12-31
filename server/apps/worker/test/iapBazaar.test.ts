@@ -218,6 +218,12 @@ describe.skipIf(!hasDatabase || !hasRedis)('the iap queue with Cafe Bazaar (Post
     expect((await db.admin.query(`SELECT 1 FROM subscriptions WHERE user_id = $1 AND store = 2`, [user])).rowCount).toBe(0);
     const state = await db.admin.query<{ state: number; next: string | null }>(`SELECT state, next_check_at::text AS next FROM store_purchases WHERE id = $1`, [purchaseId]);
     expect(state.rows[0]).toEqual({ state: 7, next: null });
+    // The person hears of it, and the app has the plan that ended for a while.
+    const pushQueue = new Queue('push', { connection: redis, prefix: context.config.queuePrefix });
+    const told = (await pushQueue.getJobs(['delayed', 'waiting'])).map((j) => j.data as { type: string; userId: string }).filter((d) => d.userId === user);
+    await pushQueue.close();
+    expect(told).toEqual([{ type: 'renewal', userId: user }]);
+    expect(JSON.parse((await redis.get(context.services.keys.planEnded(user)))!)).toMatchObject({ r: true });
   });
 
   it('renews a plan that is not sold any more as before: the same plan, a month longer, at its own price', async () => {

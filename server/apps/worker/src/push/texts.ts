@@ -150,6 +150,16 @@ export function reportOutcomeText(locale: PushLocale, outcome: 'actioned' | 'rev
 }
 
 /** A face check has its answer: the same words for a yes and a no, and not what it is about (the answer is read in the app). */
+/** A decision on the photos: shown from now on, or not (another photo is needed). */
+export function photosText(locale: PushLocale, shown: boolean, overrides?: PushOverrides): PushText {
+  const key = shown ? 'push.photos.shown' : 'push.photos.unseen';
+  return { title: pushText(`${key}.title`, locale, overrides), body: pushText(`${key}.body`, locale, overrides) };
+}
+
+export function renewalText(locale: PushLocale, overrides?: PushOverrides): PushText {
+  return { title: pushText('push.renewal.title', locale, overrides), body: pushText('push.renewal.body', locale, overrides) };
+}
+
 export function verificationText(locale: PushLocale, overrides?: PushOverrides): PushText {
   return { title: pushText('push.verification.title', locale, overrides), body: pushText('push.verification.body', locale, overrides) };
 }

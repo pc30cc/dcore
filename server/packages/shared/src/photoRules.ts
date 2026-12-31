@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+/** The approved photos somebody needs to be shown (`discovery_sync()`, `waits_unseen()`), and the least a profile keeps. */
+export const PHOTOS_MIN = 2;
+
 /**
  * The rules of photos the panel sets on the photo queue (app_config
  * `photos.rules`): whether a photo or a profile video may be refused for its

@@ -61,6 +61,7 @@ import androidx.compose.ui.util.lerp
 import app.core.R
 import app.core.feature.card.LocalDistanceUnit
 import app.core.feature.card.widenDistanceLabel
+import app.core.feature.profile.line
 import app.core.feature.match.MatchPhoto
 import app.core.feature.onboarding.LocalPreview
 import app.core.feature.referral.InviteLine
@@ -148,7 +149,7 @@ private fun OutOfCards(state: DeckUiState, asking: Boolean, number: (Int) -> Str
     val busy = state.saving || asking
     Pane(
         title = brandString(R.string.deck_exhausted_title),
-        body = brandString(R.string.deck_exhausted_body),
+        body = brandString(state.photoWait?.line() ?: R.string.deck_exhausted_body),
         action = label,
         onAction = onClick,
         photo = R.drawable.empty_deck,

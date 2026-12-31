@@ -37,6 +37,9 @@
     <string name="home_step_gain">پروفایلت می‌رسه به %1$s و بیشتر دیده می‌شی</string>
     <!-- What a plan brings, on Home's plan card. -->
     <string name="home_plan_offer">ببین کی لایکت کرده، بی‌نهایت لایک کن</string>
+    <string name="home_plan_ended">اشتراک %1$s تموم شد</string>
+    <string name="home_plan_ended_unpaid">تمدید نشد. موجودی کیف پول %1$s رو ببین و دوباره بگیرش.</string>
+    <string name="home_plan_ended_line">هر وقت خواستی دوباره بگیرش.</string>
     <!-- TalkBack, on what is left of the messages, the boosts and the super likes. -->
     <string name="home_get_more">بیشتر بگیر</string>
     <string name="likes_empty_title">هنوز لایکی نداری</string>

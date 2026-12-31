@@ -37,6 +37,9 @@
     <string name="home_step_gain">Profilin %1$s olur, daha çok görünürsün</string>
     <!-- What a plan brings, on Home's plan card. -->
     <string name="home_plan_offer">Seni kimin beğendiğini gör, sınırsız beğen</string>
+    <string name="home_plan_ended">%1$s aboneliğin bitti</string>
+    <string name="home_plan_ended_unpaid">Yenilenmedi. %1$s bakiyene bak, sonra yeniden al.</string>
+    <string name="home_plan_ended_line">İstediğin zaman yeniden alabilirsin.</string>
     <!-- TalkBack, on what is left of the messages, the boosts and the super likes. -->
     <string name="home_get_more">Daha fazlasını al</string>
     <string name="likes_empty_title">Henüz beğeni yok</string>

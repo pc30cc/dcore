@@ -17,6 +17,8 @@ import {
   requestText,
   socialText,
   supportText,
+  photosText,
+  renewalText,
   verificationText,
 } from '../push/texts.js';
 import type { JobContext, QueueDefinition } from './types.js';
@@ -95,6 +97,10 @@ export const pushJobSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('report_outcome'), userId: ID, reportId: ID, outcome: z.enum(['actioned', 'reviewed']) }),
   // A face check has its answer (`send.verification.<checkId>`): generic words, the same for a yes and a no.
   z.object({ type: z.literal('verification'), userId: ID }),
+  // The photos were looked at (`send.photos.<photoId>.<in|out>`): shown from now on, or another photo is needed.
+  z.object({ type: z.literal('photos'), userId: ID, shown: z.boolean() }),
+  // A plan that should have renewed ended (`send.renewal.<purchaseId>`).
+  z.object({ type: z.literal('renewal'), userId: ID }),
   // Social mode, naming nobody: a wave received (`send.social.<uid>.<hour>`, one an hour at most); a request to join
   // the person's plan (`send.social.plan.<planId>.<hour>`, one an hour at most per plan); the host accepted the
   // person (`send.social.accepted.<planId>.<uid>`); a plan the person was going to was cancelled
@@ -141,6 +147,8 @@ const FLAG = {
   referral_reward: null,
   report_outcome: null,
   verification: null,
+  photos: null,
+  renewal: null,
   // A wave is the start of a match: the matches switch.
   social: notifyFlags.code('matches'),
 } as const;
@@ -160,6 +168,8 @@ function alwaysGoes(data: PushJob): boolean {
     case 'referral_reward':
     case 'report_outcome':
     case 'verification':
+    case 'photos':
+    case 'renewal':
       return true;
     case 'social':
       return data.kind === 'plan_cancelled';
@@ -327,6 +337,10 @@ async function sendPushOnce(job: PushJobRun, context: JobContext, options: PushJ
         return pushPayload('report_outcome', { reportId: data.reportId, outcome: data.outcome }, { text: reportOutcomeText(locale, data.outcome, own) });
       case 'verification':
         return pushPayload('verification', {}, { text: verificationText(locale, own) });
+      case 'renewal':
+        return pushPayload('account', {}, { text: renewalText(locale, own) });
+      case 'photos':
+        return pushPayload('account', {}, { text: photosText(locale, data.shown, own) });
       case 'social':
         return pushPayload('social', { kind: data.kind, ...(data.planId ? { planId: data.planId } : {}) }, { text: socialText(locale, data.kind, own, data.reason?.[locale]) });
     }

@@ -268,4 +268,11 @@
         <item quantity="one">%1$s روز مونده</item>
         <item quantity="other">%1$s روز مونده</item>
     </plurals>
+
+    <!-- Until two photos are approved nobody is shown the person -->
+    <string name="photos_wait_title">داریم عکس‌هات رو می‌بینیم</string>
+    <string name="photos_wait_body">بعدش به بقیه نشونت می‌دیم و خبرت می‌کنیم</string>
+    <string name="photos_need_body">با دو تا عکس تأییدشده بقیه می‌بیننت</string>
+    <string name="photos_wait_line">داریم عکس‌هات رو می‌بینیم، بعدش بقیه می‌بیننت.</string>
+    <string name="photos_need_line">یه عکس دیگه بذار تا بقیه ببیننت.</string>
 </resources>

@@ -489,7 +489,13 @@ data class Entitlements(
     val boostKind: BoostKind? = null,
     /** What the plan lets the account send in chats (absent from an older server: everything). */
     val chatMedia: ChatMedia = ChatMedia(),
+    /** The bought plan that ended in the last days, while the account is on the free one. */
+    val ended: EndedPlan? = null,
 )
+
+/** [renewing]: it was still set to renew, and did not. */
+@Serializable
+data class EndedPlan(val plan: String, val at: Instant? = null, val renewing: Boolean = false)
 
 @Serializable
 data class Appeal(
