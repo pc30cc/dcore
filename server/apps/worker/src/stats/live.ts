@@ -1,3 +1,4 @@
+import { statfs } from 'node:fs/promises';
 import { statsLive } from '@app/db';
 import { STATS_QUEUE_CAP } from '@app/shared';
 import {
@@ -72,6 +73,16 @@ function writeGuard(tests: TestAccounts): string | null | undefined {
   return tests.followsFlips ? tests.version : '*';
 }
 
+/** The disk `dir` lies on (null: no such folder here). As `df`: what only root may still use counts as used. */
+export async function diskOf(dir: string): Promise<StatsLiveSnapshot['disk']> {
+  try {
+    const { bsize, blocks, bavail } = await statfs(dir);
+    return { usedBytes: Math.max(0, blocks - bavail) * bsize, totalBytes: blocks * bsize };
+  } catch {
+    return null;
+  }
+}
+
 export interface StatsLiveResult {
   leased: boolean;
   online?: number | null;
@@ -111,7 +122,7 @@ export async function statsLiveJob(context: JobContext, now: number = Date.now()
   const jobs = await queueCounts(redis, config.queuePrefix);
   const api = await readApiLatency(redis, keys, now);
   const { day, ...counts } = db;
-  const snapshot: StatsLiveSnapshot = { at: new Date(now).toISOString(), day, online, testActive, db: counts, streams, jobs, api };
+  const snapshot: StatsLiveSnapshot = { at: new Date(now).toISOString(), day, online, testActive, db: counts, streams, jobs, api, disk: await diskOf(config.backups.dir) };
   await redis.set(keys.statsLive(), JSON.stringify(snapshot), 'EX', STATS_LIVE_TTL_SECONDS);
   return { leased: true, online, testActive };
 }

@@ -418,6 +418,10 @@ export const alertKinds = [
   'partition_xid_age',
   'app_crash',
   'brake',
+  'danger',
+  'codes_not_sent',
+  'disk',
+  'api_down',
 ] as const;
 export type AlertKind = (typeof alertKinds)[number];
 export const alertKindSchema = z.enum(alertKinds);
@@ -456,6 +460,18 @@ export const ALERT_REPORTS_OVERDUE_LINE = 0;
 // the photo queue (0: never).
 /** brake: while something is closed the team is reminded this often, first when it has been closed this long. */
 export const ALERT_BRAKE_REMINDER_MS = 3_600_000;
+/** danger: a new report of danger is told at once, but two messages are at least this far apart … */
+export const ALERT_DANGER_GAP_MS = 600_000;
+/** … and while nobody has opened what waits, it is told again this often. */
+export const ALERT_DANGER_REMINDER_MS = 3_600_000;
+/** codes_not_sent: this many different numbers got no sign-in code … */
+export const ALERT_CODES_NUMBERS = 3;
+/** … within this long, and none was sent since. */
+export const ALERT_CODES_WINDOW_MS = 1_800_000;
+/** disk: the server's disk is this full or more. */
+export const ALERT_DISK_LINE = 0.8;
+/** api_down: no process of the app's API has reported for this long (it reports every 30 s). */
+export const ALERT_API_REPORT_MS = 180_000;
 /** db_down: the checker's database read failed on this many checks in a row. */
 export const ALERT_DB_DOWN_CHECKS = 3;
 /** write_behind_stuck: an entry still pending was delivered this many times or more … */

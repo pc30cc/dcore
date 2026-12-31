@@ -153,7 +153,10 @@ export async function startOtp(app: FastifyInstance, request: FastifyRequest, in
       channel = sent.channel;
       request.log.info({ provider: sent.provider, channel, failedOver: sent.failedOver, again: sentVia !== null, integrity }, 'otp sent');
       await app.redis
+        .multi()
         .set(app.keys.otpSentVia(phoneHash), sent.provider, 'EX', otp.ttl_seconds)
+        .del(app.keys.opsCodesFailed())
+        .exec()
         .catch((error: unknown) => request.log.warn({ err: error }, 'otp sent: its service not noted'));
     } catch (error) {
       await app.otp.discard(e164, input.purpose, challenge);
@@ -161,6 +164,7 @@ export async function startOtp(app: FastifyInstance, request: FastifyRequest, in
       await app.limits.refund(limits.filter((l) => l.name !== 'ip_hourly').map((l) => l.key));
       if (error instanceof SmsRoutingError) {
         request.log.warn({ attempts: error.attempts }, `otp not sent: ${error.kind}`);
+        if (error.kind === 'unavailable') await noteCodeNotSent(app, request, phoneHash);
         throw error.kind === 'rejected' ? new HttpProblem('phone_invalid') : new HttpProblem('sms_unavailable', { headers: { 'retry-after': '30' } });
       }
       throw error;
@@ -175,6 +179,17 @@ export async function startOtp(app: FastifyInstance, request: FastifyRequest, in
     resendAfterSeconds: caps.resend_seconds,
     channel,
   };
+}
+
+/** Remembers the number (its keyed hash) that got no code, for the alert `codes_not_sent`. */
+async function noteCodeNotSent(app: FastifyInstance, request: FastifyRequest, phoneHash: string): Promise<void> {
+  await app.redis
+    .multi()
+    .zadd(app.keys.opsCodesFailed(), Date.now(), phoneHash)
+    .zremrangebyrank(app.keys.opsCodesFailed(), 0, -1_001)
+    .expire(app.keys.opsCodesFailed(), DAY_MS / 1_000)
+    .exec()
+    .catch((error: unknown) => request.log.warn({ err: error }, 'otp not sent: not noted for the alert'));
 }
 
 /**

@@ -346,6 +346,7 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
         newestDrill: null,
         playUnacknowledged: 0,
         freezeMaxAge,
+        danger: { reports: 0, letters: 0, newestMs: null },
       });
       expect(freezeMaxAge).toBeGreaterThan(0);
       expected.forEach((p, i) => expect(ages[i], p.parent).toBeGreaterThanOrEqual(p.xidAge));
@@ -368,6 +369,7 @@ describe.skipIf(!hasDatabase)('admin system (migration 0039)', () => {
         newestDrill: null,
         playUnacknowledged: 0,
         freezeMaxAge,
+        danger: { reports: 0, letters: 0, newestMs: null },
       });
 
       // The newest restore drill, by its key, in the same statement.

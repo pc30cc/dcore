@@ -444,6 +444,11 @@ export function createKeys(prefix: string) {
      */
     opsIapAck: () => k('ops', 'iap', 'ack'),
     /**
+     * The numbers that got no sign-in code since the last one that was sent (kv-core zset, 24 h; member: the number's
+     * keyed hash, never the number; score: when it failed last, ms). Deleted by the next code that goes out.
+     */
+    opsCodesFailed: () => k('ops', 'codes', 'failed'),
+    /**
      * A write-behind writer's partition repair after a row found no partition (`wb:pmaint:<parent>`, kv-core,
      * `SET NX PX 60000`; value: the worker id): at most one repair a minute per parent (`partitions_maintain(parent)`,
      * then `partition_ensure_for()` for the periods of the rows that found none).

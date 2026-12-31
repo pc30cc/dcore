@@ -224,6 +224,7 @@ const alertReadsRow = z.object({
   drill: z.object({ outcome: z.number().int(), finished_ms: z.number().int() }).nullable(),
   play_unacked: z.number().int(),
   freeze_max_age: z.coerce.number().int().positive(),
+  danger: z.object({ reports: z.number().int(), letters: z.number().int(), newest_ms: z.number().int().nullable() }),
 });
 
 /** Granted Play purchases not acknowledged 48 h after their start, counted up to this. */
@@ -232,6 +233,9 @@ export const ALERT_PLAY_UNACKED_CAP = 1_000;
 export const ALERT_PLAY_ACK_LATE_MS = 48 * 3_600_000;
 /** Only purchases started within this window are read, so the count never walks the whole history. */
 export const ALERT_PLAY_ACK_WINDOW_MS = 30 * 86_400_000;
+
+/** Reports of danger, and letters about safety, counted up to this. */
+export const ALERT_DANGER_CAP = 100;
 
 /** The alert checker's pool closes a connection idle this long: above the check interval (60 s), so one connection is kept. */
 export const ALERT_POOL_IDLE_MS = 180_000;
@@ -260,6 +264,8 @@ export interface AlertReads {
   playUnacknowledged: number;
   /** The server's `autovacuum_freeze_max_age`, read in the same statement as the ages. */
   freezeMaxAge: number;
+  /** Reports of danger and letters about safety nobody has opened (at most {@link ALERT_DANGER_CAP} of each), and when the newest came. */
+  danger: { reports: number; letters: number; newestMs: number | null };
 }
 
 /**
@@ -299,6 +305,15 @@ export const alertReads = defineQuery({ name: 'system.alertReads', statements: 1
                            AND s.store = 1 AND s.acknowledged_at IS NULL AND s.user_id IS NOT NULL
                            AND ((s.kind = 1 AND s.state IN (2, 3, 4)) OR (s.kind = 2 AND s.state = 12))
                          LIMIT ${ALERT_PLAY_UNACKED_CAP}) u) AS play_unacked,
+               (SELECT jsonb_build_object('reports', count(*) FILTER (WHERE w.report), 'letters', count(*) FILTER (WHERE NOT w.report),
+                                          'newest_ms', ${msOf(sql`id_time(max(w.id))`)})
+                  FROM ((SELECT r.id, true AS report FROM reports r
+                          WHERE r.status IN (1, 2) AND r.status = 1 AND r.assigned_to IS NULL AND r.reason IN (6, 8)
+                          ORDER BY r.priority DESC, r.id LIMIT ${ALERT_DANGER_CAP})
+                        UNION ALL
+                        (SELECT s.id, false FROM support_tickets s
+                          WHERE s.status = 1 AND s.assigned_to IS NULL AND s.category = 3 AND s.first_response_at IS NULL
+                          ORDER BY s.due_at, s.id LIMIT ${ALERT_DANGER_CAP})) w) AS danger,
                current_setting('autovacuum_freeze_max_age')::bigint::text AS freeze_max_age
           FROM (SELECT 1) one
           LEFT JOIN LATERAL (SELECT r.outcome, r.finished_at FROM backup_runs r ORDER BY r.finished_at DESC, r.id DESC LIMIT 1) n ON true`,
@@ -312,6 +327,7 @@ export const alertReads = defineQuery({ name: 'system.alertReads', statements: 1
     newestDrill: row.drill === null ? null : { outcome: row.drill.outcome, finishedMs: row.drill.finished_ms },
     playUnacknowledged: row.play_unacked,
     freezeMaxAge: row.freeze_max_age,
+    danger: { reports: row.danger.reports, letters: row.danger.letters, newestMs: row.danger.newest_ms },
   };
 });
 

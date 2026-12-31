@@ -198,7 +198,7 @@ describe('the live snapshot’s API figures', () => {
     const base = { ...older, db: { ...older.db, photos: 3, videos: 1, faces: 1, reportsOpen: 1, reportsOverdue: 0, tickets: 2 }, streams, jobs };
     const unknownSurface = statsLiveSnapshotSchema.safeParse({ ...base, api: { surfaces: [{ ...api.surfaces[0], surface: 'web' }, api.surfaces[1]] } });
     expect(unknownSurface.success).toBe(true);
-    const kept = { ...base, db: { ...base.db, photoWait: null }, api: null };
+    const kept = { ...base, db: { ...base.db, photoWait: null }, api: null, disk: null };
     expect(unknownSurface.data).toEqual(kept);
     const { capped: _capped, ...withoutCapped } = api.surfaces[0]!.minutes[0]!;
     const olderShape = statsLiveSnapshotSchema.parse({ ...base, api: { surfaces: [{ ...api.surfaces[0], minutes: [withoutCapped] }] } });

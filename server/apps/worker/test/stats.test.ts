@@ -25,7 +25,7 @@ import { heartbeatKey, loadConfig, messageBatchHandler, type JobContext } from '
 import { FakePhotoModerator } from '../src/photos/moderation.js';
 import { activityRows, rollupDayOf, statsRollupJob } from '../src/stats/rollup.js';
 import { closeStatsQueues } from '../src/stats/queueCounts.js';
-import { keepTestIds, statsLiveJob } from '../src/stats/live.js';
+import { diskOf, keepTestIds, statsLiveJob } from '../src/stats/live.js';
 import { testAccountsFrom, type WorkerServices } from '../src/services.js';
 import { ensureGroupRoles, hasDatabase, loginRole, migratedDatabase, type TestDatabase } from './db.js';
 import { TEST_REDIS_URL, baseEnv, connect, hasRedis } from './support.js';
@@ -512,6 +512,10 @@ describe.skipIf(!hasDatabase || !hasRedis)('stats jobs (PostgreSQL, Valkey)', ()
     expect(snapshot.day).toBe(today);
     expect(snapshot.db.photoWait).toEqual({ sinceMs: Date.parse(`${statsAddDays(today, -9)}T12:00:00Z`), alertMinutes: 45 });
     expect(snapshot.streams.map((s) => s.name)).toEqual(['like', 'match', 'msg']);
+    expect(await diskOf('/no/such/folder')).toBeNull();
+    const disk = (await diskOf('/'))!;
+    expect(disk.usedBytes).toBeGreaterThan(0);
+    expect(disk.totalBytes).toBeGreaterThan(disk.usedBytes);
     expect(snapshot.streams[0]).toMatchObject({ name: 'like', length: 2, pending: 1, waiting: 2 });
     expect(snapshot.streams[1]).toMatchObject({ name: 'match', waiting: null });
     await redis.del(like);

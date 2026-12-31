@@ -65,6 +65,8 @@ export const statsLiveSnapshotSchema = z.object({
    * snapshot.
    */
   api: statsApiSnapshotSchema.nullable().default(null).catch(null),
+  /** The disk the backups lie on (the server's own); null: this worker sees no such folder, or an older worker wrote it. */
+  disk: z.object({ usedBytes: int, totalBytes: int }).nullable().default(null).catch(null),
 });
 export type StatsLiveSnapshot = z.infer<typeof statsLiveSnapshotSchema>;
 

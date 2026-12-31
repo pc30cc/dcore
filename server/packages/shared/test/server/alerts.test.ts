@@ -37,7 +37,11 @@ import {
   alertDbReadsOf,
   appCrashVerdict,
   backupVerdict,
+  apiDownVerdict,
   brakeStep,
+  codesNotSentVerdict,
+  dangerStep,
+  diskVerdict,
   countNewCrash,
   createKeys,
   dbDownVerdict,
@@ -144,6 +148,11 @@ const FIGURES: AlertFigure[] = [
   { kind: 'photos_waiting', waitedMs: 121 * MIN, lineMinutes: 120 },
   { kind: 'photos_waiting', waitedMs: 95 * MIN, lineMinutes: 90 },
   { kind: 'reports_overdue', count: 3 },
+  { kind: 'danger', reports: 2, letters: 0 },
+  { kind: 'danger', reports: 1, letters: 3 },
+  { kind: 'codes_not_sent', numbers: 4 },
+  { kind: 'disk', ratio: 0.84 },
+  { kind: 'api_down', silentMs: 4 * MIN },
   { kind: 'app_crash', faults: [{ faultId: '1204', reports: 37 }, { faultId: '9', reports: 21 }] },
   { kind: 'kv_down', role: 'api', reason: 'unreachable', usedRatio: null },
   { kind: 'kv_down', role: 'worker', reason: 'refusing', usedRatio: 0.995 },
@@ -321,6 +330,7 @@ describe('the alert conditions, at and under their lines', () => {
         newestDrill: null,
         playUnacknowledged: 2,
         freezeMaxAge: 200_000_000,
+        danger: { reports: 1, letters: 0, newestMs: T0 },
       }),
     ).toEqual({
       backup: { newest: { outcome: 1, finishedAtMs: T0 - HOUR }, lastDoneMs: T0 - HOUR },
@@ -329,6 +339,7 @@ describe('the alert conditions, at and under their lines', () => {
       partitions: [{ parent: 'messages', ahead: 3, xidAge: 1_000, lateMs: 3 * DAY }],
       playUnacknowledged: 2,
       freezeMaxAge: 200_000_000,
+      danger: { reports: 1, letters: 0, newestMs: T0 },
     });
   });
 
@@ -890,6 +901,67 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
     expect((await a.status(clock)).kinds.find((k) => k.kind === 'partitions')!.state).toBe('fine');
   });
 
+  it('tells danger at once, a later one ten minutes on, and again every hour until somebody opened it', async () => {
+    const { checker: a, calls } = checker();
+    const run = async (minute: number) => {
+      clock = T0 + minute * MIN;
+      await beat();
+      return (await a.tick()).sent;
+    };
+    const told = [{ kind: 'danger', state: 'firing', delivered: true }];
+    db.danger = { reports: 0, letters: 0, newestMs: null };
+    expect(await run(0)).toEqual([]);
+    db.danger = { reports: 1, letters: 0, newestMs: T0 + MIN };
+    expect(await run(1)).toEqual(told);
+    db.danger = { reports: 1, letters: 1, newestMs: T0 + 2 * MIN };
+    expect(await run(2)).toEqual([]);
+    expect(await run(11)).toEqual(told);
+    expect(await run(70)).toEqual([]);
+    expect(await run(71)).toEqual(told);
+    expect((await a.status(clock)).kinds.find((k) => k.kind === 'danger')).toMatchObject({ state: 'firing', since: new Date(T0 + MIN).toISOString() });
+    db.danger = { reports: 0, letters: 0, newestMs: null };
+    expect(await run(200)).toEqual([]);
+    expect((await a.status(clock)).kinds.find((k) => k.kind === 'danger')).toMatchObject({ state: 'fine' });
+    expect(calls).toHaveLength(3);
+    expect(String(calls[1]!.body['text'])).toContain('Unopened reports of a threat or danger to a child: 1; Unopened letters about safety: 1');
+  });
+
+  it('says that no code goes out at the third number, and that it is over only once one was sent', async () => {
+    const { checker: a } = checker();
+    await redis.zadd(keys.opsCodesFailed(), clock, 'n1', clock, 'n2');
+    expect((await a.tick()).sent).toEqual([]);
+    await redis.zadd(keys.opsCodesFailed(), clock, 'n3');
+    expect(await minutes(a, 1)).toEqual([[{ kind: 'codes_not_sent', state: 'firing', delivered: true }]]);
+    // Nobody tried for an hour: still so.
+    clock += HOUR;
+    expect((await minutes(a, 6)).flat()).toEqual([]);
+    expect((await a.status(clock)).kinds.find((k) => k.kind === 'codes_not_sent')).toMatchObject({ state: 'firing' });
+    await redis.del(keys.opsCodesFailed());
+    expect((await minutes(a, ALERT_CLEAR_AFTER_CHECKS)).flat()).toEqual([{ kind: 'codes_not_sent', state: 'cleared', delivered: true }]);
+  });
+
+  it('says that the API is silent after three minutes, whether its last report stayed or was removed', async () => {
+    const { checker: a } = checker({ role: 'worker' });
+    await redis.hset(keys.providersApplied(), 'api:one', JSON.stringify({ atMs: clock }), 'worker:w', JSON.stringify({ atMs: clock + 9 * MIN }));
+    expect((await a.tick()).sent).toEqual([]);
+    await redis.hdel(keys.providersApplied(), 'api:one');
+    expect((await minutes(a, 3)).flat()).toEqual([]);
+    expect((await minutes(a, 1)).flat()).toEqual([{ kind: 'api_down', state: 'firing', delivered: true }]);
+  });
+
+  it('judges danger, codes, the disk and the API at their lines', () => {
+    const waiting = { reports: 1, letters: 0, newestMs: T0 };
+    expect(dangerStep(null, waiting, T0, true)).toBeNull();
+    expect(dangerStep({ newestMs: T0, toldAt: T0 }, waiting, T0 + HOUR - 1, false)).toBeNull();
+    expect(dangerStep({ newestMs: T0, toldAt: T0 }, waiting, T0 + HOUR, false)).toEqual({ kind: 'danger', reports: 1, letters: 0 });
+    expect(codesNotSentVerdict({ recent: 2, all: 9 }, false)).toEqual({ firing: false });
+    expect(codesNotSentVerdict({ recent: 0, all: 0 }, true)).toEqual({ firing: false });
+    expect(diskVerdict({ usedBytes: 79, totalBytes: 100 })).toEqual({ firing: false });
+    expect(diskVerdict({ usedBytes: 80, totalBytes: 100 })).toEqual({ firing: true, figure: { kind: 'disk', ratio: 0.8 } });
+    expect(diskVerdict({ usedBytes: 0, totalBytes: 0 })).toEqual({ firing: false });
+    expect(apiDownVerdict(T0, T0 + 3 * MIN)).toEqual({ firing: false });
+  });
+
   it('reminds of what is closed every hour until somebody opens it, and says once when it opened by itself', async () => {
     let closed: ClosedBrake[] | null = [{ id: 'open.signups', untilMs: T0 + 90 * MIN, sinceMs: T0, by: 4 }];
     const { checker: a, calls } = checker({ brakes: () => closed });
@@ -1397,6 +1469,8 @@ describe.skipIf(!hasRedis)('the alert checker', () => {
 
   it('says kv-core refuses writes when it answers the lease with an error (OOM), with its used share when INFO answers', async () => {
     const { checker: a, calls } = checker({ role: 'worker' });
+    // The API goes on reporting.
+    await redis.hset(keys.providersApplied(), 'api:one', JSON.stringify({ atMs: clock + HOUR }));
     vi.spyOn(redis, 'eval').mockRejectedValueOnce(new OomError(OOM));
     const info = vi.spyOn(redis, 'info').mockResolvedValueOnce('# Memory\r\nused_memory:99\r\nmaxmemory:100\r\n');
     expect(await a.tick()).toEqual({ checked: false, kvDown: true, sent: [{ kind: 'kv_down', state: 'firing', delivered: true }] });
