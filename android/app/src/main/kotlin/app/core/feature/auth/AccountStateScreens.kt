@@ -382,7 +382,10 @@ fun RestrictedRoute(onDelete: () -> Unit = {}, onSupport: (() -> Unit)? = null) 
         onRetry = model::refresh,
         renewing = billing.renewing != null,
         subscribed = billing.subscribed,
-        onManage = { activity?.let { graph.store.info.openSubscriptions(it, null, billing.renewing?.manageUrl) } },
+        onManage = {
+            graph.purchases.leavingForSubscriptions()
+            activity?.let { graph.store.info.openSubscriptions(it, null, billing.renewing?.manageUrl) }
+        },
         onSignOut = askSignOut,
         onDelete = onDelete,
         onSupport = onSupport,

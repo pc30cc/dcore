@@ -228,6 +228,26 @@ export function parseBoostStamp(value: string | null | undefined, now: number = 
   return endsMs > now ? { endsMs, kind: spotlight ? 'spotlight' : 'boost' } : null;
 }
 
+/** A bought plan that ended (`ended:<uid>`), kept for {@link PLAN_ENDED_SECONDS}. */
+const endedSchema = z.object({ p: z.number().int(), at: z.number().int(), r: z.boolean() });
+export type EndedPlan = z.infer<typeof endedSchema>;
+export const PLAN_ENDED_SECONDS = 7 * 86_400;
+
+function endedOf(raw: string | null | undefined): EndedPlan | null {
+  if (!raw) return null;
+  try {
+    return endedSchema.safeParse(JSON.parse(raw)).data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Notes the end of a person's bought plan, or forgets it (null: a purchase grants again). */
+export async function notePlanEnded(redis: Redis, keys: KeyBuilder, userId: string, ended: EndedPlan | null): Promise<void> {
+  if (ended) await redis.set(keys.planEnded(userId), JSON.stringify(ended), 'EX', PLAN_ENDED_SECONDS);
+  else await redis.del(keys.planEnded(userId));
+}
+
 export interface QuotaCounters {
   likes: number;
   superlikes: number;
@@ -239,6 +259,8 @@ export interface QuotaCounters {
   boostEndsMs: number | null;
   /** What runs until `boostEndsMs` (null with it); a stamp without a kind is a boost. */
   boostKind: BoostKind | null;
+  /** The bought plan that ended in the last days. */
+  ended?: EndedPlan | null | undefined;
   /** `entv:<uid>`; null when kv-core could not be read (the cache is then not trusted). */
   version: number | null;
   /** `entwv:<uid>`. */
@@ -253,7 +275,7 @@ function count(value: string | null | undefined): number {
 /** The counters, what runs (`boost:<uid>`) and the version in one round trip to kv-core. */
 export async function readQuotaUse(redis: Redis, keys: KeyBuilder, userId: string, now: number = Date.now()): Promise<QuotaCounters> {
   const q = quotaKeys(keys, userId, now);
-  const [likes, superlikes, dm, dmGift, boosts, boost, version, walletVersion] = await redis.mget(
+  const [likes, superlikes, dm, dmGift, boosts, boost, version, walletVersion, ended] = await redis.mget(
     q.likes,
     q.superlikes,
     q.dm,
@@ -262,6 +284,7 @@ export async function readQuotaUse(redis: Redis, keys: KeyBuilder, userId: strin
     keys.boostActive(userId),
     keys.entitlementsVersion(userId),
     keys.entitlementsWalletVersion(userId),
+    keys.planEnded(userId),
   );
   const running = parseBoostStamp(boost, now);
   return {
@@ -272,6 +295,7 @@ export async function readQuotaUse(redis: Redis, keys: KeyBuilder, userId: strin
     boosts: count(boosts),
     boostEndsMs: running?.endsMs ?? null,
     boostKind: running?.kind ?? null,
+    ended: endedOf(ended),
     version: count(version),
     walletVersion: count(walletVersion),
   };
@@ -369,6 +393,8 @@ export function buildEntitlements({ base, plans, use, manageUrl, now = Date.now(
   const day = quotaPeriod('likes', now);
   const week = quotaPeriod('superlikes', now);
   const month = boostPeriod(now);
+  const ended = key === FREE_PLAN_KEY && use.ended ? use.ended : null;
+  const endedPlan = ended && plans.find((p) => p.id === ended.p);
   return {
     plan: key,
     ...(row ? { planExpiresAt: wireTime(row.expiresAtMs), autoRenew: row.autoRenew } : {}),
@@ -389,22 +415,23 @@ export function buildEntitlements({ base, plans, use, manageUrl, now = Date.now(
     },
     wallet: { ...base.wallet },
     ...(use.boostEndsMs !== null && use.boostEndsMs > now ? { boostEndsAt: wireTime(use.boostEndsMs), boostKind: use.boostKind ?? 'boost' } : {}),
+    ...(ended && endedPlan ? { ended: { plan: endedPlan.key, at: wireTime(ended.at), renewing: ended.r } } : {}),
   };
 }
 
 /** Moves when the wire object gains or changes a field, so a 304 never keeps a body of an older shape. */
-const ENTITLEMENTS_WIRE_FORMAT = 6;
+const ENTITLEMENTS_WIRE_FORMAT = 7;
 
 /**
  * The ETag of the entitlements a base and the counters give, decided
  * without building the body: the wire format, the version and digest of the
  * rows, the configuration (plan features), the counters and their periods,
- * what runs (its end and kind).
+ * what runs (its end and kind), the plan that ended.
  */
 export function entitlementsEtag(base: EntitlementBase, configFingerprint: string, use: QuotaCounters, now: number = Date.now()): string {
   const h = createHash('sha256')
     .update(
-      [ENTITLEMENTS_WIRE_FORMAT, base.n, base.w, base.d, base.st, configFingerprint, use.likes, use.superlikes, use.dm, use.dmGift, use.boosts, use.boostEndsMs ?? 0, use.boostKind ?? ''].join('|'),
+      [ENTITLEMENTS_WIRE_FORMAT, base.n, base.w, base.d, base.st, configFingerprint, use.likes, use.superlikes, use.dm, use.dmGift, use.boosts, use.boostEndsMs ?? 0, use.boostKind ?? '', use.ended ? JSON.stringify(use.ended) : ''].join('|'),
     )
     .update([utcDay(now), isoWeek(now), boostPeriod(now).period].join('|'))
     .digest('base64url')

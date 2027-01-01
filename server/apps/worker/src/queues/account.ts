@@ -22,7 +22,9 @@ import {
   type PurgeData,
   type RealtimeEndData,
   type ReferralCheckData,
+  type ShownData,
 } from '@app/shared/server';
+import { shownJob, type ShownResult } from './shown.js';
 import { DelayedError, Queue, type Job } from 'bullmq';
 import { endCallsOf } from '../calls/queue.js';
 import { exportJob, removeAdminExports, type ExportResult } from '../export/job.js';
@@ -271,6 +273,9 @@ export async function purgeJob(job: Job<PurgeData>, context: JobContext, now: ()
     keys.profileViews(data.userId),
     keys.quickPasses(data.userId),
     keys.decisions(data.userId),
+    keys.likesHeld(data.userId),
+    keys.heldNews(data.userId),
+    keys.planEnded(data.userId),
   );
   // Out of the shadowbanned ids and the quality job's queue (the counters themselves went above).
   pipeline.srem(keys.shadowbanned(), data.userId);
@@ -373,7 +378,7 @@ export async function deletionSweepJob(context: JobContext, now: () => number): 
 export function accountQueue(
   options: AccountQueueOptions = {},
 ): QueueDefinition<
-  DeletionFanoutData | PurgeData | RealtimeEndData | ReferralCheckData | Record<string, never>,
+  DeletionFanoutData | PurgeData | RealtimeEndData | ReferralCheckData | ShownData | Record<string, never>,
   | FanoutResult
   | PurgeResult
   | SweepResult
@@ -385,6 +390,7 @@ export function accountQueue(
   | ReferralSweepResult
   | GiftGroupResult
   | GiftSweepResult
+  | ShownResult
 > {
   const now = options.now ?? Date.now;
   return {
@@ -418,6 +424,7 @@ export function accountQueue(
       if (job.name === EXPORT_JOB) return exportJob(job, context);
       if (job.name === accountJobNames.supportSweep) return supportSweepJob(context);
       if (job.name === accountJobNames.referral) return referralCheckJob(job as Job<ReferralCheckData>, context, now);
+      if (job.name === accountJobNames.shown) return shownJob(job as Job<ShownData>, context);
       if (job.name === accountJobNames.referralSweep) return referralSweepJob(context, { now });
       if (job.name === accountJobNames.giftGroup) return giftGroupJob(job, context);
       if (job.name === accountJobNames.giftSweep) return giftSweepJob(context);

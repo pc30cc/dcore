@@ -105,13 +105,15 @@ internal fun Store(entitlements: Entitlements?, planNames: Map<String, String>, 
 
 /**
  * The plan: to someone without one what it would bring, with the way to the
- * plans; to someone who has one its name with a gold crown and until when.
+ * plans; to someone who has one its name with a gold crown and until when;
+ * to someone whose plan ended in the last days that it did, and why it may have.
  */
 @Composable
 private fun PlanCard(entitlements: Entitlements?, planNames: Map<String, String>, onClick: () -> Unit) {
     val t = AppTheme.template
     val c = t.colors
     val paid = entitlements?.let { PlanKey.isPaid(it.plan) } == true
+    val ended = entitlements?.ended
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = pressScale(pressed)
@@ -152,12 +154,20 @@ private fun PlanCard(entitlements: Entitlements?, planNames: Map<String, String>
             )
             Column(Modifier.align(Alignment.CenterStart).padding(Space.lgx), horizontalAlignment = Alignment.Start) {
                 Text(
-                    brandString(if (entitlements == null) R.string.me_plan else R.string.home_plan_offer),
+                    when {
+                        entitlements == null -> brandString(R.string.me_plan)
+                        ended != null -> brandString(R.string.home_plan_ended, planName(ended.plan, planNames))
+                        else -> brandString(R.string.home_plan_offer)
+                    },
                     // Broken in two even lines, not one long and a word.
                     style = t.type.h2.copy(lineBreak = LineBreak.Heading),
                     color = c.onPhoto,
                     modifier = Modifier.padding(end = 56.dp),
                 )
+                if (ended != null) {
+                    val line = if (ended.renewing) brandString(R.string.home_plan_ended_unpaid, brandString(R.string.store_name)) else brandString(R.string.home_plan_ended_line)
+                    Text(line, style = t.type.bodySm, color = c.onPhoto, modifier = Modifier.padding(top = Space.xs, end = 56.dp))
+                }
                 if (entitlements != null) {
                     Spacer(Modifier.height(Space.lg))
                     CapsuleFace(AppIcons.Crown, brandString(R.string.me_store_see))

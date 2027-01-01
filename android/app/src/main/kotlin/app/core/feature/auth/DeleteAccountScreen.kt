@@ -8,12 +8,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -82,6 +85,11 @@ class DeleteAccountModel(private val api: ServerApi, private val gate: AuthGate,
     private val dataExport = DataExport(api, clock)
 
     init {
+        readPreflight()
+    }
+
+    /** What still renews; asked again once somebody comes back from switching it off. */
+    fun readPreflight() {
         viewModelScope.launch {
             runCatchingUnlessCancelled { api.deletionPreflight() }.onSuccess { preflight -> _state.update { it.copy(preflight = preflight) } }
         }
@@ -147,12 +155,17 @@ fun DeleteAccountRoute(onBack: () -> Unit) {
             }
         }
     }
+    val scope = rememberCoroutineScope()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { if (graph.purchases.cameBack()) model.readPreflight() } }
     val subscription = state.preflight?.subscription
     DeletePage(
         restoreDate = formatDate(model.restorableUntil(), language),
         subscription = subscription != null,
         manage = managedHere(subscription, graph.purchases.store),
-        onManage = { activity?.let { graph.store.info.openSubscriptions(it, null, subscription?.manageUrl) } },
+        onManage = {
+            graph.purchases.leavingForSubscriptions()
+            activity?.let { graph.store.info.openSubscriptions(it, null, subscription?.manageUrl) }
+        },
         onExport = model::export,
         exporting = state.exporting,
         onStay = onBack,

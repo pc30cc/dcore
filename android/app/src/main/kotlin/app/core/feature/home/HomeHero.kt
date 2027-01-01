@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import app.core.LocalAppGraph
 import app.core.R
 import app.core.feature.profile.NextStep
+import app.core.feature.profile.PhotoWait
 import app.core.feature.profile.mainPhoto
 import app.core.feature.verify.FaceIcons
 import app.core.feature.verify.MissingBadge
@@ -239,6 +240,19 @@ private fun CompletionRing(percent: Int, filled: () -> Float, backdrop: GlassBac
 internal fun NextStepStrip(completeness: Int, step: NextStep, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val target = Numerals.percent((completeness + step.gain).coerceAtMost(100), screenLanguage())
     StepStrip(brandString(stepText(step.kind)), brandString(R.string.home_step_gain, target), onClick, modifier, lead = { StepSign(stepIcon(step.kind)) })
+}
+
+/** Under the photo of somebody nobody is shown yet: the photos are being looked at, or another one is needed. */
+@Composable
+internal fun PhotoWaitStrip(wait: PhotoWait, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val looking = wait == PhotoWait.Looking
+    StepStrip(
+        brandString(if (looking) R.string.photos_wait_title else R.string.me_step_photo),
+        brandString(if (looking) R.string.photos_wait_body else R.string.photos_need_body),
+        onClick,
+        modifier,
+        lead = { StepSign(if (looking) AppIcons.Clock else AppIcons.Camera) },
+    )
 }
 
 /** The disc a [StepStrip] begins with. */

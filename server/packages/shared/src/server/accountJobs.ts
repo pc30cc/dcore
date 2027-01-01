@@ -38,6 +38,8 @@ export const accountJobNames = {
   supportSweep: 'support-sweep',
   /** One invited account's pending claim decided (`referral.<uid>.<atMs>`): rewarded, refused, expired, or left waiting. */
   referral: 'referral',
+  /** A decision on a photo let a person be shown, or took them out (`shown.<uid>.<photo>`): they hear it, and what they sent meanwhile is told. */
+  shown: 'shown',
   /** Daily: pending claims past their days expired, those of accounts that left refused, the rest checked again. */
   referralSweep: 'referral-sweep',
   /** The people of one gift to a group given theirs, a step at a time (`gift-group.<giftId>`). */
@@ -80,6 +82,10 @@ export const referralCheckDataSchema = z.object({
 });
 export type ReferralCheckData = z.infer<typeof referralCheckDataSchema>;
 
+/** The decided photo after which `shown` looks where its owner stands. */
+export const shownDataSchema = z.object({ userId: id, photoId: id, approved: z.boolean() });
+export type ShownData = z.infer<typeof shownDataSchema>;
+
 /** The gift to a group whose waiting people a `gift-group` job gives theirs. */
 export const giftGroupDataSchema = z.object({ giftId: id });
 export type GiftGroupData = z.infer<typeof giftGroupDataSchema>;
@@ -98,6 +104,7 @@ export const accountJobIds = {
   purge: (userId: string, deletedAtMs: number) => jobId(accountJobNames.purge, userId, deletedAtMs),
   realtimeEnd: (userId: string, atMs: number) => jobId(accountJobNames.realtimeEnd, userId, atMs),
   referral: (userId: string, atMs: number) => jobId(accountJobNames.referral, userId, atMs),
+  shown: (data: ShownData) => jobId(accountJobNames.shown, data.userId, data.photoId, data.approved ? 'in' : 'out'),
   giftGroup: (giftId: string) => jobId(accountJobNames.giftGroup, giftId),
 };
 
@@ -112,6 +119,7 @@ export const accountJobAttempts = {
   export: { attempts: 8, backoffMs: 30_000 },
   realtimeEnd: { attempts: 12, backoffMs: 5_000 },
   referral: { attempts: 8, backoffMs: 15_000 },
+  shown: { attempts: 8, backoffMs: 5_000 },
   giftGroup: { attempts: 8, backoffMs: 5_000 },
 } as const;
 

@@ -1,7 +1,11 @@
 import {
+  ALERT_API_REPORT_MS,
+  ALERT_CODES_NUMBERS,
+  ALERT_CODES_WINDOW_MS,
   ALERT_CRASH_LINE,
   ALERT_DB_DOWN_CHECKS,
   ALERT_DEAD_LETTER_WINDOW_MS,
+  ALERT_DISK_LINE,
   ALERT_JOBS_FAILED_LINE,
   ALERT_JOBS_FAILED_WINDOW_MS,
   ALERT_KV_MEMORY_LINE,
@@ -75,6 +79,10 @@ const KIND_NAME: Readonly<Record<AlertKind, MessageKey>> = {
   partition_xid_age: 'jobs.alerts.kind.partition_xid_age',
   app_crash: 'jobs.alerts.kind.app_crash',
   brake: 'jobs.alerts.kind.brake',
+  danger: 'jobs.alerts.kind.danger',
+  codes_not_sent: 'jobs.alerts.kind.codes_not_sent',
+  disk: 'jobs.alerts.kind.disk',
+  api_down: 'jobs.alerts.kind.api_down',
 };
 
 const MINUTE_MS = 60_000;
@@ -144,6 +152,14 @@ function kindLine(entry: KindEntry, t: Translate, locale: Locale): string {
       return t('jobs.alerts.line.app_crash', { count: ALERT_CRASH_LINE });
     case 'brake':
       return t('jobs.alerts.line.brake');
+    case 'danger':
+      return t('jobs.alerts.line.danger');
+    case 'codes_not_sent':
+      return t('jobs.alerts.line.codes_not_sent', { count: ALERT_CODES_NUMBERS, minutes: ALERT_CODES_WINDOW_MS / MINUTE_MS });
+    case 'disk':
+      return t('jobs.alerts.line.disk', { percent: new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(ALERT_DISK_LINE) });
+    case 'api_down':
+      return t('jobs.alerts.line.api_down', { minutes: ALERT_API_REPORT_MS / MINUTE_MS });
     default:
       return '';
   }

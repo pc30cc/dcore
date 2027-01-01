@@ -76,6 +76,7 @@ import app.core.feature.announce.PageBanner
 import app.core.feature.announce.UnfoldingBanner
 import app.core.feature.announce.rememberPageBanner
 import app.core.feature.boost.BoostHost
+import app.core.feature.card.DetailsNotice
 import app.core.feature.card.DetailsSource
 import app.core.feature.card.ProfileDetailsDialog
 import app.core.feature.card.isolate
@@ -100,8 +101,11 @@ import app.core.feature.poem.PoemCard
 import app.core.feature.profile.NextStep
 import app.core.feature.profile.OwnProfileModel
 import app.core.feature.profile.OwnProfileUi
+import app.core.feature.profile.PhotoWait
 import app.core.feature.profile.asSeenByOthers
+import app.core.feature.profile.line
 import app.core.feature.profile.nextStep
+import app.core.feature.profile.photoWait
 import app.core.feature.referral.InviteCard
 import app.core.feature.season.SeasonHead
 import app.core.feature.verify.FaceOffer
@@ -305,6 +309,7 @@ fun HomeRoute(
             onSuperlike = null,
             onLikeItem = {},
             middle = rememberMiddle(ownsMessages = false),
+            notice = profile.photos.photoWait()?.let { DetailsNotice(0, brandString(it.line())) },
         )
     }
 }
@@ -380,11 +385,13 @@ fun HomeScreen(
     ToTopOnTabAgain { scroll.animateScrollTo(0) }
     val season = LocalSeason.current
     val points = profile?.takeIf { it.completeness < 100 }?.let { nextStep(it, fields) }
+    // Asked for another photo already: the step that says the same stays away.
+    val wait = profile?.photos?.photoWait()
     val step = when {
         profile == null || face == FaceOffer.Soon -> null
         face == FaceOffer.Try -> nextStep(profile, fields, face = true)
         else -> points
-    }
+    }?.takeIf { it.kind != NextStep.Kind.Photo || wait != PhotoWait.NeedsPhoto }
     val somebody = people != null && (people.status == LikesStatus.Loading || people.items.any { it.liker != null })
     val parts = rememberControl(AppControls.HomeParts).filter {
         when (it) {
@@ -418,8 +425,11 @@ fun HomeScreen(
                             val place = Modifier.enters(entrance, index + 1).then(if (part == HomePart.Shelf) Modifier else inset)
                             when (part) {
                                 HomePart.Season -> season?.let { SeasonHead(it, place) }
-                                HomePart.Poster -> Poster(own, poster, actions.onRetry, Modifier.onPlaced { overPoster = it.positionInParent().y - first }.then(place)) { current ->
-                                    HomeHero(own.me, current, poster, { (scroll.value - overPoster).coerceAtLeast(0f) }, origin, entrance::ring, actions.onEdit, preview, onBadge = actions.onFace)
+                                HomePart.Poster -> {
+                                    Poster(own, poster, actions.onRetry, Modifier.onPlaced { overPoster = it.positionInParent().y - first }.then(place)) { current ->
+                                        HomeHero(own.me, current, poster, { (scroll.value - overPoster).coerceAtLeast(0f) }, origin, entrance::ring, actions.onEdit, preview, onBadge = actions.onFace)
+                                    }
+                                    wait?.let { PhotoWaitStrip(it, actions.onEdit, Modifier.enters(entrance, index + 1).then(inset).padding(top = Space.md)) }
                                 }
                                 HomePart.NextStep -> NextUp(profile, step, face, alone = points == null, late = stood, actions, Modifier.padding(top = gap).then(place))
                                 HomePart.Interests -> Interests(likes, newLikes, views, actions, place)

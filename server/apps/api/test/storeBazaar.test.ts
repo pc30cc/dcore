@@ -1,14 +1,13 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { entitlementsSchema, problemSchemaFor, purchaseResultSchema, restoreResultSchema } from '@app/shared';
 import {
-  BAZAAR_RECHECK_DELAY_MS,
   BAZAAR_RENEWAL_GRACE_MS,
   BazaarVerifier,
   FakePardakht,
   FakeRealtimePublisher,
   PardakhtClient,
   RedisBazaarCallMeter,
-  bazaarCheckSpread,
+  bazaarNextCheckAt,
   signBazaarPurchase,
 } from '@app/shared/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -133,7 +132,7 @@ describe.skipIf(!hasInfrastructure)('store: Cafe Bazaar purchases against a fake
     expect(out.entitlements).toMatchObject({ plan: 'plus', source: 'bazaar', autoRenew: true });
     expect(out.entitlements.features.see_likes).toBe(true);
     const ids = jobs.jobs.filter((j) => j.queue === 'iap').map((j) => j.id);
-    expect(ids).toContain(`recheck.${out.purchase.id}.${validUntil + BAZAAR_RECHECK_DELAY_MS + bazaarCheckSpread(token)}`);
+    expect(ids).toContain(`recheck.${out.purchase.id}.${bazaarNextCheckAt(validUntil, token, Date.now())}`);
     expect(ids).toContain(`refund-check.${out.purchase.id}`);
     expect(ids.some((id) => id.startsWith(`sub-end.${u.id}.2.`))).toBe(true);
     expect(ids.some((id) => id.startsWith(`ack.${out.purchase.id}`))).toBe(false);
@@ -150,13 +149,20 @@ describe.skipIf(!hasInfrastructure)('store: Cafe Bazaar purchases against a fake
     expect(again.statusCode).toBe(200);
     expect(statements(again)).toBe(0);
     expect(fake.count()).toBe(0);
-    // A restore of the known token: no call, no statement, no write.
+    // A restore asks Bazaar whether it still renews (switched off there, Bazaar tells nobody), once in 15 minutes.
+    const restoreIt = () => call(h, '/v1/store/restore', { method: 'POST', token: u.token, body: { purchases: [body(u, token, 'sub.plus.1m', 'subscription')] } });
+    fake.putSubscription(token, { sku: 'sub.plus.1m', validUntilMs: validUntil, account: billingRef(u), autoRenewing: false });
+    const off = restoreResultSchema.parse((await restoreIt()).json());
+    expect(off.entitlements).toMatchObject({ plan: 'plus', autoRenew: false });
+    expect(fake.count()).toBe(1);
+    fake.requests.length = 0;
+    // Again within them: no call, no statement, no write.
     await call(h, '/v1/me/entitlements', { token: u.token });
     const before = await written();
-    const restore = await call(h, '/v1/store/restore', { method: 'POST', token: u.token, body: { purchases: [body(u, token, 'sub.plus.1m', 'subscription')] } });
+    const restore = await restoreIt();
     expect(restore.statusCode).toBe(200);
     expect(statements(restore)).toBe(0);
-    expect(restoreResultSchema.parse(restore.json()).results).toEqual([{ purchaseToken: token, state: 'active', fresh: false }]);
+    expect(restoreResultSchema.parse(restore.json()).results).toEqual([{ purchaseToken: token, state: 'canceled', fresh: false }]);
     expect(fake.count()).toBe(0);
     expect(await written()).toBe(before);
   });

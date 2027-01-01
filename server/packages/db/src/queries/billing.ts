@@ -640,8 +640,19 @@ export const deferPurchaseCheck = defineQuery({ name: 'billing.deferCheck', stat
   return n === 1;
 });
 
-/** The r5 cell a person is found in (their discovery row), for a boost; null when they are not discoverable. */
-export const discoveryCell = defineQuery({ name: 'billing.discoveryCell', statements: 1 }, async (db, userId: string): Promise<string | null> => {
-  const row = await maybeOne<{ cell: string }>(db, sql`SELECT h3_r5::text AS cell FROM discovery WHERE user_id = ${userId}::bigint`);
-  return row?.cell ?? null;
+/**
+ * Before a boost: the r5 cell the person stands in now (a trip's while on
+ * one; null without a discovery row), and whether nobody could be shown them
+ * whatever they start: photos not approved yet, the dating side off, or
+ * invisible. Judged by what the person sees themselves: an account hidden by
+ * a ban has no row and is still not `unseen`. One statement.
+ */
+export const boostPlace = defineQuery({ name: 'billing.boostPlace', statements: 1 }, async (db, userId: string): Promise<{ cell: string | null; unseen: boolean }> => {
+  const row = await maybeOne<{ cell: string | null; unseen: boolean }>(
+    db,
+    sql`SELECT (SELECT d.h3_r5::text FROM discovery d WHERE d.user_id = p.user_id) AS cell,
+               (NOT p.mode_match OR p.incognito OR waits_unseen(p.user_id)) AS unseen
+          FROM profiles p WHERE p.user_id = ${userId}::bigint`,
+  );
+  return { cell: row?.cell ?? null, unseen: row?.unseen === true };
 });

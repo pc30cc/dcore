@@ -60,6 +60,7 @@ export * from './queues.js';
 export * from './safety/effects.js';
 export * from './safety/spam.js';
 export * from './safetyJobs.js';
+export * from './social/held.js';
 export * from './social/likes.js';
 export * from './social/lists.js';
 export * from './social/matches.js';

@@ -52,6 +52,10 @@ export type AlertFigure =
   /** Parents whose oldest partition's age is over `line` (the server's autovacuum_freeze_max_age plus 50 million). */
   | { kind: 'partition_xid_age'; parents: readonly { parent: string; xidAge: number }[]; line: number }
   /** New faults of the app with too many reports in an hour, by the number their page carries. */
+  | { kind: 'danger'; reports: number; letters: number }
+  | { kind: 'codes_not_sent'; numbers: number }
+  | { kind: 'disk'; ratio: number }
+  | { kind: 'api_down'; silentMs: number }
   | { kind: 'app_crash'; faults: readonly { faultId: string; reports: number }[] }
   /** The brakes that are closed: for how long, and how long until each opens by itself (null: somebody has to open it). */
   | { kind: 'brake'; closed: readonly { id: BrakeId; forMs: number; leftMs: number | null }[] }
@@ -139,6 +143,12 @@ interface Words {
   brakeOpened: (brakes: string) => string;
   /** Added to it where the campaigns could not go: none goes on by itself. */
   campaignsWait: string;
+  /** Reports and letters that may mean danger and nobody has opened: counts only. */
+  dangerReports: (n: string) => string;
+  dangerLetters: (n: string) => string;
+  codesNotSent: (n: string) => string;
+  disk: (percent: string) => string;
+  apiDown: (minutes: string) => string;
 }
 
 const WORDS: Record<AlertLocale, Words> = {
@@ -164,6 +174,10 @@ const WORDS: Record<AlertLocale, Words> = {
       partition_xid_age: 'پاک\u200cسازی خودکار (autovacuum) عقب مانده است',
       app_crash: 'برنامه با یک خطای تازه زیاد بسته می\u200cشود',
       brake: 'بخشی از برنامه هنوز بسته است',
+      danger: 'کسی شاید در خطر است',
+      codes_not_sent: 'کد ورود به مردم نمی\u200cرسد',
+      disk: 'دیسک سرور رو به پر شدن است',
+      api_down: 'سرور برنامه جواب نمی\u200cدهد',
       test: 'پیام آزمایشی هشدار',
     },
     kvRefusing: 'پایگاه کلید-مقدار اصلی نوشتن را رد می\u200cکند',
@@ -228,6 +242,11 @@ const WORDS: Record<AlertLocale, Words> = {
     brakeOpen: (brake, closed) => `${brake}: ${closed} است که بسته است و تا کسی بازش نکند بسته می\u200cماند`,
     brakeOpened: (brakes) => `${brakes} دوباره باز شد؛ زمانش تمام شده بود`,
     campaignsWait: '. اعلانی که ایستاده بود تا نگویید ادامه نمی\u200cدهد',
+    dangerReports: (n) => `${n} گزارش تهدید یا خطر برای کودک هنوز باز نشده است`,
+    dangerLetters: (n) => `${n} نامه\u200cی ایمنی هنوز باز نشده است`,
+    codesNotSent: (n) => `${n} شماره کد ورود نگرفتند و از آن پس هیچ کدی نرفته است؛ اعتبار و وضعیت سرویس پیامک را ببینید`,
+    disk: (percent) => `${percent} دیسک پر است؛ اگر پر شود هیچ\u200cچیز ذخیره نمی\u200cشود`,
+    apiDown: (minutes) => `${minutes} دقیقه است که هیچ فرآیند API خبری نداده است`,
   },
   en: {
     tag: 'en-GB',
@@ -251,6 +270,10 @@ const WORDS: Record<AlertLocale, Words> = {
       partition_xid_age: 'Autovacuum is not keeping up',
       app_crash: 'A new fault keeps crashing the app',
       brake: 'Part of the app is still closed',
+      danger: 'Somebody may be in danger',
+      codes_not_sent: 'Sign-in codes are not going out',
+      disk: "The server's disk is filling up",
+      api_down: "The app's API is not answering",
       test: 'Test alert',
     },
     kvRefusing: 'kv-core is refusing writes',
@@ -315,6 +338,11 @@ const WORDS: Record<AlertLocale, Words> = {
     brakeOpen: (brake, closed) => `${brake}: closed for ${closed}, until somebody opens it`,
     brakeOpened: (brakes) => `open again, the time was over: ${brakes}`,
     campaignsWait: '. A campaign that had stopped waits until somebody lets it go on',
+    dangerReports: (n) => `Unopened reports of a threat or danger to a child: ${n}`,
+    dangerLetters: (n) => `Unopened letters about safety: ${n}`,
+    codesNotSent: (n) => `${n} numbers got no sign-in code and none was sent since; check the SMS service and its credit`,
+    disk: (percent) => `${percent} of the disk is used; once it is full nothing can be saved`,
+    apiDown: (minutes) => `No API process has reported for ${minutes} min`,
   },
   tr: {
     tag: 'tr-TR',
@@ -338,6 +366,10 @@ const WORDS: Record<AlertLocale, Words> = {
       partition_xid_age: 'Autovacuum yetişemiyor',
       app_crash: 'Yeni bir hata uygulamayı sık sık çökertiyor',
       brake: 'Uygulamanın bir bölümü hâlâ kapalı',
+      danger: 'Birisi tehlikede olabilir',
+      codes_not_sent: 'Giriş kodları gönderilemiyor',
+      disk: 'Sunucunun diski doluyor',
+      api_down: "Uygulamanın API'si yanıt vermiyor",
       test: 'Test uyarısı',
     },
     kvRefusing: 'kv-core yazmaları reddediyor',
@@ -402,6 +434,11 @@ const WORDS: Record<AlertLocale, Words> = {
     brakeOpen: (brake, closed) => `${brake}: ${closed} süredir kapalı, biri açana kadar kapalı kalır`,
     brakeOpened: (brakes) => `süresi doldu, yeniden açık: ${brakes}`,
     campaignsWait: '. Duran bir bildirim, siz devam ettirene kadar bekler',
+    dangerReports: (n) => `Açılmamış tehdit veya çocuk güvenliği şikâyeti: ${n}`,
+    dangerLetters: (n) => `Açılmamış güvenlik mektubu: ${n}`,
+    codesNotSent: (n) => `${n} numara giriş kodu alamadı ve o zamandan beri hiç kod gitmedi; SMS servisini ve bakiyesini kontrol edin`,
+    disk: (percent) => `Diskin ${percent} kadarı dolu; dolarsa hiçbir şey kaydedilemez`,
+    apiDown: (minutes) => `${minutes} dakikadır hiçbir API işlemi haber vermedi`,
   },
 };
 
@@ -487,6 +524,14 @@ function detailOf(words: Words, figure: AlertFigure): string {
       return words.xidOver(n(Math.floor(figure.line / 1_000_000)), join(figure.parents.map((p) => words.xidAge(p.parent, n(Math.floor(p.xidAge / 1_000_000))))));
     case 'app_crash':
       return join(figure.faults.map((f) => words.appCrash(new Intl.NumberFormat(words.tag, { useGrouping: false }).format(Number(f.faultId)), n(f.reports))));
+    case 'danger':
+      return [figure.reports > 0 ? words.dangerReports(n(figure.reports)) : null, figure.letters > 0 ? words.dangerLetters(n(figure.letters)) : null].filter((part) => part !== null).join(words.sep);
+    case 'codes_not_sent':
+      return words.codesNotSent(n(figure.numbers));
+    case 'disk':
+      return words.disk(percent(figure.ratio));
+    case 'api_down':
+      return words.apiDown(n(Math.floor(figure.silentMs / 60_000)));
     case 'brake':
       if ('opened' in figure) return words.cleared;
       // Every one of them, each on its own line: this message is there so that none is forgotten.

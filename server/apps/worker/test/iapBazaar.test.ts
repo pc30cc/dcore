@@ -12,6 +12,7 @@ import {
   PardakhtClient,
   RedisBazaarCallMeter,
   bazaarCheckSpread,
+  bazaarNextCheckAt,
   createKeys,
   createPublicIds,
   signBazaarPurchase,
@@ -185,9 +186,16 @@ describe.skipIf(!hasDatabase || !hasRedis)('the iap queue with Cafe Bazaar (Post
     const purchaseId = await purchase(user, token, 'sub.plus.1m', 'subscription');
     expect(fake.count()).toBe(1);
     const at = validUntil + BAZAAR_RECHECK_DELAY_MS + bazaarCheckSpread(token);
+    // A day before the end first: still renewing, nothing changes and the check after the end is queued.
+    const early = bazaarNextCheckAt(validUntil, token, clock);
+    expect(early).toBeLessThan(validUntil - DAY + 1);
+    expect(await queued(`recheck.${purchaseId}.${early}`)).toBeDefined();
+    const began = clock;
+    clock = early;
+    expect(await iapQueue().process(fakeJob('recheck', { purchaseId, store: 'bazaar', atMs: early }), context)).toMatchObject({ outcome: 'applied', changed: false });
+    clock = began;
     const job = await queued(`recheck.${purchaseId}.${at}`);
     expect(job?.data).toEqual({ purchaseId, store: 'bazaar', atMs: at });
-    expect(job!.timestamp + job!.opts.delay!).toBeGreaterThanOrEqual(at - 5_000);
     expect(await queued(`refund-check.${purchaseId}`)).toBeDefined();
 
     // Bazaar charged the next month; the check runs at its time.
@@ -203,7 +211,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the iap queue with Cafe Bazaar (Post
     const sub = await db.admin.query<{ ms: string }>(`SELECT (extract(epoch FROM expires_at) * 1000)::bigint::text AS ms FROM subscriptions WHERE user_id = $1 AND store = 2`, [user]);
     expect(Number(sub.rows[0]!.ms)).toBe(validUntil + 30 * DAY + BAZAAR_RENEWAL_GRACE_MS);
     const next = validUntil + 30 * DAY + BAZAAR_RECHECK_DELAY_MS + bazaarCheckSpread(token);
-    expect(await queued(`recheck.${purchaseId}.${next}`)).toBeDefined();
+    expect(await queued(`recheck.${purchaseId}.${bazaarNextCheckAt(validUntil + 30 * DAY, token, clock)}`)).toBeDefined();
     const renewal = await db.admin.query<{ event: number; estimated: boolean | null }>(`SELECT event, amount_estimated AS estimated FROM store_events WHERE purchase_id = $1 ORDER BY id`, [purchaseId]);
     expect(renewal.rows.map((r) => r.event)).toEqual([1, 2]);
 
@@ -218,6 +226,12 @@ describe.skipIf(!hasDatabase || !hasRedis)('the iap queue with Cafe Bazaar (Post
     expect((await db.admin.query(`SELECT 1 FROM subscriptions WHERE user_id = $1 AND store = 2`, [user])).rowCount).toBe(0);
     const state = await db.admin.query<{ state: number; next: string | null }>(`SELECT state, next_check_at::text AS next FROM store_purchases WHERE id = $1`, [purchaseId]);
     expect(state.rows[0]).toEqual({ state: 7, next: null });
+    // The person hears of it, and the app has the plan that ended for a while.
+    const pushQueue = new Queue('push', { connection: redis, prefix: context.config.queuePrefix });
+    const told = (await pushQueue.getJobs(['delayed', 'waiting'])).map((j) => j.data as { type: string; userId: string }).filter((d) => d.userId === user);
+    await pushQueue.close();
+    expect(told).toEqual([{ type: 'renewal', userId: user }]);
+    expect(JSON.parse((await redis.get(context.services.keys.planEnded(user)))!)).toMatchObject({ r: true });
   });
 
   it('renews a plan that is not sold any more as before: the same plan, a month longer, at its own price', async () => {
@@ -246,7 +260,7 @@ describe.skipIf(!hasDatabase || !hasRedis)('the iap queue with Cafe Bazaar (Post
       expect(await planOf()).toEqual({ key: 'plus', ms: String(validUntil + 90 * DAY + BAZAAR_RENEWAL_GRACE_MS) });
       const events = await db.admin.query<{ event: number; micros: string }>(`SELECT event, amount_micros::text AS micros FROM store_events WHERE purchase_id = $1 ORDER BY id`, [purchaseId]);
       expect(events.rows).toEqual([{ event: 1, micros: '2190000000000' }, { event: 2, micros: '2190000000000' }]);
-      expect(await queued(`recheck.${purchaseId}.${validUntil + 90 * DAY + BAZAAR_RECHECK_DELAY_MS + bazaarCheckSpread(token)}`)).toBeDefined();
+      expect(await queued(`recheck.${purchaseId}.${bazaarNextCheckAt(validUntil + 90 * DAY, token, clock)}`)).toBeDefined();
     } finally {
       await db.admin.query(`UPDATE plans SET is_active = true, archived_at = NULL, replaced_by = NULL WHERE key = 'plus'`);
       await db.admin.query(`UPDATE store_products SET is_active = true WHERE store = 2 AND product_id IN ('sub.plus.1m', 'sub.plus.3m')`);

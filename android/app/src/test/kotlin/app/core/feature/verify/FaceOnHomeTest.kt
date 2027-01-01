@@ -54,7 +54,8 @@ class FaceOnHomeTest {
             verified = verified,
             about = about,
             intention = Intention.Serious,
-            photos = listOf(OwnPhoto("8101", 0, PhotoStatus.Approved, url = "https://media.example.com/p/8101/1/640.webp")),
+            // Two approved ones: nothing about waiting stands above the step.
+            photos = listOf("8101", "8102").mapIndexed { i, id -> OwnPhoto(id, i, PhotoStatus.Approved, url = "https://media.example.com/p/$id/1/640.webp") },
             completeness = completeness,
         ),
     )

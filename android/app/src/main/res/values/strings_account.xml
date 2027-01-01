@@ -285,4 +285,11 @@
         <item quantity="one">%1$s day left</item>
         <item quantity="other">%1$s days left</item>
     </plurals>
+
+    <!-- Until two photos are approved nobody is shown the person -->
+    <string name="photos_wait_title">We are looking at your photos</string>
+    <string name="photos_wait_body">Then we show you to people and tell you</string>
+    <string name="photos_need_body">People see you with two approved photos</string>
+    <string name="photos_wait_line">We are looking at your photos. Then people see you.</string>
+    <string name="photos_need_line">Add another photo so people can see you.</string>
 </resources>

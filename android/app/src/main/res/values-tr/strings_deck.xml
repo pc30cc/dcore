@@ -36,6 +36,7 @@
     <string name="deck_explore">Göz at bölümüne bak</string>
     <string name="deck_boost_started">Boost açık, bitiş: %1$s.</string>
     <string name="deck_boost_none">Boost hakkın kalmadı.</string>
+    <string name="deck_boost_not_shown">Profilin şu an kimseye gösterilmiyor, boost işe yaramaz. Hiçbir şey harcanmadı.</string>
     <string name="deck_boost_choice_title">Boost mu, öne çıkma mı?</string>
     <string name="deck_boost_choice_boost">Boost</string>
     <string name="deck_boost_choice_boost_line">Yarım saat boyunca yakınındaki daha çok kişi seni görür.</string>

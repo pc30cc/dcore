@@ -319,7 +319,8 @@ export async function readPendingLikes(redis: Redis, keys: KeyBuilder, userId: s
  * in two weeks' buckets (a bucket rebuild after a loss can do that) counts
  * twice; the likes page ({@link readPendingLikes}) counts each person once.
  * `without` are left out: the people who have hidden the person's number,
- * whose likes wait unseen in the buckets.
+ * whose likes wait unseen in the buckets. So are the likers whose own photos
+ * are not approved yet ({@link holdNews}).
  */
 export async function countPendingLikes(
   redis: Redis,
@@ -328,12 +329,13 @@ export async function countPendingLikes(
   now: number = Date.now(),
   without: readonly string[] = [],
 ): Promise<{ total: number; capped: boolean }> {
+  const held = await redis.smembers(keys.likesHeld(userId));
   const weeks = likeWeeks(now);
   const reply = await runScript(redis, countScript, [
     ...weeks.map((w) => keys.likesIn(userId, w)),
     ...weeks.map((w) => keys.likesInSuper(userId, w)),
     ...weeks.map((w) => keys.likesInFull(userId, w)),
-  ], [...without]);
+  ], [...new Set([...without, ...held])]);
   if (!Array.isArray(reply) || reply.length !== 2) throw new TypeError('like-count returned an unexpected reply');
   return { total: Number(reply[0]), capped: Number(reply[1]) === 1 };
 }

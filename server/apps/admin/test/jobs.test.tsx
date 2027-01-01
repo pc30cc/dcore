@@ -1,4 +1,4 @@
-import { alertKinds, expandGrants, type AdminBackupRun, type AdminSystemAlerts, type AdminSystemBackups, type AdminSystemHealth } from '@app/shared';
+import { alertKinds, backupOnlyHere, expandGrants, type AdminBackupRun, type AdminSystemAlerts, type AdminSystemBackups, type AdminSystemHealth } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -826,6 +826,20 @@ describe('the backups card', () => {
     expect(box.closest('section')!.className.split(' ')).toContain('min-w-0');
   });
 
+  it('says in amber that every copy lies on this server while none went outside in two days, and not once one did', async () => {
+    const only = (runs: AdminBackupRun[], stores: AdminSystemBackups['stores'] = []) => backups({ runs, stores });
+    const fine = [runAt(28, 'done', 'none', GB), runAt(27, 'done', 'uploaded', GB)];
+    expect(backupOnlyHere(only(fine))).toBe(false);
+    expect(backupOnlyHere(only([runAt(28, 'done', 'none', GB), runAt(25, 'done', 'uploaded', GB)]))).toBe(true);
+    const store = { memberId: 1, name: 'B', on: true, newestAt: '2026-11-28T03:10:00.000Z', sizeBytes: GB, copies: 1, state: 'ok' as const, code: null, triedAt: null };
+    expect(backupOnlyHere(only([runAt(28, 'done', 'none', GB)], [store]))).toBe(false);
+    expect(backupOnlyHere(only([runAt(28, 'done', 'none', GB)], [{ ...store, newestAt: '2026-11-25T03:10:00.000Z' }]))).toBe(true);
+    renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => only([runAt(28, 'done', 'none', GB)]) }));
+    const b = await card('Backups');
+    expect(line(b).textContent).toBe('Backed up, but only on this server');
+    expect(line(b).className).toContain('text-warning');
+  });
+
   it('says they are late in amber, naming when the last one was made', async () => {
     const late = backups({ state: 'late', lastSuccessAt: '2026-11-26T03:11:00.000Z', runs: [runAt(26, 'done', 'none', GB)] });
     renderPanel('/system/jobs', api({ 'GET /v1/admin/system/backups': () => late }));
@@ -1107,6 +1121,10 @@ describe('the alerts card', () => {
       'partition_xid_age',
       'app_crash',
       'brake',
+      'danger',
+      'codes_not_sent',
+      'disk',
+      'api_down',
     ]);
     expect(lines['worker_down']).toContain('Job runner stoppedNo beat for over 3 minutes');
     expect(lines['kv_memory']).toContain('80% of its memory limit or more');
@@ -1129,6 +1147,10 @@ describe('the alerts card', () => {
     expect(lines['partition_xid_age']).toContain('Partition transaction ageDatabase auto-cleanup (autovacuum) is not keeping up: a partition\u2019s transaction age over 250,000,000 (the server\u2019s freeze age plus 50,000,000)');
     expect(lines['app_crash']).toContain('New app crashA crash not seen before (or one that came back) reported over 20 times in an hour');
     expect(lines['brake']).toContain('Something still closedEvery hour while a brake is closed, and once when one opens by itself');
+    expect(lines['danger']).toContain('A report of dangerEvery report of a threat or danger to a child');
+    expect(lines['codes_not_sent']).toContain('Sign-in codes not going out3 different numbers got no sign-in code in 30 minutes and none was sent since');
+    expect(lines['disk']).toContain('80% of the server\'s disk or more is used');
+    expect(lines['api_down']).toContain('No API process has reported for 3 minutes');
     const backup = rowOf(a, 'backup');
     expect(backup.getAttribute('data-state')).toBe('firing');
     const state = cellOf(backup, 'State');

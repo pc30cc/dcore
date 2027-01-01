@@ -169,7 +169,7 @@ describe.skipIf(!hasInfrastructure)('admin: judging a person once', () => {
     expect(response.body.replace(/"[\d-]{10}T[\d:.]+Z"/g, '')).not.toMatch(/52\.5|29\.6/);
   });
 
-  it('lists the longest waiting first, a page at a time; a deleted account and a photo being prepared are not in it', async () => {
+  it('lists who is shown to nobody yet first, then the longest waiting, a page at a time; a deleted account and a photo being prepared are not in it', async () => {
     const people: SeededUser[] = [];
     for (let i = 0; i < 5; i += 1) people.push(await person(`Row ${i}`));
     const [a, b, c, d, e] = people as [SeededUser, SeededUser, SeededUser, SeededUser, SeededUser];
@@ -189,12 +189,12 @@ describe.skipIf(!hasInfrastructure)('admin: judging a person once', () => {
     await seedPhoto(h, e.id);
 
     const first = await list('?limit=2');
-    expect(first.items.map((i) => i.user.id)).toEqual([b.publicUid, d.publicUid]);
+    expect(first.items.map((i) => i.user.id)).toEqual([a.publicUid, e.publicUid]);
     expect(first.waiting).toBe(4);
     const second = await list(`?limit=2&cursor=${first.nextCursor}`);
-    expect(second.items.map((i) => i.user.id)).toEqual([a.publicUid, e.publicUid]);
+    expect(second.items.map((i) => i.user.id)).toEqual([b.publicUid, d.publicUid]);
     expect(second.nextCursor).toBeNull();
-    expect(part(second.items[0], 'photo')).toBeDefined();
+    expect(part(first.items[0], 'photo')).toBeDefined();
     expect((await send('/v1/admin/moderation/people?cursor=bm9wZQ')).statusCode).toBe(400);
   });
 

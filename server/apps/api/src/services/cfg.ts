@@ -48,6 +48,7 @@ import {
   type UiSettings,
   isServerFlag,
   OPENER_MAX,
+  PHOTOS_MIN,
 } from '@app/shared';
 import { ConfigPublisher, appTextDefault, appTexts, flagNeedsPlan, mergeStrings, noteConfigSeen, type KeyBuilder } from '@app/shared/server';
 import type { Redis } from 'ioredis';
@@ -666,7 +667,7 @@ export function buildSnapshot({ rows: loaded, version, nowMs = Date.now(), brand
 }
 
 /** The photo minimum of discovery (`discovery_sync()` counts two approved photos). */
-export const PHOTOS_MIN = 2;
+export { PHOTOS_MIN };
 
 /** The longest one timer waits; a moment further away is waited for in steps. */
 const TURN_WAIT_MS = 6 * 3_600_000;

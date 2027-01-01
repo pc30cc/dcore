@@ -260,6 +260,8 @@ class StoreViewModel(
     fun resumed() {
         // Back from installing the store or signing in to it: read the catalogue again.
         if (local.value.load is StoreLoad.Unavailable) return load()
+        // Back from the store's page of subscriptions: whether it still renews is read anew.
+        viewModelScope.launch { purchases.cameBack() }
         if (!sellsPlans(local.value.load)) return
         val e = entitlementRepository.entitlements.value
         if (e?.storePlan(purchases.store) != true || e.productId == null) return

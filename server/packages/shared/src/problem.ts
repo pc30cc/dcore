@@ -111,6 +111,7 @@ const catalogue = {
   message_refused: [422, 'Message refused'],
   photo_limit: [422, 'Photo limit reached'],
   photo_min: [422, 'Too few photos'],
+  not_shown: [409, 'Nobody is shown this account now'],
   upload_missing: [422, 'Upload missing'],
   purchase_invalid: [422, 'Purchase not valid'],
   limit_reached: [422, 'Limit reached'],

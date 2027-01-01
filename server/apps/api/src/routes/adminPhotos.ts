@@ -16,6 +16,7 @@ import {
   type PhotoRejectReason,
   type PhotoStatus,
 } from '@app/shared';
+import { accountJobAttempts, accountJobIds, accountJobNames } from '@app/shared/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -181,6 +182,12 @@ export async function decidePhoto(
   );
   // An approved photo may qualify an invited account (best effort: the daily sweep checks it too).
   if (outcome.outcome === 'decided' && current.status === photoStatus.code('approved')) await queueReferralCheck(app, request.log, outcome.userId);
+  if (outcome.outcome === 'decided') {
+    const decided = { userId: outcome.userId, photoId, approved: current.status === photoStatus.code('approved') };
+    await app.jobs
+      .add('account', accountJobNames.shown, accountJobIds.shown(decided), decided, { ...accountJobAttempts.shown })
+      .catch((error: unknown) => request.log.warn({ err: error }, 'photo decision: the person was not told where they stand'));
+  }
   return { photo: { id: photoId, ...after }, sideEffects: worst(sideEffects, storage) };
 }
 

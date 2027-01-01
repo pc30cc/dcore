@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
-import { createPool, instrumentPool, statementCounter, type Pool } from '@app/db';
+import { createPool, instrumentPool, statementCounter, visibleLikers, type Pool } from '@app/db';
 import { userChannel, type RealtimeEnvelope } from '@app/shared';
 import {
   FakePushSender,
   FakeRealtimePublisher,
   IdGenerator,
+  countPendingLikes,
   createKeys,
   createPublicIds,
+  holdRequest,
   readPendingLikes,
   runLikeScript,
   safetyJobNames,
@@ -30,6 +32,7 @@ import {
   type MatchStats,
 } from '../src/index.js';
 import { lkRebuildJob } from '../src/deck/likeBuckets.js';
+import { shownJob } from '../src/queues/shown.js';
 import { FakePhotoModerator } from '../src/photos/moderation.js';
 import { ensureGroupRoles, hasDatabase, loginRole, migratedDatabase, type TestDatabase } from './db.js';
 import { TEST_REDIS_URL, baseEnv, connect, eventually, hasRedis } from './support.js';
@@ -292,6 +295,61 @@ describe.skipIf(!hasDatabase || !hasRedis)('hidden contacts: the worker (Postgre
       await written([like(she, friend), 'liked'], [like(he, she), 'liked']);
       expect(heard(friend).map((e) => e.t)).toEqual(['like']);
       expect(heard(she).map((e) => [e.t, (e.d as { total: number }).total])).toEqual([['like', 1]]);
+    });
+
+    const picture = async (userId: string, status: number, position: number): Promise<string> => {
+      const id = ids.nextId();
+      await db.admin.query(`INSERT INTO photos (id, user_id, position, status, width, height, blob_ver) VALUES ($1, $2, $3, $4, 1080, 1350, 1)`, [id, userId, position, status]);
+      return id;
+    };
+    const decided = async (userId: string, photoId: string, approved: boolean) => {
+      await db.admin.query(`UPDATE photos SET status = $2, reject_reason = $3 WHERE id = $1`, [photoId, approved ? 3 : 4, approved ? null : 1]);
+      return shownJob({ data: { userId, photoId, approved } }, context);
+    };
+
+    it('waits while the photos of who sent it are not approved, and is told with the approval that shows them', async () => {
+      const [she, fan, he] = [await person('Nia'), await person('Ava'), await person('Bo')];
+      const [first, second] = [await picture(she, 2, 0), await picture(she, 2, 1)];
+      expect((await written([like(she, he), 'liked'])).likes).toMatchObject({ inserted: 1, told: 0 });
+      const letter = ids.nextId();
+      await db.admin.query(`INSERT INTO message_requests (id, from_id, to_id, body, status) VALUES ($1, $2, $3, 'hi', 1)`, [letter, she, he]);
+      await holdRequest(redis, keys, she, letter);
+      expect(heard(he)).toEqual([]);
+      expect(await pushesFor(he)).toEqual([]);
+      // Kept all the same, so a like back makes the match; but no list and no number has her.
+      expect(await waiting(he)).toEqual([she]);
+      expect((await visibleLikers(pg, he, [she], 10)).hiders).toEqual([she]);
+      await written([like(fan, he), 'liked']);
+      expect(heard(he).map((e) => (e.d as { total: number }).total)).toEqual([1]);
+
+      expect(await decided(she, first, true)).toEqual({ outcome: 'unchanged' });
+      expect(await pushesFor(she)).toEqual([]);
+      expect(await decided(she, second, true)).toEqual({ outcome: 'shown', likes: 1, requests: 1 });
+      expect(await pushesFor(she)).toEqual([{ type: 'photos', userId: she, shown: true }]);
+      expect(await pushesFor(he)).toContainEqual({ type: 'request', userId: he, requestId: letter });
+      expect((await visibleLikers(pg, he, [she], 10)).people.map((p) => p.id)).toEqual([she]);
+      expect((await countPendingLikes(redis, keys, he)).total).toBe(2);
+      // Once: a later photo says nothing again.
+      expect(await decided(she, await picture(she, 2, 2), true)).toEqual({ outcome: 'shown', likes: 0, requests: 0 });
+      expect(await pushesFor(she)).toHaveLength(1);
+    });
+
+    it('does not keep a mutual like from becoming a match', async () => {
+      const [she, he] = [await person('Nia'), await person('Bo')];
+      await picture(she, 2, 0);
+      await written([like(she, he), 'liked'], [like(he, she), 'match']);
+      expect(await count(`SELECT count(*) AS n FROM matches WHERE user_lo IN ($1, $2) AND user_hi IN ($1, $2)`, [she, he])).toBe(1);
+    });
+
+    it('is not what a refused photo ends: the person hears once that another one is needed', async () => {
+      const she = await person('Nia');
+      const [first, second] = [await picture(she, 2, 0), await picture(she, 2, 1)];
+      await phoneOf(she);
+      expect(await decided(she, first, false)).toEqual({ outcome: 'unseen' });
+      expect(await decided(she, second, false)).toEqual({ outcome: 'unchanged' });
+      expect(await pushesFor(she)).toEqual([{ type: 'photos', userId: she, shown: false }]);
+      await sendPushJob({ name: 'send', id: 'send.photos', data: { type: 'photos', userId: she, shown: false }, attemptsMade: 0, opts: {} } as never, context);
+      expect(push.sent.at(-1)?.payload).toMatchObject({ data: { type: 'account' }, title: 'یه عکس دیگه بذار' });
     });
 
     /** The two of them, each with an inbox at its cap, so a like back is found by the writer and not by the script. */

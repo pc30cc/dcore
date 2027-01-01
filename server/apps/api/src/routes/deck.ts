@@ -47,6 +47,8 @@ export const EXHAUSTED_RETRY_MS = 10 * 60_000;
 /** Clock slack between the API and the worker when comparing hide times with the queue's build time. */
 const HIDDEN_SLACK_MS = 60_000;
 const REFILL_SLOT_MS = 30_000;
+/** A queue younger than this is not built again only because somebody near started a boost. */
+const BOOST_REFILL_MS = 2 * 60_000;
 const MAX_DISTANCE_KM = 500;
 
 export const deckRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -85,12 +87,16 @@ export const deckRoutes: FastifyPluginAsyncZod = async (app) => {
       const entries = head.entries;
       const hiddenSince = new Map<string, number>();
       const changedAt = new Map<string, number>();
+      let boostedAt = 0;
       if (entries.length > 0) {
         const ids = entries.map((e) => e.userId);
-        const replies = await app.redis.pipeline().zmscore(keys.accountsHidden(), ...ids).zmscore(keys.profilesChanged(), ...ids).exec();
+        const core = app.redis.pipeline().zmscore(keys.accountsHidden(), ...ids).zmscore(keys.profilesChanged(), ...ids);
+        if (head.area !== null) core.get(keys.boostNews(head.area));
+        const replies = await core.exec();
         const failed = replies?.find(([error]) => error !== null)?.[0];
         if (!replies || failed) throw failed ?? new Error('deck: Valkey pipeline aborted');
         const [hidden, changed] = [replies[0]![1] as (string | null)[], replies[1]![1] as (string | null)[]];
+        boostedAt = Number(replies[2]?.[1] ?? 0);
         ids.forEach((id, i) => {
           if (hidden[i] !== null && hidden[i] !== undefined) hiddenSince.set(id, Number(hidden[i]));
           if (changed[i] !== null && changed[i] !== undefined) changedAt.set(id, Number(changed[i]));
@@ -167,7 +173,9 @@ export const deckRoutes: FastifyPluginAsyncZod = async (app) => {
 
       const remaining = Math.max(0, head.length - consumed);
       const exhaustedRecently = head.exhaustedAt !== null && now - head.exhaustedAt < EXHAUSTED_RETRY_MS;
-      if (remaining < settings.refill_below && !exhaustedRecently) {
+      // Somebody near pays to be met now: this pile was made before they started, so it is made again.
+      const boostWaits = boostedAt > builtAt && now - builtAt > BOOST_REFILL_MS;
+      if ((remaining < settings.refill_below && !exhaustedRecently) || boostWaits) {
         try {
           await app.jobs.add('deck', 'refill', jobId('refill', userId, Math.floor(now / REFILL_SLOT_MS)), {
             userId,

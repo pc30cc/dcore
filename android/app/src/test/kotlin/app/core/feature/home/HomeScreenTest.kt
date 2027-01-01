@@ -380,7 +380,10 @@ class HomeScreenTest {
 
     @Test
     fun aPersonOpensAndAllLeadsToTheList() {
-        show(me(), people = ready(2, listOf(person("p1", "Sara"), person("p2", "Negar"))))
+        val own = me()
+        // Two approved photos: nothing about waiting stands under the poster.
+        val photos = own.profile!!.photos + OwnPhoto("8102", 1, PhotoStatus.Approved, url = "https://media.example.com/p/8102/1/640.webp")
+        show(own.copy(profile = own.profile!!.copy(photos = photos)), people = ready(2, listOf(person("p1", "Sara"), person("p2", "Negar"))))
         compose.onNodeWithText("Near you").performScrollTo().assertIsDisplayed()
         compose.onNode(hasContentDescription("Sara", substring = true)).performScrollTo().performClick()
         compose.onNode(hasContentDescription("All, Near you")).performScrollTo().performClick()

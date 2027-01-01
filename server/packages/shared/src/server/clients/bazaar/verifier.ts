@@ -96,6 +96,15 @@ export function bazaarCheckSpread(token: string, windowMs: number = BAZAAR_CHECK
   return Number.parseInt(tokenHash(`bazaar-spread:${token}`).slice(0, 12), 16) % windowMs;
 }
 
+/** A renewing subscription is also asked once this long before its end: somebody who switched the renewal off is then not told it failed. */
+export const BAZAAR_EARLY_CHECK_MS = 24 * 3_600_000;
+
+/** When a renewing subscription gets its next check: the early one while it lies more than an hour ahead, else the one after its end. */
+export function bazaarNextCheckAt(validUntilMs: number, token: string, now: number): number {
+  const early = validUntilMs - BAZAAR_EARLY_CHECK_MS - bazaarCheckSpread(token);
+  return early - now > 3_600_000 ? early : bazaarRecheckAt(validUntilMs, token);
+}
+
 /** When a subscription that runs until `validUntilMs` is asked again. */
 export function bazaarRecheckAt(validUntilMs: number, token: string): number {
   return validUntilMs + BAZAAR_RECHECK_DELAY_MS + bazaarCheckSpread(token);
@@ -283,7 +292,7 @@ export class BazaarVerifier implements StoreVerifier {
       autoRenew: live ? sub.autoRenewing : false,
       eventMs: now,
       consumed: false,
-      nextCheckAtMs: live ? bazaarRecheckAt(sub.validUntilMs, base.token) : null,
+      nextCheckAtMs: !live ? null : sub.autoRenewing ? bazaarNextCheckAt(sub.validUntilMs, base.token, now) : bazaarRecheckAt(sub.validUntilMs, base.token),
       refundCheckAtMs: fresh && live && refundAt > now ? refundAt : null,
       needsConsume: false,
     });

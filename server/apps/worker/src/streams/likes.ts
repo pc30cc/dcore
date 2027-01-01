@@ -1,6 +1,6 @@
 import { insertLikes, mutualLikesAmong } from '@app/db';
 import { idTime, realtimeEnvelope, userChannel } from '@app/shared';
-import { appendMatch, clearPairLikes, countPendingLikes, jobId, parseCardSource, parseLikeEntry, peerSummaryOf, StreamEntryError, type LikeEntry } from '@app/shared/server';
+import { appendMatch, clearPairLikes, countPendingLikes, holdLikes, jobId, parseCardSource, parseLikeEntry, peerSummaryOf, StreamEntryError, type LikeEntry } from '@app/shared/server';
 import { deckSettingsOf } from '../deck/settings.js';
 import type { JobContext } from '../queues/types.js';
 import { queueJob } from '../social/jobs.js';
@@ -135,8 +135,10 @@ export function likeBatchHandler(context: JobContext, stats?: LikeBatchStats) {
     const byId = new Map(likes.map(({ like }) => [like.id, like]));
     const tell: ToldLike[] = [];
     const pairsTold = new Set<string>();
+    const held: LikeEntry[] = [];
     for (const row of written) {
       const like = byId.get(row.id);
+      if (like && row.held && !like.matched && !mutualPairs.has(`${like.actorId}:${like.targetId}`)) held.push(like);
       if (!like || !row.tell || like.matched) continue;
       const pair = `${like.actorId}:${like.targetId}`;
       // A like that turned out mutual is announced as a match (or is nobody's to hear of); the same pair twice in one batch is told once.
@@ -144,6 +146,7 @@ export function likeBatchHandler(context: JobContext, stats?: LikeBatchStats) {
       pairsTold.add(pair);
       tell.push({ like, actorCard: row.actorCard, targetHiders: row.targetHiders });
     }
+    await holdLikes(context.redis, services.keys, held).catch((error: unknown) => log.warn({ err: error }, 'like: a like of somebody not shown yet not kept for telling'));
     const told = await tellTargets(context, tell);
 
     if (stats) {

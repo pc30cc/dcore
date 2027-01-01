@@ -204,10 +204,12 @@ describe.skipIf(!hasInfrastructure)('OTP sign-in (PostgreSQL and Valkey)', () =>
     expect(down.statusCode).toBe(503);
     expect(down.json()).toMatchObject({ code: 'sms_unavailable' });
     h.sms.smsir.fail = null;
+    expect(await h.app.redis.zcard(h.app.keys.opsCodesFailed())).toBe(1);
     // No resend wait was left behind, and sms.ir takes over.
     const up = await post(h, '/v1/auth/otp/start', { phone: number, locale: 'fa' });
     expect(up.statusCode).toBe(200);
     expect(h.sms.smsir.codeFor(number)).toMatch(/^[0-9]{6}$/);
+    expect(await h.app.redis.exists(h.app.keys.opsCodesFailed())).toBe(0);
     // kavenegar is cooling down after its outage, so sms.ir is asked first now.
     h.sms.kavenegar.fail = 'rejected';
     h.sms.smsir.fail = 'rejected';

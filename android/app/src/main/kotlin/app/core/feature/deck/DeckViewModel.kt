@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.core.feature.boost.superlikesLeft
 import app.core.feature.card.LikeTarget
+import app.core.feature.profile.PhotoWait
+import app.core.feature.profile.photoWait
 import app.core.feature.match.MatchPhoto
 import app.core.feature.match.isFinal
 import app.core.feature.match.ownMatchPhoto
@@ -84,7 +86,7 @@ data class MatchUi(val card: ProfileCard, val conversationId: Id?, val myPhoto: 
 
 /** A one-line message under the deck. */
 enum class DeckNotice {
-    LikeOffline, LikeFailed, RateLimited, RewindNothing, Offline, BoostStarted, BoostNone, SpotlightStarted, SpotlightNone,
+    LikeOffline, LikeFailed, RateLimited, RewindNothing, Offline, BoostStarted, BoostNone, BoostNotShown, BoostFailed, SpotlightStarted, SpotlightNone,
     FiltersFailed, FiltersLimit, SnoozeFailed,
     Reported, Blocked, SafetyFailed,
     Moved,
@@ -108,6 +110,8 @@ data class DeckUiState(
     val country: String? = null,
     /** This account's own face, once read: the end of the deck shows whom the search goes on for. */
     val myPhoto: MatchPhoto? = null,
+    /** Nobody is shown this account yet: the end of the deck says so. */
+    val photoWait: PhotoWait? = null,
 ) {
     /**
      * Super likes the account can still send: null when the plan has no limit
@@ -122,6 +126,7 @@ private data class Local(
     val preferences: DiscoveryPreferences? = null,
     val country: String? = null,
     val myPhoto: MatchPhoto? = null,
+    val photoWait: PhotoWait? = null,
     val details: ProfileCard? = null,
     val sheet: DeckSheet? = null,
     val itemLike: ItemLikeState = ItemLikeState(),
@@ -166,6 +171,7 @@ class DeckViewModel(
             message = l.message,
             country = l.country,
             myPhoto = l.myPhoto,
+            photoWait = l.photoWait,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, DeckUiState(deck = deck.state.value, entitlements = entitlements.entitlements.value))
 
@@ -189,7 +195,11 @@ class DeckViewModel(
     /** The app went to the background. */
     fun stop() = deck.onBackground()
 
-    fun retry() = deck.retry()
+    fun retry() {
+        deck.retry()
+        // The photos may have been approved meanwhile.
+        if (local.value.photoWait != null) viewModelScope.launch { loadMeNow() }
+    }
 
     /** What the network costs the reader: more is fetched ahead where it costs nothing. */
     fun network(unmetered: Boolean) {
@@ -382,7 +392,10 @@ class DeckViewModel(
                     e is ApiError.Http && e.code == ProblemCodes.QUOTA_EXCEEDED && e.problem.canBuy == true ->
                         paywall.packs(if (spotlight) WalletItem.Spotlight else WalletItem.Boost, PaywallEntry.BOOSTS)
                     e is ApiError.Network -> notice(DeckNotice.Offline)
-                    else -> notice(if (spotlight) DeckNotice.SpotlightNone else DeckNotice.BoostNone)
+                    e is ApiError.Http && e.code == ProblemCodes.NOT_SHOWN -> notice(DeckNotice.BoostNotShown)
+                    e is ApiError.Http && e.code == ProblemCodes.QUOTA_EXCEEDED -> notice(if (spotlight) DeckNotice.SpotlightNone else DeckNotice.BoostNone)
+                    // Not started for a reason of the server's: what it took is given back, so nothing says "none left".
+                    else -> notice(DeckNotice.BoostFailed)
                 }
             }
         }
@@ -474,6 +487,7 @@ class DeckViewModel(
                 it.copy(
                     preferences = me.preferences ?: it.preferences,
                     myPhoto = me.profile?.photos?.let { photos -> ownMatchPhoto(photos, services::ownPhotoFile) } ?: it.myPhoto,
+                    photoWait = me.profile?.photos?.photoWait(),
                     country = me.location?.country ?: it.country,
                 )
             }

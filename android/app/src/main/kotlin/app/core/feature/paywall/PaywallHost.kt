@@ -80,6 +80,7 @@ private fun OpenPaywall(graph: AppGraph, request: PaywallRequest, config: Config
                 override fun checkAgain() = vm.checkAgain()
                 override fun stepShown() = vm.stepShown()
                 override fun manage() {
+                    graph.purchases.leavingForSubscriptions()
                     activity?.let { graph.store.info.openSubscriptions(it, vm.currentProductId(), state.entitlements?.manageUrl) }
                 }
                 override fun openLink(url: String) {

@@ -6,8 +6,9 @@ import { adminTextRowSchema, adminUserRefRowSchema } from './adminUsers.js';
 import { defineQuery } from './define.js';
 
 /**
- * Judging a person once: the people with anything waiting for a human, the
- * longest waiting first, and everything of one of them that waits.
+ * Judging a person once: the people with anything waiting for a human, those
+ * shown to nobody until their photos are approved first (`waits_unseen`), then
+ * the longest waiting, and everything of one of them that waits.
  *
  * Who waits is read from the queues' own partial indexes, which hold only
  * the rows that wait (photos_review_queue_idx, profile_videos_review_idx,
@@ -27,8 +28,8 @@ const id = adminIdText;
 const KEPT = sql`u.status NOT IN (7, 8)`;
 
 export interface ReviewPeopleOptions {
-  /** The last person of the page before: since when they wait, to the microsecond, and their id. */
-  after?: { at: string; id: string } | null | undefined;
+  /** The last person of the page before: since when they wait, to the microsecond, their id, and whether nobody is shown them yet. */
+  after?: { at: string; id: string; unseen?: boolean | undefined } | null | undefined;
   limit: number;
   /** The rows read of one queue at most. */
   cap: number;
@@ -37,7 +38,7 @@ export interface ReviewPeopleOptions {
 /** The statement of the people waiting (exported for the plan checks of the tests). */
 export function reviewPeopleStatement(options: ReviewPeopleOptions): SqlFragment {
   const cap = sql`LIMIT ${options.cap}::integer`;
-  const after = options.after ? sql`WHERE (w.since, w.user_id) > (${options.after.at}::timestamptz, ${options.after.id}::bigint)` : sql``;
+  const after = options.after ? sql`WHERE (w.seen, w.since, w.user_id) > (${options.after.unseen !== true}::boolean, ${options.after.at}::timestamptz, ${options.after.id}::bigint)` : sql``;
   return sql`WITH parts AS (
                (SELECT ph.user_id, id_time(ph.id) AS at FROM photos ph WHERE ph.status = 2 ORDER BY ph.id ${cap})
                UNION ALL
@@ -50,21 +51,22 @@ export function reviewPeopleStatement(options: ReviewPeopleOptions): SqlFragment
                (SELECT r.user_id, r.submitted_at FROM profile_reviews r JOIN users u ON u.id = r.user_id AND u.status = 2
                  WHERE r.state = 1 AND r.listed ORDER BY r.user_id ${cap})
              ), waiting AS (
-               SELECT q.user_id, min(q.at) AS since FROM parts q JOIN users u ON u.id = q.user_id AND ${KEPT} GROUP BY q.user_id
+               SELECT q.user_id, q.since, NOT waits_unseen(q.user_id) AS seen
+                 FROM (SELECT p.user_id, min(p.at) AS since FROM parts p JOIN users u ON u.id = p.user_id AND ${KEPT} GROUP BY p.user_id) q
              ), page AS (
-               SELECT w.user_id, w.since FROM waiting w ${after} ORDER BY w.since, w.user_id LIMIT ${options.limit}::integer
+               SELECT w.user_id, w.since, w.seen FROM waiting w ${after} ORDER BY w.seen, w.since, w.user_id LIMIT ${options.limit}::integer
              )
-             SELECT coalesce((SELECT jsonb_agg(jsonb_build_object('userId', pg.user_id::text, 'sinceMs', ${msOf(sql`pg.since`)},
+             SELECT coalesce((SELECT jsonb_agg(jsonb_build_object('userId', pg.user_id::text, 'unseen', NOT pg.seen, 'sinceMs', ${msOf(sql`pg.since`)},
                                                                   'at', to_char(pg.since AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-                                               ORDER BY pg.since, pg.user_id) FROM page pg), '[]'::jsonb) AS people,
+                                               ORDER BY pg.seen, pg.since, pg.user_id) FROM page pg), '[]'::jsonb) AS people,
                     (SELECT count(w.user_id)::integer FROM waiting w) AS waiting,
                     (SELECT ${msOf(sql`min(w.since)`)} FROM waiting w) AS oldest`;
 }
 
-const personKey = z.object({ userId: id, sinceMs: adminEpochMs, at: z.string() });
+const personKey = z.object({ userId: id, unseen: z.boolean(), sinceMs: adminEpochMs, at: z.string() });
 export type ReviewPersonKey = z.infer<typeof personKey>;
 
-/** The people with something waiting, the longest waiting first; how many in all and since when the first. One statement. */
+/** The people with something waiting, those nobody is shown yet first, then the longest waiting; how many in all and since when the first. One statement. */
 export const reviewPeople = defineQuery(
   { name: 'reviewPeople.waiting', statements: 1 },
   async (db, options: ReviewPeopleOptions): Promise<{ people: ReviewPersonKey[]; waiting: number; oldestAtMs: number | null }> => {

@@ -42,6 +42,9 @@
     <string name="home_step_gain">Reach %1$s and get seen more</string>
     <!-- What a plan brings, on Home's plan card. -->
     <string name="home_plan_offer">See who likes you, and like without limits</string>
+    <string name="home_plan_ended">Your %1$s plan has ended</string>
+    <string name="home_plan_ended_unpaid">It was not renewed. Check your balance in %1$s, then take it again.</string>
+    <string name="home_plan_ended_line">Take it again whenever you like.</string>
     <!-- TalkBack, on what is left of the messages, the boosts and the super likes. -->
     <string name="home_get_more">Get more</string>
     <string name="likes_empty_title">No likes yet</string>

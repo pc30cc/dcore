@@ -1,4 +1,4 @@
-import { creditWallet, discoveryCell, useWalletItem } from '@app/db';
+import { boostPlace, creditWallet, useWalletItem } from '@app/db';
 import { walletItem, wireTime, type BoostKind } from '@app/shared';
 import {
   BOOST_DURATION_MS,
@@ -21,16 +21,18 @@ import { planLimit, sessionPlan } from '../plans.js';
 /**
  * `POST /v1/boosts`: 30 minutes in the person's r5 cell, of extra
  * visibility (a boost) or first in line (a spotlight). A boost comes from
- * the month's allowance (the plan's `monthly_boosts`, counted in Valkey: no
- * statement), else from the wallet (one statement: the debit and its ledger
+ * the month's allowance (the plan's `monthly_boosts`, counted in Valkey), else from the wallet (one statement: the debit and its ledger
  * row); a spotlight only from the wallet. The start is one MULTI on kv-core:
  * `boost:<uid>` (the end, `:s` after it for a spotlight) and, when the
  * person's cell is known, `ZADD bst:<r5>` (a boost) or `spt:<r5>` (a
  * spotlight) with the trim of ended entries. One start per person at a time
  * (`boost:lock:`), and one running at a time, either kind: a start while one
  * runs answers that one's end and kind and spends nothing, so a retried
- * request never pays twice. The cell is the home cell of `loc:<uid>` (no
- * statement), else the discovery row's (one read).
+ * request never pays twice. Before anything is taken one read asks where the
+ * person is shown (a trip's cell while on one) and whether they are shown at
+ * all: nobody would meet somebody whose photos are not approved yet, who is
+ * invisible or has the dating side off (`not_shown`). Without a discovery
+ * row the cell is the home cell of `loc:<uid>`.
  */
 
 const ITEM: Record<BoostKind, number> = { boost: walletItem.code('boost'), spotlight: walletItem.code('spotlight') };
@@ -42,7 +44,8 @@ function budget(request: FastifyRequest, statements: number): void {
 export class BoostService {
   constructor(private readonly app: FastifyInstance) {}
 
-  private async cellOf(request: FastifyRequest, userId: string): Promise<string | null> {
+  /** The home cell of the last location, for somebody without a discovery row. */
+  private async homeCell(request: FastifyRequest, userId: string): Promise<string | null> {
     const { app } = this;
     try {
       const stamp = await app.redis.get(app.keys.location(userId));
@@ -51,8 +54,7 @@ export class BoostService {
     } catch (error) {
       request.log.warn({ err: error }, 'boost: last location unreadable');
     }
-    budget(request, 1);
-    return discoveryCell(app.pg, userId);
+    return null;
   }
 
   async start(request: FastifyRequest, account: ActiveAccount, kind: BoostKind, now: number = Date.now()): Promise<{ endsAt: string; kind: BoostKind; started: boolean }> {
@@ -69,6 +71,9 @@ export class BoostService {
       // Either kind running: its own end and kind, nothing spent.
       const running = await runningBoost(app.redis, app.keys, userId, now);
       if (running !== null) return { endsAt: wireTime(running.endsMs), kind: running.kind, started: false };
+      budget(request, 1);
+      const place = await boostPlace(app.pg, userId);
+      if (place.unseen) throw new HttpProblem('not_shown', { detail: 'Nobody is shown this account now; nothing was taken.' });
       const cfg = app.cfg.get();
       let allowance = false;
       const planned = await sessionPlan({ cache: app.cache, keys: app.keys, db: app.pg, log: request.log }, request, cfg, userId, account.session.storeCode);
@@ -97,7 +102,7 @@ export class BoostService {
       }
       const endMs = now + BOOST_DURATION_MS;
       try {
-        const cell = await this.cellOf(request, userId);
+        const cell = place.cell ?? (await this.homeCell(request, userId));
         await startBoost(app.redis, app.keys, userId, kind, cell, endMs, now);
       } catch (error) {
         request.log.error({ err: error }, 'boost: not started; what it took goes back');

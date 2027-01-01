@@ -36,6 +36,7 @@
     <string name="deck_explore">یه سر به کاوش بزن</string>
     <string name="deck_boost_started">بوستت تا %1$s روشنه.</string>
     <string name="deck_boost_none">بوستی برات نمونده.</string>
+    <string name="deck_boost_not_shown">الان کسی نمی‌بینتت، پس بوست فایده‌ای نداره. چیزی ازت کم نشد.</string>
     <string name="deck_boost_choice_title">بوست یا نمایش ویژه؟</string>
     <string name="deck_boost_choice_boost">بوست</string>
     <string name="deck_boost_choice_boost_line">تا نیم ساعت، آدم‌های بیشتری دور و برت می‌بیننت.</string>

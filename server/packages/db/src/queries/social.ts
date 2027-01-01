@@ -236,6 +236,8 @@ export interface WrittenLike {
    * once).
    */
   tell: boolean;
+  /** The target would be told, but the actor's photos are not approved yet (`waits_unseen`): told once they are. */
+  held: boolean;
   /** The actor's `profile_card()`, only for a super like that is told and not from a test account (the event's `from`). */
   actorCard: unknown;
   /** Everyone who has hidden the target's number, for a like that is told: the count it is told with leaves them out. */
@@ -256,7 +258,7 @@ export const insertLikes = defineQuery(
   { name: 'social.insertLikes', statements: 1 },
   async (db, likes: readonly BatchLike[], windowDays: number): Promise<WrittenLike[]> => {
     if (likes.length === 0) return [];
-    const rows = await many<{ id: string; inserted: boolean; tell: boolean; card: unknown; hiders: string[] | null }>(
+    const rows = await many<{ id: string; inserted: boolean; tell: boolean; held: boolean; card: unknown; hiders: string[] | null }>(
       db,
       sql`WITH batch AS (
             SELECT * FROM unnest(${likes.map((l) => l.targetId)}::bigint[], ${likes.map((l) => l.actorId)}::bigint[],
@@ -273,7 +275,7 @@ export const insertLikes = defineQuery(
             SELECT b.*, (i.id IS NOT NULL) AS inserted
               FROM batch b LEFT JOIN ins i ON i.target_id = b.target_id AND i.actor_id = b.actor_id AND i.id = b.id
              WHERE i.id IS NOT NULL OR b.prepaid
-          ), told AS (
+          ), may AS (
             SELECT w.id, w.inserted, w.kind, w.actor_id, w.target_id,
                    (can_see(w.target_id, w.actor_id, 1)
                     AND NOT EXISTS (SELECT 1 FROM matches m
@@ -282,14 +284,17 @@ export const insertLikes = defineQuery(
                                      WHERE e.target_id = w.target_id AND e.actor_id = w.actor_id AND e.id < w.id
                                        AND e.id >= id_floor(now() - make_interval(days => ${windowDays}::integer)))) AS tell
               FROM written w
+          ), told AS (
+            SELECT m.id, m.inserted, m.kind, m.actor_id, m.target_id, m.tell AND NOT o.waits AS tell, m.tell AND o.waits AS held
+              FROM may m CROSS JOIN LATERAL (SELECT CASE WHEN m.tell THEN waits_unseen(m.actor_id) ELSE false END AS waits) o
           )
-          SELECT t.id::text AS id, t.inserted, t.tell,
+          SELECT t.id::text AS id, t.inserted, t.tell, t.held,
                  CASE WHEN t.tell AND t.kind = 2 AND EXISTS (SELECT 1 FROM users u WHERE u.id = t.actor_id AND (u.flags & 1) = 0)
                       THEN profile_card(t.actor_id) END AS card,
                  CASE WHEN t.tell THEN ARRAY(SELECT h.id::text FROM contact_hiders(t.target_id) AS h(id)) END AS hiders
             FROM told t`,
     );
-    return rows.map((r) => ({ id: r.id, inserted: r.inserted === true, tell: r.tell === true, actorCard: r.card ?? null, targetHiders: r.hiders ?? [] }));
+    return rows.map((r) => ({ id: r.id, inserted: r.inserted === true, tell: r.tell === true, held: r.held === true, actorCard: r.card ?? null, targetHiders: r.hiders ?? [] }));
   },
 );
 
@@ -389,18 +394,21 @@ export interface VisibleLiker {
 export interface PeopleRead {
   /** Of the page's people, those the viewer may see, with their cards. */
   people: VisibleLiker[];
-  /** Everyone who has hidden the viewer's number: the caller leaves them out of its count, its page and its cursor. */
+  /** Everyone who has hidden the viewer's number, and who of the page waits for their photos' approval: the caller leaves them out of its count, its page and its cursor. */
   hiders: string[];
 }
 
 /**
  * The page itself: the first `limit` of `ids` (in the list's order) after
- * the people who have hidden the viewer's number are left out, so a page is
+ * the people who have hidden the viewer's number, and those whose photos the
+ * team has not looked at yet (`waits_unseen`), are left out, so a page is
  * never one short because of them.
  */
 const pageWithoutHiders = (viewerId: string, ids: readonly string[], limit: number) =>
   sql`hiding AS MATERIALIZED (
             SELECT h.id FROM contact_hiders(${viewerId}::bigint) AS h(id)
+            UNION
+            SELECT w.id FROM unnest(${ids}::bigint[]) AS w(id) WHERE waits_unseen(w.id)
           ), page AS (
             SELECT x.id FROM unnest(${ids}::bigint[]) WITH ORDINALITY AS x(id, n)
              WHERE NOT EXISTS (SELECT 1 FROM hiding h WHERE h.id = x.id)

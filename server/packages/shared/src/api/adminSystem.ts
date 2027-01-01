@@ -370,6 +370,24 @@ export function backupState(newest: { outcome: BackupOutcome; finishedAtMs: numb
   return nowMs - newest.finishedAtMs > BACKUP_LATE_MS ? 'late' : 'ok';
 }
 
+/** An outside copy older than this no longer counts as one. */
+export const BACKUP_OUTSIDE_MS = 48 * 3_600_000;
+
+/**
+ * Whether every good copy of the database lies on the server itself: no run
+ * of the 48 h up to the newest one went to the outside address and no store of the pool
+ * holds a current copy. Asked only of backups that are otherwise fine (a
+ * failed or late run says more).
+ */
+export function backupOnlyHere(data: AdminSystemBackups): boolean {
+  const newest = data.runs[0];
+  if (data.state !== 'ok' || newest === undefined) return false;
+  const since = Date.parse(newest.finishedAt) - BACKUP_OUTSIDE_MS;
+  if (data.runs.some((run) => run.offsite === 'uploaded' && Date.parse(run.finishedAt) >= since)) return false;
+  if (data.stores !== undefined) return !data.stores.some((store) => store.newestAt !== null && Date.parse(store.newestAt) >= since);
+  return !(data.storesSummary !== undefined && data.storesSummary.count > 0 && data.storesSummary.worst === 'ok');
+}
+
 /**
  * The restore drills' state from the newest drill: `failing` when it did not
  * end done, `late` when it did but finished more than 35 days before `nowMs`
@@ -418,6 +436,10 @@ export const alertKinds = [
   'partition_xid_age',
   'app_crash',
   'brake',
+  'danger',
+  'codes_not_sent',
+  'disk',
+  'api_down',
 ] as const;
 export type AlertKind = (typeof alertKinds)[number];
 export const alertKindSchema = z.enum(alertKinds);
@@ -456,6 +478,18 @@ export const ALERT_REPORTS_OVERDUE_LINE = 0;
 // the photo queue (0: never).
 /** brake: while something is closed the team is reminded this often, first when it has been closed this long. */
 export const ALERT_BRAKE_REMINDER_MS = 3_600_000;
+/** danger: a new report of danger is told at once, but two messages are at least this far apart … */
+export const ALERT_DANGER_GAP_MS = 600_000;
+/** … and while nobody has opened what waits, it is told again this often. */
+export const ALERT_DANGER_REMINDER_MS = 3_600_000;
+/** codes_not_sent: this many different numbers got no sign-in code … */
+export const ALERT_CODES_NUMBERS = 3;
+/** … within this long, and none was sent since. */
+export const ALERT_CODES_WINDOW_MS = 1_800_000;
+/** disk: the server's disk is this full or more. */
+export const ALERT_DISK_LINE = 0.8;
+/** api_down: no process of the app's API has reported for this long (it reports every 30 s). */
+export const ALERT_API_REPORT_MS = 180_000;
 /** db_down: the checker's database read failed on this many checks in a row. */
 export const ALERT_DB_DOWN_CHECKS = 3;
 /** write_behind_stuck: an entry still pending was delivered this many times or more … */

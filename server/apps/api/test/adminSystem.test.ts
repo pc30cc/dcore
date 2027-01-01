@@ -849,6 +849,10 @@ describe.skipIf(!hasInfrastructure)('admin: alerts', () => {
       'partition_xid_age',
       'app_crash',
       'brake',
+      'danger',
+      'codes_not_sent',
+      'disk',
+      'api_down',
     ]);
     expect(body.kinds.every((k) => k.state === 'fine' && k.since === null && k.mutedUntil === null && k.lastSentAt === null)).toBe(true);
     // partition_xid_age's line comes from the server's setting: none before the first read; the photos' is the panel's setting.

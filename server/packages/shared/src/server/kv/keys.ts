@@ -102,9 +102,13 @@ export function createKeys(prefix: string) {
     playVoidedMark: () => k('iap', 'vd', 'wm'),
     /** Calls made to a store's API in one period (kv-core): `d<yyyymmdd>` per UTC day, `m<minute>` per minute since the epoch. */
     iapStoreCalls: (store: number, period: string) => k('iap', 'n', store, period),
+    /** The bought plan that ended in the last days: {@link EndedPlan} (kv-core). */
+    planEnded: (uid: string | bigint) => k('ended', uid),
     // Boosts (kv-core): what runs (`<end ms>` for a boost, `<end ms>:s` for a spotlight) and the start lock; the
     // per-cell zsets are `boosted` and `spotlighted`
     boostActive: (uid: string | bigint) => k('boost', uid),
+    /** When a boost or a spotlight last started in an r3 cell or beside it (epoch ms, while it runs): decks built before it are refilled. */
+    boostNews: (cellR3: string) => k('bstnew', cellR3),
     boostLock: (uid: string | bigint) => k('boost', 'lock', uid),
     /** The week's data export (kv-core, set by the API: the export's id). */
     exportRequest: (uid: string | bigint) => k('exp', uid),
@@ -163,6 +167,10 @@ export function createKeys(prefix: string) {
     // Likes received (kv-core): weekly buckets of pending likers ({@link likeWeek}), the cap marker, the rebuilt flag
     likesIn: (uid: string | bigint, week: number) => k('lkin', uid, week),
     likesInFull: (uid: string | bigint, week: number) => k('lkin', uid, week, 'full'),
+    /** The likers of a person who are counted and named to them only once the likers' photos are approved. */
+    likesHeld: (uid: string | bigint) => k('lkheld', uid),
+    /** What a person sent while nobody was shown them: `l:<target>` a like, `r:<request>` a letter; told once their photos are approved. */
+    heldNews: (uid: string | bigint) => k('held', uid),
     likesReady: () => k('lk', 'ready'),
     /** The super likers among a bucket's likers (small: super likes are rationed). */
     likesInSuper: (uid: string | bigint, week: number) => k('lkin', uid, week, 's'),
@@ -443,6 +451,11 @@ export function createKeys(prefix: string) {
      * days are deleted by the writer. Counts only.
      */
     opsIapAck: () => k('ops', 'iap', 'ack'),
+    /**
+     * The numbers that got no sign-in code since the last one that was sent (kv-core zset, 24 h; member: the number's
+     * keyed hash, never the number; score: when it failed last, ms). Deleted by the next code that goes out.
+     */
+    opsCodesFailed: () => k('ops', 'codes', 'failed'),
     /**
      * A write-behind writer's partition repair after a row found no partition (`wb:pmaint:<parent>`, kv-core,
      * `SET NX PX 60000`; value: the worker id): at most one repair a minute per parent (`partitions_maintain(parent)`,

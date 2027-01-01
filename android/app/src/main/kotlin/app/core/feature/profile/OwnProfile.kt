@@ -6,6 +6,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.core.R
 import app.core.LocalAppGraph
 import app.core.common.runCatchingUnlessCancelled
 import app.core.feature.onboarding.LocalPreview
@@ -65,6 +66,34 @@ internal val OwnProfile.orderedPhotos: List<OwnPhoto> get() = photos.sortedBy { 
 
 /** The photo that leads the profile: the first one with a picture to draw (refused ones never lead). */
 internal val OwnProfile.mainPhoto: OwnPhoto? get() = orderedPhotos.firstOrNull { it.status != PhotoStatus.Rejected }
+
+/** Why nobody is shown this account yet: too few of its photos are approved. */
+enum class PhotoWait {
+    /** The team is looking at them; nothing to do. */
+    Looking,
+    /** Too few are left after a refusal: another one is needed. */
+    NeedsPhoto,
+}
+
+/** Null once [PHOTOS_SHOWN] photos are approved: from then on people see the profile. Judged by the photos alone. */
+internal fun List<OwnPhoto>.photoWait(): PhotoWait? {
+    val approved = count { it.status == PhotoStatus.Approved }
+    val coming = count { it.status == PhotoStatus.Review || it.status == PhotoStatus.Processing }
+    return when {
+        approved >= PHOTOS_SHOWN -> null
+        approved + coming >= PHOTOS_SHOWN -> PhotoWait.Looking
+        else -> PhotoWait.NeedsPhoto
+    }
+}
+
+/** The line that says so where one is enough: the preview and the end of the deck. */
+internal fun PhotoWait.line(): Int = when (this) {
+    PhotoWait.Looking -> R.string.photos_wait_line
+    PhotoWait.NeedsPhoto -> R.string.photos_need_line
+}
+
+/** As many approved photos as the server asks for before it shows somebody. */
+private const val PHOTOS_SHOWN = 2
 
 /**
  * The profile as other people see it ([app.core.feature.card.ProfileDetails]

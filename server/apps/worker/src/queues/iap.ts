@@ -18,6 +18,7 @@ import {
   entitlementsChanged,
   iapJobIds,
   isStoreError,
+  jobId,
   recheckJobSchema,
   refundCheckJobSchema,
   retryPlan,
@@ -35,7 +36,7 @@ import {
 import { DelayedError, type Job } from 'bullmq';
 import { billingSettingsOf, purchaseCoreOf, purchaseRefOf } from '../iap/core.js';
 import { takeLease } from '../lease.js';
-import { requeueJob } from '../social/jobs.js';
+import { queueJob, requeueJob } from '../social/jobs.js';
 import type { JobContext, QueueDefinition } from './types.js';
 
 /**
@@ -215,6 +216,16 @@ async function recheck(job: Job, context: JobContext, now: number): Promise<Outc
       source: storeEventSource.code(refunded ? 'admin' : 'recheck'),
       ownerHint: purchase.userId,
     });
+    if ('renewalMissed' in applied && applied.renewalMissed && applied.userId) {
+      await queueJob(context.redis, context.config.queuePrefix, {
+        queue: 'push',
+        name: 'send',
+        id: jobId('send', 'renewal', applied.purchaseId, now),
+        data: { type: 'renewal', userId: applied.userId },
+        attempts: 3,
+        backoffMs: 5_000,
+      }).catch((error: unknown) => log.warn({ err: error }, 'iap: the person was not told of the missed renewal'));
+    }
     return { outcome: applied.outcome, ...('state' in applied ? { state: applied.state, changed: applied.changed } : {}) };
   } catch (error) {
     if (error instanceof DelayedError) throw error;

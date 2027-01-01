@@ -1,6 +1,6 @@
 import type { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { BOOST_DURATION_MS, createKeys, homeCell, parentCell, readQuotaUse, runningBoost, startBoost } from '../../src/server/index.js';
+import { BOOST_DURATION_MS, cellDisk, createKeys, homeCell, parentCell, readQuotaUse, runningBoost, startBoost } from '../../src/server/index.js';
 import { dropPrefix, hasRedis, testPrefix, testRedis } from './support.js';
 
 /**
@@ -49,6 +49,8 @@ describe.skipIf(!hasRedis)('boosts and spotlights in Valkey', () => {
     await startBoost(redis, keys, '43', 'boost', cell, endMs, now);
     expect(await redis.get(keys.boostActive('43'))).toBe(String(endMs));
     expect(Number(await redis.zscore(keys.boosted(cell), '43'))).toBe(endMs);
+    // The decks in the r3 cell and beside it are told when.
+    for (const around of cellDisk(parentCell(cell, 3), 1)) expect(await redis.get(keys.boostNews(around))).toBe(String(now));
     expect(await redis.zscore(keys.spotlighted(cell), '43')).toBeNull();
     expect(await runningBoost(redis, keys, '43', now)).toEqual({ endsMs: endMs, kind: 'boost' });
     await startBoost(redis, keys, '44', 'spotlight', null, endMs, now);

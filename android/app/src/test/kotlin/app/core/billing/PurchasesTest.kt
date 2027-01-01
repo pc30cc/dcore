@@ -800,6 +800,20 @@ class PurchasesTest {
     }
 
     @Test
+    fun backFromTheStoresPageTheSubscriptionIsSentAgainOnce() = runTest {
+        val r = rig()
+        r.billing.owned += r.billing.purchase("sub.plus", "tok-plus") to ProductType.SUBSCRIPTION
+        r.known.put("tok-plus", "active")
+        assertFalse("nobody went there", r.purchases.cameBack())
+        assertTrue(r.api.restored.isEmpty())
+        r.purchases.leavingForSubscriptions()
+        assertTrue(r.purchases.cameBack())
+        assertEquals(listOf(listOf("tok-plus")), r.api.restored)
+        assertFalse("once", r.purchases.cameBack())
+        assertEquals(1, r.api.restored.size)
+    }
+
+    @Test
     fun aResyncWithoutOwnedSubscriptionsReadsTheEntitlementsAgain() = runTest {
         var reads = 0
         val r = rig()

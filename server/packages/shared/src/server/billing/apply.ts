@@ -13,6 +13,7 @@ import {
   entitlementEnvelope,
   entitlementsChanged,
   mayPrime,
+  notePlanEnded,
   readEntitlementVersions,
   readQuotaUse,
   type EntitlementBase,
@@ -178,6 +179,8 @@ export type AppliedPurchase =
        * was credited (a consumable), and has an owner.
        */
       firstGrant: boolean;
+      /** A plan that was still set to renew ended now: the store could not take its price (or it was stopped there at the last moment). */
+      renewalMissed: boolean;
       /** The view asked for (`viewStore`), when the purchase has an owner. */
       entitlements: Entitlements | null;
       base: EntitlementBase | null;
@@ -277,6 +280,8 @@ export function stateCode(state: VerifiedPurchase['state']): number {
 
 /** States that give access (a subscription until its expiry) or were credited (a consumable). */
 const GRANTING = new Set([2, 3, 4, 10, 12]);
+/** States a subscription ran in until it ended: active, canceled, grace, on hold. */
+const RAN = new Set([2, 3, 4, 5]);
 /** States of a row that never granted: pending (1), unclaimed (11). */
 const NOT_YET_GRANTED = new Set([1, 11]);
 
@@ -375,6 +380,14 @@ export class PurchaseCore {
       userId !== null &&
       GRANTING.has(out.state) &&
       (out.created || (out.stateFrom !== null && NOT_YET_GRANTED.has(out.stateFrom)) || out.credited > 0);
+    const expired = purchaseState.code('expired');
+    const ended = out.outcome === 'applied' && userId !== null && product.kind === 1 && out.state === expired && out.stateFrom !== null && RAN.has(out.stateFrom);
+    const renewalMissed = ended && out.stateFrom !== purchaseState.code('canceled');
+    // Before the views are built: they carry it.
+    if (userId && (ended || (product.kind === 1 && changed && GRANTING.has(out.state)))) {
+      const note = ended && product.planId !== null ? { p: product.planId, at: out.expiresAtMs ?? this.now(), r: renewalMissed } : null;
+      await notePlanEnded(deps.redis, deps.keys, userId, note).catch((error: unknown) => deps.log.warn({ err: error }, 'store: the end of a plan not noted'));
+    }
     let moved: EntitlementVersions | null = null;
     if (changed && userId) moved = await this.moveVersions(userId);
     await writeTokenRecord(deps.cache, deps.keys, store, hash, { p: out.purchaseId, u: userId, s: out.state, r: out.productRef, x: out.expiresAtMs }).catch(
@@ -408,6 +421,7 @@ export class PurchaseCore {
       expiresAtMs: out.expiresAtMs,
       changed,
       firstGrant,
+      renewalMissed,
       entitlements,
       base,
     };

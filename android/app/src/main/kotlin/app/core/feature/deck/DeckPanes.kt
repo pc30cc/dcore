@@ -61,6 +61,7 @@ import androidx.compose.ui.util.lerp
 import app.core.R
 import app.core.feature.card.LocalDistanceUnit
 import app.core.feature.card.widenDistanceLabel
+import app.core.feature.profile.line
 import app.core.feature.match.MatchPhoto
 import app.core.feature.onboarding.LocalPreview
 import app.core.feature.referral.InviteLine
@@ -148,7 +149,7 @@ private fun OutOfCards(state: DeckUiState, asking: Boolean, number: (Int) -> Str
     val busy = state.saving || asking
     Pane(
         title = brandString(R.string.deck_exhausted_title),
-        body = brandString(R.string.deck_exhausted_body),
+        body = brandString(state.photoWait?.line() ?: R.string.deck_exhausted_body),
         action = label,
         onAction = onClick,
         photo = R.drawable.empty_deck,
@@ -163,7 +164,7 @@ private fun OutOfCards(state: DeckUiState, asking: Boolean, number: (Int) -> Str
             if (fix != OutOfCardsFix.CheckAgain) {
                 Way(AppIcons.Rotate, brandString(R.string.deck_check_again), { checking = true; actions.retry() }, enabled = !busy, asking = checking)
             }
-            if (DeckSuggestion.Boost in state.deck.suggestions && fix != OutOfCardsFix.Boost) Way(AppIcons.Bolt, running ?: brandString(R.string.deck_boost_choice_boost), actions::boost)
+            if (state.photoWait == null && DeckSuggestion.Boost in state.deck.suggestions && fix != OutOfCardsFix.Boost) Way(AppIcons.Bolt, running ?: brandString(R.string.deck_boost_choice_boost), actions::boost)
             Way(AppIcons.Compass, brandString(R.string.deck_explore), actions::openExplore)
         }
         InviteLine(onInvite)
@@ -341,7 +342,8 @@ fun outOfCardsFix(state: DeckUiState): OutOfCardsFix {
             DeckSuggestion.WidenActive -> Unit
             DeckSuggestion.WidenDistance -> if (prefs?.wholeCountry != true) return OutOfCardsFix.Distance
             DeckSuggestion.WidenAge -> if (prefs == null || !Widening.ageIsWidest(prefs)) return OutOfCardsFix.Age
-            DeckSuggestion.Boost -> return OutOfCardsFix.Boost
+            // Nobody would meet somebody whose photos are not approved yet.
+            DeckSuggestion.Boost -> if (state.photoWait == null) return OutOfCardsFix.Boost
             DeckSuggestion.Unknown -> Unit
         }
     }

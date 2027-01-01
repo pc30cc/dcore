@@ -2,9 +2,15 @@ import { randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import {
+  ALERT_API_REPORT_MS,
   ALERT_BRAKE_REMINDER_MS,
+  ALERT_CODES_NUMBERS,
+  ALERT_CODES_WINDOW_MS,
   ALERT_CRASH_LINE,
+  ALERT_DANGER_GAP_MS,
+  ALERT_DANGER_REMINDER_MS,
   ALERT_DB_DOWN_CHECKS,
+  ALERT_DISK_LINE,
   ALERT_DEAD_LETTER_WINDOW_MS,
   ALERT_JOBS_FAILED_LINE,
   ALERT_JOBS_FAILED_WINDOW_MS,
@@ -37,6 +43,8 @@ import { statsLiveSnapshotSchema } from '../stats/snapshot.js';
 
 /** The live snapshot's open reports past their answer time, read on their own. */
 const OVERDUE_FIGURE = z.object({ db: z.object({ reportsOverdue: statsLiveSnapshotSchema.shape.db.shape.reportsOverdue }) });
+/** The live snapshot's disk, read on its own too. */
+const DISK_FIGURE = z.object({ disk: statsLiveSnapshotSchema.shape.disk });
 /** The live snapshot's oldest photo waiting, read on its own too. */
 const PHOTO_WAIT_FIGURE = z.object({ db: z.object({ photoWait: statsLiveSnapshotSchema.shape.db.shape.photoWait }) });
 import {
@@ -426,6 +434,28 @@ export function appCrashVerdict(faults: readonly { faultId: string; reports: num
   return many.length > 0 ? { firing: true, figure: { kind: 'app_crash', faults: many } } : fine;
 }
 
+/**
+ * codes_not_sent: three different numbers got no sign-in code within half an
+ * hour, and none was sent since (a sent code empties the set). Once it
+ * holds, only a code that goes out ends it: at night nobody may try again
+ * for hours, and that is no repair.
+ */
+export function codesNotSentVerdict(failed: { recent: number; all: number }, holds: boolean): AlertVerdict {
+  return failed.recent >= ALERT_CODES_NUMBERS || (holds && failed.all > 0) ? { firing: true, figure: { kind: 'codes_not_sent', numbers: failed.all } } : fine;
+}
+
+/** disk: the server's disk is 80 % full or more. */
+export function diskVerdict(disk: { usedBytes: number; totalBytes: number }): AlertVerdict {
+  const ratio = disk.totalBytes > 0 ? disk.usedBytes / disk.totalBytes : 0;
+  return ratio >= ALERT_DISK_LINE ? { firing: true, figure: { kind: 'disk', ratio } } : fine;
+}
+
+/** api_down: the newest report of an API process is older than 3 minutes. */
+export function apiDownVerdict(reportMs: number, nowMs: number): AlertVerdict {
+  const silentMs = nowMs - reportMs;
+  return silentMs > ALERT_API_REPORT_MS ? { firing: true, figure: { kind: 'api_down', silentMs } } : fine;
+}
+
 /** db_down: the checker's database read failed on 3 checks in a row (`checks`: the run so far, this one included). */
 export function dbDownVerdict(checks: number): AlertVerdict {
   return checks >= ALERT_DB_DOWN_CHECKS ? { firing: true, figure: { kind: 'db_down', checks } } : fine;
@@ -616,7 +646,31 @@ export function brakeStep(before: BrakesSeen, closed: readonly ClosedBrake[], no
   };
 }
 
+/** What the checker told of danger: the newest report or letter it named, and when. */
+const dangerSchema = z.object({ newestMs: msSchema, toldAt: msSchema });
+type DangerTold = z.infer<typeof dangerSchema>;
+
+/**
+ * Danger's move: a report or letter newer than what was told goes out at
+ * once, day and night (two messages at least 10 minutes apart, so a flood is
+ * one message with a count), and what nobody has opened is told again every
+ * hour. Nothing says that it cleared: whoever opens it knows. Null: nothing now.
+ */
+export function dangerStep(told: DangerTold | null, waiting: DangerWaiting, nowMs: number, muted: boolean): AlertFigure | null {
+  if (waiting.newestMs === null || waiting.reports + waiting.letters === 0 || muted) return null;
+  const since = told === null ? Number.POSITIVE_INFINITY : nowMs - told.toldAt;
+  const fresh = told === null || waiting.newestMs > told.newestMs;
+  return since >= ALERT_DANGER_REMINDER_MS || (fresh && since >= ALERT_DANGER_GAP_MS) ? { kind: 'danger', reports: waiting.reports, letters: waiting.letters } : null;
+}
+
 // ─── The checker ────────────────────────────────────────────────────────────
+
+/** The reports of danger and the letters about safety nobody has opened, and when the newest came (null: none). */
+export interface DangerWaiting {
+  reports: number;
+  letters: number;
+  newestMs: number | null;
+}
 
 /** What one minute's statement answers. */
 export interface AlertDbReads {
@@ -632,6 +686,8 @@ export interface AlertDbReads {
   playUnacknowledged: number;
   /** The server's `autovacuum_freeze_max_age`, read with the partitions' ages. */
   freezeMaxAge: number;
+  /** What may mean danger and nobody has opened (absent: not read, nothing is said). */
+  danger?: DangerWaiting | undefined;
 }
 
 /** The database package's answer to `system.alertReads`, as the checker takes it. */
@@ -643,6 +699,7 @@ export interface AlertDbRow {
   newestDrill: { outcome: number; finishedMs: number } | null;
   playUnacknowledged: number;
   freezeMaxAge: number;
+  danger: DangerWaiting;
 }
 
 export function alertDbReadsOf(row: AlertDbRow): AlertDbReads {
@@ -653,6 +710,7 @@ export function alertDbReadsOf(row: AlertDbRow): AlertDbReads {
     partitions: row.ahead,
     playUnacknowledged: row.playUnacknowledged,
     freezeMaxAge: row.freezeMaxAge,
+    danger: row.danger,
   };
 }
 
@@ -752,10 +810,18 @@ async function fencedWrite(redis: Redis, lease: string, holder: string, writes: 
   return Number(await redis.eval(WRITE_SCRIPT, named.length, ...named, ...args)) === 1;
 }
 
+/** An API process's report, for its time alone. */
+const apiReportSchema = z.object({ atMs: msSchema });
+/** The newest report of an API process seen, and when it was last looked for. */
+const apiSeenSchema = z.object({ reportMs: msSchema, checkedAt: msSchema });
 const heartbeatSchema = z.object({ at: z.string() });
 const STREAM_ID = /^([0-9]{1,15})-[0-9]{1,20}$/;
 /** Kinds the lease holder checks (kv_down is each process's own). */
 const CHECKED = alertKinds.filter((kind): kind is Exclude<AlertKind, 'kv_down'> => kind !== 'kv_down');
+/** `alert:state`'s field for {@link DangerTold}. */
+const DANGER_FIELD = 'danger:told';
+/** `alert:state`'s field for {@link apiSeenSchema}. */
+const API_FIELD = 'api:beat';
 /** `alert:state`'s field for {@link BrakesSeen}. */
 const BRAKES_FIELD = 'brakes:seen';
 /** `alert:state`'s field for when the checker first saw no backup run at all. */
@@ -977,7 +1043,7 @@ export class AlertChecker {
       return [];
     }
 
-    const [beat, memory, streams, dead, failed, snapshot, kvCopy, ops, crashes, db, brakes] = await Promise.all([
+    const [beat, memory, streams, dead, failed, snapshot, kvCopy, ops, crashes, db, brakes, codes, apiReport] = await Promise.all([
       settle(this.kv(redis.get(keys.workerHeartbeat()))),
       settle(this.kv(redis.info('memory'))),
       settle(this.kv(streamHealth(redis, keys, now))),
@@ -989,6 +1055,8 @@ export class AlertChecker {
       settle(this.kv(newCrashesLastHour(redis, keys, now))),
       settle(within(this.options.readDb(now), DB_TIMEOUT_MS)),
       settle(within(Promise.resolve(this.options.brakes?.() ?? null), DB_TIMEOUT_MS)),
+      settle(this.kv(this.codesFailed(now))),
+      settle(this.kv(this.newestApiReport())),
     ]);
 
     const writes: StateWrite[] = [];
@@ -1025,6 +1093,17 @@ export class AlertChecker {
         verdicts.set('dead_letters', deadLettersVerdict(streams.value.map((s) => ({ name: s.name, dead: s.dead, newestMs: dead.value[s.name] ?? null })), now));
       }
     }
+    if (codes.ok) verdicts.set('codes_not_sent', codesNotSentVerdict(codes.value, (parsed(entrySchema, stored.state['codes_not_sent']) ?? FINE).since !== null));
+    if (apiReport.ok) {
+      // An API process that runs this check is alive itself. A stopped one removes its report, so the newest one seen is
+      // kept; the silence counts from now when none was ever seen, or when the checks themselves had stopped (kv-core
+      // was away, and with it every report).
+      const before = parsed(apiSeenSchema, stored.state[API_FIELD]);
+      const known = before !== null && now - before.checkedAt <= ALERT_API_REPORT_MS ? before.reportMs : now;
+      const seen = this.options.role === 'api' ? now : Math.max(apiReport.value ?? 0, known);
+      writes.push(['hset', stateKey, API_FIELD, JSON.stringify({ reportMs: seen, checkedAt: now } satisfies z.infer<typeof apiSeenSchema>)]);
+      verdicts.set('api_down', apiDownVerdict(seen, now));
+    }
     if (failed.ok) verdicts.set('jobs_failed', jobsFailedVerdict(failed.value));
     if (crashes.ok) verdicts.set('app_crash', appCrashVerdict(crashes.value));
     if (snapshot.ok) {
@@ -1032,6 +1111,8 @@ export class AlertChecker {
       // written before the figure: no verdict.
       const overdue = parsed(OVERDUE_FIGURE, snapshot.value)?.db.reportsOverdue ?? null;
       if (overdue !== null) verdicts.set('reports_overdue', reportsOverdueVerdict(overdue));
+      const disk = parsed(DISK_FIGURE, snapshot.value)?.disk ?? null;
+      if (disk !== null) verdicts.set('disk', diskVerdict(disk));
       const photoWait = parsed(PHOTO_WAIT_FIGURE, snapshot.value)?.db.photoWait ?? null;
       if (photoWait !== null) verdicts.set('photos_waiting', photosWaitingVerdict(photoWait, now));
     }
@@ -1107,6 +1188,23 @@ export class AlertChecker {
       if (step.ended) writes.push(['del', keys.alertSent(kind)]);
       if (delivered && step.send === 'firing') writes.push(['setex', keys.alertSent(kind), String(now)]);
     }
+    const danger = db.ok ? db.value.danger : undefined;
+    if (danger !== undefined) {
+      const told = parsed(dangerSchema, stored.state[DANGER_FIELD]);
+      const before = parsed(entrySchema, stored.state['danger']) ?? FINE;
+      const figure = dangerStep(told, danger, now, (msOf(stored.mutes[CHECKED.indexOf('danger')]) ?? 0) > now);
+      let { sentAt } = before;
+      if (figure !== null) {
+        const delivered = await deliver('danger', alertMessage(this.options.settings.locale, figure, 'firing', now));
+        if (delivered === null) return sent;
+        if (delivered) {
+          sentAt = now;
+          writes.push(['hset', stateKey, DANGER_FIELD, JSON.stringify({ newestMs: danger.newestMs!, toldAt: now } satisfies DangerTold)]);
+        }
+      }
+      const since = danger.newestMs === null ? null : (before.since ?? now);
+      writes.push(['hset', stateKey, 'danger', JSON.stringify({ ...FINE, since, sentAt } satisfies AlertEntry)]);
+    }
     const closed = brakes.ok ? brakes.value : null;
     if (closed !== null) {
       const { locale } = this.options.settings;
@@ -1136,6 +1234,20 @@ export class AlertChecker {
       if (saved === null) this.options.log.warn({ step: 'state' }, 'alert: the checker\'s state was not saved');
     }
     return sent;
+  }
+
+  /** The numbers that got no code since the last one that went out: in the last half hour, and all of them. */
+  private async codesFailed(now: number): Promise<{ recent: number; all: number }> {
+    const { redis, keys } = this.options;
+    const [recent, all] = await Promise.all([redis.zcount(keys.opsCodesFailed(), now - ALERT_CODES_WINDOW_MS, '+inf'), redis.zcard(keys.opsCodesFailed())]);
+    return { recent, all };
+  }
+
+  /** When an API process last wrote its report (null: none is there). */
+  private async newestApiReport(): Promise<number | null> {
+    const reports = await this.options.redis.hgetall(this.options.keys.providersApplied());
+    const times = Object.entries(reports).flatMap(([field, value]) => (field.startsWith('api:') ? (parsed(apiReportSchema, value)?.atMs ?? []) : []));
+    return times.length === 0 ? null : Math.max(...times);
   }
 
   /** The time of each dead-letter stream's newest entry (its id is the time it failed). */
