@@ -144,14 +144,14 @@ describe('the pages of a role', () => {
     });
     signInRole(role);
     const { unmount } = renderPanel(`/users/${SARA}/chats`, api);
-    if (CHATS.has(role)) expect(await screen.findByRole('heading', { level: 1, name: 'Private chats' })).toBeTruthy();
+    if (CHATS.has(role)) expect(await screen.findByRole('tab', { name: 'Chats', selected: true })).toBeTruthy();
     else expect(await screen.findByText('No access')).toBeTruthy();
     unmount();
     resetPanel();
-    // The address of the tab they were before: theirs still, or the person's page for the others who read people.
+    // The tab itself: theirs, or the person's page on its first part for the others who read people.
     signInRole(role);
     const { router } = renderPanel(`/users/${SARA}?tab=chats`, api);
-    if (CHATS.has(role)) await waitFor(() => expect(router.state.location.pathname).toBe(`/users/${SARA}/chats`));
+    if (CHATS.has(role)) await waitFor(() => expect(router.state.location.search).toBe('?tab=chats'));
     else expect(await (PEOPLE.has(role) ? screen.findByRole('tab', { name: 'Profile' }) : screen.findByText('No access'))).toBeTruthy();
     if (!CHATS.has(role)) expect(api.calls.filter((call) => call.path.includes('/chat'))).toHaveLength(0);
   });

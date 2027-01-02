@@ -94,7 +94,7 @@ export const adminChatMessageSchema = z.object({
   /**
    * As stored: a hidden or unsent message keeps its text while it exists.
    * Null without one, after its removal, for a call line (see `call`) and
-   * for a photo or voice message (media is not served here).
+   * for a photo or voice message (see `photo`, `voice`). A GIF's is its id.
    */
   body: z.string().nullable(),
   /** The replied, reacted or unsent message; the call of a call line; the liked item of a like note. */
@@ -104,6 +104,12 @@ export const adminChatMessageSchema = z.object({
   unsentAt: timeSchema.nullable(),
   /** A call line's summary (absent when its body is not one). */
   call: adminChatCallSchema.optional(),
+  /** A photo message: its file is read by the message's id (`.../chats/{conversationId}/media/{messageId}`). Absent for a view-once photo and a removed one. */
+  photo: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).optional(),
+  /** A voice message: its file the same way. Absent once removed. */
+  voice: z.object({ durationMs: z.number().int().nonnegative() }).optional(),
+  /** A GIF on the media host, as the two of them see it. */
+  gif: z.object({ url: z.string(), width: z.number().int().positive().optional(), height: z.number().int().positive().optional() }).optional(),
   /** Sent while its sender was shadowbanned (absent for a caller who may not see shadowbans). */
   shadowed: z.boolean().optional(),
   /** Read from the write-behind stream: not in PostgreSQL yet. */

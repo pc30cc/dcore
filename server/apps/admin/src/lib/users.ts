@@ -182,7 +182,7 @@ export const actionTone: Partial<Record<AdminAction['kind'], 'default' | 'second
 };
 
 /** The four parts of a person's page, each in the address as `?tab=` (the profile has none). */
-export const personTabs = ['profile', 'activity', 'money', 'record'] as const;
+export const personTabs = ['profile', 'chats', 'activity', 'money', 'record'] as const;
 export type PersonTab = (typeof personTabs)[number];
 
 /** What a person's record holds, each a fold of its own; the address names the one opened last (`&part=`). */

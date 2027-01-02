@@ -16,7 +16,7 @@ import { since } from '@/lib/when';
 import { More } from '@/pages/revenue/GrantsLoading';
 import { StatePill, type StateTone } from '@/pages/revenue/parts';
 import { Fold, Folds } from '../Fold';
-import { ChatBadges, messageCount, otherName, PageError } from './parts';
+import { chatSearch, ChatBadges, messageCount, otherName, PageError } from './parts';
 
 const CARD = 'overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-card';
 
@@ -75,7 +75,7 @@ function ChatRow({ chat, open, allHeld, state, onOpen }: { chat: AdminChatSummar
   const name = otherName(chat.other, t);
   return (
     <Link
-      to={{ search: `?c=${chat.id}` }}
+      to={{ search: chatSearch(chat.id) }}
       state={state}
       data-chat={chat.id}
       aria-current={open ? 'true' : undefined}
@@ -180,7 +180,7 @@ function RequestRow({ request }: { request: AdminChatRequest }) {
       <p className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
         {joinFacts([t('chats.requests.sentAt', { date: formatDate(request.sentAt, locale) }), ...(request.decidedAt ? [t('chats.requests.endedAt', { date: formatDate(request.decidedAt, locale) })] : [])], locale)}
         {request.conversationId && (
-          <Link to={{ search: `?c=${request.conversationId}` }} className="inline-flex min-h-8 items-center rounded-sm font-medium text-primary underline-offset-4 hover:underline max-sm:min-h-10">
+          <Link to={{ search: chatSearch(request.conversationId) }} className="inline-flex min-h-8 items-center rounded-sm font-medium text-primary underline-offset-4 hover:underline max-sm:min-h-10">
             {t('chats.requests.open')}
           </Link>
         )}

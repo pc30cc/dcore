@@ -176,18 +176,15 @@ describe('the activity of a person', () => {
     expect(screen.getByRole('tabpanel').textContent).not.toMatch(/[0-9]/);
   });
 
-  it('shows the way to the private chats only to a role that may open them, saying it is written down', async () => {
-    signInAs(adminWith([...READ, 'users.chats']));
-    const { unmount } = renderPanel(`/users/${SARA}?tab=activity`, api());
-    const door = await screen.findByRole('link', { name: /^Private chats/ });
-    expect(door.getAttribute('href')).toBe(`/users/${SARA}/chats`);
-    expect(door.textContent).toContain('is written down');
-    unmount();
-    resetPanel();
-    signInAs(readOnlyAdmin);
-    renderPanel(`/users/${SARA}?tab=activity`, api());
-    await read();
-    expect(screen.queryByRole('link', { name: /^Private chats/ })).toBeNull();
+  it('has a tab for the private chats only for a role that may open them', async () => {
+    for (const [me, there] of [[adminWith([...READ, 'users.chats']), true], [readOnlyAdmin, false]] as const) {
+      signInAs(me);
+      const { unmount } = renderPanel(`/users/${SARA}?tab=activity`, api());
+      await screen.findByRole('tab', { name: 'Activity' });
+      expect(screen.queryByRole('tab', { name: 'Chats' }) !== null).toBe(there);
+      unmount();
+      resetPanel();
+    }
   });
 
   it('is not reached without users.read: the page itself is refused and nothing is read', async () => {

@@ -157,17 +157,19 @@ describe.skipIf(!hasInfrastructure)("admin: the pass to a person's chats", () =>
     expect(await auditRows(db, { action: 'user.view_chats', targetType: USER, targetId: subject.id })).toEqual([]);
   });
 
-  it('takes a written reason from the owner alone, and keeps it', async () => {
+  it('asks the owner for no reason, writes down that it was them, and keeps a note they give', async () => {
     const { subject, matchId } = await pair('Reason');
     const reason = { why: 'reason', note: 'A court asked for this conversation.' };
     const no = await send(adminRole, door(subject), reason);
     expect([no.statusCode, no.json<{ reason: string }>().reason]).toEqual([403, 'owner_only']);
     await refused(adminRole, subject, matchId, 'after a written reason');
     expect((await send(owner, door(subject), { why: 'reason', note: 'short' })).statusCode).toBe(400);
-    expect((await send(owner, door(subject), { why: 'reason' })).statusCode).toBe(400);
+    await refused(owner, subject, matchId, 'after a note too short');
+    expect((await send(adminRole, door(subject), { why: 'reason' })).statusCode).toBe(403);
+    expect((await send(owner, door(subject), { why: 'reason' })).statusCode).toBe(201);
     expect((await send(owner, door(subject), reason)).statusCode).toBe(201);
     expect((await send(owner, readsOf(subject, matchId)[0]!)).statusCode).toBe(200);
-    expect((await auditRows(db, { action: 'user.view_chats', targetType: USER, targetId: subject.id })).map((r) => r.detail)).toEqual([reason]);
+    expect((await auditRows(db, { action: 'user.view_chats', targetType: USER, targetId: subject.id })).map((r) => r.detail)).toEqual([{ why: 'owner' }, reason]);
   });
 
   it('opens nothing when its row cannot be written, and nothing for a person who is not there', async () => {
@@ -219,11 +221,14 @@ describe.skipIf(!hasInfrastructure)("admin: the pass to a person's chats", () =>
 
   it('leaves neither who was opened nor why in the request log, and is counted', async () => {
     const { subject } = await pair('Quiet');
-    const session = await adminAs(h, 'superadmin');
+    const session = await adminAs(h, 'admin');
+    const ref = await complaint(subject);
     const start = h.logs.length;
     const note = 'zq-pass-marker is why these are read.';
-    for (let i = 0; i < CHAT_PASSES_PER_HOUR; i += 1) expect((await send(session, door(subject), { why: 'reason', note })).statusCode).toBe(201);
-    expect((await send(session, door(subject), { why: 'reason', note })).statusCode).toBe(429);
+    for (let i = 0; i < CHAT_PASSES_PER_HOUR; i += 1) expect((await send(session, door(subject), { why: 'report', ref })).statusCode).toBe(201);
+    expect((await send(session, door(subject), { why: 'report', ref })).statusCode).toBe(429);
+    // The owner looks at as many people as they like.
+    for (let i = 0; i <= CHAT_PASSES_PER_HOUR; i += 1) expect((await send(owner, door(subject), { why: 'reason', note })).statusCode).toBe(201);
     const lines = h.logs.slice(start);
     expect(lines.filter((line) => line.includes(subject.publicUid) || line.includes(subject.id) || line.includes('zq-pass-marker'))).toEqual([]);
   });

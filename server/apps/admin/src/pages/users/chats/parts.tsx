@@ -14,6 +14,12 @@ export function otherName(other: AdminChatSummary['other'], t: Translate): strin
   return other.name ?? t('users.noName');
 }
 
+/** The address of a conversation on the person's page; none: of the list. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function chatSearch(conversationId?: string): string {
+  return conversationId === undefined ? '?tab=chats' : `?tab=chats&c=${conversationId}`;
+}
+
 /** How many messages a conversation holds, as far as they could be counted. */
 // eslint-disable-next-line react-refresh/only-export-components
 export function messageCount(chat: AdminChatSummary, t: Translate): string {

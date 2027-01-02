@@ -14,7 +14,7 @@ import {
   type AdminChatMessage,
   type AdminChatPage,
 } from '@app/shared';
-import { encodeCallLineBody, FakePresence, FakeRealtimePublisher, readWatermark } from '@app/shared/server';
+import { CdnUrlSigner, chatMediaKey, encodeCallLineBody, encodeImageBody, encodeVoiceBody, FakeObjectStorage, FakePresence, FakeRealtimePublisher, readWatermark } from '@app/shared/server';
 import type { LightMyRequestResponse } from 'fastify';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -49,6 +49,8 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
   const realtime = new FakeRealtimePublisher();
   const jobs = new MemoryJobProducer();
   const presence = new FakePresence();
+  const storage = new FakeObjectStorage();
+  const media = { storage, privateBucket: 'uploads', mediaBucket: 'media', urls: new CdnUrlSigner({ baseUrl: 'https://cdn.test.invalid', signingKey: 'admin-chats-cdn-signing-key-0123456', scheme: 'hmac' }) };
   const rawIds = new Set<string>();
   const bodies: string[] = [];
   let marks = 0;
@@ -58,7 +60,7 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
   beforeAll(async () => {
     db = await migratedDatabase();
     // The providers' process report (a timer) stays out of the key snapshots below.
-    h = await startAdminHarness(db, {}, { realtime, jobs, chat: { presence }, adminChats: { stream: streamLimits }, providers: { reportEveryMs: 3_600_000 } });
+    h = await startAdminHarness(db, {}, { realtime, jobs, media, chat: { presence }, adminChats: { stream: streamLimits }, providers: { reportEveryMs: 3_600_000 } });
     pipeline = await startChatPipeline(h, realtime, { claimIdleMs: 3_000 });
     await installTableDigest(db);
   }, 120_000);
@@ -773,6 +775,44 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
       expect(JSON.stringify(read)).not.toMatch(/https?:/);
       // Reactions and unsends are not counted.
       expect(read.conversation!.messages.count).toBe(7);
+    });
+
+    it('gives the file of a photo and of a voice to who opened the chats, never a view-once photo’s, a removed one’s or another conversation’s', async () => {
+      const token = await reader();
+      const [a, b, c] = [await person('Files A'), await person('Files B'), await person('Files C')];
+      const m = await seedMatch(h, a.id, b.id);
+      const elsewhere = await seedMatch(h, b.id, c.id);
+      const refs = [1, 2, 3, 4, 5].map(() => h.app.ids.nextId()) as [string, string, string, string, string];
+      const image = { mime: 'image/webp', width: 1200, height: 900, blurhash: 'LEHV6nWB2yk8pyo0adR*.7kCMdnj' } as const;
+      const [photo, voice, once, removed, lost] = (await seedMessages(m, [
+        { sender: b.id, kind: 2, ref: refs[0], body: encodeImageBody(image) },
+        { sender: a.id, kind: 3, ref: refs[1], body: encodeVoiceBody({ mime: 'audio/mp4', durationMs: 4_000 }) },
+        { sender: b.id, kind: 2, ref: refs[2], flags: 16, body: encodeImageBody({ ...image, viewOnce: true }) },
+        { sender: b.id, kind: 2, ref: refs[3], flags: 8, body: null },
+        { sender: b.id, kind: 2, ref: refs[4], body: encodeImageBody(image) },
+      ])) as [string, string, string, string, string];
+      for (const ref of refs.slice(0, 4)) await storage.putObject('uploads', chatMediaKey(m, ref), new TextEncoder().encode(`file ${ref}`), { contentType: 'application/octet-stream' });
+
+      const by = new Map((await page(token, a, m)).items.map((i) => [i.id, i]));
+      expect(by.get(photo)).toMatchObject({ kind: 'image', body: null, photo: { width: 1200, height: 900 } });
+      expect(by.get(voice)).toMatchObject({ kind: 'voice', body: null, voice: { durationMs: 4_000 } });
+      for (const id of [once, removed]) expect('photo' in by.get(id)!, id).toBe(false);
+
+      const file = (user: SeededUser, match: string, id: string, as = token) => get(`/v1/admin/users/${user.publicUid}/chats/${match}/media/${id}`, as);
+      for (const [id, ref, type] of [
+        [photo, refs[0], 'image/webp'],
+        [voice, refs[1], 'audio/mp4'],
+      ] as const) {
+        const res = await file(a, m, id);
+        expect([res.statusCode, res.headers['content-type'], res.headers['cache-control'], res.body]).toEqual([200, type, 'no-store', `file ${ref}`]);
+      }
+      for (const id of [once, removed, lost]) expect((await file(a, m, id)).statusCode, id).toBe(404);
+      expect((await file(b, elsewhere, photo)).statusCode).toBe(404);
+      expect((await file(c, m, photo)).statusCode).toBe(404);
+      // Closed without the pass, and to a role without the chats.
+      const shut = await admin(h, `/v1/admin/users/${a.publicUid}/chats/${m}/media/${photo}`, undefined, { token: await reader('admin') });
+      expect([shut.statusCode, shut.json<{ reason: string }>().reason]).toEqual([403, 'chat_pass_needed']);
+      expect((await file(a, m, photo, await reader('moderator'))).statusCode).toBe(403);
     });
 
     it('marks what a shadowbanned sender wrote, and the visibility it has now, only for those who may see shadowbans', async () => {

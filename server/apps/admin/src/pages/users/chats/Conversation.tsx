@@ -13,18 +13,21 @@ import type { Translate } from '@/i18n/translate';
 import { useI18n } from '@/i18n/useI18n';
 import { Worded } from '@/i18n/Worded';
 import { askPassAgain } from '@/lib/chatPass';
+import { chatFilePath } from '@/lib/chatPass';
 import { formatDate, formatDateTime, formatDuration, joinFacts } from '@/lib/format';
 import { asApiError } from '@/lib/http';
 import { queryClient, queryKeys, useUserChat } from '@/lib/queries';
 import { cn } from '@/lib/utils';
-import { ChatBadges, messageCount, otherName, PageError } from './parts';
+import { ChatMedia } from './ChatMedia';
+import { chatSearch, ChatBadges, messageCount, otherName, PageError } from './parts';
 
 const QUOTE_MAX = 80;
 
 /**
  * One conversation of somebody, its newest page first and older ones on
  * demand: the person whose page this is at the end, the other one at the
- * start. Photos and voices are named, never played or shown.
+ * start. Photos, voices and GIFs are there as the two of them had them;
+ * a view-once photo alone is only named.
  */
 export function Conversation({
   user,
@@ -116,7 +119,7 @@ export function Conversation({
       ref={section}
       tabIndex={-1}
       aria-label={chat ? t('chats.conversationWith', { name }) : t('chats.messages')}
-      className="flex h-[calc(100dvh-var(--shell-head)-var(--shell-foot)-2rem)] max-h-[52rem] min-h-[24rem] min-w-0 scroll-mt-20 flex-col overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-card outline-none lg:sticky lg:top-20 lg:h-[calc(100dvh-15rem)]"
+      className="flex h-[calc(100dvh-var(--shell-head)-var(--shell-foot)-4.75rem)] max-h-[52rem] min-h-[24rem] min-w-0 scroll-mt-[calc(var(--shell-head)+3.75rem)] flex-col overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-card outline-none lg:sticky lg:top-[calc(var(--shell-head)+3.75rem)] lg:h-[calc(100dvh-var(--shell-head)-5.5rem)]"
     >
       <header className="grid gap-2 border-b px-4 py-3.5 sm:px-5">
         <BackToList />
@@ -186,7 +189,7 @@ export function Conversation({
                   <h3 className="flex items-center gap-3 text-xs font-medium text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">{group.label}</h3>
                   <ol className="grid gap-2.5">
                     {group.items.map((message) => (
-                      <MessageItem key={message.id} message={message} names={{ subject: subjectName, other: name }} byId={byId} />
+                      <MessageItem key={message.id} message={message} file={chatFilePath(user.id, conversationId, message.id)} names={{ subject: subjectName, other: name }} byId={byId} />
                     ))}
                   </ol>
                 </div>
@@ -205,7 +208,7 @@ function BackToList() {
   const state: unknown = useLocation().state;
   const Back = dir === 'rtl' ? ArrowRight : ArrowLeft;
   return (
-    <Link to={{ search: '' }} state={state} className="-mt-1.5 inline-flex min-h-10 w-fit items-center gap-1.5 rounded-sm text-[0.8125rem] font-medium text-muted-foreground transition-colors hover:text-foreground lg:hidden">
+    <Link to={{ search: chatSearch() }} state={state} className="-mt-1.5 inline-flex min-h-10 w-fit items-center gap-1.5 rounded-sm text-[0.8125rem] font-medium text-muted-foreground transition-colors hover:text-foreground lg:hidden">
       <Back className="size-4" aria-hidden="true" />
       {t('chats.back')}
     </Link>
@@ -261,7 +264,7 @@ function quoteOf(message: AdminChatMessage, t: Translate): string | null {
   return points.length > QUOTE_MAX ? `${points.slice(0, QUOTE_MAX).join('')}…` : message.body;
 }
 
-function MessageItem({ message, names, byId }: { message: AdminChatMessage; names: { subject: string; other: string }; byId: ReadonlyMap<string, AdminChatMessage> }) {
+function MessageItem({ message, file, names, byId }: { message: AdminChatMessage; /** Where a photo's or a voice's file is read. */ file: string; names: { subject: string; other: string }; byId: ReadonlyMap<string, AdminChatMessage> }) {
   const { t, locale } = useI18n();
   const name = message.from === 'subject' ? names.subject : names.other;
   const note = message.pending ? t('chats.pending') : undefined;
@@ -329,7 +332,9 @@ function MessageItem({ message, names, byId }: { message: AdminChatMessage; name
         {t('chats.media.viewOnce')}
       </span>
     );
-  } else if (message.kind === 'image' || message.kind === 'voice') {
+  } else if (message.photo || message.voice || message.gif) {
+    body = <ChatMedia message={message} file={file} />;
+  } else if (!removed && (message.kind === 'image' || message.kind === 'voice')) {
     const Icon = message.kind === 'image' ? ImageIcon : Mic;
     body = (
       <span className="inline-flex items-center gap-1.5 text-muted-foreground">

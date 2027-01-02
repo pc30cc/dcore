@@ -1,16 +1,13 @@
 import type { AdminUserDetail, AdminUserStats } from '@app/shared';
-import { ChevronRight, Heart, HeartHandshake, LockKeyhole, Mail, MessageCircleReply, MessagesSquare, Star, ThumbsUp, type LucideIcon } from 'lucide-react';
+import { Heart, HeartHandshake, Mail, MessageCircleReply, MessagesSquare, Star, ThumbsUp, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
 import { LoadError } from '@/components/QueryState';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { MessageKey } from '@/i18n/messages';
 import { useI18n } from '@/i18n/useI18n';
 import { formatNumber } from '@/lib/format';
 import { useUserTab } from '@/lib/queries';
-import { can } from '@/lib/session';
 import { formatPercent } from '@/lib/stats';
-import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
 import { Fact, FactCell, FactGrid, Facts } from '../Facts';
 import { Fold, Folds } from '../Fold';
@@ -24,12 +21,10 @@ const REQUEST_STATES: readonly (keyof Tally)[] = ['pending', 'accepted', 'declin
 /**
  * How somebody lives in the app: six figures that say it (are they liked,
  * do they match, do they answer), then the rest, folded. A figure the
- * server could not read is a dash. For the roles that may, the way to
- * their private chats, which says that going in is written down.
+ * server could not read is a dash.
  */
 export function ActivityTab({ user }: { user: AdminUserDetail }) {
   const { t, locale } = useI18n();
-  const { me } = useSession();
   const read = useUserTab<AdminUserStats>(user.id, 'stats', `/v1/admin/users/${user.id}/stats`);
   const stats = read.data;
   const n = (value: number | null) => (value === null ? null : formatNumber(value, locale));
@@ -71,7 +66,6 @@ export function ActivityTab({ user }: { user: AdminUserDetail }) {
           <Rest stats={stats} />
         </>
       )}
-      {can(me, 'users.chats') && <ChatsDoor user={user} />}
     </div>
   );
 }
@@ -172,24 +166,4 @@ function Count({ value }: { value: number }) {
 /** What the figures leave out, under them. */
 function Note({ children }: { children: ReactNode }) {
   return <p className="border-t px-4 py-3 text-xs leading-5 text-muted-foreground sm:px-5">{children}</p>;
-}
-
-/** The way to what somebody wrote to others: it asks why, and is written down. */
-function ChatsDoor({ user }: { user: AdminUserDetail }) {
-  const { t } = useI18n();
-  return (
-    <Link
-      to={`/users/${user.id}/chats`}
-      className="flex min-h-17 items-center gap-3.5 rounded-2xl border bg-card px-4 py-3 text-card-foreground shadow-card transition-colors duration-160 ease-standard hover:bg-accent sm:px-5"
-    >
-      <span className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-secondary text-secondary-foreground [&_svg]:size-[18px]">
-        <LockKeyhole aria-hidden="true" />
-      </span>
-      <span className="grid min-w-0 flex-1">
-        <span className="text-[0.9375rem] leading-6 font-semibold">{t('chats.title')}</span>
-        <span className="text-[0.8125rem] leading-[1.6] text-muted-foreground">{t('chats.door')}</span>
-      </span>
-      <ChevronRight className="size-5 shrink-0 text-muted-foreground rtl:-scale-x-100" aria-hidden="true" />
-    </Link>
-  );
 }

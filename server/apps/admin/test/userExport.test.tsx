@@ -205,7 +205,7 @@ describe('the export on the Profile tab', () => {
     const shown = await card();
     expect(await within(shown).findByText('It holds their messages. To download it, open their chats first.')).toBeTruthy();
     expect(within(shown).queryByRole('button', { name: 'Download' })).toBeNull();
-    expect(within(shown).getByRole('link', { name: 'Open the chats' }).getAttribute('href')).toBe(`/users/${SARA}/chats`);
+    expect(within(shown).getByRole('link', { name: 'Open the chats' }).getAttribute('href')).toBe(`/users/${SARA}?tab=chats`);
   });
 
   it('ready with the support requests, for a role that does not read them: no Download, and why', async () => {

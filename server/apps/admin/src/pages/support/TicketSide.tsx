@@ -148,7 +148,7 @@ function Person({ ticket, onGift }: TicketSideProps) {
           {chats && (
             // This request is the reason their chats may be opened for.
             <Button variant="outline" asChild>
-              <Link to={`/users/${user.id}/chats`} state={{ opens: `ticket-${ticket.id}` }}>
+              <Link to={`/users/${user.id}?tab=chats`} state={{ opens: `ticket-${ticket.id}` }}>
                 <MessagesSquare aria-hidden="true" />
                 {t('ticket.chats')}
               </Link>

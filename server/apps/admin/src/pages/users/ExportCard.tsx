@@ -93,7 +93,7 @@ export function ExportCard({ user }: { user: AdminUserDetail }) {
   } else if (shut && !supportOnly && !reportsOnly) {
     action = (
       <Button asChild size="sm" variant="outline">
-        <Link to={`/users/${user.id}/chats`}>{t('chats.pass.go')}</Link>
+        <Link to={`/users/${user.id}?tab=chats`}>{t('chats.pass.go')}</Link>
       </Button>
     );
   } else if (e.status === 'failed' && user.status !== 'deleted') {

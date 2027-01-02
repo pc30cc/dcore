@@ -1,17 +1,17 @@
 import type { AdminChatPass } from '@app/shared';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { owner, problem, renderPanel, resetPanel, signInAs, wholeText, type Handler } from './panel';
 import { chatList, chatMessage, chatPage, chatPass, chatsAdmin, chatSummary, CHATS_ADMIN, detail, fullAdmin, LEO, moderatorAdmin, personApi, readOnlyAdmin, SARA } from './userFixtures';
 
 /**
- * `/users/:id/chats`: the door that asks why, before anything is read; then
+ * `/users/:id?tab=chats`: the owner walks in; for the others the door that asks why, before anything is read; then
  * the list of a person's conversations, one conversation's messages page by
  * page, and that nothing but the opening is a write.
  */
 
-const PAGE = `/users/${SARA}/chats`;
+const PAGE = `/users/${SARA}?tab=chats`;
 const LIST = `GET /v1/admin/users/${SARA}/chats`;
 const PASS = `GET /v1/admin/users/${SARA}/chats/pass`;
 const OPEN = `POST /v1/admin/users/${SARA}/chats/pass`;
@@ -118,21 +118,21 @@ beforeEach(() => {
 });
 
 describe('the private chats: who may come here', () => {
-  it('is behind the activity of a person, for the owner and for an admin holding users.chats', async () => {
-    for (const me of [{ ...owner, permissions: CHATS_ADMIN }, chatsAdmin]) {
-      signInAs(me);
-      const { unmount } = renderPanel(`/users/${SARA}?tab=activity`, chatsApi({ [`GET /v1/admin/users/${SARA}/stats`]: () => problem(500, 'internal') }));
-      expect((await screen.findByRole('link', { name: /^Private chats/ })).getAttribute('href')).toBe(PAGE);
-      unmount();
-    }
+  it('is a part of the person’s page, and its old address leads there', async () => {
+    const { router } = renderPanel(`/users/${SARA}/chats?c=9001`, chatsApi());
+    expect(await screen.findByRole('tab', { name: 'Chats', selected: true })).toBeTruthy();
+    expect(router.state.location.pathname + router.state.location.search).toBe(`${PAGE}&c=9001`);
+    expect(await screen.findByText('Still there?')).toBeTruthy();
   });
 
   it('is refused to a moderator, a support agent and an admin without users.chats, and reads nothing', async () => {
     for (const me of [moderatorAdmin, readOnlyAdmin, fullAdmin]) {
       signInAs(me);
       const api = chatsApi();
-      const { unmount } = renderPanel(`${PAGE}?c=9001`, api);
-      expect(await screen.findByText('No access')).toBeTruthy();
+      const { unmount } = renderPanel(`${PAGE}&c=9001`, api);
+      // Their page opens on its first part, and has no such tab.
+      expect(await screen.findByRole('tab', { name: 'Profile', selected: true })).toBeTruthy();
+      expect(screen.queryByRole('tab', { name: 'Chats' })).toBeNull();
       expect(api.calls.filter((call) => call.path.includes('/chat'))).toHaveLength(0);
       unmount();
     }
@@ -140,7 +140,7 @@ describe('the private chats: who may come here', () => {
 
   it('names an unknown person, and asks for no pass', async () => {
     const api = personApi({ 'GET /v1/admin/users/zzzzzzzzzzzzz': () => problem(404, 'not_found') });
-    renderPanel('/users/zzzzzzzzzzzzz/chats', api);
+    renderPanel('/users/zzzzzzzzzzzzz/chats?c=9001', api);
     expect(await screen.findByRole('heading', { name: 'No such person' })).toBeTruthy();
     expect(within(screen.getByRole('main')).getByRole('link', { name: 'People' }).getAttribute('href')).toBe('/users');
     expect(api.calls.filter((call) => call.path.includes('/chat'))).toHaveLength(0);
@@ -207,7 +207,7 @@ describe('the private chats: the door', () => {
   });
 
   it('chooses the complaint or the request an admin comes from', async () => {
-    const { api } = shut({ reports: [report], tickets: [ticket], mayWrite: true });
+    const { api } = shut({ reports: [report], tickets: [ticket] });
     const { router } = renderPanel('/', api);
     await router.navigate(PAGE, { state: { opens: 'ticket-55' } });
     const go = await screen.findByRole<HTMLButtonElement>('button', { name: 'Open the chats' });
@@ -224,22 +224,34 @@ describe('the private chats: the door', () => {
     expect(readsOf(api)).toHaveLength(0);
   });
 
-  it('takes a reason in one’s own words only where the server says so, and not too short a one', async () => {
-    const { api } = shut({ mayWrite: true });
-    const user = userEvent.setup();
+  it('asks the owner nothing: looking opens them, and is written down by itself', async () => {
+    signInAs({ ...owner, permissions: CHATS_ADMIN });
+    const { api, close } = shut({ mayWrite: true, reports: [report] });
+    renderPanel(`${PAGE}&c=9001`, api);
+    expect(await screen.findByText('Still there?')).toBeTruthy();
+    expect(api.of(OPEN).map((call) => call.body)).toEqual([{ why: 'reason' }]);
+    expect(screen.queryByRole('group', { name: 'Why do you open them?' })).toBeNull();
+    expect(screen.queryByText(/^Open to you until/)).toBeNull();
+    // The half hour ends under their eyes: open again at once, and nothing is asked.
+    close();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(api.of(OPEN)).toHaveLength(2));
+    expect(await screen.findByText('Still there?')).toBeTruthy();
+    expect(screen.queryByText('Your time is up: the chats are closed again.')).toBeNull();
+  });
+
+  it('says it when the owner could not be let in, and tries again when asked', async () => {
+    signInAs({ ...owner, permissions: CHATS_ADMIN });
+    let fail = true;
+    let pass = chatPass({ mayWrite: true });
+    const api = chatsApi({ [PASS]: () => pass, [OPEN]: () => (fail ? problem(429, 'rate_limited') : [201, (pass = { ...openFor(30), mayWrite: true })]) });
     renderPanel(PAGE, api);
-    const words = await screen.findByRole('textbox', { name: 'Another reason' });
-    await user.type(words, 'police');
-    await user.click(screen.getByRole('button', { name: 'Open the chats' }));
-    expect(screen.getByText('A little more, please: at least 10 characters.')).toBeTruthy();
-    expect(api.of(OPEN)).toHaveLength(0);
-    await user.clear(words);
-    await user.type(words, 'A letter of the police about a threat');
-    await user.click(screen.getByRole('button', { name: 'Open the chats' }));
-    await screen.findByRole('list', { name: 'Private chats' });
-    expect(api.of(OPEN)[0]!.body).toEqual({ why: 'reason', note: 'A letter of the police about a threat' });
-    // What was written stays with the server, not in this browser.
-    expect(JSON.stringify([{ ...window.localStorage }, { ...window.sessionStorage }])).not.toContain('police');
+    await screen.findByText('Too many requests. Wait a minute and try again.');
+    expect(readsOf(api)).toHaveLength(0);
+    fail = false;
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('list', { name: 'Private chats' })).toBeTruthy();
+    expect(api.of(OPEN)).toHaveLength(2);
   });
 
   it('keeps the door shut and says why when the server refuses the reason', async () => {
@@ -305,7 +317,7 @@ describe('the private chats: the list', () => {
   it('says once, at its head, that all of them are kept for the law when the person themself is under a hold', async () => {
     const all = [chatSummary('9001', { held: true }), chatSummary('9006', { other: { id: 'ninaaaaaaaaaa', name: 'Nina', status: 'active' }, held: true })];
     renderPanel(
-      `${PAGE}?c=9001`,
+      `${PAGE}&c=9001`,
       chatsApi({ [`GET /v1/admin/users/${SARA}`]: () => detail({ heldNow: true }), [LIST]: () => chatList(all), [chatPath('9001')]: () => chatPage(all[0]!, []) }),
     );
     expect(within(await screen.findByRole('list', { name: 'Private chats' })).getAllByRole('link')).toHaveLength(2);
@@ -344,7 +356,7 @@ describe('the private chats: the list', () => {
 
   it('shows the empty list for a person without conversations whatever the URL names, and reads no conversation', async () => {
     const api = chatsApi({ [LIST]: () => chatList([]) });
-    renderPanel(`${PAGE}?c=9001`, api);
+    renderPanel(`${PAGE}&c=9001`, api);
     const empty = await screen.findByText('No conversations');
     // Not hidden below `lg` (where the conversation would replace the list), and no pane beside it.
     expect(empty.closest('.max-lg\\:hidden')).toBeNull();
@@ -360,7 +372,7 @@ describe('the private chats: the list', () => {
       answer = resolve;
     });
     const api = chatsApi({ [LIST]: () => held });
-    renderPanel(`${PAGE}?c=9001`, api);
+    renderPanel(`${PAGE}&c=9001`, api);
     await waitFor(() => expect(api.of(LIST).length).toBeGreaterThan(0));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(api.of(chatPath('9001'))).toHaveLength(0);
@@ -387,7 +399,7 @@ describe('the private chats: a conversation', () => {
     const user = userEvent.setup();
     const { router } = renderPanel(PAGE, api);
     await user.click(await screen.findByRole('link', { name: /Leo Brandt/ }));
-    expect(router.state.location.search).toBe('?c=9001');
+    expect(router.state.location.search).toBe('?tab=chats&c=9001');
     const pane = await screen.findByRole('region', { name: 'Messages' });
     expect(api.of(chatPath('9001')).every((call) => call.query.limit === '50' && call.query.cursor === undefined)).toBe(true);
     expect(screen.getByRole('link', { name: /Leo Brandt/, current: true })).toBeTruthy();
@@ -412,13 +424,13 @@ describe('the private chats: a conversation', () => {
     expect(within(pane).getByText(wholeText('Sara Ahmadi took back a message'))).toBeTruthy();
     expect(within(pane).getByText('The team hid a message')).toBeTruthy();
 
-    // Media is never fetched; a GIF is its id.
-    expect(within(pane).getByText('Photo (not shown)')).toBeTruthy();
-    expect(within(pane).getByText('Voice message (not shown)')).toBeTruthy();
+    // A photo or a voice that carries no file (an older API) is named; a GIF the media host does not serve is its id.
+    expect(within(pane).getByText('Photo')).toBeTruthy();
+    expect(within(pane).getByText('Voice message')).toBeTruthy();
     expect(pane.querySelector('img, audio, video')).toBeNull();
     // A photo's or a voice message's reference is its upload, not a message it answers.
-    expect(within(within(pane).getByText('Photo (not shown)').closest('li')!).queryByText('Reply')).toBeNull();
-    expect(within(within(pane).getByText('Voice message (not shown)').closest('li')!).queryByText('Reply')).toBeNull();
+    expect(within(within(pane).getByText('Photo').closest('li')!).queryByText('Reply')).toBeNull();
+    expect(within(within(pane).getByText('Voice message').closest('li')!).queryByText('Reply')).toBeNull();
     expect(within(pane).getByText('tenor:12345').getAttribute('dir')).toBe('ltr');
 
     // Calls and reactions are lines between the bubbles.
@@ -438,8 +450,37 @@ describe('the private chats: a conversation', () => {
     expect(within(pane).getByText('No older messages.')).toBeTruthy();
   });
 
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows photos and GIFs as they are, plays a voice when asked, and says when a file is gone', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:file', revokeObjectURL: () => undefined }));
+    const media = (id: string) => `GET /v1/admin/users/${SARA}/chats/9001/media/${id}`;
+    const api = chatsApi({
+      [chatPath('9001')]: () =>
+        chatPage(open, [
+          chatMessage('700', { from: 'other', kind: 'image', body: null, refId: '801', photo: { width: 1200, height: 900 } }),
+          chatMessage('701', { from: 'other', kind: 'image', body: null, refId: '802', photo: { width: 900, height: 1200 } }),
+          chatMessage('702', { from: 'subject', kind: 'voice', body: null, refId: '803', voice: { durationMs: 12_000 } }),
+          chatMessage('703', { from: 'other', kind: 'gif', body: 'tenor:12345', gif: { url: 'https://media.example.test/gif/12345/anim', width: 200, height: 100 } }),
+        ]),
+      [media('700')]: () => new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/webp' } }),
+      [media('701')]: () => problem(404, 'not_found'),
+      [media('702')]: () => new Response(new Uint8Array([1]), { headers: { 'content-type': 'audio/mp4' } }),
+    });
+    renderPanel(`${PAGE}&c=9001`, api);
+    const pane = await screen.findByRole('region', { name: 'Messages' });
+    expect((await within(pane).findByAltText('Photo from the conversation')).getAttribute('src')).toMatch(/^blob:/);
+    expect(await within(pane).findByText('The file is no longer there')).toBeTruthy();
+    expect(within(pane).getByAltText('GIF from the conversation').getAttribute('src')).toBe('https://media.example.test/gif/12345/anim');
+    // A voice is read when it is asked for.
+    expect(within(pane).getByText('Voice message, 0:12')).toBeTruthy();
+    expect(api.of(media('702'))).toHaveLength(0);
+    await userEvent.setup().click(within(pane).getByRole('button', { name: 'Listen' }));
+    expect((await within(pane).findByLabelText('Recording')).getAttribute('src')).toMatch(/^blob:/);
+  });
+
   it('shows the header: the other person linked to their own page, its state and dates', async () => {
-    renderPanel(`${PAGE}?c=9002`, chatsApi());
+    renderPanel(`${PAGE}&c=9002`, chatsApi());
     const section = await screen.findByRole('region', { name: 'Conversation with Mira Sohrabi' });
     const name = within(section).getByRole('heading', { level: 2 });
     expect(within(name).getByRole('link').getAttribute('href')).toBe('/users/miraaaaaaaaaa');
@@ -450,7 +491,7 @@ describe('the private chats: a conversation', () => {
   });
 
   it('does not link a purged person, and names the retention rule without saying that anything was deleted', async () => {
-    renderPanel(`${PAGE}?c=9003`, chatsApi({ [chatPath('9003')]: () => chatPage({ ...gone, state: 'unmatched', retentionDays: 7 }, []) }));
+    renderPanel(`${PAGE}&c=9003`, chatsApi({ [chatPath('9003')]: () => chatPage({ ...gone, state: 'unmatched', retentionDays: 7 }, []) }));
     const section = await screen.findByRole('region', { name: 'Conversation with Deleted account' });
     expect(await within(section).findByText('No messages are kept. The messages of an ended conversation are erased 7 days after it ends.')).toBeTruthy();
     expect(within(section).queryByText(/were deleted/)).toBeNull();
@@ -466,11 +507,11 @@ describe('the private chats: a conversation', () => {
           chatMessage('602', { from: 'subject', body: 'What was that?', refId: '600', at: '2026-11-25T10:02:00.000Z' }),
         ]),
     });
-    renderPanel(`${PAGE}?c=9001`, api);
+    renderPanel(`${PAGE}&c=9001`, api);
     const pane = await screen.findByRole('region', { name: 'Messages' });
     const cards = await within(pane).findAllByTestId('view-once');
     expect(cards.map((card) => card.textContent)).toEqual(['View-once photo (never shown here)', 'View-once photo (never shown here)']);
-    expect(within(pane).queryByText('Photo (not shown)')).toBeNull();
+    expect(within(pane).queryByText('Photo')).toBeNull();
     expect(pane.querySelector('img, audio, video')).toBeNull();
     // The card says it is view-once; the flags say what became of it.
     const unopened = cards[0]!.closest('li')!;
@@ -490,7 +531,7 @@ describe('the private chats: a conversation', () => {
     const older = [chatMessage('400', { body: 'Older page', at: '2026-11-25T09:00:00.000Z' })];
     const api = chatsApi({ [chatPath('9001')]: (call) => (call.query.cursor ? chatPage(open, older) : chatPage(open, newest, { nextCursor: 'older-1' })) });
     const user = userEvent.setup();
-    renderPanel(`${PAGE}?c=9001`, api);
+    renderPanel(`${PAGE}&c=9001`, api);
     expect(await screen.findByText('Newest page')).toBeTruthy();
     expect(screen.queryByText('No older messages.')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Load older messages' }));
@@ -514,7 +555,7 @@ describe('the private chats: a conversation', () => {
         call.query.cursor ? chatPage(open, [chatMessage('50', { body: 'Older page' })], { conversation: null, stream: 'partial' }) : chatPage(open, thread.slice(0, 2), { nextCursor: 'older-1' }),
     });
     const user = userEvent.setup();
-    renderPanel(`${PAGE}?c=9001`, api);
+    renderPanel(`${PAGE}&c=9001`, api);
     expect(await screen.findByText('Hi! All good')).toBeTruthy();
     expect(screen.queryByText('Some new messages could not be read yet. Refresh in a moment.')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Load older messages' }));
@@ -534,7 +575,7 @@ describe('the private chats: a conversation', () => {
             : chatPage(open, [], { stream: 'backlog', nextCursor: 'cut-1' }),
     });
     const user = userEvent.setup();
-    renderPanel(`${PAGE}?c=9001`, api);
+    renderPanel(`${PAGE}&c=9001`, api);
     const notice = 'There are many messages, so they come in parts. Load older messages for the rest.';
     expect(await screen.findByText(notice)).toBeTruthy();
     expect(screen.queryByText('No messages in this conversation.')).toBeNull();
@@ -548,14 +589,14 @@ describe('the private chats: a conversation', () => {
   });
 
   it('names a conversation that is not this person’s, with the way back', async () => {
-    renderPanel(`${PAGE}?c=9999`, chatsApi({ [chatPath('9999')]: () => problem(404, 'not_found', { detail: 'No such conversation.' }) }));
+    renderPanel(`${PAGE}&c=9999`, chatsApi({ [chatPath('9999')]: () => problem(404, 'not_found', { detail: 'No such conversation.' }) }));
     expect(await screen.findByText('This conversation was not found.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All conversations' }).getAttribute('href')).toBe(PAGE);
   });
 
   it('ignores a conversation id in the URL that is not one', async () => {
     const api = chatsApi();
-    renderPanel(`${PAGE}?c=abc`, api);
+    renderPanel(`${PAGE}&c=abc`, api);
     expect(await screen.findByText('Choose a conversation')).toBeTruthy();
     expect(api.calls.some((call) => /\/chats\/\w+$/.test(call.path) && !call.path.endsWith('/pass'))).toBe(false);
   });
@@ -576,7 +617,7 @@ describe('the private chats: a pure read', () => {
     expect(within(declined!).getByRole('link', { name: 'Nina' }).getAttribute('href')).toBe('/users/ninaaaaaaaaaa');
     expect(within(declined!).queryByRole('link', { name: 'Open the conversation' })).toBeNull();
     await user.click(within(accepted!).getByRole('link', { name: 'Open the conversation' }));
-    await waitFor(() => expect(router.state.location.search).toBe('?c=9001'));
+    await waitFor(() => expect(router.state.location.search).toBe('?tab=chats&c=9001'));
     expect(api.of(REQUESTS).every((call) => call.method === 'GET')).toBe(true);
   });
 
@@ -610,13 +651,14 @@ describe('the private chats: a pure read', () => {
 
 describe('the private chats: Persian, phones', () => {
   it('speaks Persian right to left, in Persian digits, with the back arrow mirrored', async () => {
-    renderPanel(`${PAGE}?c=9001`, chatsApi(), { locale: 'fa' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'گفتگوهای خصوصی' })).toBeTruthy();
+    renderPanel(`${PAGE}&c=9001`, chatsApi(), { locale: 'fa' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sara Ahmadi' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'گفتگوها', selected: true })).toBeTruthy();
     expect(document.documentElement.dir).toBe('rtl');
     // The messages are read once the list has answered.
     expect(await screen.findByText(wholeText('تماس صوتی از طرف Leo Brandt (۳:۱۲)'))).toBeTruthy();
     const pane = screen.getByRole('region', { name: 'پیام‌ها' });
-    expect(within(pane).getByText('عکس (نمایش داده نمی‌شود)')).toBeTruthy();
+    expect(within(pane).getByText('عکس')).toBeTruthy();
     expect(within(pane).getByText('پیام قدیمی‌تری نیست.')).toBeTruthy();
     // A Latin name in a Persian sentence is isolated.
     const line = within(pane).getByText(wholeText('Sara Ahmadi پیامی را پس گرفت'));
@@ -629,14 +671,14 @@ describe('the private chats: Persian, phones', () => {
   });
 
   it('shows the conversation alone below the wide layout, with the way back, and the list alone without one', async () => {
-    const { router } = renderPanel(`${PAGE}?c=9001`, chatsApi());
+    const { router } = renderPanel(`${PAGE}&c=9001`, chatsApi());
     await screen.findByRole('region', { name: 'Messages' });
     const list = await screen.findByRole('list', { name: 'Private chats' });
     expect(list.closest('.max-lg\\:hidden')).toBeTruthy();
     const back = screen.getByRole('link', { name: 'All conversations' });
     expect(back.className).toContain('lg:hidden');
     await userEvent.setup().click(back);
-    expect(router.state.location.search).toBe('');
+    expect(router.state.location.search).toBe('?tab=chats');
     expect(screen.getByRole('list', { name: 'Private chats' }).closest('.max-lg\\:hidden')).toBeNull();
     // Back on the list, the focus is on the row that was open.
     await waitFor(() => expect(document.activeElement?.getAttribute('data-chat')).toBe('9001'));

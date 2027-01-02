@@ -6,7 +6,6 @@ import {
   AppealsPage,
   AppearancePage,
   AuditPage,
-  ChatsPage,
   DeviceBansPage,
   EnrollPage,
   FaceQueuePage,
@@ -26,6 +25,7 @@ import {
   TermsPage,
   TextQueuePage,
   TotpPage,
+  ToChats,
   UserPage,
   UsersPage,
 } from '@/pages/lazy';
@@ -94,7 +94,7 @@ export const routes: RouteObject[] = withErrorElement([
         element: (
           <RequirePermission permission="users.chats">
             <Loading>
-              <ChatsPage />
+              <ToChats />
             </Loading>
           </RequirePermission>
         ),

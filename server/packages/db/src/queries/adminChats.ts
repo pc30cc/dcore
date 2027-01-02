@@ -208,6 +208,25 @@ export const adminUserChatPage = defineQuery({ name: 'adminChats.page', statemen
   return { found: row.found, matched: row.matched, conversation, rows, shadows };
 });
 
+/** A photo or voice message of a conversation the person is in, for its file (one statement). */
+export const adminUserChatMedia = defineQuery(
+  { name: 'adminChats.media', statements: 1 },
+  async (db, q: { userId: string; conversationId: string; messageId: string }): Promise<{ matched: boolean; stored: Pick<AdminChatStoredRow, 'refId' | 'kind' | 'flags' | 'body'> | null }> => {
+    const row = await one<{ matched: boolean; stored: unknown }>(
+      db,
+      sql`WITH p AS (
+            SELECT m.id FROM matches m
+             WHERE m.id = ${q.conversationId}::bigint AND (m.user_lo = ${q.userId}::bigint OR m.user_hi = ${q.userId}::bigint)
+          )
+          SELECT EXISTS (SELECT 1 FROM p) AS matched,
+                 (SELECT jsonb_build_object('refId', y.ref_id::text, 'kind', y.kind, 'flags', y.flags, 'body', y.body)
+                    FROM p JOIN messages y ON y.match_id = p.id
+                   WHERE y.match_id = ${q.conversationId}::bigint AND y.id = ${q.messageId}::bigint) AS stored`,
+    );
+    return { matched: row.matched, stored: row.stored === null ? null : z.object({ refId: id.nullable(), kind: z.number().int(), flags: z.number().int(), body: z.string().nullable() }).parse(row.stored) };
+  },
+);
+
 // ─── Message requests ─────────────────────────────────────────────────────
 
 export const adminChatRequestRowSchema = z.object({
