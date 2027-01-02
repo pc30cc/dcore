@@ -79,16 +79,13 @@ function Photo({ file: path, photo }: { file: string; photo: { width: number; he
   const { t } = useI18n();
   const { ref, near } = useNear<HTMLSpanElement>();
   const { file, again } = useFile(path, near, 'image/*');
+  if (file && 'failed' in file) return <Failed why={file.failed} again={again} />;
   // Its place is kept before it comes, so the messages do not move under the eye.
   const width = Math.min(photo.width, 288, (384 * photo.width) / photo.height);
   return (
-    <span ref={ref} className="grid max-w-full place-items-center overflow-hidden rounded-lg bg-accent" style={{ width, aspectRatio: `${photo.width} / ${photo.height}` }}>
+    <span ref={ref} className="grid max-w-full place-items-center overflow-hidden rounded-lg bg-accent" style={{ width: `min(${Math.round(width)}px, 58vw)`, aspectRatio: `${photo.width} / ${photo.height}` }}>
       {file === null ? (
         <span className="sr-only">{t('common.loading')}</span>
-      ) : 'failed' in file ? (
-        <span className="p-2 text-center text-xs">
-          <Failed why={file.failed} again={again} />
-        </span>
       ) : (
         <a href={file.src} target="_blank" rel="noreferrer" title={t('chats.media.open')} className="block size-full">
           <img src={file.src} alt={t('evidence.photo.alt')} className="size-full object-cover" />
