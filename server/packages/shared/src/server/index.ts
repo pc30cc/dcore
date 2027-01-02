@@ -45,6 +45,7 @@ export * from './kv/scripts.js';
 export * from './kv/swap.js';
 export * from './kv/versions.js';
 export * from './media/cdn.js';
+export * from './media/backup.js';
 export * from './media/homes.js';
 export * from './media/bunnyStorage.js';
 export * from './media/purge.js';

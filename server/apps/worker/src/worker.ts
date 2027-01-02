@@ -114,6 +114,7 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
   await providers?.start();
   // Before any queue worker writes a picture, a voice or a video.
   await services.mediaHomes?.start();
+  services.mediaBackup?.start();
   // app: a clip that a killed process was working on; its job runs again and reads the upload anew.
   await removeLeftTempDirs().catch((error: unknown) => logger.warn({ err: error }, 'the temporary directories of a killed process were not removed'));
   // app: the storage pool before any queue worker takes a job: its view, the deployment store's mark, places and

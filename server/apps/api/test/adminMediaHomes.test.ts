@@ -1,5 +1,5 @@
 import { mediaHomesViewSchema, type MediaHomesView } from '@app/shared';
-import { CdnUrlSigner, FakeObjectStorage, mediaHomeKeys, newMediaHomeJob } from '@app/shared/server';
+import { CdnUrlSigner, FakeObjectStorage, mediaBackupKeys, mediaHomeKeys, newMediaHomeJob } from '@app/shared/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migratedDatabase, rows, type TestDatabase } from './accountSupport.js';
 import { admin, adminAs, lastAudit, startAdminHarness, type AdminHarness, type AdminSession } from './adminSupport.js';
@@ -80,6 +80,25 @@ describe.skipIf(!hasInfrastructure)('admin: where pictures, voices and videos ar
     expect(at).toMatchObject({ main: 'server', available: true });
     expect(at.homes.map((one) => one.state)).toEqual(['main', 'none', 'none', 'none', 'none', 'none']);
     expect((await admin(h, PATH, undefined, { token: other.accessToken })).statusCode).toBe(403);
+  });
+
+  it('says where our own store is, and has the worker back it up or bring the lost files back', async () => {
+    expect(await view()).toMatchObject({
+      own: { servedFrom: DIRECT, mediaBucket: 'media', privateBucket: 'uploads', path: null },
+      backup: { asked: null, running: null, last: null, error: null, path: null, keepDays: 14 },
+    });
+    const ask = (body: object, session = owner) => admin(h, `${PATH}/backup`, body, { token: session.accessToken, method: 'POST' });
+    expect((await ask({ action: 'restore' }, other)).statusCode).toBe(403);
+    expect((await ask({ action: 'delete' })).statusCode).toBe(400);
+    const asked = await ask({ action: 'restore' });
+    expect(asked.statusCode, asked.body).toBe(200);
+    expect(asked.json()).toMatchObject({ backup: { asked: 'restore' } });
+    expect(await lastAudit(db, { action: 'media.restore' })).toBeTruthy();
+    const names = mediaBackupKeys(h.app.keys);
+    const last = { at: 1_767_350_000_000, stored: 9, storedBytes: 90, files: 8, bytes: 80, missing: 0 };
+    await h.app.redis.del(names.asked());
+    await h.app.redis.set(names.state(), JSON.stringify({ paths: { backup: '/b', store: '/s' }, running: null, last, restored: null, triedAt: 1, error: null }));
+    expect(await view()).toMatchObject({ own: { path: '/s' }, backup: { path: '/b', asked: null, last } });
   });
 
   it('refuses what is missing, wrong, or does not pass, and changes nothing', async () => {

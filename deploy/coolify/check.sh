@@ -102,7 +102,8 @@
 #  13. The worker mounts the volume postgres writes its backups to
 #      (pg-backups at /backups) at /backups, read only: it copies those files
 #      to the storage pool's marked stores and never writes there. No other
-#      service mounts that volume.
+#      service mounts that volume. The backup of the media (media-backups at
+#      /media-backups) is mounted by the worker alone, which writes it.
 #  14. Every service logs with the json-file driver, rotated at max-size 20m
 #      with max-file 5 (the render, so what Docker gets), set once in the file
 #      as the anchor `logging: &logging` that every other service names with
@@ -896,15 +897,15 @@ backup_mounts() {
     inside && /^          "source": "/ { source = $0; sub(/^ *"source": "/, "", source); sub(/",?$/, "", source) }
     inside && /^          "target": "/ { target = $0; sub(/^ *"target": "/, "", target); sub(/",?$/, "", target) }
     inside && /^          "read_only": true/ { ro = "ro" }
-    inside && /^        [}]/ { if (source == "pg-backups") print name, target, ro }
+    inside && /^        [}]/ { if (source == "pg-backups" || source == "media-backups") print name, target, ro }
   ' "$1"
 }
 mounts_failed=0
 if docker compose --project-directory "$root" -f "$work/compose.yml" --env-file "$example" config --format json > "$work/mounts.json" 2> /dev/null; then
   backup_mounts "$work/mounts.json" | sort > "$work/backup-mounts"
-  printf '%s\n' 'postgres /backups rw' 'worker /backups ro' > "$work/backup-mounts.want"
+  printf '%s\n' 'postgres /backups rw' 'worker /backups ro' 'worker /media-backups rw' > "$work/backup-mounts.want"
   if ! cmp -s "$work/backup-mounts" "$work/backup-mounts.want"; then
-    echo "check: the pg-backups volume must be mounted at /backups by postgres (read-write) and the worker (read only), by no other service; found:" >&2
+    echo "check: the pg-backups volume must be mounted at /backups by postgres (read-write) and the worker (read only), and media-backups at /media-backups by the worker alone, by no other service; found:" >&2
     sed 's/^/check:   /' "$work/backup-mounts" >&2
     mounts_failed=1
   fi
@@ -915,7 +916,7 @@ fi
 if [ "$mounts_failed" -eq 1 ]; then
   status=1
 else
-  echo "check: the worker reads the backups' volume at /backups, read only"
+  echo "check: the worker reads the backups' volume at /backups, read only, and alone writes the media's at /media-backups"
 fi
 
 # The containers' logs: json-file, 20m, 5 files, on every service, from one anchor.

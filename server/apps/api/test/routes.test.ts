@@ -147,6 +147,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['PUT', '/v1/admin/providers/cdn', '200', true],
   ['POST', '/v1/admin/providers/cdn/check', '200', true],
   ['GET', '/v1/admin/providers/media', '200', true],
+  ['POST', '/v1/admin/providers/media/backup', '200', true],
   ['PUT', '/v1/admin/providers/media/{vendor}', '200', true],
   ['POST', '/v1/admin/providers/media/{vendor}/check', '200', true],
   ['POST', '/v1/admin/providers/media/{vendor}/state', '200', true],

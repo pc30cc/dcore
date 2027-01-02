@@ -155,12 +155,54 @@ export const mediaHomeViewSchema = z.object({
 });
 export type MediaHomeView = z.infer<typeof mediaHomeViewSchema>;
 
+/** `backup`: one now, besides the daily one. `restore`: what the app still names and the main store lost comes back. */
+export const mediaBackupActions = ['backup', 'restore'] as const;
+export type MediaBackupAction = (typeof mediaBackupActions)[number];
+export const mediaBackupActionSchema = z.strictObject({ action: z.enum(mediaBackupActions) });
+
+/** Why a run stopped: no folder to write to, a disk nearly full, or files that could not be read or written. */
+export const mediaBackupProblems = ['no_folder', 'full', 'failed'] as const;
+export type MediaBackupProblem = (typeof mediaBackupProblems)[number];
+
+const count = z.number().int().nonnegative();
+/** How the backup of the files stands, as the worker writes it. Times in epoch milliseconds. */
+export const mediaBackupStateSchema = z.object({
+  /** On the server's own disk, where the worker can tell: the backup's folder and the own store's. */
+  paths: z.object({ backup: z.string().nullable(), store: z.string().nullable() }),
+  running: z.object({ kind: z.enum(mediaBackupActions), seen: count, moved: count }).nullable(),
+  /** The last whole backup: what the main store held, what the backup holds of it, and what the main store lacks though the app names it. */
+  last: z.object({ at: z.number().int(), stored: count, storedBytes: count, files: count, bytes: count, missing: count }).nullable(),
+  restored: z.object({ at: z.number().int(), files: count }).nullable(),
+  triedAt: z.number().int().nullable(),
+  error: z.enum(mediaBackupProblems).nullable(),
+});
+export type MediaBackupState = z.infer<typeof mediaBackupStateSchema>;
+
+/** The deployment's own store: where it answers, where the apps read its files, and its two buckets. */
+export const mediaOwnPlaceSchema = z.object({
+  endpoint: z.string().nullable(),
+  servedFrom: z.string().nullable(),
+  mediaBucket: z.string(),
+  privateBucket: z.string(),
+  path: z.string().nullable(),
+});
+export const mediaBackupViewSchema = mediaBackupStateSchema.omit({ paths: true, triedAt: true }).extend({
+  path: z.string().nullable(),
+  asked: z.enum(mediaBackupActions).nullable(),
+  /** What was deleted in the app leaves the backup after this many days. */
+  keepDays: z.number().int().positive(),
+});
+export type MediaBackupView = z.infer<typeof mediaBackupViewSchema>;
+
 export const mediaHomesViewSchema = z.object({
   version,
   main: z.enum(mediaHomeVendors),
   /** Whether files can be kept elsewhere at all (the media host signs its links, and secrets can be sealed). */
   available: z.boolean(),
   homes: z.array(mediaHomeViewSchema),
+  /** Null without a store of the deployment's own. */
+  own: mediaOwnPlaceSchema.nullable(),
+  backup: mediaBackupViewSchema.nullable(),
 });
 export type MediaHomesView = z.infer<typeof mediaHomesViewSchema>;
 

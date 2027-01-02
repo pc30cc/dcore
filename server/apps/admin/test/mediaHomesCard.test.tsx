@@ -84,3 +84,23 @@ it('a copy on its way cannot be made the main store; a whole one can, after a qu
   await waitFor(() => expect(calls[0]?.body).toEqual({ baseVersion: v('media'), action: 'main' }));
   expect(await media.findByText('Main: Bunny')).toBeTruthy();
 }, 15_000);
+
+it('says where our own server keeps the files, and that they can be backed up and brought back', async () => {
+  const calls: Call[] = [];
+  const user = userEvent.setup();
+  const standing = mediaView().backup!;
+  let backup = { ...standing, last: { ...standing.last!, missing: 3 } };
+  open({
+    'GET /v1/admin/providers/media': () => mediaView({}, { backup }),
+    'POST /v1/admin/providers/media/backup': (call) => (calls.push(call), mediaView({}, { backup: (backup = { ...backup, asked: 'restore' }) })),
+  });
+  const media = await card();
+  for (const place of ['/var/lib/docker/volumes/app_minio-data/_data', 'https://s3.example.com', 'https://media.example.com', '/var/lib/docker/volumes/app_media-backups/_data']) expect(media.getByText(place)).toBeTruthy();
+  expect(media.getByText(/Here now: 1,?240 files/)).toBeTruthy();
+  expect(media.getByText(/though the backup has them: 3 files/)).toBeTruthy();
+  await user.click(media.getByRole('button', { name: 'Restore lost files' }));
+  await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restore lost files' }));
+  await waitFor(() => expect(calls.map((call) => call.body)).toEqual([{ action: 'restore' }]));
+  expect(await media.findByText('Starting…')).toBeTruthy();
+  expect(media.getByRole<HTMLButtonElement>('button', { name: 'Back up now' }).disabled).toBe(true);
+});

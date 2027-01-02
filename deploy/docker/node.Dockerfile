@@ -113,6 +113,8 @@ COPY --chmod=0644 deploy/node/worker-health.mjs /app/health.mjs
 # only at /backups. su-exec takes the user's groups from /etc/group.
 RUN addgroup -g 2468 dbbackup \
  && addgroup node dbbackup
+# The media backup's volume: a new one takes its owner from this folder.
+RUN install -d -o node -g node -m 0700 /media-backups
 # ffprobe and ffmpeg for the profile videos (queue `video`); the worker only.
 RUN apk add --no-cache ffmpeg
 # A health check runs with the container's full environment (as docker exec

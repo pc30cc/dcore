@@ -23,6 +23,7 @@ import type { Logger } from 'pino';
 import type { WorkerConfig } from './config.js';
 import { iapServicesFrom, type IapServices } from './iap/verifiers.js';
 import { FakePhotoModerator, type PhotoModerator } from './photos/moderation.js';
+import { MediaBackup } from './media/backup.js';
 import { MediaHomeWorker } from './media/homes.js';
 import { sealerOf } from './providers.js';
 import { createWorkerRedis } from './redis.js';
@@ -48,6 +49,8 @@ export interface WorkerServices {
   media: MediaStore | null;
   /** The stores behind `media`, kept equal; absent without S3 and in tests that give their own. */
   mediaHomes?: MediaHomeWorker | null | undefined;
+  /** Their daily backup on the server's disk; absent where `mediaHomes` is. */
+  mediaBackup?: MediaBackup | null | undefined;
   photoModerator: PhotoModerator;
   /** FCM; null or absent without FCM_SERVICE_ACCOUNT_JSON (push jobs then finish without sending). */
   push?: PushSender | null | undefined;
@@ -157,15 +160,20 @@ export function createWorkerServices(config: WorkerConfig, redis: Redis, logger:
   const homes = ownMedia
     ? new MediaHomeWorker({ media: ownMedia, pg, redis, keys, guard: mediaGuard, fetch: mediaFetch, sealer: sealerOf(config), workerId: config.workerId, log: logger.child({ component: 'media-stores' }) })
     : null;
+  const publicIds = createPublicIds(config.ids.publicKey, config.ids.billingKey);
+  const mediaBackup = homes
+    ? new MediaBackup({ dir: config.mediaBackupDir, keepDays: config.backups.keepDays, routed: homes.routed, pg, redis, keys, publicIds, workerId: config.workerId, log: logger.child({ component: 'media-backup' }) })
+    : null;
   const services: WorkerServices = {
     pg,
     cache,
     ids,
     keys,
-    publicIds: createPublicIds(config.ids.publicKey, config.ids.billingKey),
+    publicIds,
     realtime: config.realtime ? new CentrifugoPublisher(config.realtime) : null,
     media: ownMedia && homes ? { ...ownMedia, storage: homes.routed } : null,
     mediaHomes: homes,
+    mediaBackup,
     photoModerator: new FakePhotoModerator({ autoApprove: config.photos.autoApprove }),
     push: config.push ? new FcmSender({ account: config.push.account }) : null,
     iap: iapServicesFrom(config, logger, { redis, keys }),
@@ -205,7 +213,7 @@ export function createWorkerServices(config: WorkerConfig, redis: Redis, logger:
   return {
     services,
     async close() {
-      await homes?.stop();
+      await Promise.all([homes?.stop(), mediaBackup?.stop()]);
       await mediaFetch.close();
       await ids.stop();
       await pg.end();

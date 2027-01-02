@@ -408,6 +408,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
         return send('PUT', '/v1/admin/providers/cdn', { baseVersion: version, provider: 'off', origin: `https://cdn${(counter += 1)}.example.net` });
       },
     },
+    'POST /v1/admin/providers/media/backup': { actions: ['media.backup'], prepare: async () => as(mediaOwner, 'POST', '/v1/admin/providers/media/backup', { action: 'backup' }) },
     'PUT /v1/admin/providers/media/{vendor}': {
       actions: ['config.update'],
       prepare: async () => as(mediaOwner, 'PUT', '/v1/admin/providers/media/r2', await mediaHomeBody()),
