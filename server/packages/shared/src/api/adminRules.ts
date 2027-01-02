@@ -294,6 +294,9 @@ export const auditActions = [
   'storage.mark_reset',
   /** The system (the worker's held check) restored a held photo to the primary. */
   'storage.held_restore',
+  /** A backup of the pictures, voices and videos, or their restore, asked for by hand. */
+  'media.backup',
+  'media.restore',
 
   // support
   'ticket.start',

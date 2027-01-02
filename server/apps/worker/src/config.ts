@@ -130,6 +130,8 @@ const envSchema = z
     BACKUP_KEEP_DAYS: envInt(14, { min: 1, max: 3_650 }),
     /** Where pg-backup's files are mounted read-only (an absolute folder). */
     BACKUP_DIR: z.string().regex(/^\/[^\0\n]{0,254}$/, 'must be an absolute folder').prefault('/backups'),
+    /** Where the pictures, voices and videos are backed up: a volume of its own, written by the worker only. */
+    MEDIA_BACKUP_DIR: z.string().regex(/^\/[^\0\n]{0,254}$/, 'must be an absolute folder').prefault('/media-backups'),
   })
   .superRefine((env, ctx) => {
     if (env.ID_PUBLIC_KEY === env.ID_BILLING_KEY) {
@@ -222,6 +224,8 @@ export interface WorkerConfig {
   alerts: AlertConfig;
   /** pg-backup's files (read-only) and how long they are kept: their copies on pool stores follow both. */
   backups: { dir: string; keepDays: number };
+  /** The media backup's folder; its keep days are the database backups'. */
+  mediaBackupDir: string;
 }
 
 export function loadConfig(source: Env = process.env): WorkerConfig {
@@ -269,6 +273,7 @@ export function loadConfig(source: Env = process.env): WorkerConfig {
     brand: { id: env.BRAND, dir: env.BRANDS_DIR },
     providerKeys: env.PROVIDER_KEYS !== undefined ? { keys: env.PROVIDER_KEYS, keyId: env.PROVIDER_KEY_ID } : undefined,
     alerts: alertConfigOf(env),
+    mediaBackupDir: env.MEDIA_BACKUP_DIR,
     backups: { dir: env.BACKUP_DIR, keepDays: env.BACKUP_KEEP_DAYS },
   };
 }

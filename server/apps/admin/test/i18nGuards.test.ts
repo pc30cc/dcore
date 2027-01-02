@@ -676,7 +676,7 @@ const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'jobs.backups.drill.outcome.', 'jobs.backups.kvCopy.outcome.', 'jobs.backups.offsite.', 'jobs.backups.outcome.', 'jobs.backups.why.', 'jobs.dead.kind.', 'jobs.dead.reason.',
   'jobs.parent.', 'jobs.partitions.period.', 'jobs.summary.', 'jobs.task.', 'kind.action.', 'ledgerReason.', 'messageFlag.', 'messageKind.', 'modFlag.', 'moment.', 'permission.', 'permissionArea.',
   'pack.', 'period.', 'product.what.',
-  'photoStatus.', 'place.', 'promptKind.', 'providers.cdn.guide.', 'providers.cdn.name.', 'providers.cdn.problem.', 'providers.media.ask.', 'providers.media.do.', 'providers.media.field.', 'providers.media.guide.', 'providers.media.hint.', 'providers.media.name.', 'providers.media.problem.', 'providers.media.state.', 'providers.source.', 'purchase.refund.', 'purchaseState.', 'reason.face.', 'reason.moderation.', 'reason.photo.', 'reason.text.',
+  'photoStatus.', 'place.', 'promptKind.', 'providers.cdn.guide.', 'providers.cdn.name.', 'providers.cdn.problem.', 'providers.media.ask.', 'providers.media.backup.problem.', 'providers.media.do.', 'providers.media.field.', 'providers.media.guide.', 'providers.media.hint.', 'providers.media.name.', 'providers.media.problem.', 'providers.media.state.', 'providers.source.', 'purchase.refund.', 'purchaseState.', 'reason.face.', 'reason.moderation.', 'reason.photo.', 'reason.text.',
   'reportContext.', 'reportReason.', 'reportStatus.', 'requestStatus.', 'resolution.', 'review.state.', 'revokeReason.', 'role.', 'search.page.',
   'sessionIntegrity.', 'stats.metric.', 'stats.provider.',
   'stats.stage.', 'status.account.', 'storage.code.', 'storage.field.', 'storage.jurisdiction.', 'storage.preset.', 'storage.protocol.',

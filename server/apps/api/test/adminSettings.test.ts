@@ -565,6 +565,7 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
         'PUT /v1/admin/providers/cdn',
         'POST /v1/admin/providers/cdn/check',
         'GET /v1/admin/providers/media',
+        'POST /v1/admin/providers/media/backup',
         'PUT /v1/admin/providers/media/:vendor',
         'POST /v1/admin/providers/media/:vendor/check',
         'POST /v1/admin/providers/media/:vendor/state',

@@ -1,4 +1,4 @@
-import type { MediaHomeAction, AdminBrand, AdminConfigItem, AdminConfigKey, AdminConfigList, AdminProvider, AdminProviders, AdminReviewAccountList, MediaCdnCheckResult, MediaCdnProvider, MediaCdnPut, MediaCdnView, MediaHomeCheckResult, MediaHomePut, MediaHomeVendor, MediaHomesView, MediaRemoteVendor, RtcSettingsView } from '@app/shared';
+import type { MediaBackupAction, MediaHomeAction, AdminBrand, AdminConfigItem, AdminConfigKey, AdminConfigList, AdminProvider, AdminProviders, AdminReviewAccountList, MediaCdnCheckResult, MediaCdnProvider, MediaCdnPut, MediaCdnView, MediaHomeCheckResult, MediaHomePut, MediaHomeVendor, MediaHomesView, MediaRemoteVendor, RtcSettingsView } from '@app/shared';
 import { useQuery } from '@tanstack/react-query';
 import { apiRequest } from './api';
 import { queryClient } from './queries';
@@ -185,7 +185,7 @@ export function useMediaHomes() {
   return useQuery({
     queryKey: appKeys.media,
     queryFn: ({ signal }) => apiRequest<MediaHomesView>(MEDIA_PATH, { signal }),
-    refetchInterval: ({ state }) => (state.data?.homes.some((home) => home.owed > 0 || home.job?.done === false) ? MEDIA_POLL_MS : false),
+    refetchInterval: ({ state }) => (state.data?.homes.some((home) => home.owed > 0 || home.job?.done === false) || state.data?.backup?.running || state.data?.backup?.asked ? MEDIA_POLL_MS : false),
   });
 }
 
@@ -200,6 +200,11 @@ export function checkMediaHome(vendor: MediaRemoteVendor): Promise<MediaHomeChec
 
 export function setMediaHome(vendor: MediaHomeVendor, body: { baseVersion: string; action: MediaHomeAction }): Promise<MediaHomesView> {
   return apiRequest<MediaHomesView>(`${MEDIA_PATH}/${vendor}/state`, { method: 'POST', body });
+}
+
+/** A backup of the files, or the lost ones back; the worker starts it within seconds. */
+export function runMediaBackup(action: MediaBackupAction): Promise<MediaHomesView> {
+  return apiRequest<MediaHomesView>(`${MEDIA_PATH}/backup`, { method: 'POST', body: { action } });
 }
 
 /** One setting as the API now has it, in every read that holds it. */

@@ -20,6 +20,7 @@ import { fieldText, problemText } from '@/lib/problemText';
 import { queryClient } from '@/lib/queries';
 import { showToast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
+import { MediaBackupPart, OwnPlace } from './MediaBackupPart';
 
 /**
  * Where the app's pictures, voices and videos are kept: the services on one
@@ -84,9 +85,11 @@ export function MediaHomesCard() {
           </ul>
           <div className="grid min-w-0 content-start gap-5">
             <Standing key={`${home.vendor}-standing`} view={view} home={home} />
+            {home.vendor === 'server' && view.own && <OwnPlace own={view.own} held={view.main === 'server' ? view.backup?.last : null} />}
             {home.vendor !== 'server' && <HomeForm key={`${home.vendor}-${view.version}`} view={view} home={home} vendor={home.vendor} />}
           </div>
         </div>
+        {view.backup && <MediaBackupPart backup={view.backup} elsewhere={view.homes.some((one) => one.vendor !== 'server' && (one.state === 'main' || one.ready))} />}
       </div>
     </Card>
   );

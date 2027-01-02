@@ -2,6 +2,7 @@ import { rtcSettingsForUpdate, rtcSettingsValue, saveConfigWithAudit, statementC
 import {
   MEDIA_HOMES_KEY,
   checkOrigin,
+  mediaBackupActionSchema,
   mediaHomeActionSchema,
   mediaHomeCheckResultSchema,
   mediaHomeLocationSchemas,
@@ -19,10 +20,11 @@ import {
   type MediaHomesView,
   type MediaRemoteVendor,
 } from '@app/shared';
-import { CdnUrlSigner, S3Storage, buildMediaHome, checkStorageEndpoint, mediaHomeHost, mediaHomeKeys, mediaHomeProgress, mediaHomeReady, newMediaHomeJob, openMediaSecrets, sealMediaSecrets, withoutEndSlashes, type MediaHomeProgress } from '@app/shared/server';
+import { CdnUrlSigner, S3Storage, askMediaBackup, buildMediaHome, checkStorageEndpoint, mediaBackupStanding, mediaHomeHost, mediaHomeKeys, mediaHomeProgress, mediaHomeReady, newMediaHomeJob, openMediaSecrets, sealMediaSecrets, withoutEndSlashes, type MediaHomeProgress } from '@app/shared/server';
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import { adminWrite } from '../admin/audit.js';
 import { settingsVersion } from '../admin/configRules.js';
 import { adminConflict, fieldInvalid } from '../admin/problems.js';
 import { nextId } from '../auth/sessions.js';
@@ -33,6 +35,7 @@ import { checkMediaHome } from '../services/mediaHomes.js';
  *
  *   GET  /v1/admin/providers/media            every store and how it stands
  *   PUT  /v1/admin/providers/media/:vendor    its place and keys, once it passes its test
+ *   POST /v1/admin/providers/media/backup     a backup or a restore, now (the worker makes it)
  *   POST /v1/admin/providers/media/:vendor/check   the test of what is saved
  *   POST /v1/admin/providers/media/:vendor/state   main, copy, stop, fill, forget
  *
@@ -50,6 +53,8 @@ export const adminMediaHomeRoutes: FastifyPluginAsyncZod = async (app) => {
   const view = async (stored: unknown): Promise<MediaHomesView> => {
     const settings = mediaHomesOf(stored);
     const progress = await mediaHomeProgress(app.redis, app.keys, mediaHomeVendors);
+    const { asked, state: backup } = await mediaBackupStanding(app.redis, app.keys);
+    const own = app.mediaHomes?.options.routed.own;
     return {
       version: versionOf(stored),
       main: settings.main,
@@ -69,6 +74,18 @@ export const adminMediaHomeRoutes: FastifyPluginAsyncZod = async (app) => {
           ready: known && copies && settings.main !== vendor && mediaHomeReady(progress.get(vendor), settings.main),
         } as const;
       }),
+      own: own
+        ? {
+            endpoint: app.config.storage?.endpoint ?? null,
+            servedFrom: app.mediaHomes?.options.source?.origin ?? null,
+            mediaBucket: own.buckets.media,
+            privateBucket: own.buckets.private,
+            path: backup.paths.store,
+          }
+        : null,
+      backup: own
+        ? { running: backup.running, last: backup.last, restored: backup.restored, error: backup.error, path: backup.paths.backup, asked, keepDays: app.config.storagePool.backupKeepDays }
+        : null,
     };
   };
 
@@ -124,6 +141,21 @@ export const adminMediaHomeRoutes: FastifyPluginAsyncZod = async (app) => {
     '/v1/admin/providers/media',
     { preHandler: guard, config: { pgBudget: 1 }, schema: { tags: ['admin'], summary: 'Where pictures, voices and videos are kept', response: { 200: mediaHomesViewSchema } } },
     async () => view(await rtcSettingsValue(app.pg, MEDIA_HOMES_KEY)),
+  );
+
+  app.post(
+    '/v1/admin/providers/media/backup',
+    {
+      preHandler: guard,
+      config: { pgBudget: 2, rateLimit: TESTS },
+      schema: { tags: ['admin'], summary: 'Back the pictures, voices and videos up now, or bring the lost ones back', body: mediaBackupActionSchema, response: { 200: mediaHomesViewSchema } },
+    },
+    async (request) => {
+      const { action } = request.body;
+      if (!app.mediaHomes) throw adminConflict('media_unavailable', 'This deployment has no store of its own.');
+      await adminWrite(app, request, async (_tx, trail) => trail.record({ action: action === 'backup' ? 'media.backup' : 'media.restore', target: 'storage' }), { beforeCommit: () => askMediaBackup(app.redis, app.keys, action) });
+      return view(await rtcSettingsValue(app.pg, MEDIA_HOMES_KEY));
+    },
   );
 
   app.put(

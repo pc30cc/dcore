@@ -1041,8 +1041,8 @@ describe('one keep figure', () => {
   it('the worker reads pg-backup\'s volume, read only, where postgres writes it; no other service mounts it', () => {
     const services = composeServices();
     expect(services['postgres']?.volumes).toContain('pg-backups:/backups');
-    expect(services['worker']?.volumes).toEqual(['pg-backups:/backups:ro']);
-    const others = Object.entries(services).filter(([name, service]) => !['postgres', 'worker'].includes(name) && (service.volumes ?? []).some((v) => v.startsWith('pg-backups:')));
+    expect(services['worker']?.volumes).toEqual(['pg-backups:/backups:ro', 'media-backups:/media-backups']);
+    const others = Object.entries(services).filter(([name, service]) => !['postgres', 'worker'].includes(name) && (service.volumes ?? []).some((v) => /^(?:pg|media)-backups:/.test(v)));
     expect(others.map(([name]) => name)).toEqual([]);
     expect(readFileSync(join(DEPLOY, 'env/worker.keep'), 'utf8')).toMatch(/^BACKUP_KEEP_DAYS$/m);
   });

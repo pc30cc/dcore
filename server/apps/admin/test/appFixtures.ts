@@ -327,6 +327,16 @@ export function mediaView(homes: Partial<Record<MediaHomesView['homes'][number][
     main: 'server',
     available: true,
     homes: (['server', 'bunny', 'r2', 'arvan', 'minio', 's3'] as const).map((vendor) => ({ vendor, state: vendor === 'server' ? 'main' : 'none', location: null, set: [], job: null, owed: 0, ready: false, ...homes[vendor] })),
+    own: { endpoint: 'https://s3.example.com', servedFrom: 'https://media.example.com', mediaBucket: 'media', privateBucket: 'uploads', path: '/var/lib/docker/volumes/app_minio-data/_data' },
+    backup: {
+      path: '/var/lib/docker/volumes/app_media-backups/_data',
+      running: null,
+      asked: null,
+      last: { at: Date.UTC(2027, 0, 2, 3, 30), stored: 1_240, storedBytes: 186_000_000, files: 1_236, bytes: 185_000_000, missing: 0 },
+      restored: null,
+      error: null,
+      keepDays: 14,
+    },
     ...overrides,
   };
 }

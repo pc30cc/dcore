@@ -529,8 +529,10 @@ services:
       - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
       - ALERT_LOCALE=${ALERT_LOCALE:-fa}
     # pg-backup's files (encrypted), read only: the storage.backups job copies them to the pool's marked stores.
+    # The backup of the pictures, voices and videos: a volume of the worker's own.
     volumes:
       - pg-backups:/backups:ro
+      - media-backups:/media-backups
     healthcheck:
       test: ["CMD", "/usr/local/bin/env-scrub", "node", "/app/health.mjs"]
       interval: 30s
@@ -646,6 +648,7 @@ services:
 volumes:
   pg-data:
   pg-backups:
+  media-backups:
   kv-core-data:
   kv-cache-data:
   minio-data:
