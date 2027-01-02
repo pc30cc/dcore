@@ -3,6 +3,9 @@ import { providerConfigKeys, providersHash } from '@app/config';
 import { configSnapshot, statementCounter, type ConfigSnapshotRows, type Pool } from '@app/db';
 import {
   MEDIA_CDN_KEY,
+  MEDIA_HOMES_KEY,
+  mediaHomesOf,
+  type MediaHomeSettings,
   type MediaCdnSettings,
   FREE_PLAN_KEY,
   announcementAudienceStoredSchema,
@@ -220,6 +223,8 @@ export interface ConfigSnapshot {
   providers: Readonly<Record<string, unknown>>;
   /** The CDN in front of the media host (`providers.cdn`). */
   mediaCdn: MediaCdnSettings;
+  /** Where pictures, voices and videos are kept (secrets sealed). */
+  mediaHomes: MediaHomeSettings;
   /** Moves only when a provider entry moved. */
   providersHash: string;
   /** The storage pool's members (no secrets): the moderation route's copies and wakes, the dashboard's names. */
@@ -666,6 +671,7 @@ export function buildSnapshot({ rows: loaded, version, nowMs = Date.now(), brand
     unknownKeys: unknown,
     providers,
     mediaCdn: mediaCdnOf(rows.appConfig[MEDIA_CDN_KEY]),
+    mediaHomes: mediaHomesOf(rows.appConfig[MEDIA_HOMES_KEY]),
     providersHash: providersHash(providers),
     storage: storagePoolOf(rows.storage, log),
     announcements: new Map(announcements.map((a) => [a.id, a])),

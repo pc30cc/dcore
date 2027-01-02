@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mediaCdnSettingsSchema, type MediaCdnCheckResult, type MediaCdnProblem, type MediaCdnProvider, type MediaCdnSettings } from '@app/shared';
-import { OutboundError, type CdnUrlSigner, type MediaStore } from '@app/shared/server';
+import { OutboundError, purgeFromCdn, type CdnPurge, type CdnUrlSigner, type Fetch, type MediaStore } from '@app/shared/server';
 import type { FastifyBaseLogger } from 'fastify';
 
 /** Nothing saved, or a value this build cannot read: the media host itself. */
-const OFF: MediaCdnSettings = { provider: 'off', origin: null };
+const OFF: MediaCdnSettings = { provider: 'off', origin: null, purge: null };
 
 /** The stored settings. */
 export function mediaCdnOf(value: unknown): MediaCdnSettings {
@@ -32,12 +32,18 @@ export class MediaCdn {
     return urls?.scheme === 'hmac' ? urls : null;
   }
 
-  set(settings: MediaCdnSettings): void {
+  /** `direct`: the main store's own CDN, which comes before the one in front of the media host. */
+  set(settings: MediaCdnSettings, direct: CdnUrlSigner | null = null): void {
+    if (direct) {
+      this.media = { urls: direct };
+      this.origin = direct.origin;
+      return;
+    }
     const origin = settings.provider === 'off' ? null : settings.origin;
     if (origin === null || this.source === null) {
       this.origin = null;
       this.media = this.own;
-    } else if (origin !== this.origin) {
+    } else {
       this.media = { urls: this.source.at(origin) };
       this.origin = origin;
     }
@@ -69,7 +75,7 @@ class Refused extends Error {
  * cache), then asked for with a wrong signature and with none, which must
  * both be refused. The file is deleted whatever happens.
  */
-export async function checkMediaCdn(input: { store: MediaStore; source: CdnUrlSigner; origin: string; fetch: typeof fetch; log: FastifyBaseLogger }): Promise<MediaCdnCheckResult> {
+export async function checkMediaCdn(input: { store: MediaStore; source: CdnUrlSigner; origin: string; purge?: Omit<CdnPurge, 'urls'> | null; fetch: typeof fetch; log: FastifyBaseLogger }): Promise<MediaCdnCheckResult> {
   const { store, log } = input;
   const key = `cdn-test/${randomBytes(16).toString('hex')}.webp`;
   const body = randomBytes(TEST_BYTES);
@@ -115,6 +121,12 @@ export async function checkMediaCdn(input: { store: MediaStore; source: CdnUrlSi
       const response = await get(url.toString());
       await drop(response);
       if (response.status < 400) throw new Refused('open');
+    }
+    if (input.purge) {
+      await purgeFromCdn({ ...input.purge, urls: input.source.at(input.origin) }, key, input.fetch as Fetch).catch((error: unknown) => {
+        log.info({ err: error, origin: input.origin }, 'cdn test: the cache was not emptied');
+        throw new Refused('purge');
+      });
     }
     return { problem: null, seen, ms };
   } catch (error) {

@@ -35,9 +35,14 @@ describe.skipIf(!hasInfrastructure)('admin: the CDN of pictures, voices and vide
   /** How the CDN behaves; `null`: as it should. */
   let fault: 'down' | 'no-query' | 'ignores-query' | 'rewrites' | null = null;
   const asked: string[] = [];
-  const cdn = (async (input: string | URL | Request) => {
+  let purgedWith: string | null = null;
+  const cdn = (async (input: string | URL | Request, init?: RequestInit) => {
     const link = input instanceof Request ? input.url : input.toString();
     asked.push(link);
+    if (link.startsWith('https://api.bunny.net/')) {
+      purgedWith = new Headers(init?.headers).get('AccessKey');
+      return new Response('', { status: purgedWith === 'bunny-account-key' ? 200 : 401 });
+    }
     if (fault === 'down') throw new TypeError('fetch failed');
     const url = new URL(link);
     const held = storage.objects.get(`media${url.pathname}`);
@@ -91,6 +96,20 @@ describe.skipIf(!hasInfrastructure)('admin: the CDN of pictures, voices and vide
     const off = await put({ provider: 'off', origin: CDN });
     expect(off.json()).toMatchObject({ provider: 'off', origin: CDN });
     expect(shown()).toBe(DIRECT);
+  });
+
+  it('empties the CDN of deleted files with the service’s key, which is tried, sealed and never answered', async () => {
+    const wrong = await put({ provider: 'bunny', origin: CDN, purgeKey: 'another-account-key' });
+    expect(wrong.json()).toMatchObject({ reason: 'cdn_failed', problem: 'purge' });
+    const saved = await put({ provider: 'bunny', origin: CDN, purgeKey: 'bunny-account-key' });
+    expect(saved.json()).toMatchObject({ purges: true });
+    expect(saved.body + JSON.stringify(await lastAudit(db, { action: 'config.update' })) + JSON.stringify(await rows(db, `SELECT value FROM app_config`))).not.toContain('bunny-account-key');
+    expect(h.app.mediaHomes!.purges).toMatchObject([{ provider: 'bunny', key: 'bunny-account-key' }]);
+    // Kept while the service stays the same, gone with another one.
+    expect((await put({ provider: 'bunny', origin: CDN })).json()).toMatchObject({ purges: true });
+    expect((await put({ provider: 'arvan', origin: CDN })).json()).toMatchObject({ purges: false });
+    expect((await put({ provider: 'cloudflare', origin: CDN, purgeKey: 'bunny-account-key' })).statusCode).toBe(422);
+    expect((await put({ provider: 'off', origin: CDN })).json()).toMatchObject({ provider: 'off' });
   });
 
   it.each([

@@ -23,6 +23,7 @@ export * from './hiddenContacts.js';
 export * from './me.js';
 export * from './opener.js';
 export * from './mediaCdn.js';
+export * from './mediaHomes.js';
 export * from './origins.js';
 export * from './photos.js';
 export * from './realtime.js';

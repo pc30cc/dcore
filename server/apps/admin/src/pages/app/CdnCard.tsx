@@ -36,16 +36,21 @@ function CdnEditor({ view }: { view: MediaCdnView }) {
   const id = useId();
   const [provider, setProvider] = useState(view.provider);
   const [origin, setOrigin] = useState(view.origin ?? '');
+  const [purgeKey, setPurgeKey] = useState('');
+  const [zoneId, setZoneId] = useState(view.zoneId ?? '');
   const [issue, setIssue] = useState<string | null>(null);
+  const [zoneIssue, setZoneIssue] = useState<string | null>(null);
   const [notice, setNotice] = useWording();
   const [busy, setBusy] = useState<'save' | 'check' | null>(null);
   const [passed, setPassed] = useState<{ ms: number; as: MediaCdnProvider | null } | null>(null);
   const on = provider !== 'off';
-  const dirty = provider !== view.provider || (on && origin.trim() !== (view.origin ?? ''));
+  const dirty = provider !== view.provider || (on && (origin.trim() !== (view.origin ?? '') || purgeKey.trim() !== '' || (provider === 'cloudflare' && zoneId.trim() !== (view.zoneId ?? ''))));
+  const kept = view.purges && provider === view.provider;
   const name = (option: MediaCdnProvider) => t(`providers.cdn.name.${option}`);
 
   function clear() {
     setIssue(null);
+    setZoneIssue(null);
     setNotice(null);
     setPassed(null);
   }
@@ -68,6 +73,11 @@ function CdnEditor({ view }: { view: MediaCdnView }) {
       setIssue(code);
       return;
     }
+    const zone = failure.errors.find((e) => e.pointer === '/zoneId')?.code;
+    if (zone) {
+      setZoneIssue(zone);
+      return;
+    }
     setNotice((t, lang) => problemText(failure, t, lang));
   }
 
@@ -75,7 +85,13 @@ function CdnEditor({ view }: { view: MediaCdnView }) {
     clear();
     setBusy('save');
     try {
-      const saved = await saveMediaCdn({ baseVersion: view.version, provider, origin: origin.trim() || null });
+      const saved = await saveMediaCdn({
+        baseVersion: view.version,
+        provider,
+        origin: origin.trim() || null,
+        ...(on && purgeKey.trim() !== '' ? { purgeKey: purgeKey.trim() } : {}),
+        ...(provider === 'cloudflare' && zoneId.trim() !== '' ? { zoneId: zoneId.trim() } : {}),
+      });
       queryClient.setQueryData(appKeys.cdn, saved);
       showToast((t) => t('common.saved'));
     } catch (error) {
@@ -116,6 +132,8 @@ function CdnEditor({ view }: { view: MediaCdnView }) {
       onDiscard={() => {
         setProvider(view.provider);
         setOrigin(view.origin ?? '');
+        setPurgeKey('');
+        setZoneId(view.zoneId ?? '');
         clear();
       }}
     >
@@ -157,6 +175,42 @@ function CdnEditor({ view }: { view: MediaCdnView }) {
               />
             )}
           </Field>
+          <div className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
+            <Field id={`${id}-purge`} label={t('providers.cdn.purge')} optional={t('form.optional')} hint={t('providers.cdn.purge.hint')}>
+              {(control) => (
+                <Input
+                  {...control}
+                  type="password"
+                  dir="ltr"
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  placeholder={kept ? t('providers.media.kept') : undefined}
+                  value={purgeKey}
+                  onChange={(event) => {
+                    setPurgeKey(event.target.value);
+                    clear();
+                  }}
+                />
+              )}
+            </Field>
+            {provider === 'cloudflare' && (
+              <Field id={`${id}-zone`} label={t('providers.cdn.zone')} error={zoneIssue === null ? undefined : (fieldText(zoneIssue, t) ?? t('appConfig.error.invalid'))}>
+                {(control) => (
+                  <Input
+                    {...control}
+                    dir="ltr"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={zoneId}
+                    onChange={(event) => {
+                      setZoneId(event.target.value);
+                      clear();
+                    }}
+                  />
+                )}
+              </Field>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2" aria-live="polite">
             <Button type="button" variant="outline" size="sm" disabled={busy !== null || origin.trim() === ''} onClick={() => void check()}>
               {busy === 'check' ? t('providers.cdn.checking') : t('providers.cdn.check')}

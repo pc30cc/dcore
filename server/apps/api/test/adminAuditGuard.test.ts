@@ -3,7 +3,7 @@ import { adminBulkResultSchema, adminGrantResultSchema, adminPlanSchema, adminPr
 import {
   adminExportKeysOf,
   faceCheckClipKey,
-  FakeObjectStorage,
+  CdnUrlSigner, FakeObjectStorage,
   FakeRealtimePublisher,
   FakeStoreVerifier,
   generateOriginsKeyPair,
@@ -77,7 +77,17 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   const play = new FakeStoreVerifier('play');
   const bazaar = new FakeStoreVerifier('bazaar');
   // Storage for a report's kept recordings (the listen route).
-  const media: MediaStore = { storage: new FakeObjectStorage(), privateBucket: 'uploads', mediaBucket: 'media', urls: null };
+  /** An S3 store in memory: nothing without a signature. */
+  const held = new Map<string, Uint8Array>();
+  const otherStore = (async (input: string | URL | Request, init?: RequestInit) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input.toString());
+    if (!new Headers(init?.headers).has('authorization')) return new Response('', { status: 403 });
+    if (init?.method === 'PUT') held.set(pathname, new Uint8Array(init.body as Uint8Array));
+    if (init?.method === 'DELETE') return new Response(null, { status: held.delete(pathname) ? 204 : 404 });
+    const body = held.get(pathname);
+    return body ? new Response(init?.method === 'HEAD' ? null : Buffer.from(body), { headers: { 'content-length': String(body.length) } }) : new Response('', { status: 404 });
+  }) as typeof fetch;
+  const media: MediaStore = { storage: new FakeObjectStorage(), privateBucket: 'uploads', mediaBucket: 'media', urls: new CdnUrlSigner({ baseUrl: 'https://media.test.invalid', signingKey: 'audit-guard-signing-key', scheme: 'hmac' }) };
   let superadmin: AdminSession;
   // The help entries' own editor: the global request limit is per admin, and the superadmin's share is near it.
   let helpEditor: AdminSession;
@@ -99,6 +109,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
   let brakeEditor: AdminSession;
   /** The plans' and the products' own owner, for the same reason. */
   let catalogOwner: AdminSession;
+  /** The media stores' own owner, for the same reason. */
+  let mediaOwner: AdminSession;
   let counter = 0;
   // The alert test messages the webhook took.
   let alertMessages = 0;
@@ -115,7 +127,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     h = await startAdminHarness(
       db,
       { ORIGINS_SIGNING_KEY: pair.privateKey, ORIGINS_SIGNING_KID: 'o1', ALERT_WEBHOOK_URL: 'https://hooks.example.test/guard' },
-      { jobs, realtime, media, store: { verifiers: { play, bazaar } }, alerts: { fetch: alertFetch, everyMs: 0 } },
+      { jobs, realtime, media, mediaHomes: { fetch: otherStore }, store: { verifiers: { play, bazaar } }, alerts: { fetch: alertFetch, everyMs: 0 } },
     );
     superadmin = await adminAs(h, 'superadmin');
     helpEditor = await adminAs(h, 'admin');
@@ -128,6 +140,7 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     videoEditor = await adminAs(h, 'moderator');
     brakeEditor = await adminAs(h, 'admin');
     catalogOwner = await adminAs(h, 'superadmin');
+    mediaOwner = await adminAs(h, 'superadmin');
     await setAppConfig(h, 'profile.face_check', { enabled: true, keep_days: 7, super_like: true });
     await installTableDigest(db);
   }, 120_000);
@@ -380,6 +393,12 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
     return res.json<{ term: { id: string } }>().term.id;
   }
 
+  const mediaHomeBody = async () => ({
+    baseVersion: (await admin(h, '/v1/admin/providers/media', undefined, { token: mediaOwner.accessToken })).json<{ version: string }>().version,
+    location: { accountId: 'a'.repeat(32), mediaBucket: 'shown', privateBucket: 'chats' },
+    secrets: { accessKeyId: `key-${(counter += 1)}`, secretAccessKey: 'secret' },
+  });
+
   const AUDITED_WRITES: Record<string, AuditedWrite> = {
     // ─── Settings ───
     'PUT /v1/admin/providers/cdn': {
@@ -387,6 +406,19 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       prepare: async () => {
         const { version } = (await admin(h, '/v1/admin/providers/cdn', undefined, { token: superadmin.accessToken })).json<{ version: string }>();
         return send('PUT', '/v1/admin/providers/cdn', { baseVersion: version, provider: 'off', origin: `https://cdn${(counter += 1)}.example.net` });
+      },
+    },
+    'PUT /v1/admin/providers/media/{vendor}': {
+      actions: ['config.update'],
+      prepare: async () => as(mediaOwner, 'PUT', '/v1/admin/providers/media/r2', await mediaHomeBody()),
+    },
+    'POST /v1/admin/providers/media/{vendor}/state': {
+      actions: ['config.update'],
+      prepare: async () => {
+        const state = async (action: string) => ({ baseVersion: (await mediaHomeBody()).baseVersion, action });
+        await admin(h, '/v1/admin/providers/media/r2', await mediaHomeBody(), { token: mediaOwner.accessToken, method: 'PUT' });
+        await admin(h, '/v1/admin/providers/media/r2/state', await state('copy'), { token: mediaOwner.accessToken, method: 'POST' });
+        return as(mediaOwner, 'POST', '/v1/admin/providers/media/r2/state', await state('fill'));
       },
     },
     'PUT /v1/admin/providers/rtc': { actions: ['config.update'], prepare: async () => send('PUT', '/v1/admin/providers/rtc', { maxLiveCalls: 100 + (counter += 1) }) },
@@ -1482,8 +1514,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       .filter((route) => route !== 'POST /v1/admin/device-bans/search' && route !== 'POST /v1/admin/tickets/search')
       // A password check that answers a passkey's options (its challenge is kept in Valkey, no row is written).
       .filter((route) => route !== 'POST /v1/admin/me/passkeys/options')
-      // A CDN's test (a file of its own in the media store, deleted after; no row is written).
-      .filter((route) => route !== 'POST /v1/admin/providers/cdn/check')
+      // A CDN's test, a media store's test (a file of its own in the media store, deleted after; no row is written).
+      .filter((route) => route !== 'POST /v1/admin/providers/cdn/check' && route !== 'POST /v1/admin/providers/media/{vendor}/check')
       .sort();
     expect(Object.keys(AUDITED_WRITES).sort()).toEqual(writes);
     for (const entry of Object.values(AUDITED_WRITES)) for (const action of entry.actions) expect(auditActions).toContain(action);

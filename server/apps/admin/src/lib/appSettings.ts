@@ -1,4 +1,4 @@
-import type { AdminBrand, AdminConfigItem, AdminConfigKey, AdminConfigList, AdminProvider, AdminProviders, AdminReviewAccountList, MediaCdnCheckResult, MediaCdnProvider, MediaCdnPut, MediaCdnView, RtcSettingsView } from '@app/shared';
+import type { MediaHomeAction, AdminBrand, AdminConfigItem, AdminConfigKey, AdminConfigList, AdminProvider, AdminProviders, AdminReviewAccountList, MediaCdnCheckResult, MediaCdnProvider, MediaCdnPut, MediaCdnView, MediaHomeCheckResult, MediaHomePut, MediaHomeVendor, MediaHomesView, MediaRemoteVendor, RtcSettingsView } from '@app/shared';
 import { useQuery } from '@tanstack/react-query';
 import { apiRequest } from './api';
 import { queryClient } from './queries';
@@ -55,6 +55,7 @@ export const appKeys = {
   providers: ['app', 'providers'] as const,
   rtc: ['app', 'rtc'] as const,
   cdn: ['app', 'cdn'] as const,
+  media: ['app', 'media'] as const,
   reviewAccounts: ['app', 'reviewAccounts'] as const,
   explore: ['content', 'explore'] as const,
   collections: ['content', 'collections'] as const,
@@ -174,6 +175,31 @@ export function saveMediaCdn(body: MediaCdnPut): Promise<MediaCdnView> {
 /** The server's own test of a CDN; nothing is saved. */
 export function checkMediaCdn(provider: Exclude<MediaCdnProvider, 'off'>, origin: string): Promise<MediaCdnCheckResult> {
   return apiRequest<MediaCdnCheckResult>(`${CDN_PATH}/check`, { method: 'POST', body: { provider, origin } });
+}
+
+const MEDIA_PATH = '/v1/admin/providers/media';
+/** While a store is being filled or emptied, how far it is comes every few seconds. */
+const MEDIA_POLL_MS = 4_000;
+
+export function useMediaHomes() {
+  return useQuery({
+    queryKey: appKeys.media,
+    queryFn: ({ signal }) => apiRequest<MediaHomesView>(MEDIA_PATH, { signal }),
+    refetchInterval: ({ state }) => (state.data?.homes.some((home) => home.owed > 0 || home.job?.done === false) ? MEDIA_POLL_MS : false),
+  });
+}
+
+export function saveMediaHome(vendor: MediaRemoteVendor, body: MediaHomePut): Promise<MediaHomesView> {
+  return apiRequest<MediaHomesView>(`${MEDIA_PATH}/${vendor}`, { method: 'PUT', body });
+}
+
+/** The server's own test of a saved store. */
+export function checkMediaHome(vendor: MediaRemoteVendor): Promise<MediaHomeCheckResult> {
+  return apiRequest<MediaHomeCheckResult>(`${MEDIA_PATH}/${vendor}/check`, { method: 'POST', body: {} });
+}
+
+export function setMediaHome(vendor: MediaHomeVendor, body: { baseVersion: string; action: MediaHomeAction }): Promise<MediaHomesView> {
+  return apiRequest<MediaHomesView>(`${MEDIA_PATH}/${vendor}/state`, { method: 'POST', body });
 }
 
 /** One setting as the API now has it, in every read that holds it. */

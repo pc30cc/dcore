@@ -1,4 +1,4 @@
-import type { AdminBrand, AdminConfigItem, AdminProfileReviewItem, AdminProvider, AdminProviders, AppConfig, ProviderKind, MediaCdnView,
+import type { AdminBrand, AdminConfigItem, AdminProfileReviewItem, AdminProvider, AdminProviders, AppConfig, ProviderKind, MediaCdnView, MediaHomesView,
   RtcSettingsView } from '@app/shared';
 import { adminConfigKeys } from '@app/shared';
 import type { StoredSpam } from '../src/lib/appConfigForm';
@@ -321,8 +321,18 @@ export function providersView(): AdminProviders {
   };
 }
 
+export function mediaView(homes: Partial<Record<MediaHomesView['homes'][number]['vendor'], Partial<MediaHomesView['homes'][number]>>> = {}, overrides: Partial<MediaHomesView> = {}): MediaHomesView {
+  return {
+    version: v('media'),
+    main: 'server',
+    available: true,
+    homes: (['server', 'bunny', 'r2', 'arvan', 'minio', 's3'] as const).map((vendor) => ({ vendor, state: vendor === 'server' ? 'main' : 'none', location: null, set: [], job: null, owed: 0, ready: false, ...homes[vendor] })),
+    ...overrides,
+  };
+}
+
 export function cdnView(overrides: Partial<MediaCdnView> = {}): MediaCdnView {
-  return { provider: 'off', origin: null, source: 'https://media.example.com', version: v('cdn'), ...overrides };
+  return { provider: 'off', origin: null, purges: false, zoneId: null, source: 'https://media.example.com', version: v('cdn'), ...overrides };
 }
 
 export function rtcView(overrides: Partial<RtcSettingsView> = {}): RtcSettingsView {

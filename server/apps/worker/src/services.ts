@@ -15,12 +15,15 @@ import {
   type PublicIds,
   type PushSender,
   type RealtimePublisher,
+  OutboundGuard,
+  parseStoragePrivateAllow,
 } from '@app/shared/server';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import type { WorkerConfig } from './config.js';
 import { iapServicesFrom, type IapServices } from './iap/verifiers.js';
 import { FakePhotoModerator, type PhotoModerator } from './photos/moderation.js';
+import { MediaHomeWorker } from './media/homes.js';
 import { sealerOf } from './providers.js';
 import { createWorkerRedis } from './redis.js';
 import { StoragePool } from './storage/pool.js';
@@ -43,6 +46,8 @@ export interface WorkerServices {
   realtime: RealtimePublisher | null;
   /** Null without S3: photo jobs wait and retry. */
   media: MediaStore | null;
+  /** The stores behind `media`, kept equal; absent without S3 and in tests that give their own. */
+  mediaHomes?: MediaHomeWorker | null | undefined;
   photoModerator: PhotoModerator;
   /** FCM; null or absent without FCM_SERVICE_ACCOUNT_JSON (push jobs then finish without sending). */
   push?: PushSender | null | undefined;
@@ -146,6 +151,12 @@ export function createWorkerServices(config: WorkerConfig, redis: Redis, logger:
   if (!config.storage) logger.warn('S3_* is not set: photo jobs wait until storage is configured');
   if (!config.push) logger.warn('FCM_SERVICE_ACCOUNT_JSON is not set: pushes are not sent');
   const keys = createKeys(config.redis.keyPrefix);
+  const ownMedia = config.storage ? createMediaStore(config.storage, { timeoutMs: config.storage.timeoutMs }) : null;
+  const mediaGuard = new OutboundGuard({ allow: allowedOf(config.storagePool.privateAllow), allowInsecure: config.storagePool.allowInsecure });
+  const mediaFetch = mediaGuard.fetch();
+  const homes = ownMedia
+    ? new MediaHomeWorker({ media: ownMedia, pg, redis, keys, guard: mediaGuard, fetch: mediaFetch, sealer: sealerOf(config), workerId: config.workerId, log: logger.child({ component: 'media-stores' }) })
+    : null;
   const services: WorkerServices = {
     pg,
     cache,
@@ -153,7 +164,8 @@ export function createWorkerServices(config: WorkerConfig, redis: Redis, logger:
     keys,
     publicIds: createPublicIds(config.ids.publicKey, config.ids.billingKey),
     realtime: config.realtime ? new CentrifugoPublisher(config.realtime) : null,
-    media: config.storage ? createMediaStore(config.storage, { timeoutMs: config.storage.timeoutMs }) : null,
+    media: ownMedia && homes ? { ...ownMedia, storage: homes.routed } : null,
+    mediaHomes: homes,
     photoModerator: new FakePhotoModerator({ autoApprove: config.photos.autoApprove }),
     push: config.push ? new FcmSender({ account: config.push.account }) : null,
     iap: iapServicesFrom(config, logger, { redis, keys }),
@@ -193,9 +205,20 @@ export function createWorkerServices(config: WorkerConfig, redis: Redis, logger:
   return {
     services,
     async close() {
+      await homes?.stop();
+      await mediaFetch.close();
       await ids.stop();
       await pg.end();
       if (cache !== redis) await cache.quit().catch(() => cache.disconnect());
     },
   };
+}
+
+/** STORAGE_PRIVATE_ALLOW as the guard takes it; an address never allowed is named by the pool's own start. */
+function allowedOf(entries: readonly string[]): string[] {
+  try {
+    return parseStoragePrivateAllow(entries.join(' '));
+  } catch {
+    return [];
+  }
 }

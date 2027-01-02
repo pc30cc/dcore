@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { translate } from '../src/i18n/translate';
 import { appliedSummary, missingSecrets, providerBody, providerFormOf, settingProblems } from '../src/lib/providerForm';
-import { cdnView, configList, configSaved, provider, providersView, rtcView, STORED, v } from './appFixtures';
+import { cdnView, mediaView, configList, configSaved, provider, providersView, rtcView, STORED, v } from './appFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Call } from './panel';
 import { ftpBackup, member as storageMember, pool as storagePool, primary as storagePrimary } from './storageFixtures';
 
@@ -27,6 +27,7 @@ function api(handlers: Record<string, (call: Call) => unknown> = {}) {
     'GET /v1/admin/providers': () => providersView(),
     'GET /v1/admin/providers/rtc': () => rtcView(),
     'GET /v1/admin/providers/cdn': () => cdnView(),
+    'GET /v1/admin/providers/media': () => mediaView(),
     'GET /v1/admin/config': configList(),
     'GET /v1/admin/storage': () => storagePool([storagePrimary(), storageMember(), ftpBackup()], { alert: [{ id: 2, name: 'NAS backup', since: new Date(Date.now() - 8 * 86_400_000).toISOString() }] }),
     ...handlers,
