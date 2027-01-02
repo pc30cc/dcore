@@ -134,7 +134,7 @@ function myRequestOf(code: number | null | undefined): SocialPlan['myRequest'] {
 export const socialPlansRoutes: FastifyPluginAsyncZod = async (app) => {
   const fullOnly = requireScope(app, app.account, ['full']);
   const tags = ['social'];
-  const renderer = () => ({ publicIds: app.publicIds, cities: app.cities, media: app.media, catalogue: app.cfg.get() });
+  const renderer = () => ({ publicIds: app.publicIds, cities: app.cities, media: app.mediaCdn.media, catalogue: app.cfg.get() });
 
   const settingsOf = (): SocialSettings => {
     const settings = app.cfg.get().app['social.settings'];

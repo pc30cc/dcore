@@ -6,7 +6,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { call, migratedDatabase, problemExt, row, seedUser, setAppConfig, startHarness, statements, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
-import { eventsOf, fakeJob, matchOf, startChatPipeline, until, type ChatPipeline } from './chatSupport.js';
+import { eventsOf, fakeJob, matchOf, openChatMedia, startChatPipeline, type ChatPipeline, until } from './chatSupport.js';
 import { hasInfrastructure } from './support.js';
 
 /**
@@ -42,6 +42,7 @@ describe.skipIf(!hasInfrastructure)('message cautions (PostgreSQL, Valkey)', () 
     storage = new FakeObjectStorage();
     const media: MediaStore = { storage, privateBucket: 'uploads', mediaBucket: 'media', urls: null };
     h = await startHarness(db, {}, { realtime, jobs, media });
+    await openChatMedia(h);
     pipeline = await startChatPipeline(h, realtime, { claimIdleMs: 3_000 });
     Object.assign(pipeline.context.services, { media });
     // Severity 2 (let through) and 1 (asked once), for messages.

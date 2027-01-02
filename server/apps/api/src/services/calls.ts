@@ -290,7 +290,7 @@ export class CallService {
   private ringFace(view: AccountView): RingFace {
     const name = [...(view.profile?.name.trim().split(/\s+/u)[0] ?? '')].slice(0, 40).join('') || '…';
     const photo = [...view.photos].filter((p) => p.status === photoStatus.code('approved')).sort((a, b) => a.position - b.position)[0];
-    const url = photo && this.app.media ? photoVariantUrl(this.app.media, photo.id, photo.blobVer, 320) : undefined;
+    const url = photo && this.app.mediaCdn.media ? photoVariantUrl(this.app.mediaCdn.media, photo.id, photo.blobVer, 320) : undefined;
     return { peerName: name, ...(url && url.length <= 1_500 ? { peerPhotoUrl: url } : {}) };
   }
 

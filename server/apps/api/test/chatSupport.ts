@@ -175,6 +175,12 @@ export async function setPlanSwitch(h: Harness, flag: string, values: Readonly<R
   await reloadConfig(h);
 }
 
+/** Photos and voice messages for every plan (a new database keeps them for the paid ones). */
+export async function openChatMedia(h: Harness): Promise<void> {
+  await setPlanSwitch(h, 'chat_photos', null);
+  await setPlanSwitch(h, 'chat_voice', null);
+}
+
 /** Drops a person's cached plan (`ent:<uid>:<store>` of every store): the next plan read is a cold one. */
 export async function dropCachedPlan(h: Harness, userId: string): Promise<void> {
   await h.app.cache.del(...[0, 1, 2, 3].map((store) => h.app.keys.entitlements(userId, store)));

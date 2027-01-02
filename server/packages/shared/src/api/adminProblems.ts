@@ -137,6 +137,10 @@ export const adminConflictReasons = [
   // app
   /** The setting (or provider entry) was saved by someone else since it was read (`baseVersion`). */
   'settings_changed',
+  /** The CDN did not pass its test (`problem` names why): it is not taken into use. */
+  'cdn_failed',
+  /** The deployment has no media host a CDN can stand in front of. */
+  'cdn_unavailable',
   /** The database's active brand row is another brand's, or brand.json's id cannot name a row. */
   'brand_mismatch',
   /** A storage member changed since the panel read it (`baseVersion`). */

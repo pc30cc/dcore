@@ -39,7 +39,7 @@ export async function announceSocialMatch(
     request.log.warn({ err: error }, 'social: match state not cached; the lists correct themselves on the next read');
   }
   const cards = { [m.lo]: parseCardSource(m.loCard), [m.hi]: parseCardSource(m.hiCard) };
-  const render = { publicIds: app.publicIds, media: app.media };
+  const render = { publicIds: app.publicIds, media: app.mediaCdn.media };
   for (const [viewer, peerId] of [
     [m.lo, m.hi],
     [m.hi, m.lo],

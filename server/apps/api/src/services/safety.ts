@@ -167,7 +167,7 @@ export class SafetyService {
   }
 
   private peerOf(p: BlockedPerson): PeerSummary {
-    const media = this.app.media;
+    const { media } = this.app.mediaCdn;
     let photo: PeerSummary['photo'] = null;
     if (p.photo && media && p.photo.w > 0 && p.photo.h > 0) {
       const url = photoVariantUrl(media, p.photo.id, p.photo.blobVer, 320);

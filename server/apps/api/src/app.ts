@@ -57,7 +57,9 @@ import { adminFreshRoutes } from './routes/adminFresh.js';
 import { adminPasskeyRoutes } from './routes/adminPasskeys.js';
 import { adminCatalogRoutes } from './routes/adminCatalog.js';
 import { adminOriginsRoutes } from './routes/adminOrigins.js';
+import { adminMediaCdnRoutes, type AdminMediaCdnOptions } from './routes/adminMediaCdn.js';
 import { adminRtcRoutes } from './routes/adminRtc.js';
+import { MediaCdn } from './services/mediaCdn.js';
 import { adminAppealRoutes } from './routes/adminAppeals.js';
 import { adminAuditRoutes } from './routes/adminAudit.js';
 import { adminDeviceBanRoutes } from './routes/adminDeviceBans.js';
@@ -137,6 +139,8 @@ declare module 'fastify' {
     clientPolicy: ClientPolicyHolder;
     /** Photo storage (private and media buckets, CDN links); null while S3 is not configured. */
     media: MediaStore | null;
+    /** The links the apps are given: the media host's own, or the panel's CDN in front of it. */
+    mediaCdn: MediaCdn;
     /** The panel's pictures for the app, as this process serves them. */
     pictures: PictureShelf;
     /** Jobs for the worker's queues. */
@@ -164,6 +168,8 @@ export interface AppDependencies {
   authServices?: AuthServicesOptions | undefined;
   /** Photo storage (tests pass a fake; null: none); otherwise made from S3_* when set. */
   media?: MediaStore | null | undefined;
+  /** The CDN test's fetch (tests). */
+  mediaCdn?: AdminMediaCdnOptions | undefined;
   /** A job producer owned by the caller (tests); otherwise BullMQ on the app's Valkey connection. */
   jobs?: JobProducer | undefined;
   /** A realtime publisher (tests pass a fake; null: none); otherwise Centrifugo when CENTRIFUGO_API_URL is set. */
@@ -320,7 +326,9 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   app.decorate('denyList', denyList);
   app.decorate('ids', ids);
   app.decorate('clientPolicy', clientPolicy);
+  const mediaCdn = new MediaCdn(media);
   app.decorate('media', media);
+  app.decorate('mediaCdn', mediaCdn);
   app.decorate('pictures', new PictureShelf((hash) => pictureData(pool, hash)));
   app.decorate('jobs', jobs);
   app.decorate('realtime', realtime);
@@ -379,9 +387,10 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
 
   await app.register(accountServicesPlugin, {
     // Own photos are shown at the 640 variant; without a CDN they carry no link.
-    ...(media?.urls ? { ownPhotoUrl: (photo: { id: string; blobVer: number }) => photoVariantUrl(media, photo.id, photo.blobVer, 640) } : {}),
+    ...(media?.urls ? { ownPhotoUrl: (photo: { id: string; blobVer: number }) => (mediaCdn.media ? photoVariantUrl(mediaCdn.media, photo.id, photo.blobVer, 640) : undefined) } : {}),
     ...deps.accountServices,
   });
+  app.cfg.onLoad((snapshot) => mediaCdn.set(snapshot.mediaCdn));
   await app.register(originsPlugin, deps.origins ?? {});
   await app.register(authServicesPlugin, deps.authServices ?? {});
   await app.register(pairInUsePlugin);
@@ -426,6 +435,7 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(adminCatalogRoutes);
   await app.register(adminAppearanceRoutes);
   await app.register(adminRtcRoutes);
+  await app.register(adminMediaCdnRoutes, deps.mediaCdn ?? {});
   await app.register(adminUserRoutes);
   await app.register(adminUserChatRoutes, deps.adminChats ?? {});
   await app.register(adminUserActionRoutes);

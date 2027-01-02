@@ -533,7 +533,7 @@ describe.skipIf(!hasInfrastructure)('GIF search (PostgreSQL, Valkey)', () => {
       expect(first.statusCode, first.body).toBe(201);
       expect(statements(first)).toBe(0);
       const entitlements = await call(h, '/v1/me/entitlements', { token: a.token });
-      expect(entitlements.json<{ chatMedia: unknown }>().chatMedia).toEqual({ photos: true, voice: true, gifs: true });
+      expect(entitlements.json<{ chatMedia: unknown }>().chatMedia).toEqual({ photos: false, voice: false, gifs: true });
       try {
         // Another plan without GIFs: the caller's own plan still has them.
         await planGifs('plus', false);
@@ -568,7 +568,7 @@ describe.skipIf(!hasInfrastructure)('GIF search (PostgreSQL, Valkey)', () => {
         // The saved plan applies at once: the entitlements' ETag moved and they say so.
         const now = await call(h, '/v1/me/entitlements', { token: a.token, headers: { 'if-none-match': String(entitlements.headers['etag']) } });
         expect(now.statusCode).toBe(200);
-        expect(now.json<{ chatMedia: unknown }>().chatMedia).toEqual({ photos: true, voice: true, gifs: false });
+        expect(now.json<{ chatMedia: unknown }>().chatMedia).toEqual({ photos: false, voice: false, gifs: false });
       } finally {
         await planGifs('free', true);
         await planGifs('plus', true);

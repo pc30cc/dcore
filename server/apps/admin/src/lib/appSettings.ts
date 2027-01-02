@@ -1,4 +1,4 @@
-import type { AdminBrand, AdminConfigItem, AdminConfigKey, AdminConfigList, AdminProvider, AdminProviders, AdminReviewAccountList, RtcSettingsView } from '@app/shared';
+import type { AdminBrand, AdminConfigItem, AdminConfigKey, AdminConfigList, AdminProvider, AdminProviders, AdminReviewAccountList, MediaCdnCheckResult, MediaCdnProvider, MediaCdnPut, MediaCdnView, RtcSettingsView } from '@app/shared';
 import { useQuery } from '@tanstack/react-query';
 import { apiRequest } from './api';
 import { queryClient } from './queries';
@@ -54,6 +54,7 @@ export const appKeys = {
   brand: ['app', 'brand'] as const,
   providers: ['app', 'providers'] as const,
   rtc: ['app', 'rtc'] as const,
+  cdn: ['app', 'cdn'] as const,
   reviewAccounts: ['app', 'reviewAccounts'] as const,
   explore: ['content', 'explore'] as const,
   collections: ['content', 'collections'] as const,
@@ -154,6 +155,25 @@ export function useRtcSettings() {
     queryKey: appKeys.rtc,
     queryFn: ({ signal }) => apiRequest<RtcSettingsView>('/v1/admin/providers/rtc', { signal }),
   });
+}
+
+const CDN_PATH = '/v1/admin/providers/cdn';
+export const CDN_EXAMPLE = 'https://cdn.example.com';
+
+export function useMediaCdn() {
+  return useQuery({
+    queryKey: appKeys.cdn,
+    queryFn: ({ signal }) => apiRequest<MediaCdnView>(CDN_PATH, { signal }),
+  });
+}
+
+export function saveMediaCdn(body: MediaCdnPut): Promise<MediaCdnView> {
+  return apiRequest<MediaCdnView>(CDN_PATH, { method: 'PUT', body });
+}
+
+/** The server's own test of a CDN; nothing is saved. */
+export function checkMediaCdn(provider: Exclude<MediaCdnProvider, 'off'>, origin: string): Promise<MediaCdnCheckResult> {
+  return apiRequest<MediaCdnCheckResult>(`${CDN_PATH}/check`, { method: 'POST', body: { provider, origin } });
 }
 
 /** One setting as the API now has it, in every read that holds it. */

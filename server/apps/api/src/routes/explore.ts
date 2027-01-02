@@ -213,7 +213,7 @@ export const exploreRoutes: FastifyPluginAsyncZod = async (app) => {
       const extra = missing > 0 ? visible.slice(limit, limit + missing + 2) : [];
       if (extra.length > 0) for (const [id, card] of await loadSome(extra)) loaded.set(id, card);
       const triedIds = new Set([...head, ...extra].map(([id]) => id));
-      const cardDeps = { publicIds: app.publicIds, cities: app.cities, media: app.media, catalogue: cfg };
+      const cardDeps = { publicIds: app.publicIds, cities: app.cities, media: app.mediaCdn.media, catalogue: cfg };
       const cards: ProfileCard[] = [];
       let consumed = 0;
       const visibleIds = new Set(visible.map(([id]) => id));

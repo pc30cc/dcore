@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { providerConfigKeys, providersHash } from '@app/config';
 import { configSnapshot, statementCounter, type ConfigSnapshotRows, type Pool } from '@app/db';
 import {
+  MEDIA_CDN_KEY,
+  type MediaCdnSettings,
   FREE_PLAN_KEY,
   announcementAudienceStoredSchema,
   announcementKind,
@@ -59,6 +61,7 @@ import { BannedTerms } from './bannedTerms.js';
 import { pausedParts } from './brakes.js';
 import { deletionReasonLabels, intentionLabels, label, reportReasonLabels, supportCategoryLabels } from './labels.js';
 import { GIF_ATTRIBUTION } from './gif/index.js';
+import { mediaCdnOf } from './mediaCdn.js';
 import { socialConfigOf } from './socialMode.js';
 import { textCatalogue } from './textCatalogue.js';
 import { faceCheckOn } from './verification.js';
@@ -215,6 +218,8 @@ export interface ConfigSnapshot {
   unknownKeys: readonly string[];
   /** The panel's provider entries (`providers.<kind>`, raw, secrets sealed), for the provider runtime. */
   providers: Readonly<Record<string, unknown>>;
+  /** The CDN in front of the media host (`providers.cdn`). */
+  mediaCdn: MediaCdnSettings;
   /** Moves only when a provider entry moved. */
   providersHash: string;
   /** The storage pool's members (no secrets): the moderation route's copies and wakes, the dashboard's names. */
@@ -660,6 +665,7 @@ export function buildSnapshot({ rows: loaded, version, nowMs = Date.now(), brand
     publicHash: createHash('sha256').update([...documents.values()].map(({ etag }) => etag).join()).digest('base64url').slice(0, 16),
     unknownKeys: unknown,
     providers,
+    mediaCdn: mediaCdnOf(rows.appConfig[MEDIA_CDN_KEY]),
     providersHash: providersHash(providers),
     storage: storagePoolOf(rows.storage, log),
     announcements: new Map(announcements.map((a) => [a.id, a])),

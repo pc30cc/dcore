@@ -161,7 +161,7 @@ export class LikesService {
   }
 
   private cardDeps() {
-    return { publicIds: this.app.publicIds, media: this.app.media, cities: this.app.cities, catalogue: this.cfg };
+    return { publicIds: this.app.publicIds, media: this.app.mediaCdn.media, cities: this.app.cities, catalogue: this.cfg };
   }
 
   private async hasFeature(feature: 'see_likes' | 'second_look' | 'profile_views'): Promise<boolean> {

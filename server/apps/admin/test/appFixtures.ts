@@ -1,4 +1,5 @@
-import type { AdminBrand, AdminConfigItem, AdminProfileReviewItem, AdminProvider, AdminProviders, AppConfig, ProviderKind, RtcSettingsView } from '@app/shared';
+import type { AdminBrand, AdminConfigItem, AdminProfileReviewItem, AdminProvider, AdminProviders, AppConfig, ProviderKind, MediaCdnView,
+  RtcSettingsView } from '@app/shared';
 import { adminConfigKeys } from '@app/shared';
 import type { StoredSpam } from '../src/lib/appConfigForm';
 import type { Call } from './panel';
@@ -318,6 +319,10 @@ export function providersView(): AdminProviders {
     },
     appliedKnown: true,
   };
+}
+
+export function cdnView(overrides: Partial<MediaCdnView> = {}): MediaCdnView {
+  return { provider: 'off', origin: null, source: 'https://media.example.com', version: v('cdn'), ...overrides };
 }
 
 export function rtcView(overrides: Partial<RtcSettingsView> = {}): RtcSettingsView {
