@@ -268,7 +268,7 @@ describe('the CDNs’ caches', () => {
     expect(bunny.init.headers).toMatchObject({ AccessKey: 'the-key' });
     const cf = await ask('cloudflare', new Response('{"success":true}'));
     expect(cf.url).toBe('https://api.cloudflare.com/client/v4/zones/z1/purge_cache');
-    const { files } = JSON.parse(String(cf.init.body)) as { files: string[] };
+    const { files } = JSON.parse(cf.init.body as string) as { files: string[] };
     expect(new Set(files).size).toBe(3);
     expect(files[0]).toBe(urls.url('p/1/1/320.webp'));
     expect((await ask('arvan', new Response('{}'))).url).toContain('/domains/example.com/caching');
