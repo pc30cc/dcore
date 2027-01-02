@@ -386,6 +386,7 @@ const SAME_AS_ENGLISH: Readonly<Record<'fa' | 'tr', readonly MessageKey[]>> = {
     'provider.smsir',
     'providers.storage.cdn',
     'storage.preset.minio',
+    'providers.media.name.minio',
     'storage.preset.ftp',
     'providers.gif.klipy',
     'providers.gif.giphy',
@@ -419,6 +420,10 @@ const SAME_AS_ENGLISH: Readonly<Record<'fa' | 'tr', readonly MessageKey[]>> = {
     'storage.preset.arvan',
     'storage.preset.minio',
     'storage.preset.ftp',
+    'providers.media.name.bunny',
+    'providers.media.name.r2',
+    'providers.media.name.arvan',
+    'providers.media.name.minio',
     'providers.cdn.name.bunny',
     'providers.cdn.name.cloudflare',
     'providers.cdn.name.arvan',
@@ -473,6 +478,9 @@ const AVOIDED_FA: readonly (readonly [RegExp, string])[] = [
 
 /** Values that name the API as a setting or a host role; everywhere else a Persian or Turkish admin reads «server». */
 const NAMES_THE_API: readonly MessageKey[] = [
+  'providers.media.guide.bunny',
+  'providers.media.field.apiKey',
+  'providers.cdn.purge.hint',
   'common.error.notConfigured',
   'login.error.origin',
   'hosts.intro',
@@ -668,7 +676,7 @@ const DYNAMIC_KEY_PREFIXES: readonly string[] = [
   'jobs.backups.drill.outcome.', 'jobs.backups.kvCopy.outcome.', 'jobs.backups.offsite.', 'jobs.backups.outcome.', 'jobs.backups.why.', 'jobs.dead.kind.', 'jobs.dead.reason.',
   'jobs.parent.', 'jobs.partitions.period.', 'jobs.summary.', 'jobs.task.', 'kind.action.', 'ledgerReason.', 'messageFlag.', 'messageKind.', 'modFlag.', 'moment.', 'permission.', 'permissionArea.',
   'pack.', 'period.', 'product.what.',
-  'photoStatus.', 'place.', 'promptKind.', 'providers.cdn.guide.', 'providers.cdn.name.', 'providers.cdn.problem.', 'providers.source.', 'purchase.refund.', 'purchaseState.', 'reason.face.', 'reason.moderation.', 'reason.photo.', 'reason.text.',
+  'photoStatus.', 'place.', 'promptKind.', 'providers.cdn.guide.', 'providers.cdn.name.', 'providers.cdn.problem.', 'providers.media.ask.', 'providers.media.do.', 'providers.media.field.', 'providers.media.guide.', 'providers.media.hint.', 'providers.media.name.', 'providers.media.problem.', 'providers.media.state.', 'providers.source.', 'purchase.refund.', 'purchaseState.', 'reason.face.', 'reason.moderation.', 'reason.photo.', 'reason.text.',
   'reportContext.', 'reportReason.', 'reportStatus.', 'requestStatus.', 'resolution.', 'review.state.', 'revokeReason.', 'role.', 'search.page.',
   'sessionIntegrity.', 'stats.metric.', 'stats.provider.',
   'stats.stage.', 'status.account.', 'storage.code.', 'storage.field.', 'storage.jurisdiction.', 'storage.preset.', 'storage.protocol.',

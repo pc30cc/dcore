@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as BrandModule from '@/lib/brand';
 import { translate } from '../src/i18n/translate';
 import { flagRuleChips } from '../src/lib/flags';
-import { cdnView, configList, configSaved, providersView, rtcView, STORED, v } from './appFixtures';
+import { cdnView, mediaView, configList, configSaved, providersView, rtcView, STORED, v } from './appFixtures';
 import { announcementOf, announcementSummaryOf, marketer, settingsOf } from './growthFixtures';
 import { adminWith, fakeApi, renderPanel, resetPanel, signInAs, type Call } from './panel';
 import { statsHandlers } from './statsFixtures';
@@ -113,6 +113,7 @@ describe('a market of one language, one store and one country', () => {
         'GET /v1/admin/providers': () => providersView(),
         'GET /v1/admin/providers/rtc': () => rtcView(),
         'GET /v1/admin/providers/cdn': () => cdnView(),
+        'GET /v1/admin/providers/media': () => mediaView(),
         'GET /v1/admin/config': configList(),
         'GET /v1/admin/storage': () => pool([primary(), member()]),
         'PUT /v1/admin/config/auth.sms_routing': configSaved(codes),
@@ -159,6 +160,7 @@ describe('a market of one language, one store and one country', () => {
         'GET /v1/admin/providers': () => providersView(),
         'GET /v1/admin/providers/rtc': () => rtcView(),
         'GET /v1/admin/providers/cdn': () => cdnView(),
+        'GET /v1/admin/providers/media': () => mediaView(),
         'GET /v1/admin/config': configList({ 'auth.sms_routing': { routes: [], default: ['smsir'] } }),
         'GET /v1/admin/storage': () => pool([primary(), member()]),
         'PUT /v1/admin/config/auth.sms_routing': configSaved(codes),

@@ -8,6 +8,7 @@ import {
   createKeys,
   createPublicIds,
   createMediaStore,
+  type MediaHomes,
   createServerSecrets,
   parseEdgeTrust,
   photoVariantUrl,
@@ -17,7 +18,7 @@ import {
   type RealtimePublisher,
   type ServerSecrets,
 } from '@app/shared/server';
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { Redis } from 'ioredis';
 import pino, { type Logger } from 'pino';
@@ -58,8 +59,11 @@ import { adminPasskeyRoutes } from './routes/adminPasskeys.js';
 import { adminCatalogRoutes } from './routes/adminCatalog.js';
 import { adminOriginsRoutes } from './routes/adminOrigins.js';
 import { adminMediaCdnRoutes, type AdminMediaCdnOptions } from './routes/adminMediaCdn.js';
+import { adminMediaHomeRoutes } from './routes/adminMediaHomes.js';
+import { mediaPoolRoutes } from './routes/mediaPool.js';
 import { adminRtcRoutes } from './routes/adminRtc.js';
 import { MediaCdn } from './services/mediaCdn.js';
+import { apiMediaHomes } from './services/mediaHomes.js';
 import { adminAppealRoutes } from './routes/adminAppeals.js';
 import { adminAuditRoutes } from './routes/adminAudit.js';
 import { adminDeviceBanRoutes } from './routes/adminDeviceBans.js';
@@ -141,6 +145,8 @@ declare module 'fastify' {
     media: MediaStore | null;
     /** The links the apps are given: the media host's own, or the panel's CDN in front of it. */
     mediaCdn: MediaCdn;
+    /** The stores behind `media` and what the panel made of them; null while S3 is not configured. */
+    mediaHomes: MediaHomes | null;
     /** The panel's pictures for the app, as this process serves them. */
     pictures: PictureShelf;
     /** Jobs for the worker's queues. */
@@ -170,6 +176,8 @@ export interface AppDependencies {
   media?: MediaStore | null | undefined;
   /** The CDN test's fetch (tests). */
   mediaCdn?: AdminMediaCdnOptions | undefined;
+  /** Replaces the guarded fetch the other media stores are reached by (tests). */
+  mediaHomes?: { fetch?: typeof fetch | undefined } | undefined;
   /** A job producer owned by the caller (tests); otherwise BullMQ on the app's Valkey connection. */
   jobs?: JobProducer | undefined;
   /** A realtime publisher (tests pass a fake; null: none); otherwise Centrifugo when CENTRIFUGO_API_URL is set. */
@@ -309,7 +317,10 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
       },
     });
   const clientPolicy = deps.clientPolicy ?? new ClientPolicyHolder();
-  const media = deps.media !== undefined ? deps.media : config.storage ? createMediaStore(config.storage, { timeoutMs: config.storage.timeoutMs }) : null;
+  const ownMedia = deps.media !== undefined ? deps.media : config.storage ? createMediaStore(config.storage, { timeoutMs: config.storage.timeoutMs }) : null;
+  // Every reader and writer of a picture, a voice or a video goes through the stores the panel chose.
+  const homes = ownMedia ? apiMediaHomes(app as unknown as FastifyInstance, { media: ownMedia, redis, keys, pool: config.storagePool, ...deps.mediaHomes }) : null;
+  const media = ownMedia && homes ? { ...ownMedia, storage: homes.options.routed } : null;
   const jobs = deps.jobs ?? new BullJobProducer({ redis, keyPrefix: config.redis.keyPrefix });
   const realtime = deps.realtime !== undefined ? deps.realtime : config.realtime.api ? new CentrifugoPublisher(config.realtime.api) : null;
   const edges = new ClientIpResolver(parseEdgeTrust(config.edgeTrust));
@@ -329,6 +340,7 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   const mediaCdn = new MediaCdn(media);
   app.decorate('media', media);
   app.decorate('mediaCdn', mediaCdn);
+  app.decorate('mediaHomes', homes);
   app.decorate('pictures', new PictureShelf((hash) => pictureData(pool, hash)));
   app.decorate('jobs', jobs);
   app.decorate('realtime', realtime);
@@ -390,7 +402,10 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
     ...(media?.urls ? { ownPhotoUrl: (photo: { id: string; blobVer: number }) => (mediaCdn.media ? photoVariantUrl(mediaCdn.media, photo.id, photo.blobVer, 640) : undefined) } : {}),
     ...deps.accountServices,
   });
-  app.cfg.onLoad((snapshot) => mediaCdn.set(snapshot.mediaCdn));
+  app.cfg.onLoad((snapshot) => {
+    homes?.apply(snapshot.mediaHomes, snapshot.mediaCdn);
+    mediaCdn.set(snapshot.mediaCdn, homes?.direct ?? null);
+  });
   await app.register(originsPlugin, deps.origins ?? {});
   await app.register(authServicesPlugin, deps.authServices ?? {});
   await app.register(pairInUsePlugin);
@@ -436,6 +451,8 @@ export async function buildApp(config: ApiConfig, deps: AppDependencies = {}) {
   await app.register(adminAppearanceRoutes);
   await app.register(adminRtcRoutes);
   await app.register(adminMediaCdnRoutes, deps.mediaCdn ?? {});
+  await app.register(adminMediaHomeRoutes);
+  await app.register(mediaPoolRoutes);
   await app.register(adminUserRoutes);
   await app.register(adminUserChatRoutes, deps.adminChats ?? {});
   await app.register(adminUserActionRoutes);

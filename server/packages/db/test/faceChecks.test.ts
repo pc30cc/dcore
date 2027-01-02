@@ -742,7 +742,8 @@ describe.skipIf(!hasDatabase)('migration 0082: the face check', () => {
       expect(await adminFaceClipOwner(pool, await nextId())).toBeNull();
       // The queue reads its own small index.
       await client.query('BEGIN');
-      await client.query('SET LOCAL enable_seqscan = off');
+      // In its order: a handful of rows is otherwise gathered by any index and sorted, whichever the statistics of the moment favour.
+      for (const other of ['seqscan', 'bitmapscan', 'sort']) await client.query(`SET LOCAL enable_${other} = off`);
       const statement = adminFaceQueueStatement({ limit: 10, earlier: 5 }).toQuery();
       const plan = await client.query<{ 'QUERY PLAN': string }>(`EXPLAIN ${statement.text}`, statement.values);
       await client.query('ROLLBACK');

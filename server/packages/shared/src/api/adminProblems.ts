@@ -141,6 +141,16 @@ export const adminConflictReasons = [
   'cdn_failed',
   /** The deployment has no media host a CDN can stand in front of. */
   'cdn_unavailable',
+  /** A media store did not pass its test (`problem` names why): nothing was changed. */
+  'media_failed',
+  /** The deployment cannot keep its files elsewhere. */
+  'media_unavailable',
+  /** The store is not set up, or its saved settings cannot be read. */
+  'media_unreadable',
+  /** The store does not hold every file of the main one yet. */
+  'media_not_ready',
+  /** The store is in use: another one becomes the main store, or this one stops, first. */
+  'media_in_use',
   /** The database's active brand row is another brand's, or brand.json's id cannot name a row. */
   'brand_mismatch',
   /** A storage member changed since the panel read it (`baseVersion`). */

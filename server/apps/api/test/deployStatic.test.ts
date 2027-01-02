@@ -114,6 +114,10 @@ function objectStore(state: { up: boolean }): Server {
       req.socket.destroy();
       return;
     }
+    if (/\/(away|gone)\//.test(req.url ?? '')) {
+      res.writeHead(404, { 'content-type': 'application/xml' }).end('<Error><Code>NoSuchKey</Code></Error>');
+      return;
+    }
     const headers = { 'cache-control': 'no-cache', etag: OBJECT_TAG, 'accept-ranges': 'bytes', 'x-amz-request-id': 'r' };
     const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');
     if (req.headers['if-none-match'] === OBJECT_TAG) {
@@ -137,6 +141,14 @@ function objectStore(state: { up: boolean }): Server {
  */
 function gifApi(): Server {
   return createHttpServer((req, res) => {
+    if (req.url?.startsWith('/media-pool/')) {
+      if (req.url.includes('/away/')) {
+        res.writeHead(200, { 'content-type': 'image/webp', 'cache-control': 'x', 'x-seen-path': req.url, 'x-seen-range': String(req.headers.range ?? '') }).end('away');
+      } else {
+        res.writeHead(404, { 'content-type': 'application/problem+json' }).end('{}');
+      }
+      return;
+    }
     if (req.url?.startsWith('/gif/kl:down/')) {
       req.socket.destroy();
       return;
@@ -259,7 +271,7 @@ describe.skipIf(!available)('the static sites and the media origin on nginx (no-
         '  default_type application/octet-stream;',
         '  access_log off;',
         // Stands in for njs verify.ok: one path passes as signed, to reach the store.
-        '  map $uri $media_ok { default "0"; /signed/a.jpg "1"; /pv/u1/1.mp4 "1"; }',
+        '  map $uri $media_ok { default "0"; /signed/a.jpg "1"; /signed/away/a.webp "1"; /signed/gone/a.webp "1"; /private/m/away/1 "1"; /pv/u1/1.mp4 "1"; }',
         `  include ${work}/admin.conf;`,
         `  include ${work}/web.conf;`,
         `  include ${work}/media.conf;`,
@@ -491,6 +503,25 @@ describe.skipIf(!available)('the static sites and the media origin on nginx (no-
       expect((await fetchRaw(ports.media, '/pv/u1/1.mp4')).status).toBe(200);
       // Unsigned, a key is not found (the refusal reads as a miss).
       expect((await fetchRaw(ports.media, '/pv/u1/2.mp4', 'GET', { range: 'bytes=1-2' })).status).toBe(404);
+    } finally {
+      storeState.up = false;
+    }
+  });
+
+  it('a signed file the store does not have comes from the API; what was sent in a conversation always does, uncached', async () => {
+    storeState.up = true;
+    try {
+      const away = await fetchRaw(ports.media, '/signed/away/a.webp?exp=1&sig=s', 'GET', { range: 'bytes=1-2' });
+      expect(away.status).toBe(200);
+      expect(away.cacheControl).toEqual(['public, max-age=86400']);
+      expect(away.headers).toContain('x-seen-path');
+      const gone = await fetchRaw(ports.media, '/signed/gone/a.webp');
+      expect(gone.status).toBe(404);
+      expect(gone.cacheControl).toEqual(['no-store, no-transform']);
+      const sent = await fetchRaw(ports.media, '/private/m/away/1?exp=1&sig=s');
+      expect(sent.status).toBe(200);
+      expect(sent.cacheControl).toEqual(['private, no-store, no-transform']);
+      expect((await fetchRaw(ports.media, '/private/m/away/2')).status).toBe(404);
     } finally {
       storeState.up = false;
     }

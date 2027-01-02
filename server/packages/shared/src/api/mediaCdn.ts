@@ -15,6 +15,8 @@ export const mediaCdnSettingsSchema = z.object({
   provider: z.enum(mediaCdnProviders),
   /** `https://host`; kept while the CDN is off. */
   origin: z.string().max(300).nullable(),
+  /** What empties the CDN's cache of a deleted file: the service's key (sealed), and the zone's id at Cloudflare. */
+  purge: z.object({ key: z.string().max(2_000), zoneId: z.string().max(64).nullable() }).nullable().default(null),
 });
 export type MediaCdnSettings = z.infer<typeof mediaCdnSettingsSchema>;
 
@@ -32,20 +34,32 @@ export const mediaCdnProblems = [
   'open',
   /** The test file could not be put in the media store. */
   'storage',
+  /** The service refuses the key that empties its cache. */
+  'purge',
 ] as const;
 export type MediaCdnProblem = (typeof mediaCdnProblems)[number];
 
 const version = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
 const host = z.string().max(300).nullable();
 
-export const mediaCdnViewSchema = mediaCdnSettingsSchema.extend({
+export const mediaCdnViewSchema = mediaCdnSettingsSchema.omit({ purge: true }).extend({
+  /** Whether a deleted file is taken out of the CDN's cache, and the zone's id. */
+  purges: z.boolean(),
+  zoneId: z.string().nullable(),
   /** The media host every provider pulls from; null where the deployment has none a CDN can stand in front of. */
   source: z.string().nullable(),
   version,
 });
 export type MediaCdnView = z.infer<typeof mediaCdnViewSchema>;
 
-export const mediaCdnPutSchema = z.strictObject({ baseVersion: version, provider: z.enum(mediaCdnProviders), origin: host });
+export const mediaCdnPutSchema = z.strictObject({
+  baseVersion: version,
+  provider: z.enum(mediaCdnProviders),
+  origin: host,
+  /** The service's key; left out: the stored one stays (for the same service); null: none. */
+  purgeKey: z.string().trim().min(8).max(600).regex(/^\S+$/).nullable().optional(),
+  zoneId: z.string().trim().regex(/^[0-9a-f]{32}$/).nullable().optional(),
+});
 export type MediaCdnPut = z.infer<typeof mediaCdnPutSchema>;
 
 export const mediaCdnCheckSchema = z.strictObject({ provider: z.enum(mediaCdnProviders).exclude(['off']), origin: z.string().max(300) });

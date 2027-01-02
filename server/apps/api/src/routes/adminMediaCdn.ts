@@ -1,4 +1,4 @@
-import { rtcSettingsForUpdate, rtcSettingsValue, saveConfigWithAudit, withTransaction } from '@app/db';
+import { rtcSettingsForUpdate, rtcSettingsValue, saveConfigWithAudit, statementCounter, withTransaction } from '@app/db';
 import {
   MEDIA_CDN_KEY,
   checkOrigin,
@@ -10,7 +10,7 @@ import {
   type MediaCdnSettings,
   type MediaCdnView,
 } from '@app/shared';
-import { OutboundGuard } from '@app/shared/server';
+import { OutboundGuard, openCdnKey, sealCdnKey, type CdnPurge } from '@app/shared/server';
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { settingsVersion } from '../admin/configRules.js';
@@ -25,8 +25,9 @@ import { checkMediaCdn, mediaCdnOf } from '../services/mediaCdn.js';
  *   PUT  /v1/admin/providers/cdn         on (only after the test below passed) or off
  *   POST /v1/admin/providers/cdn/check   the test alone
  *
- * No secret is kept: a CDN pulls by the links' own signature, which the
- * media host checks.
+ * A CDN pulls by the links' own signature, which the media host checks. The
+ * one secret, kept sealed, is the service's key that empties its cache of a
+ * deleted file.
  */
 
 export interface AdminMediaCdnOptions {
@@ -34,7 +35,10 @@ export interface AdminMediaCdnOptions {
   fetch?: typeof fetch | undefined;
 }
 
-const TESTS = { max: 12, timeWindow: 60_000 };
+/** For the log: never the key, even sealed. */
+const shownOf = ({ provider, origin, purge }: MediaCdnSettings) => ({ provider, origin, purges: purge !== null });
+
+const TESTS = { max: 30, timeWindow: 60_000 };
 
 /** What was typed (`cdn.example.com` or its https address) as an origin. */
 function originOf(typed: string | null): string {
@@ -47,13 +51,16 @@ function originOf(typed: string | null): string {
 export const adminMediaCdnRoutes: FastifyPluginAsyncZod<AdminMediaCdnOptions> = async (app, options) => {
   const guard = [app.requirePermission('config.providers'), app.requireMfa];
   const versionOf = (stored: unknown) => settingsVersion(stored ?? undefined, MEDIA_CDN_KEY);
-  const viewOf = (stored: unknown): MediaCdnView => ({ ...mediaCdnOf(stored), source: app.mediaCdn.source?.origin ?? null, version: versionOf(stored) });
+  const viewOf = (stored: unknown): MediaCdnView => {
+    const { provider, origin, purge } = mediaCdnOf(stored);
+    return { provider, origin, purges: purge !== null, zoneId: purge?.zoneId ?? null, source: app.mediaCdn.source?.origin ?? null, version: versionOf(stored) };
+  };
 
-  async function check(request: FastifyRequest, origin: string): Promise<MediaCdnCheckResult> {
+  async function check(request: FastifyRequest, origin: string, purge: Omit<CdnPurge, 'urls'> | null = null): Promise<MediaCdnCheckResult> {
     const store = app.media;
     const { source } = app.mediaCdn;
     if (!store || !source) throw adminConflict('cdn_unavailable', 'This deployment has no media host a CDN can stand in front of.');
-    const input = { store, source, origin, log: request.log };
+    const input = { store, source, origin, purge, log: request.log };
     if (options.fetch) return checkMediaCdn({ ...input, fetch: options.fetch });
     const outbound = new OutboundGuard();
     await outbound.refreshBlocked();
@@ -85,15 +92,25 @@ export const adminMediaCdnRoutes: FastifyPluginAsyncZod<AdminMediaCdnOptions> = 
     '/v1/admin/providers/cdn',
     {
       preHandler: guard,
-      config: { pgBudget: 2, rateLimit: TESTS },
+      config: { pgBudget: 3, rateLimit: TESTS },
       schema: { tags: ['admin'], summary: 'Turn the CDN on (once it passes its test) or off', body: mediaCdnPutSchema, response: { 200: mediaCdnViewSchema } },
     },
     async (request) => {
       const { provider, baseVersion } = request.body;
       const empty = (request.body.origin ?? '').trim() === '';
-      const next: MediaCdnSettings = { provider, origin: provider === 'off' && empty ? null : originOf(request.body.origin) };
+      const before = mediaCdnOf(await rtcSettingsValue(app.pg, MEDIA_CDN_KEY));
+      const { sealer } = app.providers;
+      const typed = request.body.purgeKey;
+      // A key kept from before serves the same service only.
+      const kept = typed === undefined && before.provider === provider ? before.purge : null;
+      const zoneId = provider === 'cloudflare' ? (request.body.zoneId ?? kept?.zoneId ?? null) : null;
+      if (typed && !sealer) throw adminConflict('media_unavailable', 'No PROVIDER_KEYS: a key cannot be kept.');
+      if (provider === 'cloudflare' && (typed || kept) && zoneId === null) throw fieldInvalid('/zoneId', 'empty', 'Cloudflare needs the zone id with its key.');
+      const purge = typed && sealer ? { key: sealCdnKey(sealer, typed), zoneId } : kept ? { key: kept.key, zoneId } : null;
+      const next: MediaCdnSettings = { provider, origin: provider === 'off' && empty ? null : originOf(request.body.origin), purge };
       if (provider !== 'off') {
-        const result = await check(request, next.origin!);
+        const key = typed ?? (purge && sealer ? openCdnKey(sealer, purge.key) : null);
+        const result = await check(request, next.origin!, key ? { provider, key, zoneId } : null);
         if (result.problem !== null) throw adminConflict('cdn_failed', 'The CDN did not pass its test; nothing was changed.', { problem: result.problem });
       }
       const { principal } = request;
@@ -105,11 +122,11 @@ export const adminMediaCdnRoutes: FastifyPluginAsyncZod<AdminMediaCdnOptions> = 
           adminId: principal && /^[1-9][0-9]{0,8}$/.test(principal.subject) ? Number(principal.subject) : null,
           sessionId: principal && /^[1-9][0-9]{0,18}$/.test(principal.sessionId) ? principal.sessionId : null,
           ip: request.clientIp,
-          detail: { changed: ['provider', 'origin'], before: mediaCdnOf(stored), after: next },
+          detail: { changed: ['provider', 'origin'], before: shownOf(mediaCdnOf(stored)), after: shownOf(next) },
         });
       });
-      app.mediaCdn.set(next);
       if (!(await app.cfg.announce())) request.log.warn('cdn: saved; the announcement to the other processes is retried in the background');
+      await statementCounter.detached(() => app.cfg.reload());
       request.log.info({ provider }, 'media cdn saved');
       return viewOf(next);
     },

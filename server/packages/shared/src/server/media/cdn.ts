@@ -72,14 +72,14 @@ export class CdnUrlSigner {
   }
 
   /** The signed link of an object key of the media bucket. */
-  url(objectKey: string): string {
+  url(objectKey: string, at: Date = this.now()): string {
     if (!KEY.test(objectKey) || objectKey.startsWith('/') || objectKey.split('/').some((s) => s === '' || s === '.' || s === '..')) {
       throw new TypeError('not a media object key');
     }
     const url = new URL(this.base.toString());
     url.pathname = `${this.basePath}/${objectKey}`;
     const path = url.pathname;
-    const expires = mediaUrlExpiry(this.now());
+    const expires = mediaUrlExpiry(at);
     if (this.scheme === 'bunny') {
       const token = createHash('sha256').update(`${this.key}${path}${expires}`).digest('base64url');
       url.search = `token=${token}&expires=${expires}`;
@@ -88,6 +88,35 @@ export class CdnUrlSigner {
       url.search = `exp=${expires}&sig=${sig}`;
     }
     return url.toString();
+  }
+
+  /**
+   * The link of a file of the private place, good until `expiresAt`: `/private/<key>` at the media host, never at a
+   * CDN. Only the `hmac` scheme, which the server that hands the file out checks itself.
+   */
+  privateUrl(objectKey: string, expiresAt: Date): string {
+    if (this.scheme !== 'hmac') throw new TypeError('only hmac links reach the private files');
+    const url = new URL(this.url(`private/${objectKey}`));
+    const exp = Math.floor(expiresAt.getTime() / 1_000);
+    url.search = `exp=${exp}&sig=${createHmac('sha256', this.key).update(`${url.pathname}\n${exp}`).digest('base64url')}`;
+    return url.toString();
+  }
+
+  /** Every link of a key that may still be in a cache: the one of today and yesterday's, and the bare address. */
+  linksOf(objectKey: string): string[] {
+    const now = this.now();
+    const today = this.url(objectKey, now);
+    return [today, this.url(objectKey, new Date(now.getTime() - DAY_MS)), today.slice(0, today.indexOf('?'))];
+  }
+
+  /** The object key a signed path names (`/p/1/1/320.webp`), or null for a path, a signature or a time that is not ours. */
+  keyOf(path: string, query: { exp?: string | undefined; sig?: string | undefined }, now: Date = this.now()): string | null {
+    if (this.scheme !== 'hmac' || !path.startsWith(`${this.basePath}/`) || !KEY.test(path.slice(1)) || path.split('/').some((s, i) => i > 0 && (s === '' || s === '.' || s === '..'))) return null;
+    const link = new URL(this.base.origin);
+    link.pathname = path;
+    link.searchParams.set('exp', query.exp ?? '');
+    link.searchParams.set('sig', query.sig ?? '');
+    return /^\d{1,12}$/.test(query.exp ?? '') && CdnUrlSigner.verifyHmac(link.toString(), this.key, now) ? path.slice(this.basePath.length + 1) : null;
   }
 
   /** What an edge function does with an `hmac` link (also the tests' check). */

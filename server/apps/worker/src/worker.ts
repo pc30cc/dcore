@@ -98,12 +98,22 @@ export async function startWorker(config: WorkerConfig, options: WorkerRuntimeOp
             maint: config.maint.enabled,
           },
           // app: the storage pool reads its members on every config move and reports the rev its view holds.
-          onConfigMove: services.storage ? () => services.storage!.reload() : undefined,
+          // The media stores follow the same moves.
+          onConfigMove:
+            services.storage || services.mediaHomes
+              ? async () => {
+                  const stores = (await services.mediaHomes?.reload()) ?? true;
+                  const pool = await services.storage?.reload();
+                  return stores && pool !== false;
+                }
+              : undefined,
           storageReport: services.storage ? () => services.storage!.report() : undefined,
           ...options.providers,
         })
       : null;
   await providers?.start();
+  // Before any queue worker writes a picture, a voice or a video.
+  await services.mediaHomes?.start();
   // app: a clip that a killed process was working on; its job runs again and reads the upload anew.
   await removeLeftTempDirs().catch((error: unknown) => logger.warn({ err: error }, 'the temporary directories of a killed process were not removed'));
   // app: the storage pool before any queue worker takes a job: its view, the deployment store's mark, places and

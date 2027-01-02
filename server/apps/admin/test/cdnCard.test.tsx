@@ -2,7 +2,7 @@ import { expandGrants } from '@app/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
-import { cdnView, configList, providersView, rtcView, v } from './appFixtures';
+import { cdnView, mediaView, configList, providersView, rtcView, v } from './appFixtures';
 import { adminWith, fakeApi, problem, renderPanel, resetPanel, signInAs, type Call } from './panel';
 import { pool as storagePool, primary as storagePrimary } from './storageFixtures';
 
@@ -22,6 +22,7 @@ function open(handlers: Record<string, (call: Call) => unknown>) {
       'GET /v1/admin/providers': () => providersView(),
       'GET /v1/admin/providers/rtc': () => rtcView(),
       'GET /v1/admin/providers/cdn': () => cdnView(),
+      'GET /v1/admin/providers/media': () => mediaView(),
       'GET /v1/admin/config': configList(),
       'GET /v1/admin/storage': () => storagePool([storagePrimary()]),
       ...handlers,

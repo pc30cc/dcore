@@ -110,6 +110,59 @@ server {
         add_header X-Content-Type-Options "nosniff" always;
     }
 
+    # A signed file this store does not have: kept in another store of the
+    # panel, and handed out by the API, which checks the signature again.
+    location @pool {
+        resolver @RESOLVER@ valid=30s;
+        set $media_api "@API@";
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_pass http://$media_api/media-pool$uri?exp=$arg_exp&sig=$arg_sig;
+
+        proxy_intercept_errors on;
+        error_page 400 403 404 429 = @missing;
+        error_page 500 502 503 504 = @unavailable;
+        proxy_hide_header Set-Cookie;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Server;
+        proxy_ignore_headers Set-Cookie;
+
+        add_header Cache-Control $media_object_cache always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # What is sent in a conversation, while the panel keeps it in another
+    # store: the API checks the signature again and hands it out; no cache
+    # keeps it.
+    location ^~ /private/ {
+        limit_except GET HEAD {
+            deny all;
+        }
+        if ($media_ok != "1") {
+            return 403;
+        }
+        resolver @RESOLVER@ valid=30s;
+        set $media_api "@API@";
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_pass http://$media_api/media-pool$uri?exp=$arg_exp&sig=$arg_sig;
+
+        proxy_intercept_errors on;
+        error_page 400 403 404 429 = @missing;
+        error_page 500 502 503 504 = @unavailable;
+        proxy_hide_header Set-Cookie;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Server;
+        proxy_ignore_headers Set-Cookie;
+
+        add_header Cache-Control "private, no-store, no-transform" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
     location / {
         limit_except GET HEAD {
             deny all;
@@ -130,7 +183,10 @@ server {
         proxy_pass http://media_store/@BUCKET@$uri;
 
         proxy_intercept_errors on;
-        error_page 400 403 404 = @missing;
+        recursive_error_pages on;
+        # Not on this store: the API has it from the one the panel chose, or not.
+        error_page 403 404 = @pool;
+        error_page 400 = @missing;
         error_page 500 502 503 504 = @unavailable;
         proxy_hide_header Set-Cookie;
         proxy_hide_header Cache-Control;

@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { PendingPage } from './PendingPage';
 import { ProviderDialog } from './ProviderDialog';
 import { CdnCard } from './CdnCard';
+import { MediaHomesCard } from './MediaHomesCard';
 import { RtcCard } from './RtcCard';
 import { SmsRoutingCard } from './SmsRoutingCard';
 import { StorageCard } from './storage/StorageCard';
@@ -104,6 +105,7 @@ export function ProvidersPage() {
       </Section>
 
       <Section icon={Globe} title={t('providers.section.cdn')}>
+        <MediaHomesCard />
         <CdnCard />
       </Section>
 

@@ -603,6 +603,17 @@ export class S3Storage implements ObjectStorage {
     return this.readBody('GET', response, maxBytes, options.signal);
   }
 
+  /** An object as the store answers it (a range of it where asked for), its body not read; null when absent. */
+  async openObject(bucket: string, key: string, options: { range?: string | undefined; signal?: AbortSignal | undefined } = {}): Promise<{ status: number; headers: Headers; body: ReadableStream<Uint8Array> | null } | null> {
+    const response = await this.objectRequest('GET', 'GET', bucket, key, { signal: options.signal, ...(options.range ? { headers: { range: options.range } } : {}) });
+    if (response.status === 404) {
+      await discardBody(response, S3_LIMITS.errorBytes);
+      return null;
+    }
+    if (!response.ok && response.status !== 416) return this.fail('GET', response, options.signal);
+    return { status: response.status, headers: response.headers, body: response.body };
+  }
+
   async putObject(bucket: string, key: string, body: Uint8Array, options: PutObjectOptions): Promise<void> {
     // No x-amz-meta-*: a copy carries nothing but its bytes and these two headers.
     const headers: Record<string, string> = { 'content-type': options.contentType, 'content-length': String(body.length) };
@@ -819,6 +830,18 @@ export class FakeObjectStorage implements ObjectStorage {
     const maxBytes = options.maxBytes ?? S3_LIMITS.defaultMaxBytes;
     if (body !== null && body.length > maxBytes) throw new ProviderError('s3', 'GET too_large', { status: 200, retryable: false, code: 'too_large' });
     return body;
+  }
+
+  async openObject(bucket: string, key: string, options: { range?: string | undefined } = {}): Promise<{ status: number; headers: Headers; body: ReadableStream<Uint8Array> | null } | null> {
+    const object = this.objects.get(FakeObjectStorage.id(bucket, key));
+    if (!object) return null;
+    const range = /^bytes=(\d+)-(\d*)$/.exec(options.range ?? '');
+    const from = range ? Number(range[1]) : 0;
+    const body = range ? object.body.slice(from, range[2] ? Number(range[2]) + 1 : undefined) : object.body;
+    const headers: Record<string, string> = { 'content-type': object.contentType, 'content-length': String(body.length) };
+    if (range) headers['content-range'] = `bytes ${from}-${from + body.length - 1}/${object.body.length}`;
+    const response = new Response(Buffer.from(body), { status: range ? 206 : 200, headers });
+    return { status: response.status, headers: response.headers, body: response.body };
   }
 
   async putObject(bucket: string, key: string, body: Uint8Array, options: PutObjectOptions): Promise<void> {
