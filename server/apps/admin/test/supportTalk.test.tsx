@@ -157,7 +157,8 @@ describe('a talk', () => {
     expect(main().getByRole('button', { name: 'Give a gift' })).toBeTruthy();
     // This request is the reason their chats may be opened for, and it goes with the press.
     await user.click(main().getByRole('link', { name: 'Their private chats' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/users/${NIKA}/chats`));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/users/${NIKA}`));
+    expect(router.state.location.search).toBe('?tab=chats');
     expect(router.state.location.state).toEqual({ opens: 'ticket-12' });
   });
 

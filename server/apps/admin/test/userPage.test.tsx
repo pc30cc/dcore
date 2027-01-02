@@ -192,8 +192,7 @@ describe('the user page', () => {
     await screen.findByRole('button', { name: /^Warnings and decisions/ });
     for (const name of [/^Complaints/, /^Support requests/, /^What the team did/]) expect(screen.queryByRole('button', { name })).toBeNull();
     expect(screen.queryByText(/open complaint/)).toBeNull();
-    await user.click(screen.getByRole('tab', { name: 'Activity' }));
-    expect(screen.queryByRole('link', { name: /^Private chats/ })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Chats' })).toBeNull();
   });
 
   it('lets the owner make a test account after a question', async () => {
@@ -260,12 +259,12 @@ describe('the addresses of the tabs there were', () => {
     into.mockRestore();
   });
 
-  it('send the old chats tab to the chats’ own page, and only a role that may go there', async () => {
+  it('open the chats for a role that may read them, and the first part for the others', async () => {
     signInAs(adminWith([...READ, 'users.chats']));
     const api = pageApi({ [`${PERSON}/chats/pass`]: () => ({ until: null, mayWrite: false, reports: [], tickets: [] }) });
     const { router, unmount } = renderPanel(`/users/${SARA}?tab=chats&c=900`, api);
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/users/${SARA}/chats`));
-    expect(router.state.location.search).toBe('?c=900');
+    expect((await screen.findByRole('tab', { name: 'Chats' })).getAttribute('aria-selected')).toBe('true');
+    expect(router.state.location.search).toBe('?tab=chats&c=900');
     unmount();
     resetPanel();
     signInAs(readOnlyAdmin);

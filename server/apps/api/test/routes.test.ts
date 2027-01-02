@@ -224,6 +224,7 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['GET', '/v1/admin/users/{id}/audit', '200', true],
   ['GET', '/v1/admin/users/{id}/chats', '200', true],
   ['GET', '/v1/admin/users/{id}/chats/{conversationId}', '200', true],
+  ['GET', '/v1/admin/users/{id}/chats/{conversationId}/media/{messageId}', '200', false],
   ['GET', '/v1/admin/users/{id}/chat-requests', '200', true],
   ['GET', '/v1/admin/users/{id}/chats/pass', '200', true],
   ['POST', '/v1/admin/users/{id}/chats/pass', '201', true],

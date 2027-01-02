@@ -1,6 +1,6 @@
 import type { AdminChatRow, AdminChatShadowRow, AdminChatStoredRow } from '@app/db';
 import { idFloor, idTime, matchSource, matchState, messageKind, wireTime, type AdminChatMessage, type AdminChatSummary } from '@app/shared';
-import { decodeCallLineBody, FLAG, KIND, parseMessageEntry, readWatermark, type KeyBuilder, type StoredMessage } from '@app/shared/server';
+import { decodeCallLineBody, decodeGifBody, decodeImageBody, decodeVoiceBody, FLAG, gifMediaUrl, KIND, parseMessageEntry, readWatermark, type KeyBuilder, type StoredMessage } from '@app/shared/server';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import { messageFlagNames, userRefOf, type UserReadScope } from './refs.js';
@@ -348,8 +348,19 @@ export function sentShadowed(shadows: readonly AdminChatShadowRow[], senderId: s
   return shadows.some((s) => s.userId === senderId && s.startsAtMs <= atMs && (s.endsAtMs === null || atMs < s.endsAtMs));
 }
 
-/** A message as the admin reads it: the sender as a side, media never linked, a call line as its summary. */
-export function adminMessageOf(row: AdminMessageRow, subjectId: string, scope: UserReadScope, shadows: readonly AdminChatShadowRow[]): AdminChatMessage {
+/** The photo or voice message whose file the panel may read: never a view-once photo's (only its recipient opens that), nor a removed one's. */
+export function adminMediaOf(m: Pick<AdminMessageRow, 'refId' | 'kind' | 'flags' | 'body'>): { mediaId: string; photo?: NonNullable<AdminChatMessage['photo']>; voice?: NonNullable<AdminChatMessage['voice']>; mime: string } | null {
+  if (m.refId === null || (m.flags & (FLAG.bodyRemoved | FLAG.viewOnce)) !== 0) return null;
+  if (m.kind === KIND.image) {
+    const image = decodeImageBody(m.body);
+    return image && !image.viewOnce ? { mediaId: m.refId, photo: { width: image.width, height: image.height }, mime: image.mime } : null;
+  }
+  const voice = m.kind === KIND.voice ? decodeVoiceBody(m.body) : null;
+  return voice ? { mediaId: m.refId, voice: { durationMs: voice.durationMs }, mime: voice.mime } : null;
+}
+
+/** A message as the admin reads it: the sender as a side, a photo or voice by its size or length (its file has a route of its own), a call line as its summary. */
+export function adminMessageOf(row: AdminMessageRow, subjectId: string, scope: UserReadScope, shadows: readonly AdminChatShadowRow[], gifOrigin: string | null = null): AdminChatMessage {
   const atMs = idTime(row.id).getTime();
   let body: string | null = null;
   let call: AdminChatMessage['call'];
@@ -359,6 +370,9 @@ export function adminMessageOf(row: AdminMessageRow, subjectId: string, scope: U
   } else if (row.kind !== KIND.image && row.kind !== KIND.voice && (row.flags & FLAG.bodyRemoved) === 0) {
     body = row.body;
   }
+  const media = adminMediaOf(row);
+  const gif = row.kind === KIND.gif ? decodeGifBody(body) : null;
+  if (gif) body = gif.id;
   return {
     id: row.id,
     from: row.senderId === subjectId ? 'subject' : 'other',
@@ -369,6 +383,9 @@ export function adminMessageOf(row: AdminMessageRow, subjectId: string, scope: U
     at: wireTime(atMs),
     unsentAt: row.unsendId === null ? null : wireTime(idTime(row.unsendId)),
     ...(call ? { call } : {}),
+    ...(media?.photo ? { photo: media.photo } : {}),
+    ...(media?.voice ? { voice: media.voice } : {}),
+    ...(gif && gifOrigin ? { gif: { url: gifMediaUrl(gifOrigin, gif.id, 'anim'), ...(gif.w !== undefined && gif.h !== undefined ? { width: gif.w, height: gif.h } : {}) } } : {}),
     ...(scope.shadow ? { shadowed: sentShadowed(shadows, row.senderId, atMs) } : {}),
     pending: row.pending,
   };
