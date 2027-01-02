@@ -18,7 +18,7 @@ export function apiMediaHomes(app: FastifyInstance, input: { media: MediaStore; 
   const guard = new OutboundGuard({ allow, allowInsecure: pool.allowInsecure });
   const guarded = input.fetch ? null : guard.fetch();
   if (guarded) {
-    app.addHook('onReady', () => guard.refreshBlocked().catch((error: unknown) => app.log.warn({ err: error }, 'media stores: the blocked addresses were not read')));
+    void guard.refreshBlocked().catch((error: unknown) => app.log.warn({ err: error }, 'media stores: the blocked addresses were not read'));
     app.addHook('onClose', () => guarded.close());
   }
   return new MediaHomes({
@@ -31,6 +31,7 @@ export function apiMediaHomes(app: FastifyInstance, input: { media: MediaStore; 
     source,
     sealer: () => (app.hasDecorator('providers') ? app.providers.sealer : null),
     fetch: guarded ?? (input.fetch as Fetch),
+    refresh: guarded ? () => guard.refreshBlocked() : undefined,
     allowInsecure: pool.allowInsecure,
     log: app.log.child({ component: 'media-stores' }),
   });

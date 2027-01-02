@@ -88,6 +88,7 @@ export class MediaHomeWorker {
 
   /** The settings as they are now; false when they could not be read (asked again by the next tick). */
   async reload(): Promise<boolean> {
+    await this.options.guard.refreshBlocked().catch((error: unknown) => this.options.log.warn({ err: error }, 'media stores: the blocked addresses were not read'));
     try {
       const [homes, cdn] = [await rtcSettingsValue(this.options.pg, MEDIA_HOMES_KEY), await rtcSettingsValue(this.options.pg, MEDIA_CDN_KEY)];
       const read = mediaCdnSettingsSchema.safeParse(cdn);
@@ -101,7 +102,6 @@ export class MediaHomeWorker {
   }
 
   async start(): Promise<void> {
-    await this.options.guard.refreshBlocked().catch((error: unknown) => this.options.log.warn({ err: error }, 'media stores: the blocked addresses were not read'));
     await this.reload();
     this.timer = setInterval(() => void this.tick(), MEDIA_HOMES_TICK_MS);
     this.timer.unref();

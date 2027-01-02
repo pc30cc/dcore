@@ -19,7 +19,7 @@ import {
   type MediaHomesView,
   type MediaRemoteVendor,
 } from '@app/shared';
-import { CdnUrlSigner, S3Storage, buildMediaHome, checkStorageEndpoint, mediaHomeHost, mediaHomeKeys, mediaHomeProgress, mediaHomeReady, newMediaHomeJob, openMediaSecrets, sealMediaSecrets, type MediaHomeProgress } from '@app/shared/server';
+import { CdnUrlSigner, S3Storage, buildMediaHome, checkStorageEndpoint, mediaHomeHost, mediaHomeKeys, mediaHomeProgress, mediaHomeReady, newMediaHomeJob, openMediaSecrets, sealMediaSecrets, withoutEndSlashes, type MediaHomeProgress } from '@app/shared/server';
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -83,6 +83,7 @@ export const adminMediaHomeRoutes: FastifyPluginAsyncZod = async (app) => {
   async function check(request: FastifyRequest, vendor: MediaRemoteVendor, location: unknown, secrets: Record<string, string>) {
     const { homes } = parts();
     const { fetch, allowInsecure } = homes.options;
+    await homes.options.refresh?.();
     const home = buildMediaHome(vendor, location, secrets, { fetch, copy: false, allowInsecure });
     if (!home) throw adminConflict('media_unreadable', 'The saved settings of this store cannot be read; enter them again.');
     const pullUrl = vendor === 'bunny' ? (location as MediaHomeLocation<'bunny'>).pullUrl : null;
@@ -264,7 +265,7 @@ function placeOf(vendor: MediaRemoteVendor, typed: Record<string, unknown>, allo
   if (location.mediaBucket === location.privateBucket) throw fieldInvalid('/location/privateBucket', 'duplicate', 'What is sent in conversations needs a place of its own.');
   if ('endpoint' in location) {
     try {
-      location.endpoint = checkStorageEndpoint(location.endpoint, { allowInsecure }).toString().replace(/\/+$/, '');
+      location.endpoint = withoutEndSlashes(checkStorageEndpoint(location.endpoint, { allowInsecure }).toString());
     } catch {
       throw fieldInvalid('/location/endpoint', 'invalid', 'This is not an https address a store can be at.');
     }

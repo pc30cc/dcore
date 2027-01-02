@@ -1,7 +1,7 @@
 import type { Redis } from 'ioredis';
 import type { MediaCdnSettings } from '../../api/mediaCdn.js';
 import { bunnyHost, mediaHomeJobSchema, mediaHomeLocationSchemas, mediaHomeSecretSchemas, type MediaHomeJob, type MediaHomeLocation, type MediaHomeSecrets, type MediaHomeSettings, type MediaHomeVendor, type MediaRemoteVendor, type MediaS3Vendor } from '../../api/mediaHomes.js';
-import { ProviderError, type Fetch } from '../clients/http.js';
+import { ProviderError, withoutEndSlashes, type Fetch } from '../clients/http.js';
 import { S3Storage, type ListObjectsOptions, type ListObjectsResult, type ObjectStorage, type PresignGetInput, type PresignPutInput, type PutObjectOptions, type GetObjectOptions, type StorageCallOptions } from '../clients/s3.js';
 import type { KeyBuilder } from '../kv/keys.js';
 import { arvanEndpoint, r2Endpoint } from '../storage/presets.js';
@@ -322,7 +322,7 @@ function s3Endpoint(vendor: MediaS3Vendor, location: unknown): { endpoint: strin
     return { endpoint: arvanEndpoint(l.region, null), region: l.region };
   }
   const l = location as MediaHomeLocation<'s3'>;
-  return { endpoint: l.endpoint.replace(/\/+$/, ''), region: l.region };
+  return { endpoint: withoutEndSlashes(l.endpoint), region: l.region };
 }
 
 /** The address a store's keys are sent to. */
@@ -418,6 +418,8 @@ export interface MediaHomesOptions {
   sealer: () => MediaHomeSealer | null;
   /** Reaches the stores and the CDNs' own APIs: guarded, no redirect. */
   fetch: Fetch;
+  /** Reads again which addresses are never reached (the stack's own may have moved). */
+  refresh?: (() => Promise<void>) | undefined;
   allowInsecure?: boolean | undefined;
   log: { error(fields: object, text: string): void };
 }
