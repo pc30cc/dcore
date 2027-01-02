@@ -79,7 +79,7 @@ describe('/moderation/profiles', () => {
     const fake = api();
     renderPanel('/moderation/profiles', fake);
     expect(await screen.findByRole('heading', { level: 1, name: 'New profiles' })).toBeTruthy();
-    expect(fake.of('GET /v1/admin/moderation/profiles')[0]!.query).toMatchObject({ state: 'waiting', limit: '20' });
+    await waitFor(() => expect(fake.of('GET /v1/admin/moderation/profiles')[0]?.query).toMatchObject({ state: 'waiting', limit: '20' }));
     expect(await screen.findByText('Person 1 of 2', LIVE)).toBeTruthy();
     expect(screen.getByText(/^Oldest waiting /)).toBeTruthy();
     const card = within(pane());

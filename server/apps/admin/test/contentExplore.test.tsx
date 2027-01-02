@@ -84,7 +84,7 @@ describe('/content/explore', () => {
     const user = userEvent.setup();
     renderPanel('/content/explore', fake);
     expect(await screen.findByRole('heading', { level: 1, name: 'Explore tabs' })).toBeTruthy();
-    expect(fake.of('GET /v1/admin/config')[0]!.query['keys']).toBe('explore.tabs');
+    await waitFor(() => expect(fake.of('GET /v1/admin/config')[0]?.query['keys']).toBe('explore.tabs'));
     const marriage = await screen.findByRole('listitem', { name: 'Marriage' });
     const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
     expect(save.disabled).toBe(true);
