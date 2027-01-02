@@ -382,6 +382,13 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
 
   const AUDITED_WRITES: Record<string, AuditedWrite> = {
     // ─── Settings ───
+    'PUT /v1/admin/providers/cdn': {
+      actions: ['config.update'],
+      prepare: async () => {
+        const { version } = (await admin(h, '/v1/admin/providers/cdn', undefined, { token: superadmin.accessToken })).json<{ version: string }>();
+        return send('PUT', '/v1/admin/providers/cdn', { baseVersion: version, provider: 'off', origin: `https://cdn${(counter += 1)}.example.net` });
+      },
+    },
     'PUT /v1/admin/providers/rtc': { actions: ['config.update'], prepare: async () => send('PUT', '/v1/admin/providers/rtc', { maxLiveCalls: 100 + (counter += 1) }) },
     'PUT /v1/admin/origins': {
       actions: ['config.update'],
@@ -1475,6 +1482,8 @@ describe.skipIf(!hasInfrastructure)('admin: every write is audited in its transa
       .filter((route) => route !== 'POST /v1/admin/device-bans/search' && route !== 'POST /v1/admin/tickets/search')
       // A password check that answers a passkey's options (its challenge is kept in Valkey, no row is written).
       .filter((route) => route !== 'POST /v1/admin/me/passkeys/options')
+      // A CDN's test (a file of its own in the media store, deleted after; no row is written).
+      .filter((route) => route !== 'POST /v1/admin/providers/cdn/check')
       .sort();
     expect(Object.keys(AUDITED_WRITES).sort()).toEqual(writes);
     for (const entry of Object.values(AUDITED_WRITES)) for (const action of entry.actions) expect(auditActions).toContain(action);
