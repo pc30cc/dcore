@@ -467,7 +467,7 @@ export class SwipeService {
     }
     const card = parseCardSource(row.lo === targetId ? row.loCard : row.hiCard);
     const peer: PeerSummary = card
-      ? peerSummaryOf({ publicIds: app.publicIds, media: app.media }, targetId, card)
+      ? peerSummaryOf({ publicIds: app.publicIds, media: app.mediaCdn.media }, targetId, card)
       : { id: app.publicIds.user.encode(targetId), name: '', photo: null, verified: false };
     return conversationOf({ match: row, viewerId: me, peer });
   }

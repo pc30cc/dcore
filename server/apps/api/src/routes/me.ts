@@ -110,8 +110,8 @@ export function meContextOf(app: FastifyInstance, request: FastifyRequest, sessi
     cfg: app.cfg.get(),
     cities: app.cities,
     photoUrl: app.ownPhotoUrl,
-    recordingUrl: app.media?.urls ? (mediaId: string) => app.media?.urls?.url(voicePromptKey(session.publicUid, mediaId)) : undefined,
-    videoUrls: app.media?.urls ? (videoId: string) => profileVideoUrls(app.media, session.publicUid, videoId) : undefined,
+    recordingUrl: app.media?.urls ? (mediaId: string) => app.mediaCdn.media?.urls?.url(voicePromptKey(session.publicUid, mediaId)) : undefined,
+    videoUrls: app.media?.urls ? (videoId: string) => profileVideoUrls(app.mediaCdn.media, session.publicUid, videoId) : undefined,
   };
 }
 

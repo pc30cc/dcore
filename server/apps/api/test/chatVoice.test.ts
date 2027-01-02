@@ -5,7 +5,7 @@ import { mediaOrphanJob, mediaPurgeJob, unmatchPurgeJob, unsendClearJob } from '
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { call, json, migratedDatabase, problemExt, row, seedUser, startHarness, statements, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
-import { eventsOf, fakeJob, matchOf, setPlanSwitch, startChatPipeline, until, type ChatPipeline } from './chatSupport.js';
+import { eventsOf, fakeJob, matchOf, openChatMedia, setPlanSwitch, startChatPipeline, type ChatPipeline, until } from './chatSupport.js';
 import { hasInfrastructure } from './support.js';
 
 /**
@@ -38,6 +38,7 @@ describe.skipIf(!hasInfrastructure)('voice messages (PostgreSQL, Valkey)', () =>
     storage = new FakeObjectStorage();
     media = { storage, privateBucket: 'uploads', mediaBucket: 'media', urls: null };
     h = await startHarness(db, {}, { realtime, jobs, media });
+    await openChatMedia(h);
     pipeline = await startChatPipeline(h, realtime, { claimIdleMs: 3_000 });
     Object.assign(pipeline.context.services, { media });
   }, 90_000);

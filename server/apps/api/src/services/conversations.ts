@@ -36,7 +36,7 @@ import { HttpProblem } from '../lib/problem.js';
 import { harshTextOf } from './bannedTerms.js';
 import { endCallsOf } from './calls.js';
 import type { ConfigSnapshot } from './cfg.js';
-import { gifOriginOf } from './gif/index.js';
+import { shownGifOriginOf } from './gif/index.js';
 import { planFeature, sessionPlan } from './plans.js';
 import { sessionOf } from './session.js';
 
@@ -128,7 +128,7 @@ export function lastMessageOf(
   if (!last || last.id === '0' || !last.senderId) return null;
   try {
     return messageOf(
-      { publicIds: app.publicIds, gifOrigin: gifOriginOf(app), viewOnce, harsh },
+      { publicIds: app.publicIds, gifOrigin: shownGifOriginOf(app), viewOnce, harsh },
       { id: last.id, matchId, senderId: last.senderId, refId: last.refId, kind: last.kind, flags: last.flags, body: BODY_KINDS.has(last.kind) ? last.preview : null },
     );
   } catch {
@@ -178,7 +178,7 @@ export class ConversationService {
   }
 
   private renderCtx() {
-    return { publicIds: this.app.publicIds, media: this.app.media };
+    return { publicIds: this.app.publicIds, media: this.app.mediaCdn.media };
   }
 
   /** The list's version (`cv:<uid>`), its ETag. */

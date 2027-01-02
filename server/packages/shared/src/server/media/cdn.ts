@@ -57,6 +57,20 @@ export class CdnUrlSigner {
     this.now = options.now ?? (() => new Date());
   }
 
+  /** The origin the links name. */
+  get origin(): string {
+    return this.base.origin;
+  }
+
+  /**
+   * The same links under another host (a CDN that pulls from this one): path, key and signature stay. Only the
+   * `hmac` scheme, whose signature is checked at the host pulled from.
+   */
+  at(origin: string): CdnUrlSigner {
+    if (this.scheme !== 'hmac') throw new TypeError('only hmac links move to another host');
+    return new CdnUrlSigner({ baseUrl: `${new URL(origin).origin}${this.basePath}`, signingKey: this.key, scheme: 'hmac', now: this.now });
+  }
+
   /** The signed link of an object key of the media bucket. */
   url(objectKey: string): string {
     if (!KEY.test(objectKey) || objectKey.startsWith('/') || objectKey.split('/').some((s) => s === '' || s === '.' || s === '..')) {

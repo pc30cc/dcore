@@ -133,7 +133,7 @@ function nextUtcMidnight(now: number): number {
 export const socialModeRoutes: FastifyPluginAsyncZod = async (app) => {
   const fullOnly = requireScope(app, app.account, ['full']);
   const tags = ['social'];
-  const renderer = () => ({ publicIds: app.publicIds, cities: app.cities, media: app.media, catalogue: app.cfg.get() });
+  const renderer = () => ({ publicIds: app.publicIds, cities: app.cities, media: app.mediaCdn.media, catalogue: app.cfg.get() });
 
   /** Counts a social day counter (kv-core); a failure only costs a number in the panel. */
   const countDay = (request: FastifyRequest, name: 'waves' | 'chats') => {

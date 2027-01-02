@@ -54,7 +54,7 @@ import type { ActiveAccount } from './active.js';
 import { refuseWhileClosed, salesOpen } from './brakes.js';
 import { cardAge, cardDistance } from './cards.js';
 import { ConversationService, type ListedPeer, type PeerPresence } from './conversations.js';
-import { gifOriginOf } from './gif/index.js';
+import { shownGifOriginOf } from './gif/index.js';
 import { planLimit, sessionPlan } from './plans.js';
 import { SpamDetectors } from './spam.js';
 
@@ -185,7 +185,7 @@ export class RequestService {
   }
 
   private render() {
-    return { publicIds: this.app.publicIds, media: this.app.media };
+    return { publicIds: this.app.publicIds, media: this.app.mediaCdn.media };
   }
 
   async send(account: ActiveAccount, body: MessageRequestCreate): Promise<{ request: SentRequest; replayed: boolean }> {
@@ -514,7 +514,7 @@ export class RequestService {
         for (const message of written) {
           await app.realtime.broadcast(
             [userId, fromId].map((uid) => userChannel(app.publicIds.user.encode(uid))),
-            realtimeEnvelope('message', message.id, idTime(message.id), messageOf({ publicIds: app.publicIds, gifOrigin: gifOriginOf(app) }, message)),
+            realtimeEnvelope('message', message.id, idTime(message.id), messageOf({ publicIds: app.publicIds, gifOrigin: shownGifOriginOf(app) }, message)),
           );
         }
       } catch (error) {

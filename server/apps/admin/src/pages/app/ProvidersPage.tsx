@@ -1,5 +1,5 @@
 import type { AdminProvider, AdminProviders, ProviderKind, SecretView } from '@app/shared';
-import { BellRing, HardDrive, ImagePlay, KeyRound, MessageSquareText, Pencil, Phone, RotateCcw, ScanEye, Store, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { BellRing, Globe, HardDrive, ImagePlay, KeyRound, MessageSquareText, Pencil, Phone, RotateCcw, ScanEye, Store, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ConfirmDialog } from '@/components/ui/alert-dialog';
@@ -22,6 +22,7 @@ import { useSession } from '@/lib/useSession';
 import { cn } from '@/lib/utils';
 import { PendingPage } from './PendingPage';
 import { ProviderDialog } from './ProviderDialog';
+import { CdnCard } from './CdnCard';
 import { RtcCard } from './RtcCard';
 import { SmsRoutingCard } from './SmsRoutingCard';
 import { StorageCard } from './storage/StorageCard';
@@ -100,6 +101,10 @@ export function ProvidersPage() {
             />
           </ReadOnlyRow>
         </List>
+      </Section>
+
+      <Section icon={Globe} title={t('providers.section.cdn')}>
+        <CdnCard />
       </Section>
 
       <Section icon={HardDrive} title={t('providers.section.storage')}>

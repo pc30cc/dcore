@@ -82,6 +82,8 @@ export const CONFLICT_TEXT: Readonly<Record<AdminConflictReason, MessageKey>> = 
 
   // app
   settings_changed: 'settings.conflict',
+  cdn_failed: 'problem.cdnFailed',
+  cdn_unavailable: 'problem.cdnUnavailable',
   changed_since: 'changes.way.changed',
   time_over: 'changes.way.over',
   value_gone: 'changes.way.gone',

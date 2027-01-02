@@ -122,8 +122,9 @@ describe('/content/collections', () => {
     const user = userEvent.setup();
     renderPanel('/content/collections', fake);
     expect(await screen.findByRole('heading', { level: 1, name: 'Collections' })).toBeTruthy();
-    expect(fake.of('GET /v1/admin/config')[0]!.query['keys']).toBe('explore.collections,explore.tabs');
     expect(await screen.findByText('This week: Travelers, shown through Sunday, December 13, 2026.')).toBeTruthy();
+    // Read once the page shows what it asked for: the heading alone may be drawn before the request leaves.
+    expect(fake.of('GET /v1/admin/config')[0]!.query['keys']).toBe('explore.collections,explore.tabs');
     expect(screen.queryByText('No Explore tab lists the week’s collection: add one in Explore tabs to show it.')).toBeNull();
 
     const travelers = within(screen.getByRole('listitem', { name: 'Travelers' }));

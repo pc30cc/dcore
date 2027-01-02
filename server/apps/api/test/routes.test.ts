@@ -143,6 +143,9 @@ const ROUTES: [method: string, path: string, success: string, body: boolean][] =
   ['POST', '/v1/calls/{id}/end', '200', true],
   ['POST', '/v1/calls/{id}/token', '200', true],
   ['POST', '/v1/webhooks/livekit', '200', true],
+  ['GET', '/v1/admin/providers/cdn', '200', true],
+  ['PUT', '/v1/admin/providers/cdn', '200', true],
+  ['POST', '/v1/admin/providers/cdn/check', '200', true],
   ['GET', '/v1/admin/providers/rtc', '200', true],
   ['PUT', '/v1/admin/providers/rtc', '200', true],
   // §3.12 (the store core; the RTDN webhook is Google Play's own)

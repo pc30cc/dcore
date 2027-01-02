@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { brandView, configList, providersView, rtcView } from './appFixtures';
+import { cdnView, brandView, configList, providersView, rtcView } from './appFixtures';
 import { fakeApi, pagesOfOpenPlace, renderPanel, resetPanel } from './panel';
 import { pagesOf, signInRole as as } from './roles';
 import { pool as storagePool } from './storageFixtures';
@@ -19,6 +19,7 @@ const api = () =>
     'GET /v1/admin/brand': () => brandView(),
     'GET /v1/admin/providers': () => providersView(),
     'GET /v1/admin/providers/rtc': () => rtcView(),
+    'GET /v1/admin/providers/cdn': () => cdnView(),
     'GET /v1/admin/moderation/profiles': () => ({
       items: [],
       nextCursor: null,

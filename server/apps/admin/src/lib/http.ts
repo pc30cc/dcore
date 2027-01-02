@@ -28,6 +28,8 @@ export class ApiError extends Error {
   readonly lastEndsAt: string | undefined;
   readonly takesAway: readonly string[];
   readonly paidFor: string | undefined;
+  /** `conflict` (`cdn_failed`): what the CDN's test found. */
+  readonly problem: string | undefined;
 
   constructor(
     status: number,
@@ -45,6 +47,7 @@ export class ApiError extends Error {
       lastEndsAt?: string | undefined;
       takesAway?: readonly string[] | undefined;
       paidFor?: string | undefined;
+      problem?: string | undefined;
     } = {},
   ) {
     super(message);
@@ -62,6 +65,7 @@ export class ApiError extends Error {
     this.lastEndsAt = extra.lastEndsAt;
     this.takesAway = extra.takesAway ?? [];
     this.paidFor = extra.paidFor;
+    this.problem = extra.problem;
   }
 }
 
@@ -98,6 +102,7 @@ export function problemError(status: number, text: string, retryAfterHeader?: st
       lastEndsAt?: unknown;
       takesAway?: unknown;
       paidFor?: unknown;
+      problem?: unknown;
     };
     const code = typeof body.code === 'string' ? body.code : `http_${status}`;
     const message = typeof body.detail === 'string' ? body.detail : typeof body.title === 'string' ? body.title : `HTTP ${status}`;
@@ -115,6 +120,7 @@ export function problemError(status: number, text: string, retryAfterHeader?: st
       lastEndsAt: typeof body.lastEndsAt === 'string' && !Number.isNaN(Date.parse(body.lastEndsAt)) ? body.lastEndsAt : undefined,
       takesAway: words(body.takesAway),
       paidFor: word(body.paidFor),
+      problem: word(body.problem),
     });
   } catch {
     return new ApiError(status, `http_${status}`, `HTTP ${status}`, [], { retryAfterSeconds: headerSeconds });

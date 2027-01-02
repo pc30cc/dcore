@@ -110,7 +110,7 @@ import { harshTextOf } from './bannedTerms.js';
 import type { ConfigSnapshot } from './cfg.js';
 import { ChatImageError, ChatImagePreparer, type PreparedChatImage } from './chatImages.js';
 import { ConversationService, laterId } from './conversations.js';
-import { gifOriginOf } from './gif/index.js';
+import { shownGifOriginOf } from './gif/index.js';
 import { bestPlan, planFeature, planSwitchOn, sessionPlan } from './plans.js';
 import type { AppSession } from './session.js';
 import { SpamDetectors } from './spam.js';
@@ -253,7 +253,7 @@ export class ChatService {
     const cfg = this.app.cfg.peek();
     return {
       publicIds: this.app.publicIds,
-      gifOrigin: gifOriginOf(this.app),
+      gifOrigin: shownGifOriginOf(this.app),
       viewOnce: { marks, days: cfg?.app['chat.view_once_days'] },
       harsh: harshTextOf(cfg?.bannedTerms, this.request.locale),
     };
@@ -1224,7 +1224,7 @@ export class ChatService {
       this.log.warn({ err: error }, 'conversation settings: Valkey not updated');
     }
     const lists = new ConversationService(app, this.request);
-    const peer = { summary: peerSummaryOf({ publicIds: app.publicIds, media: app.media }, peerId, card), showOnline: card.so === true };
+    const peer = { summary: peerSummaryOf({ publicIds: app.publicIds, media: app.mediaCdn.media }, peerId, card), showOnline: card.so === true };
     await lists.storePeer(peerId, card);
     const tails = await lists.tails(userId, [matchId]);
     const extras = await lists.extras(userId, [peerId], new Map([[peerId, peer]]));

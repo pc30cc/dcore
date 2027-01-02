@@ -57,6 +57,12 @@ export function gifOriginOf(app: Pick<FastifyInstance, 'config' | 'brand'>): str
   }
 }
 
+/** The origin the apps fetch GIF files from: the panel's CDN when one is on, else {@link gifOriginOf}. */
+export function shownGifOriginOf(app: Pick<FastifyInstance, 'config' | 'brand' | 'mediaCdn'>): string | null {
+  const own = gifOriginOf(app);
+  return own === null ? null : (app.mediaCdn.origin ?? own);
+}
+
 /** The panel's GIF provider in stored entries, opened and checked; null when there is none, it is off or it does not open. */
 export function gifProviderOf(providers: Readonly<Record<string, unknown>>, sealer: ProviderSealer | null): GifProviderConfig | null {
   const opened = openStoredProvider('gif', providers[providerConfigKey('gif')], sealer);
@@ -150,7 +156,7 @@ export class GifService {
     const providers = this.app.providers.current();
     const config = providers.sources.gif === 'panel' ? providers.configs.gif : undefined;
     if (!config) throw unavailable('No GIF provider is set.');
-    const origin = gifOriginOf(this.app);
+    const origin = shownGifOriginOf(this.app);
     if (!origin) throw unavailable('No media host is set.');
     return { adapter: gifAdapterImpls[config.adapter], config, origin, cap: setting.dailySearchCap };
   }

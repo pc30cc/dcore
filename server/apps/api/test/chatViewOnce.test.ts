@@ -16,7 +16,7 @@ import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MemoryJobProducer } from '../src/services/jobs.js';
 import { call, json, migratedDatabase, row, seedUser, startHarness, statements, type Harness, type SeededUser, type TestDatabase } from './accountSupport.js';
-import { eventsOf, fakeJob, matchOf, startChatPipeline, until, type ChatPipeline } from './chatSupport.js';
+import { eventsOf, fakeJob, matchOf, openChatMedia, startChatPipeline, type ChatPipeline, until } from './chatSupport.js';
 import { hasInfrastructure } from './support.js';
 
 /**
@@ -52,6 +52,7 @@ describe.skipIf(!hasInfrastructure)('view-once photos (PostgreSQL, Valkey)', () 
     storage = new FakeObjectStorage();
     media = { storage, privateBucket: 'uploads', mediaBucket: 'media', urls: null };
     h = await startHarness(db, {}, { realtime, jobs, media });
+    await openChatMedia(h);
     pipeline = await startChatPipeline(h, realtime, { claimIdleMs: 3_000 });
     Object.assign(pipeline.context.services, { media });
   }, 90_000);

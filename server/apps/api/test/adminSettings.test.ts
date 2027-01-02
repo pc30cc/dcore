@@ -561,6 +561,9 @@ describe.skipIf(!hasInfrastructure)('admin: app settings', () => {
         'GET /v1/admin/providers',
         'PUT /v1/admin/providers/:kind',
         'DELETE /v1/admin/providers/:kind',
+        'GET /v1/admin/providers/cdn',
+        'PUT /v1/admin/providers/cdn',
+        'POST /v1/admin/providers/cdn/check',
         'GET /v1/admin/providers/rtc',
         'PUT /v1/admin/providers/rtc',
         // app: the storage pool (owner role only as well)
