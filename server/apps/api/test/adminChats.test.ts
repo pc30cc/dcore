@@ -974,7 +974,10 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
 
         // Every command any client sends under the prefix while the admins read.
         const watcher = new Redis(TEST_REDIS_URL ?? '');
-        const monitor = await watcher.monitor();
+        // Not watcher.monitor(): a line of another test file that comes in the same packet as MONITOR's own "OK" finds
+        // the client not monitoring yet, which ioredis reports as the same 'error' event, and that call then fails.
+        // Here such a line is only missed, before anything is read.
+        const monitor = watcher.duplicate({ monitor: true, lazyConnect: false });
         const seen: string[][] = [];
         monitor.on('monitor', (_time: string, args: string[]) => {
           if (args.some((arg) => typeof arg === 'string' && arg.startsWith(h.prefix))) seen.push(args);
@@ -982,11 +985,13 @@ describe.skipIf(!hasInfrastructure)("admin: a person's conversations (users.chat
         // MONITOR streams every client's commands, other test files' included. A line still on its way when the
         // monitor disconnects reaches a client no longer monitoring, which ioredis reports as an 'error' event
         // ("Command queue state error"); only an error while watching counts.
-        let watching = true;
+        let watching = false;
         const monitorErrors: unknown[] = [];
         monitor.on('error', (error: unknown) => {
           if (watching) monitorErrors.push(error);
         });
+        await new Promise<void>((resolve) => monitor.once('monitoring', () => resolve()));
+        watching = true;
         for (const token of readers) {
           for (let round = 0; round < 2; round += 1) {
             for (const subject of [a, b]) {
